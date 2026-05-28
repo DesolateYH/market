@@ -19,3 +19,6 @@ frontend/node_modules
 frontend/dist
 frontend/dist-ssr
 frontend/*.local
+
+# SQLite database (contains user secrets)
+backend/data/

@@ -12,7 +12,10 @@ import (
 
 	"market-backend/internal/application"
 	"market-backend/internal/infrastructure/ai"
+	"market-backend/internal/infrastructure/db"
 	"market-backend/internal/infrastructure/marketdata"
+	"market-backend/internal/infrastructure/repository"
+	"market-backend/internal/infrastructure/source"
 	httpapi "market-backend/internal/interfaces/http"
 
 	"github.com/gin-gonic/gin"
@@ -25,13 +28,33 @@ func main() {
 
 	port := envOrDefault("PORT", "8000")
 	allowedOrigins := strings.Split(envOrDefault("ALLOWED_ORIGINS", "http://localhost:5173"), ",")
+	dbPath := envOrDefault("DB_PATH", "./data/app.db")
+
+	conn, err := db.Open(dbPath)
+	if err != nil {
+		log.Fatalf("db open: %v", err)
+	}
+	defer conn.Close()
+
+	if err := db.Migrate(context.Background(), conn); err != nil {
+		log.Fatalf("db migrate: %v", err)
+	}
+
+	settingsRepo := repository.NewSettingsRepository(conn)
+	settingsService := application.NewSettingsService(settingsRepo)
 
 	portfolioService := application.NewPortfolioService(application.PortfolioServiceArgs{
 		MarketDataProvider: marketdata.NewProvider(marketdata.ProviderArgs{Timeout: 10 * time.Second}),
-		AIAnalyzer:         ai.NewOpenAIAnalyzer(),
+		SourceCollector: source.NewCollector(source.CollectorArgs{
+			Timeout:     10 * time.Second,
+			WebSearcher: ai.NewOpenAIWebSearcher(20 * time.Second),
+		}),
+		AIAnalyzer: ai.NewOpenAIAnalyzer(),
 	})
+
 	router := httpapi.NewRouter(httpapi.RouterArgs{
 		PortfolioUseCase: portfolioService,
+		SettingsUseCase:  settingsService,
 		AllowedOrigins:   allowedOrigins,
 	})
 
@@ -42,7 +65,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("Server is running on :%s", port)
+		log.Printf("Server is running on :%s (db=%s)", port, dbPath)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Server start failed: %v", err)
 		}
