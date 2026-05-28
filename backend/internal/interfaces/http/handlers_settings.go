@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"market-backend/internal/application"
@@ -43,15 +44,27 @@ func (h SettingsHandler) Put(c *gin.Context) {
 	ctx := c.Request.Context()
 	if req.AIConfig != nil {
 		if err := h.useCase.UpdateAIConfig(ctx, *req.AIConfig); err != nil {
-			writeMappedError(c, err)
+			writeSettingsError(c, err)
 			return
 		}
 	}
 	if req.SourceConfig != nil {
 		if err := h.useCase.UpdateSourceConfig(ctx, *req.SourceConfig); err != nil {
-			writeMappedError(c, err)
+			writeSettingsError(c, err)
 			return
 		}
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// writeSettingsError maps settings update errors to HTTP statuses. Validation
+// errors from the domain layer become 400; storage/marshal errors become 500.
+// Unlike writeMappedError, it does NOT default to 502 (which would imply the
+// failure came from an upstream service, not local persistence).
+func writeSettingsError(c *gin.Context, err error) {
+	if errors.Is(err, domain.ErrInvalidAIConfig) || errors.Is(err, domain.ErrInvalidSourceConfig) {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 }

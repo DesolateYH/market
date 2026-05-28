@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -106,5 +107,33 @@ func TestPutSettingsUpdatesAIAndSource(t *testing.T) {
 	}
 	if fake.lastSourceUpdate == nil || fake.lastSourceUpdate.MarketQuotesEnabled {
 		t.Fatalf("unexpected source update: %+v", fake.lastSourceUpdate)
+	}
+}
+
+type erroringSettings struct {
+	fakeSettings
+	err error
+}
+
+func (e *erroringSettings) UpdateAIConfig(_ context.Context, _ application.AIConfigUpdate) error {
+	return e.err
+}
+
+func TestPutSettingsMapsStorageErrorTo500(t *testing.T) {
+	fake := &erroringSettings{err: errors.New("disk full")}
+	r := NewRouter(RouterArgs{
+		PortfolioUseCase: settingsTestPortfolioUseCase{},
+		SettingsUseCase:  fake,
+		AllowedOrigins:   []string{"*"},
+	})
+
+	raw, _ := json.Marshal(map[string]any{"ai_config": map[string]any{"base_url": "https://x"}})
+	req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 for storage error, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
