@@ -33,15 +33,17 @@ func Migrate(ctx context.Context, db *sqlx.DB) error {
 	if err != nil {
 		return fmt.Errorf("migrate: read ledger: %w", err)
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var v string
 		if err := rows.Scan(&v); err != nil {
-			rows.Close()
 			return fmt.Errorf("migrate: scan ledger: %w", err)
 		}
 		applied[v] = struct{}{}
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("migrate: iter ledger: %w", err)
+	}
 
 	entries, err := fs.ReadDir(migrationsFS, "migrations")
 	if err != nil {

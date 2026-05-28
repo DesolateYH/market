@@ -25,6 +25,14 @@ func TestMigrateAppliesPendingThenIdempotent(t *testing.T) {
 		t.Fatalf("expected 1 migration applied, got %d", count)
 	}
 
+	var version string
+	if err := conn.GetContext(ctx, &version, "SELECT version FROM schema_migration LIMIT 1"); err != nil {
+		t.Fatalf("select version: %v", err)
+	}
+	if version != "001_init" {
+		t.Fatalf("expected version=001_init, got %q", version)
+	}
+
 	// Idempotent second run.
 	if err := Migrate(ctx, conn); err != nil {
 		t.Fatalf("Migrate second call: %v", err)
