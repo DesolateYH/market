@@ -20,6 +20,7 @@ type PortfolioUseCase interface {
 
 type RouterArgs struct {
 	PortfolioUseCase PortfolioUseCase
+	SettingsUseCase  SettingsUseCase
 	AllowedOrigins   []string
 }
 
@@ -30,7 +31,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 	router.Use(simpleRateLimit(60, time.Minute))
 	router.Use(cors.New(cors.Config{
 		AllowOrigins:     args.AllowedOrigins,
-		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodOptions},
+		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodOptions},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "X-Request-ID"},
 		ExposeHeaders:    []string{"X-Request-ID"},
 		AllowCredentials: false,
@@ -38,6 +39,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 	}))
 
 	handler := Handler{portfolioUseCase: args.PortfolioUseCase}
+	settings := SettingsHandler{useCase: args.SettingsUseCase}
 
 	api := router.Group("/api")
 	{
@@ -46,6 +48,8 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/fund/info", handler.GetQuote)
 		api.POST("/portfolio/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
 		api.POST("/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
+		api.GET("/settings", settings.Get)
+		api.PUT("/settings", requireJSONContentType(), settings.Put)
 	}
 
 	return router
