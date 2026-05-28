@@ -31,5 +31,13 @@ func TestOpenFileCreatesParentDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	conn.Close()
+	defer conn.Close()
+
+	var mode string
+	if err := conn.Get(&mode, "PRAGMA journal_mode"); err != nil {
+		t.Fatalf("PRAGMA journal_mode: %v", err)
+	}
+	if mode != "wal" {
+		t.Fatalf("expected journal_mode=wal for on-disk db, got %q", mode)
+	}
 }
