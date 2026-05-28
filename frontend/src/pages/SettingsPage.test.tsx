@@ -1,0 +1,58 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { SettingsPage } from './SettingsPage'
+
+vi.mock('@/lib/settings-api', () => ({
+  fetchSettings: vi.fn(),
+  updateSettings: vi.fn(),
+}))
+
+import { fetchSettings, updateSettings } from '@/lib/settings-api'
+
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <SettingsPage />
+    </QueryClientProvider>,
+  )
+}
+
+describe('SettingsPage', () => {
+  afterEach(() => cleanup())
+
+  beforeEach(() => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ai_config: {
+        base_url: 'https://api.openai.com/v1',
+        api_key: '',
+        api_key_set: true,
+        model_name: 'gpt-4o-mini',
+        tushare_token: '',
+        tushare_token_set: false,
+      },
+      source_config: { market_quotes_enabled: true, information_sources: [] },
+    })
+    vi.mocked(updateSettings).mockResolvedValue()
+  })
+
+  it('renders existing values with masked secrets', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByLabelText(/API Base URL/i)).toHaveValue('https://api.openai.com/v1'))
+    expect(screen.getByLabelText(/Model Name/i)).toHaveValue('gpt-4o-mini')
+    expect(screen.getByText(/\(已配置\)/)).toBeInTheDocument()
+  })
+
+  it('submits a partial update', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await waitFor(() => screen.getByLabelText(/API Base URL/i))
+    await user.clear(screen.getByLabelText(/Model Name/i))
+    await user.type(screen.getByLabelText(/Model Name/i), 'gpt-4o')
+    await user.click(screen.getByRole('button', { name: /保存/ }))
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(updateSettings).mock.calls[0][0].ai_config?.model_name).toBe('gpt-4o')
+  })
+})
