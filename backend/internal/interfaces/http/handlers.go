@@ -11,6 +11,7 @@ import (
 
 type Handler struct {
 	portfolioUseCase PortfolioUseCase
+	settingsUseCase  SettingsUseCase // may be nil in tests
 }
 
 func (h Handler) Health(c *gin.Context) {
@@ -34,8 +35,9 @@ func (h Handler) GetQuote(c *gin.Context) {
 }
 
 type analyzePortfolioRequest struct {
-	Holdings []holdingRequest `json:"holdings" binding:"required"`
-	AIConfig domain.AIConfig  `json:"ai_config" binding:"required"`
+	Holdings     []holdingRequest    `json:"holdings" binding:"required"`
+	AIConfig     domain.AIConfig     `json:"ai_config" binding:"required"`
+	SourceConfig domain.SourceConfig `json:"source_config"`
 }
 
 type holdingRequest struct {
@@ -64,9 +66,28 @@ func (h Handler) AnalyzePortfolio(c *gin.Context) {
 		holdings = append(holdings, holding)
 	}
 
+	aiConfig := req.AIConfig
+	if (aiConfig.APIKey == "" || aiConfig.BaseURL == "") && h.settingsUseCase != nil {
+		if stored, err := h.settingsUseCase.GetAIConfig(c.Request.Context()); err == nil {
+			if aiConfig.APIKey == "" {
+				aiConfig.APIKey = stored.APIKey
+			}
+			if aiConfig.BaseURL == "" {
+				aiConfig.BaseURL = stored.BaseURL
+			}
+			if aiConfig.ModelName == "" {
+				aiConfig.ModelName = stored.ModelName
+			}
+			if aiConfig.TushareToken == "" {
+				aiConfig.TushareToken = stored.TushareToken
+			}
+		}
+	}
+
 	analysis, err := h.portfolioUseCase.AnalyzePortfolio(c.Request.Context(), application.AnalyzePortfolioCommand{
-		Holdings: holdings,
-		AIConfig: req.AIConfig,
+		Holdings:     holdings,
+		AIConfig:     aiConfig,
+		SourceConfig: req.SourceConfig,
 	})
 	if err != nil {
 		writeMappedError(c, err)

@@ -30,6 +30,9 @@ func (f *fakeSettings) UpdateSourceConfig(_ context.Context, cfg domain.SourceCo
 	f.lastSourceUpdate = &cfg
 	return nil
 }
+func (f *fakeSettings) GetAIConfig(_ context.Context) (domain.AIConfig, error) {
+	return domain.AIConfig{}, nil
+}
 
 func newRouterWithSettings(t *testing.T, fake *fakeSettings) http.Handler {
 	t.Helper()

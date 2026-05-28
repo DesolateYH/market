@@ -15,6 +15,7 @@ type SettingsUseCase interface {
 	View(ctx context.Context) (application.SettingsView, error)
 	UpdateAIConfig(ctx context.Context, patch application.AIConfigUpdate) error
 	UpdateSourceConfig(ctx context.Context, cfg domain.SourceConfig) error
+	GetAIConfig(ctx context.Context) (domain.AIConfig, error)
 }
 
 type SettingsHandler struct {

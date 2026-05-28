@@ -38,7 +38,10 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		MaxAge:           12 * time.Hour,
 	}))
 
-	handler := Handler{portfolioUseCase: args.PortfolioUseCase}
+	handler := Handler{
+		portfolioUseCase: args.PortfolioUseCase,
+		settingsUseCase:  args.SettingsUseCase,
+	}
 	settings := SettingsHandler{useCase: args.SettingsUseCase}
 
 	api := router.Group("/api")
