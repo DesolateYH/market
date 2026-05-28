@@ -1,0 +1,137 @@
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"market-backend/internal/domain"
+)
+
+type fakeSettingsRepo struct {
+	store map[string]json.RawMessage
+}
+
+func newFakeRepo() *fakeSettingsRepo { return &fakeSettingsRepo{store: map[string]json.RawMessage{}} }
+
+func (f *fakeSettingsRepo) Get(_ context.Context, key string) (json.RawMessage, bool, error) {
+	v, ok := f.store[key]
+	return v, ok, nil
+}
+func (f *fakeSettingsRepo) Set(_ context.Context, key string, v json.RawMessage) error {
+	f.store[key] = v
+	return nil
+}
+func (f *fakeSettingsRepo) GetAll(_ context.Context) (map[string]json.RawMessage, error) {
+	out := make(map[string]json.RawMessage, len(f.store))
+	for k, v := range f.store {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func TestSettingsService_ViewReturnsDefaultsWhenEmpty(t *testing.T) {
+	svc := NewSettingsService(newFakeRepo())
+	view, err := svc.View(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.AIConfig.BaseURL == "" {
+		t.Fatal("expected default base_url")
+	}
+	if view.AIConfig.APIKeySet {
+		t.Fatal("expected api_key not set when unconfigured")
+	}
+	if !view.SourceConfig.MarketQuotesEnabled {
+		t.Fatal("expected market_quotes_enabled=true by default")
+	}
+}
+
+func TestSettingsService_UpdateAIConfigPersistsAndMasksOnRead(t *testing.T) {
+	repo := newFakeRepo()
+	svc := NewSettingsService(repo)
+	ctx := context.Background()
+
+	err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+		BaseURL:      strPtr("https://api.example.com/v1"),
+		APIKey:       strPtr("secret-key"),
+		ModelName:    strPtr("gpt-4o-mini"),
+		TushareToken: strPtr("ts-token"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateAIConfig: %v", err)
+	}
+
+	cfg, err := svc.GetAIConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.APIKey != "secret-key" || cfg.TushareToken != "ts-token" {
+		t.Fatalf("expected raw secrets in GetAIConfig, got %+v", cfg)
+	}
+
+	view, _ := svc.View(ctx)
+	if view.AIConfig.APIKey != "" || view.AIConfig.TushareToken != "" {
+		t.Fatalf("expected masked secrets in View, got %+v", view.AIConfig)
+	}
+	if !view.AIConfig.APIKeySet || !view.AIConfig.TushareTokenSet {
+		t.Fatalf("expected *Set flags true, got %+v", view.AIConfig)
+	}
+	if view.AIConfig.BaseURL != "https://api.example.com/v1" {
+		t.Fatalf("non-secret should be visible, got %q", view.AIConfig.BaseURL)
+	}
+}
+
+func TestSettingsService_PartialUpdatePreservesUnsetSecrets(t *testing.T) {
+	repo := newFakeRepo()
+	svc := NewSettingsService(repo)
+	ctx := context.Background()
+
+	_ = svc.UpdateAIConfig(ctx, AIConfigUpdate{
+		BaseURL: strPtr("https://api.example.com/v1"),
+		APIKey:  strPtr("original-key"),
+	})
+
+	err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+		ModelName: strPtr("gpt-4o-mini"),
+	})
+	if err != nil {
+		t.Fatalf("partial update: %v", err)
+	}
+
+	cfg, _ := svc.GetAIConfig(ctx)
+	if cfg.APIKey != "original-key" {
+		t.Fatalf("expected api_key preserved, got %q", cfg.APIKey)
+	}
+	if cfg.ModelName != "gpt-4o-mini" {
+		t.Fatalf("expected model_name updated, got %q", cfg.ModelName)
+	}
+}
+
+func TestSettingsService_UpdateSourceConfigReplaces(t *testing.T) {
+	repo := newFakeRepo()
+	svc := NewSettingsService(repo)
+	ctx := context.Background()
+
+	err := svc.UpdateSourceConfig(ctx, domain.SourceConfig{
+		MarketQuotesEnabled: false,
+		InformationSources: []domain.InformationSource{
+			{ID: "x", Name: "x", Type: domain.InformationSourceTypeWebURL, Enabled: true, URL: "https://example.com", Priority: 1, MaxItems: 1, TimeoutSeconds: 5},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateSourceConfig: %v", err)
+	}
+	cfg, err := svc.GetSourceConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MarketQuotesEnabled {
+		t.Fatal("expected market_quotes_enabled=false")
+	}
+	if len(cfg.InformationSources) != 1 || cfg.InformationSources[0].ID != "x" {
+		t.Fatalf("expected single source ID=x, got %+v", cfg.InformationSources)
+	}
+}
+
+func strPtr(s string) *string { return &s }

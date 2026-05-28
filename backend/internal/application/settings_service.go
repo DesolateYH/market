@@ -1,0 +1,142 @@
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"market-backend/internal/domain"
+)
+
+const (
+	settingKeyAIConfig     = "ai_config"
+	settingKeySourceConfig = "source_config"
+)
+
+type SettingsRepository interface {
+	Get(ctx context.Context, key string) (json.RawMessage, bool, error)
+	Set(ctx context.Context, key string, value json.RawMessage) error
+	GetAll(ctx context.Context) (map[string]json.RawMessage, error)
+}
+
+type SettingsService struct {
+	repo SettingsRepository
+}
+
+func NewSettingsService(repo SettingsRepository) *SettingsService {
+	return &SettingsService{repo: repo}
+}
+
+// AIConfigUpdate is a partial update. Nil pointer = "leave existing value untouched".
+type AIConfigUpdate struct {
+	BaseURL      *string `json:"base_url,omitempty"`
+	APIKey       *string `json:"api_key,omitempty"`
+	ModelName    *string `json:"model_name,omitempty"`
+	TushareToken *string `json:"tushare_token,omitempty"`
+}
+
+// AIConfigView is the read-side projection with secrets masked.
+type AIConfigView struct {
+	BaseURL         string `json:"base_url"`
+	APIKey          string `json:"api_key"`          // always ""
+	APIKeySet       bool   `json:"api_key_set"`
+	ModelName       string `json:"model_name"`
+	TushareToken    string `json:"tushare_token"`    // always ""
+	TushareTokenSet bool   `json:"tushare_token_set"`
+}
+
+type SettingsView struct {
+	AIConfig     AIConfigView        `json:"ai_config"`
+	SourceConfig domain.SourceConfig `json:"source_config"`
+}
+
+func defaultAIConfig() domain.AIConfig {
+	return domain.AIConfig{
+		BaseURL:   "https://api.openai.com/v1",
+		ModelName: "gpt-4o-mini",
+	}
+}
+
+func (s *SettingsService) GetAIConfig(ctx context.Context) (domain.AIConfig, error) {
+	raw, ok, err := s.repo.Get(ctx, settingKeyAIConfig)
+	if err != nil {
+		return domain.AIConfig{}, err
+	}
+	if !ok {
+		return defaultAIConfig(), nil
+	}
+	var cfg domain.AIConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return domain.AIConfig{}, fmt.Errorf("settings: unmarshal ai_config: %w", err)
+	}
+	return cfg, nil
+}
+
+func (s *SettingsService) UpdateAIConfig(ctx context.Context, patch AIConfigUpdate) error {
+	current, err := s.GetAIConfig(ctx)
+	if err != nil {
+		return err
+	}
+	if patch.BaseURL != nil {
+		current.BaseURL = *patch.BaseURL
+	}
+	if patch.APIKey != nil && *patch.APIKey != "" {
+		current.APIKey = *patch.APIKey
+	}
+	if patch.ModelName != nil {
+		current.ModelName = *patch.ModelName
+	}
+	if patch.TushareToken != nil && *patch.TushareToken != "" {
+		current.TushareToken = *patch.TushareToken
+	}
+	raw, err := json.Marshal(current)
+	if err != nil {
+		return fmt.Errorf("settings: marshal ai_config: %w", err)
+	}
+	return s.repo.Set(ctx, settingKeyAIConfig, raw)
+}
+
+func (s *SettingsService) GetSourceConfig(ctx context.Context) (domain.SourceConfig, error) {
+	raw, ok, err := s.repo.Get(ctx, settingKeySourceConfig)
+	if err != nil {
+		return domain.SourceConfig{}, err
+	}
+	if !ok {
+		return domain.DefaultSourceConfig(), nil
+	}
+	var cfg domain.SourceConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return domain.SourceConfig{}, fmt.Errorf("settings: unmarshal source_config: %w", err)
+	}
+	return cfg, nil
+}
+
+func (s *SettingsService) UpdateSourceConfig(ctx context.Context, cfg domain.SourceConfig) error {
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("settings: marshal source_config: %w", err)
+	}
+	return s.repo.Set(ctx, settingKeySourceConfig, raw)
+}
+
+func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
+	ai, err := s.GetAIConfig(ctx)
+	if err != nil {
+		return SettingsView{}, err
+	}
+	src, err := s.GetSourceConfig(ctx)
+	if err != nil {
+		return SettingsView{}, err
+	}
+	return SettingsView{
+		AIConfig: AIConfigView{
+			BaseURL:         ai.BaseURL,
+			ModelName:       ai.ModelName,
+			APIKey:          "",
+			APIKeySet:       ai.APIKey != "",
+			TushareToken:    "",
+			TushareTokenSet: ai.TushareToken != "",
+		},
+		SourceConfig: src,
+	}, nil
+}
