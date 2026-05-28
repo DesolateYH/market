@@ -27,7 +27,13 @@ func NewSettingsService(repo SettingsRepository) *SettingsService {
 	return &SettingsService{repo: repo}
 }
 
-// AIConfigUpdate is a partial update. Nil pointer = "leave existing value untouched".
+// AIConfigUpdate is a partial update.
+//   - Nil pointer = leave the existing value untouched.
+//   - For secrets (APIKey, TushareToken): an empty string also means "leave existing
+//     value untouched" — this lets the UI keep an empty input box without overwriting
+//     a stored secret. To actually clear a secret, persist a fresh full AIConfig via
+//     a non-Update path (or extend this API later).
+//   - For non-secrets (BaseURL, ModelName): an empty string is applied literally.
 type AIConfigUpdate struct {
 	BaseURL      *string `json:"base_url,omitempty"`
 	APIKey       *string `json:"api_key,omitempty"`
