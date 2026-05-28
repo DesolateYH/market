@@ -1,0 +1,58 @@
+# AI 基金智能分析系统
+
+单用户本地投资组合分析工作台。前端输入持仓和 AI 配置，后端聚合行情数据并调用 OpenAI-compatible Chat Completion API 生成 Markdown 分析报告。
+
+## 功能
+
+- 支持基金代码、A 股后缀代码和 Yahoo Finance 代码的行情查询。
+- 支持 OpenAI-compatible API Base URL、API Key、模型名、TuShare Token 配置。
+- 前端本地保存配置到浏览器 `localStorage`，后端不会记录密钥。
+- 后端按领域、应用、基础设施、HTTP 接口分层，带输入校验、限流、CORS、请求大小限制和 graceful shutdown。
+- 前后端均有基础自动化验证。
+
+## 本地启动
+
+```bash
+./start.sh
+```
+
+启动后访问：
+
+- Frontend: http://localhost:5173
+- Backend health: http://localhost:8000/api/health
+
+首次启动如果没有 `frontend/node_modules`，脚本会自动执行 `npm ci`。
+
+## 手动运行
+
+```bash
+cd backend
+go test ./...
+go run main.go
+```
+
+```bash
+cd frontend
+npm ci
+npm run test
+npm run lint
+npm run build
+npm run dev
+```
+
+## 配置
+
+后端环境变量：
+
+- `PORT`：后端端口，默认 `8000`
+- `ALLOWED_ORIGINS`：CORS 白名单，默认 `http://localhost:5173`
+
+前端环境变量：
+
+- `VITE_API_BASE_URL`：API 前缀，默认 `/api`，开发模式由 Vite proxy 转发到后端。
+
+AI API Key 和 TuShare Token 按当前单用户方案保存在浏览器本地配置中。不要在共享设备或不可信浏览器环境保存密钥。
+
+## 风险提示
+
+本项目输出内容仅供研究参考，不构成投资建议。行情数据可能延迟、不完整或来自第三方接口异常响应；任何交易决策需自行判断风险。

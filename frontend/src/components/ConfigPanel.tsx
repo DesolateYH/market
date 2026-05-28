@@ -1,0 +1,68 @@
+import type { AIConfig } from '../types'
+
+type ConfigPanelProps = {
+  config: AIConfig
+  onChange: (config: AIConfig) => void
+  onSave: () => void
+}
+
+export function ConfigPanel({ config, onChange, onSave }: ConfigPanelProps) {
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-4 flex items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-950">系统配置</h2>
+          <p className="mt-1 text-sm text-slate-500">API Key 仅保存于当前浏览器 localStorage，请勿在共享设备使用。</p>
+        </div>
+        <button
+          type="button"
+          onClick={onSave}
+          className="rounded-md bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+        >
+          保存
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <label className="block text-sm font-medium text-slate-700">
+          API Base URL
+          <input
+            type="text"
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+            value={config.base_url}
+            onChange={(event) => onChange({ ...config, base_url: event.target.value })}
+            placeholder="https://api.openai.com/v1"
+          />
+        </label>
+        <label className="block text-sm font-medium text-slate-700">
+          API Key
+          <input
+            type="password"
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+            value={config.api_key}
+            onChange={(event) => onChange({ ...config, api_key: event.target.value })}
+          />
+        </label>
+        <label className="block text-sm font-medium text-slate-700">
+          Model Name
+          <input
+            type="text"
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+            value={config.model_name}
+            onChange={(event) => onChange({ ...config, model_name: event.target.value })}
+          />
+        </label>
+        <label className="block text-sm font-medium text-slate-700">
+          TuShare Token
+          <input
+            type="password"
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+            value={config.tushare_token}
+            onChange={(event) => onChange({ ...config, tushare_token: event.target.value })}
+            placeholder="可选，A 股/ETF 数据源"
+          />
+        </label>
+      </div>
+    </section>
+  )
+}
