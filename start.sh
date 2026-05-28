@@ -32,10 +32,19 @@ require_command npm
 ensure_port_free "$BACKEND_PORT"
 ensure_port_free "$FRONTEND_PORT"
 
-if [ ! -d "$ROOT_DIR/frontend/node_modules" ]; then
-  echo "Installing frontend dependencies..."
-  (cd "$ROOT_DIR/frontend" && npm ci)
-fi
+ensure_frontend_dependencies() {
+  if [ ! -d "$ROOT_DIR/frontend/node_modules" ]; then
+    echo "Installing frontend dependencies..."
+    (cd "$ROOT_DIR/frontend" && npm ci)
+  fi
+
+  if ! (cd "$ROOT_DIR/frontend" && node -e "import('rolldown')" >/dev/null 2>&1); then
+    echo "Repairing frontend native dependencies for the current Node.js architecture..."
+    (cd "$ROOT_DIR/frontend" && npm install)
+  fi
+}
+
+ensure_frontend_dependencies
 
 echo "=================================="
 echo "Starting AI Fund Analysis System"
