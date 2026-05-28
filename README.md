@@ -6,6 +6,8 @@
 
 - 支持基金代码、A 股后缀代码和 Yahoo Finance 代码的行情查询。
 - 支持 OpenAI-compatible API Base URL、API Key、模型名、TuShare Token 配置。
+- 支持配置 AI 分析信息源：行情源、网页 URL、RSS、OpenAI Web Search。
+- 分析结果返回本次使用的信息源、抓取状态、摘要和失败原因。
 - 前端本地保存配置到浏览器 `localStorage`，后端不会记录密钥。
 - 后端按领域、应用、基础设施、HTTP 接口分层，带输入校验、限流、CORS、请求大小限制和 graceful shutdown。
 - 前后端均有基础自动化验证。
@@ -51,7 +53,19 @@ npm run dev
 
 - `VITE_API_BASE_URL`：API 前缀，默认 `/api`，开发模式由 Vite proxy 转发到后端。
 
-AI API Key 和 TuShare Token 按当前单用户方案保存在浏览器本地配置中。不要在共享设备或不可信浏览器环境保存密钥。
+AI API Key、TuShare Token 和信息源配置按当前单用户方案保存在浏览器本地配置中。不要在共享设备或不可信浏览器环境保存密钥。
+
+信息源配置说明：
+
+- 行情源默认启用，会按资产代码使用 EastMoney、Yahoo Finance 或 TuShare。
+- 网页 URL/RSS 由后端抓取，并限制协议、超时、重定向和内网地址访问。
+- OpenAI Web Search 只在 API Base URL 为官方 OpenAI API 时启用；其他 OpenAI-compatible 服务会跳过该来源并返回 warning。
+
+## 持久化 (Phase 0)
+
+后端使用本地 SQLite 数据库（默认 `./backend/data/app.db`，可通过 `DB_PATH` 环境变量覆盖）。所有应用配置（AI Key、TuShare Token、信息源配置）通过 `/api/settings` 端点存储到该数据库；前端不再使用 `localStorage` 保存密钥。
+
+数据库文件包含明文凭据。请妥善设置文件权限，不要将 `data/` 提交到 git（已加入 `.gitignore`）。
 
 ## 风险提示
 
