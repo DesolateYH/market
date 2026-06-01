@@ -1,0 +1,225 @@
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"market-backend/internal/domain"
+)
+
+// ErrScheduleNotFound mirrors the repository's not-found at the application layer.
+var ErrScheduleNotFound = errors.New("schedule not found")
+
+// ScheduleRepo is the persistence port for scheduled jobs.
+type ScheduleRepo interface {
+	Create(ctx context.Context, job domain.ScheduledJob) (string, error)
+	Get(ctx context.Context, id string) (domain.ScheduledJob, error)
+	List(ctx context.Context) ([]domain.ScheduledJob, error)
+	ListEnabled(ctx context.Context) ([]domain.ScheduledJob, error)
+	Update(ctx context.Context, job domain.ScheduledJob) error
+	SetEnabled(ctx context.Context, id string, enabled bool) error
+	MarkRan(ctx context.Context, id string, lastRunAt, nextRunAt int64) error
+	Delete(ctx context.Context, id string) error
+}
+
+// JobRunRepo records executions.
+type JobRunRepo interface {
+	Create(ctx context.Context, jobID string) (string, error)
+	Finish(ctx context.Context, id string, status domain.JobRunStatus, log string) error
+}
+
+// CronManager is the scheduling port (the real scheduler.Manager satisfies it).
+type CronManager interface {
+	Schedule(id, expr string, fn func()) error
+	Unschedule(id string)
+	Validate(expr string) error
+	NextRun(expr string) (time.Time, error)
+}
+
+// JobHandler executes one occurrence of a job kind.
+type JobHandler func(ctx context.Context, job domain.ScheduledJob) error
+
+type ScheduleServiceArgs struct {
+	Schedules ScheduleRepo
+	JobRuns   JobRunRepo
+	Cron      CronManager
+}
+
+type ScheduleService struct {
+	schedules ScheduleRepo
+	jobRuns   JobRunRepo
+	cron      CronManager
+	handlers  map[domain.JobKind]JobHandler
+}
+
+func NewScheduleService(args ScheduleServiceArgs) *ScheduleService {
+	return &ScheduleService{
+		schedules: args.Schedules,
+		jobRuns:   args.JobRuns,
+		cron:      args.Cron,
+		handlers:  make(map[domain.JobKind]JobHandler),
+	}
+}
+
+// RegisterHandler wires a handler for a job kind. Called once per kind at startup.
+func (s *ScheduleService) RegisterHandler(kind domain.JobKind, handler JobHandler) {
+	s.handlers[kind] = handler
+}
+
+type CreateScheduleCommand struct {
+	Name     string
+	Kind     domain.JobKind
+	CronExpr string
+	Payload  json.RawMessage
+	Enabled  bool
+}
+
+type UpdateScheduleCommand struct {
+	Name     string
+	Kind     domain.JobKind
+	CronExpr string
+	Payload  json.RawMessage
+	Enabled  bool
+}
+
+func (s *ScheduleService) validate(name string, kind domain.JobKind, cronExpr string) error {
+	if err := domain.ValidateScheduledJob(name, kind); err != nil {
+		return err
+	}
+	if err := s.cron.Validate(cronExpr); err != nil {
+		return fmt.Errorf("%w: %v", domain.ErrInvalidSchedule, err)
+	}
+	return nil
+}
+
+func (s *ScheduleService) Create(ctx context.Context, cmd CreateScheduleCommand) (string, error) {
+	if err := s.validate(cmd.Name, cmd.Kind, cmd.CronExpr); err != nil {
+		return "", err
+	}
+	id, err := s.schedules.Create(ctx, domain.ScheduledJob{
+		Name: cmd.Name, Kind: cmd.Kind, CronExpr: cmd.CronExpr, Payload: cmd.Payload, Enabled: cmd.Enabled,
+	})
+	if err != nil {
+		return "", err
+	}
+	if cmd.Enabled {
+		if err := s.scheduleInCron(id, cmd.CronExpr); err != nil {
+			return "", err
+		}
+	}
+	return id, nil
+}
+
+func (s *ScheduleService) Get(ctx context.Context, id string) (domain.ScheduledJob, error) {
+	return s.schedules.Get(ctx, id)
+}
+
+func (s *ScheduleService) List(ctx context.Context) ([]domain.ScheduledJob, error) {
+	return s.schedules.List(ctx)
+}
+
+func (s *ScheduleService) Update(ctx context.Context, id string, cmd UpdateScheduleCommand) error {
+	if err := s.validate(cmd.Name, cmd.Kind, cmd.CronExpr); err != nil {
+		return err
+	}
+	if err := s.schedules.Update(ctx, domain.ScheduledJob{
+		ID: id, Name: cmd.Name, Kind: cmd.Kind, CronExpr: cmd.CronExpr, Payload: cmd.Payload, Enabled: cmd.Enabled,
+	}); err != nil {
+		return err
+	}
+	// Re-sync cron: always unschedule, then (re)schedule only if enabled.
+	s.cron.Unschedule(id)
+	if cmd.Enabled {
+		return s.scheduleInCron(id, cmd.CronExpr)
+	}
+	return nil
+}
+
+func (s *ScheduleService) Enable(ctx context.Context, id string) error {
+	job, err := s.schedules.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.schedules.SetEnabled(ctx, id, true); err != nil {
+		return err
+	}
+	return s.scheduleInCron(id, job.CronExpr)
+}
+
+func (s *ScheduleService) Disable(ctx context.Context, id string) error {
+	if err := s.schedules.SetEnabled(ctx, id, false); err != nil {
+		return err
+	}
+	s.cron.Unschedule(id)
+	return nil
+}
+
+func (s *ScheduleService) Delete(ctx context.Context, id string) error {
+	if err := s.schedules.Delete(ctx, id); err != nil {
+		return err
+	}
+	s.cron.Unschedule(id)
+	return nil
+}
+
+// LoadAll schedules every enabled job. Call once at startup before Start().
+func (s *ScheduleService) LoadAll(ctx context.Context) error {
+	jobs, err := s.schedules.ListEnabled(ctx)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if err := s.scheduleInCron(job.ID, job.CronExpr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *ScheduleService) scheduleInCron(id, expr string) error {
+	return s.cron.Schedule(id, expr, func() {
+		s.executeJob(context.Background(), id)
+	})
+}
+
+// executeJob is invoked by the cron closure on each tick. It records a job_run,
+// dispatches by kind to the registered handler, then finishes the run and updates
+// the schedule's last/next run timestamps.
+func (s *ScheduleService) executeJob(ctx context.Context, jobID string) {
+	job, err := s.schedules.Get(ctx, jobID)
+	if err != nil {
+		return // job vanished; nothing to do
+	}
+	if !job.Enabled {
+		return
+	}
+
+	runID, err := s.jobRuns.Create(ctx, jobID)
+	if err != nil {
+		return
+	}
+
+	handler, ok := s.handlers[job.Kind]
+	if !ok {
+		_ = s.jobRuns.Finish(ctx, runID, domain.JobRunStatusFailed, fmt.Sprintf("no handler for kind %q", job.Kind))
+		return
+	}
+
+	status := domain.JobRunStatusCompleted
+	log := "ok"
+	if err := handler(ctx, job); err != nil {
+		status = domain.JobRunStatusFailed
+		log = err.Error()
+	}
+	_ = s.jobRuns.Finish(ctx, runID, status, log)
+
+	lastRun := time.Now().Unix()
+	nextRun := lastRun
+	if next, err := s.cron.NextRun(job.CronExpr); err == nil {
+		nextRun = next.Unix()
+	}
+	_ = s.schedules.MarkRan(ctx, jobID, lastRun, nextRun)
+}
