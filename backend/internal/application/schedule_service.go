@@ -107,6 +107,8 @@ func (s *ScheduleService) Create(ctx context.Context, cmd CreateScheduleCommand)
 	}
 	if cmd.Enabled {
 		if err := s.scheduleInCron(id, cmd.CronExpr); err != nil {
+			// Roll back the row so we never leave an enabled job that isn't scheduled.
+			_ = s.schedules.Delete(ctx, id)
 			return "", err
 		}
 	}

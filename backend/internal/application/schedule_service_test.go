@@ -248,6 +248,24 @@ func TestScheduleService_ExecuteJobHandlerErrorMarksFailed(t *testing.T) {
 	}
 }
 
+func TestScheduleService_ExecuteJobNoHandlerMarksFailed(t *testing.T) {
+	svc, _, runs, _ := newScheduleServiceForTest()
+	ctx := context.Background()
+	id, _ := svc.Create(ctx, CreateScheduleCommand{
+		Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: true,
+	})
+	// Intentionally register NO handler for the kind.
+
+	svc.executeJob(ctx, id)
+
+	if len(runs.created) != 1 {
+		t.Fatalf("expected 1 job_run created, got %d", len(runs.created))
+	}
+	if runs.finished[runs.created[0]] != domain.JobRunStatusFailed {
+		t.Fatalf("expected job_run failed when no handler registered, got %v", runs.finished)
+	}
+}
+
 func TestScheduleService_ExecuteJobSkipsDisabled(t *testing.T) {
 	svc, _, runs, _ := newScheduleServiceForTest()
 	ctx := context.Background()
