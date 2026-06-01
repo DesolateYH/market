@@ -67,6 +67,14 @@ AI API Key、TuShare Token 和信息源配置按当前单用户方案保存在�
 
 数据库文件包含明文凭据。请妥善设置文件权限，不要将 `data/` 提交到 git（已加入 `.gitignore`）。
 
+## 组合与历史 (Phase 1)
+
+- 支持创建多个命名「组合」（portfolio），每个组合包含若干持仓。
+- 支持「观察名单」（watchlist）跟踪不持有但关注的标的。
+- 对组合执行分析会自动存档为一次「分析运行」（analysis run），记录输入、报告、数据源与警告，可在历史中回看。
+- 新增接口：`/api/portfolios`、`/api/portfolios/:id/analyze`、`/api/portfolios/:id/runs`、`/api/analysis-runs/:id`、`/api/watchlists`。
+- 原有的无状态 `POST /api/portfolio/analyze` 接口保留不变。
+
 ## 风险提示
 
 本项目输出内容仅供研究参考，不构成投资建议。行情数据可能延迟、不完整或来自第三方接口异常响应；任何交易决策需自行判断风险。
