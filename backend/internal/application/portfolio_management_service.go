@@ -1,0 +1,95 @@
+package application
+
+import (
+	"context"
+	"errors"
+
+	"market-backend/internal/domain"
+)
+
+// ErrPortfolioNotFound mirrors the repository's not-found at the application layer
+// so handlers/tests can map it to 404 without importing the repository package.
+var ErrPortfolioNotFound = errors.New("portfolio not found")
+
+type PortfolioRepo interface {
+	Create(ctx context.Context, p domain.Portfolio) (string, error)
+	Get(ctx context.Context, id string) (domain.Portfolio, error)
+	List(ctx context.Context) ([]domain.Portfolio, error)
+	Update(ctx context.Context, p domain.Portfolio) error
+	Delete(ctx context.Context, id string) error
+}
+
+type PortfolioManagementService struct {
+	repo PortfolioRepo
+}
+
+func NewPortfolioManagementService(repo PortfolioRepo) *PortfolioManagementService {
+	return &PortfolioManagementService{repo: repo}
+}
+
+type CreatePortfolioCommand struct {
+	Name        string
+	Description string
+	Holdings    []domain.Holding
+}
+
+type UpdatePortfolioCommand struct {
+	Name        string
+	Description string
+	Holdings    []domain.Holding
+}
+
+func validateHoldings(in []domain.Holding) ([]domain.Holding, error) {
+	out := make([]domain.Holding, 0, len(in))
+	for _, h := range in {
+		nh, err := domain.NewHolding(h.Code, h.Amount)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, nh)
+	}
+	return out, nil
+}
+
+func (s *PortfolioManagementService) Create(ctx context.Context, cmd CreatePortfolioCommand) (string, error) {
+	if err := domain.ValidatePortfolioName(cmd.Name); err != nil {
+		return "", err
+	}
+	holdings, err := validateHoldings(cmd.Holdings)
+	if err != nil {
+		return "", err
+	}
+	return s.repo.Create(ctx, domain.Portfolio{
+		Name:        cmd.Name,
+		Description: cmd.Description,
+		Holdings:    holdings,
+	})
+}
+
+func (s *PortfolioManagementService) Get(ctx context.Context, id string) (domain.Portfolio, error) {
+	return s.repo.Get(ctx, id)
+}
+
+func (s *PortfolioManagementService) List(ctx context.Context) ([]domain.Portfolio, error) {
+	return s.repo.List(ctx)
+}
+
+func (s *PortfolioManagementService) Update(ctx context.Context, id string, cmd UpdatePortfolioCommand) error {
+	if err := domain.ValidatePortfolioName(cmd.Name); err != nil {
+		return err
+	}
+	holdings, err := validateHoldings(cmd.Holdings)
+	if err != nil {
+		return err
+	}
+	return s.repo.Update(ctx, domain.Portfolio{
+		ID:          id,
+		Name:        cmd.Name,
+		Description: cmd.Description,
+		Holdings:    holdings,
+	})
+}
+
+func (s *PortfolioManagementService) Delete(ctx context.Context, id string) error {
+	return s.repo.Delete(ctx, id)
+}
