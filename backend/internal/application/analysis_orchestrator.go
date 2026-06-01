@@ -1,0 +1,123 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"market-backend/internal/domain"
+)
+
+// AnalysisRunRepo is the persistence port for analysis runs.
+type AnalysisRunRepo interface {
+	Create(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error)
+	Complete(ctx context.Context, id string, result domain.AnalysisRun) error
+	Fail(ctx context.Context, id string, message string) error
+}
+
+// MarketCache stores quote snapshots for later performance reconstruction.
+type MarketCache interface {
+	Put(ctx context.Context, quote domain.AssetQuote, observedAt int64) error
+}
+
+// PortfolioAnalyzer is the analysis engine. The concrete PortfolioService satisfies this.
+type PortfolioAnalyzer interface {
+	AnalyzePortfolio(ctx context.Context, command AnalyzePortfolioCommand) (domain.PortfolioAnalysis, error)
+}
+
+// ConfigSource provides the stored AI + source configuration (SettingsService satisfies this).
+type ConfigSource interface {
+	GetAIConfig(ctx context.Context) (domain.AIConfig, error)
+	GetSourceConfig(ctx context.Context) (domain.SourceConfig, error)
+}
+
+type AnalysisOrchestratorArgs struct {
+	Portfolios  PortfolioRepo
+	Runs        AnalysisRunRepo
+	MarketCache MarketCache
+	Analyzer    PortfolioAnalyzer
+	Config      ConfigSource
+}
+
+type AnalysisOrchestrator struct {
+	portfolios  PortfolioRepo
+	runs        AnalysisRunRepo
+	marketCache MarketCache
+	analyzer    PortfolioAnalyzer
+	config      ConfigSource
+}
+
+func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrator {
+	return &AnalysisOrchestrator{
+		portfolios:  args.Portfolios,
+		runs:        args.Runs,
+		marketCache: args.MarketCache,
+		analyzer:    args.Analyzer,
+		config:      args.Config,
+	}
+}
+
+// RunAndPersist loads a portfolio, runs an analysis using stored config, persists the
+// run record, and caches the observed quotes. Returns the run id. On analysis failure
+// the run is marked failed and the error is returned.
+func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error) {
+	portfolio, err := o.portfolios.Get(ctx, portfolioID)
+	if err != nil {
+		return "", err
+	}
+	if len(portfolio.Holdings) == 0 {
+		return "", fmt.Errorf("%w: portfolio has no holdings", domain.ErrInvalidPortfolio)
+	}
+
+	aiConfig, err := o.config.GetAIConfig(ctx)
+	if err != nil {
+		return "", fmt.Errorf("orchestrator: load ai config: %w", err)
+	}
+	sourceConfig, err := o.config.GetSourceConfig(ctx)
+	if err != nil {
+		return "", fmt.Errorf("orchestrator: load source config: %w", err)
+	}
+
+	runID, err := o.runs.Create(ctx, portfolioID, trigger)
+	if err != nil {
+		return "", fmt.Errorf("orchestrator: create run: %w", err)
+	}
+
+	analysis, err := o.analyzer.AnalyzePortfolio(ctx, AnalyzePortfolioCommand{
+		Holdings:     portfolio.Holdings,
+		AIConfig:     aiConfig,
+		SourceConfig: sourceConfig,
+	})
+	if err != nil {
+		if failErr := o.runs.Fail(ctx, runID, err.Error()); failErr != nil {
+			return runID, errors.Join(err, failErr)
+		}
+		return runID, err
+	}
+
+	observedAt := time.Now().Unix()
+	for _, h := range analysis.Holdings {
+		if h.Quote.Code == "" {
+			continue
+		}
+		if err := o.marketCache.Put(ctx, h.Quote, observedAt); err != nil {
+			// Caching is best-effort; do not fail the run on a cache error.
+			continue
+		}
+	}
+
+	result := domain.AnalysisRun{
+		SourceConfig:  sourceConfig,
+		Holdings:      analysis.Holdings,
+		Summary:       analysis.Summary,
+		Report:        analysis.Report,
+		Warnings:      analysis.Warnings,
+		SourceResults: analysis.SourceResults,
+		DataSources:   analysis.DataSources,
+	}
+	if err := o.runs.Complete(ctx, runID, result); err != nil {
+		return runID, fmt.Errorf("orchestrator: complete run: %w", err)
+	}
+	return runID, nil
+}
