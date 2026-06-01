@@ -1,3 +1,55 @@
+import { Link, useParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { ReportPanel } from '@/components/ReportPanel'
+import { getRun } from '@/lib/portfolio-api'
+
 export function AnalysisRunDetailPage() {
-  return <div>运行详情 (Task 10)</div>
+  const { id, runId } = useParams()
+  const { data: run, isLoading, isError } = useQuery({
+    queryKey: ['run', runId],
+    queryFn: () => getRun(runId!),
+    enabled: !!runId,
+  })
+
+  if (isLoading) return <p className="text-sm text-slate-500">加载中…</p>
+  if (isError || !run) return <p className="text-sm text-red-600">加载失败</p>
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold text-slate-950">运行详情</h1>
+        <Button asChild variant="outline">
+          <Link to={`/portfolios/${id}/history`}>返回历史</Link>
+        </Button>
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle>概要</CardTitle></CardHeader>
+        <CardContent className="space-y-1 text-sm">
+          <p>状态：{run.status}</p>
+          <p>触发方式：{run.triggered_by}</p>
+          <p>开始：{new Date(run.started_at).toLocaleString()}</p>
+          {run.completed_at && <p>完成：{new Date(run.completed_at).toLocaleString()}</p>}
+          <p>总额：{run.summary.total_amount}</p>
+          <p>持仓数：{run.summary.holdings_count}</p>
+          {run.error_message && <p className="text-red-600">错误：{run.error_message}</p>}
+        </CardContent>
+      </Card>
+
+      {run.warnings.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle>警告 ({run.warnings.length})</CardTitle></CardHeader>
+          <CardContent>
+            <ul className="list-disc pl-5 text-sm text-amber-700">
+              {run.warnings.map((w, i) => <li key={i}>{w}</li>)}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      <ReportPanel report={run.report} isAnalyzing={false} />
+    </div>
+  )
 }
