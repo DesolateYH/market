@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -97,7 +98,7 @@ func (h PortfolioHandler) Create(c *gin.Context) {
 		Name: req.Name, Description: req.Description, Holdings: toDomainHoldings(req.Holdings),
 	})
 	if err != nil {
-		writeMappedError(c, err)
+		writePortfolioError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"id": id})
@@ -191,15 +192,13 @@ func parseLimit(raw string, def int) int {
 	if raw == "" {
 		return def
 	}
-	n := 0
-	for _, ch := range raw {
-		if ch < '0' || ch > '9' {
-			return def
-		}
-		n = n*10 + int(ch-'0')
-	}
-	if n <= 0 {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
 		return def
+	}
+	const maxLimit = 1000
+	if n > maxLimit {
+		return maxLimit
 	}
 	return n
 }
