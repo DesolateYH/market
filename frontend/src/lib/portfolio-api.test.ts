@@ -1,0 +1,38 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import axios from 'axios'
+
+vi.mock('axios')
+const mockedAxios = vi.mocked(axios, true)
+
+describe('portfolio-api', () => {
+  beforeEach(() => {
+    mockedAxios.create.mockReturnValue(mockedAxios as unknown as ReturnType<typeof axios.create>)
+  })
+  afterEach(() => vi.clearAllMocks())
+
+  it('listPortfolios GETs /portfolios', async () => {
+    mockedAxios.get.mockResolvedValueOnce({ data: [{ id: 'p1', name: 'P', holdings_count: 2 }] })
+    const { listPortfolios } = await import('./portfolio-api')
+    const result = await listPortfolios()
+    expect(result[0].id).toBe('p1')
+    expect(mockedAxios.get).toHaveBeenCalledWith('/portfolios')
+  })
+
+  it('createPortfolio POSTs the input', async () => {
+    mockedAxios.post.mockResolvedValueOnce({ data: { id: 'new' } })
+    const { createPortfolio } = await import('./portfolio-api')
+    const res = await createPortfolio({ name: 'X', description: '', holdings: [{ code: 'AAPL', amount: 1 }] })
+    expect(res.id).toBe('new')
+    expect(mockedAxios.post).toHaveBeenCalledWith('/portfolios', {
+      name: 'X', description: '', holdings: [{ code: 'AAPL', amount: 1 }],
+    })
+  })
+
+  it('analyzePortfolioById POSTs the analyze endpoint', async () => {
+    mockedAxios.post.mockResolvedValueOnce({ data: { run_id: 'r1' } })
+    const { analyzePortfolioById } = await import('./portfolio-api')
+    const res = await analyzePortfolioById('p1')
+    expect(res.run_id).toBe('r1')
+    expect(mockedAxios.post).toHaveBeenCalledWith('/portfolios/p1/analyze')
+  })
+})
