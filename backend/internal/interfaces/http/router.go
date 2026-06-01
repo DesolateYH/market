@@ -23,6 +23,7 @@ type RouterArgs struct {
 	SettingsUseCase  SettingsUseCase
 	PortfolioHandler PortfolioHandler
 	WatchlistHandler WatchlistHandler
+	ScheduleHandler  ScheduleHandler
 	AllowedOrigins   []string
 }
 
@@ -71,6 +72,15 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/watchlists/:id", args.WatchlistHandler.Get)
 		api.PUT("/watchlists/:id", requireJSONContentType(), args.WatchlistHandler.Update)
 		api.DELETE("/watchlists/:id", args.WatchlistHandler.Delete)
+
+		api.GET("/schedules", args.ScheduleHandler.List)
+		api.POST("/schedules", requireJSONContentType(), args.ScheduleHandler.Create)
+		api.GET("/schedules/:id", args.ScheduleHandler.Get)
+		api.PUT("/schedules/:id", requireJSONContentType(), args.ScheduleHandler.Update)
+		api.DELETE("/schedules/:id", args.ScheduleHandler.Delete)
+		api.POST("/schedules/:id/enable", args.ScheduleHandler.Enable)
+		api.POST("/schedules/:id/disable", args.ScheduleHandler.Disable)
+		api.GET("/schedules/:id/runs", args.ScheduleHandler.ListRuns)
 	}
 
 	return router

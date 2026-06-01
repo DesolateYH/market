@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -11,10 +13,12 @@ import (
 	"time"
 
 	"market-backend/internal/application"
+	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/ai"
 	"market-backend/internal/infrastructure/db"
 	"market-backend/internal/infrastructure/marketdata"
 	"market-backend/internal/infrastructure/repository"
+	"market-backend/internal/infrastructure/scheduler"
 	"market-backend/internal/infrastructure/source"
 	httpapi "market-backend/internal/interfaces/http"
 
@@ -67,11 +71,36 @@ func main() {
 		Config:      settingsService,
 	})
 
+	cronManager := scheduler.NewManager()
+	scheduleRepo := repository.NewScheduleRepository(conn)
+	jobRunRepo := repository.NewJobRunRepository(conn)
+	scheduleService := application.NewScheduleService(application.ScheduleServiceArgs{
+		Schedules: scheduleRepo,
+		JobRuns:   jobRunRepo,
+		Cron:      cronManager,
+	})
+	scheduleService.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(ctx context.Context, job domain.ScheduledJob) error {
+		var p domain.RunPortfolioAnalysisPayload
+		if err := json.Unmarshal(job.Payload, &p); err != nil {
+			return fmt.Errorf("bad payload: %w", err)
+		}
+		if p.PortfolioID == "" {
+			return fmt.Errorf("payload missing portfolio_id")
+		}
+		_, err := orchestrator.RunAndPersist(ctx, p.PortfolioID, domain.TriggeredByScheduled)
+		return err
+	})
+	if err := scheduleService.LoadAll(context.Background()); err != nil {
+		log.Fatalf("scheduler load: %v", err)
+	}
+	cronManager.Start()
+
 	router := httpapi.NewRouter(httpapi.RouterArgs{
 		PortfolioUseCase: portfolioService,
 		SettingsUseCase:  settingsService,
 		PortfolioHandler: httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
 		WatchlistHandler: httpapi.NewWatchlistHandler(watchlistService),
+		ScheduleHandler:  httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
 		AllowedOrigins:   allowedOrigins,
 	})
 
@@ -97,6 +126,7 @@ func main() {
 	if err := server.Shutdown(ctx); err != nil {
 		log.Fatalf("Server shutdown failed: %v", err)
 	}
+	cronManager.Stop()
 	log.Println("Server stopped")
 }
 
