@@ -132,19 +132,28 @@ func TestOrchestrator_RunAndPersist_AnalyzerErrorMarksFailed(t *testing.T) {
 	analyzer.err = errors.New("openai down")
 	ctx := context.Background()
 
-	_, err := orch.RunAndPersist(ctx, pid, domain.TriggeredByManual)
+	runID, err := orch.RunAndPersist(ctx, pid, domain.TriggeredByManual)
 	if err == nil {
 		t.Fatal("expected error bubbled up")
+	}
+	if runID == "" {
+		t.Fatal("expected non-empty runID even on analyzer failure")
 	}
 	if len(runRepo.failed) != 1 {
 		t.Fatalf("expected one failed run, got %v", runRepo.failed)
 	}
+	if _, ok := runRepo.failed[runID]; !ok {
+		t.Fatalf("expected the returned runID %q to be the one marked failed", runID)
+	}
 }
 
 func TestOrchestrator_RunAndPersist_UnknownPortfolio(t *testing.T) {
-	orch, _, _, _, _ := orchestratorWithPortfolio(t, []domain.Holding{{Code: "AAPL", Amount: 100}})
+	orch, runRepo, _, _, _ := orchestratorWithPortfolio(t, []domain.Holding{{Code: "AAPL", Amount: 100}})
 	if _, err := orch.RunAndPersist(context.Background(), "missing", domain.TriggeredByManual); err == nil {
 		t.Fatal("expected error for unknown portfolio")
+	}
+	if len(runRepo.created) != 0 {
+		t.Fatalf("expected no run created for unknown portfolio, got %v", runRepo.created)
 	}
 }
 
