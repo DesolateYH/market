@@ -1,0 +1,91 @@
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+var ErrInvalidPortfolio = errors.New("invalid portfolio")
+
+// Portfolio is a named, persisted set of holdings.
+type Portfolio struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Holdings    []Holding `json:"holdings"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// Watchlist is a named set of tracked codes (not necessarily held).
+type Watchlist struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Items     []WatchlistItem `json:"items"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
+type WatchlistItem struct {
+	Code string `json:"code"`
+	Note string `json:"note"`
+}
+
+type AnalysisRunStatus string
+
+const (
+	RunStatusRunning   AnalysisRunStatus = "running"
+	RunStatusCompleted AnalysisRunStatus = "completed"
+	RunStatusFailed    AnalysisRunStatus = "failed"
+)
+
+func (s AnalysisRunStatus) Valid() bool {
+	switch s {
+	case RunStatusRunning, RunStatusCompleted, RunStatusFailed:
+		return true
+	}
+	return false
+}
+
+type TriggeredBy string
+
+const (
+	TriggeredByManual     TriggeredBy = "manual"
+	TriggeredByScheduled  TriggeredBy = "scheduled"
+	TriggeredByAlertCheck TriggeredBy = "alert_check"
+)
+
+func (t TriggeredBy) Valid() bool {
+	switch t {
+	case TriggeredByManual, TriggeredByScheduled, TriggeredByAlertCheck:
+		return true
+	}
+	return false
+}
+
+// AnalysisRun is a persisted record of one portfolio analysis.
+type AnalysisRun struct {
+	ID            string            `json:"id"`
+	PortfolioID   string            `json:"portfolio_id"`
+	TriggeredBy   TriggeredBy       `json:"triggered_by"`
+	Status        AnalysisRunStatus `json:"status"`
+	StartedAt     time.Time         `json:"started_at"`
+	CompletedAt   *time.Time        `json:"completed_at,omitempty"`
+	SourceConfig  SourceConfig      `json:"source_config"`
+	Holdings      []AnalyzedHolding `json:"holdings"`
+	Summary       PortfolioSummary  `json:"summary"`
+	Report        string            `json:"report"`
+	Warnings      []string          `json:"warnings"`
+	SourceResults []SourceResult    `json:"source_results"`
+	DataSources   []string          `json:"data_sources"`
+	ErrorMessage  string            `json:"error_message"`
+}
+
+func ValidatePortfolioName(name string) error {
+	if strings.TrimSpace(name) == "" {
+		return fmt.Errorf("%w: name is required", ErrInvalidPortfolio)
+	}
+	return nil
+}
