@@ -126,7 +126,15 @@ func main() {
 	if err := server.Shutdown(ctx); err != nil {
 		log.Fatalf("Server shutdown failed: %v", err)
 	}
-	cronManager.Stop()
+	// Stop the scheduler and give in-flight jobs a bounded window to finish
+	// before the deferred conn.Close() runs (avoids "database is closed" on a
+	// mid-flight scheduled analysis). Bounded so a slow job can't hang shutdown.
+	stopCtx := cronManager.Stop()
+	select {
+	case <-stopCtx.Done():
+	case <-time.After(5 * time.Second):
+		log.Println("scheduler stop timed out; abandoning in-flight jobs")
+	}
 	log.Println("Server stopped")
 }
 
