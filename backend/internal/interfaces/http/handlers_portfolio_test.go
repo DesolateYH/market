@@ -1,0 +1,142 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"market-backend/internal/application"
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
+)
+
+type fakePortfolioMgmt struct {
+	created   domain.Portfolio
+	getResult domain.Portfolio
+	getErr    error
+	deleted   string
+}
+
+func (f *fakePortfolioMgmt) Create(_ context.Context, cmd application.CreatePortfolioCommand) (string, error) {
+	f.created = domain.Portfolio{Name: cmd.Name, Description: cmd.Description, Holdings: cmd.Holdings}
+	return "new-id", nil
+}
+func (f *fakePortfolioMgmt) Get(_ context.Context, id string) (domain.Portfolio, error) {
+	if f.getErr != nil {
+		return domain.Portfolio{}, f.getErr
+	}
+	return f.getResult, nil
+}
+func (f *fakePortfolioMgmt) List(_ context.Context) ([]domain.Portfolio, error) {
+	return []domain.Portfolio{{ID: "p1", Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}}}, nil
+}
+func (f *fakePortfolioMgmt) Update(_ context.Context, _ string, _ application.UpdatePortfolioCommand) error {
+	return nil
+}
+func (f *fakePortfolioMgmt) Delete(_ context.Context, id string) error { f.deleted = id; return nil }
+
+type fakeAnalysisUC struct {
+	runID string
+	err   error
+}
+
+func (f *fakeAnalysisUC) RunAndPersist(_ context.Context, _ string, _ domain.TriggeredBy) (string, error) {
+	return f.runID, f.err
+}
+
+type fakeHistory struct {
+	summaries []repository.RunSummary
+	run       domain.AnalysisRun
+	getErr    error
+}
+
+func (f *fakeHistory) ListByPortfolio(_ context.Context, _ string, _ int) ([]repository.RunSummary, error) {
+	return f.summaries, nil
+}
+func (f *fakeHistory) Get(_ context.Context, _ string) (domain.AnalysisRun, error) {
+	return f.run, f.getErr
+}
+func (f *fakeHistory) Delete(_ context.Context, _ string) error { return nil }
+
+func newPortfolioRouter(t *testing.T, mgmt *fakePortfolioMgmt, an *fakeAnalysisUC, hist *fakeHistory) http.Handler {
+	t.Helper()
+	return NewRouter(RouterArgs{
+		PortfolioUseCase: settingsTestPortfolioUseCase{},
+		SettingsUseCase:  &fakeSettings{},
+		PortfolioHandler: NewPortfolioHandler(mgmt, an, hist),
+		WatchlistHandler: NewWatchlistHandler(&fakeWatchlistUC{}),
+		AllowedOrigins:   []string{"*"},
+	})
+}
+
+func TestCreatePortfolio(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+
+	body, _ := json.Marshal(map[string]any{
+		"name": "Growth", "description": "x",
+		"holdings": []map[string]any{{"code": "AAPL", "amount": 1000}},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolios", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if mgmt.created.Name != "Growth" || len(mgmt.created.Holdings) != 1 {
+		t.Fatalf("create not forwarded: %+v", mgmt.created)
+	}
+}
+
+func TestGetPortfolioNotFound(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{getErr: repository.ErrNotFound}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/missing", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+}
+
+func TestAnalyzePortfolioReturnsRunID(t *testing.T) {
+	r := newPortfolioRouter(t, &fakePortfolioMgmt{}, &fakeAnalysisUC{runID: "run-123"}, &fakeHistory{})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolios/p1/analyze", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]string
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp["run_id"] != "run-123" {
+		t.Fatalf("expected run_id run-123, got %v", resp)
+	}
+}
+
+func TestListRuns(t *testing.T) {
+	hist := &fakeHistory{summaries: []repository.RunSummary{{ID: "r1", Status: domain.RunStatusCompleted}}}
+	r := newPortfolioRouter(t, &fakePortfolioMgmt{}, &fakeAnalysisUC{}, hist)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/p1/runs", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d", rec.Code)
+	}
+	var runs []repository.RunSummary
+	json.Unmarshal(rec.Body.Bytes(), &runs)
+	if len(runs) != 1 || runs[0].ID != "r1" {
+		t.Fatalf("unexpected runs: %+v", runs)
+	}
+}

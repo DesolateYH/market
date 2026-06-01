@@ -21,6 +21,8 @@ type PortfolioUseCase interface {
 type RouterArgs struct {
 	PortfolioUseCase PortfolioUseCase
 	SettingsUseCase  SettingsUseCase
+	PortfolioHandler PortfolioHandler
+	WatchlistHandler WatchlistHandler
 	AllowedOrigins   []string
 }
 
@@ -31,7 +33,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 	router.Use(simpleRateLimit(60, time.Minute))
 	router.Use(cors.New(cors.Config{
 		AllowOrigins:     args.AllowedOrigins,
-		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodOptions},
+		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "X-Request-ID"},
 		ExposeHeaders:    []string{"X-Request-ID"},
 		AllowCredentials: false,
@@ -53,6 +55,22 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
 		api.GET("/settings", settings.Get)
 		api.PUT("/settings", requireJSONContentType(), settings.Put)
+
+		api.GET("/portfolios", args.PortfolioHandler.List)
+		api.POST("/portfolios", requireJSONContentType(), args.PortfolioHandler.Create)
+		api.GET("/portfolios/:id", args.PortfolioHandler.Get)
+		api.PUT("/portfolios/:id", requireJSONContentType(), args.PortfolioHandler.Update)
+		api.DELETE("/portfolios/:id", args.PortfolioHandler.Delete)
+		api.POST("/portfolios/:id/analyze", args.PortfolioHandler.Analyze)
+		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
+		api.GET("/analysis-runs/:runId", args.PortfolioHandler.GetRun)
+		api.DELETE("/analysis-runs/:runId", args.PortfolioHandler.DeleteRun)
+
+		api.GET("/watchlists", args.WatchlistHandler.List)
+		api.POST("/watchlists", requireJSONContentType(), args.WatchlistHandler.Create)
+		api.GET("/watchlists/:id", args.WatchlistHandler.Get)
+		api.PUT("/watchlists/:id", requireJSONContentType(), args.WatchlistHandler.Update)
+		api.DELETE("/watchlists/:id", args.WatchlistHandler.Delete)
 	}
 
 	return router

@@ -52,9 +52,26 @@ func main() {
 		AIAnalyzer: ai.NewOpenAIAnalyzer(),
 	})
 
+	portfolioRepo := repository.NewPortfolioRepository(conn)
+	watchlistRepo := repository.NewWatchlistRepository(conn)
+	runRepo := repository.NewAnalysisRunRepository(conn)
+	marketCacheRepo := repository.NewMarketCacheRepository(conn)
+
+	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo)
+	watchlistService := application.NewWatchlistService(watchlistRepo)
+	orchestrator := application.NewAnalysisOrchestrator(application.AnalysisOrchestratorArgs{
+		Portfolios:  portfolioRepo,
+		Runs:        runRepo,
+		MarketCache: marketCacheRepo,
+		Analyzer:    portfolioService,
+		Config:      settingsService,
+	})
+
 	router := httpapi.NewRouter(httpapi.RouterArgs{
 		PortfolioUseCase: portfolioService,
 		SettingsUseCase:  settingsService,
+		PortfolioHandler: httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
+		WatchlistHandler: httpapi.NewWatchlistHandler(watchlistService),
 		AllowedOrigins:   allowedOrigins,
 	})
 
