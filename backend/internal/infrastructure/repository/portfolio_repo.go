@@ -1,0 +1,170 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+
+	"market-backend/internal/domain"
+)
+
+type PortfolioRepository struct {
+	db *sqlx.DB
+}
+
+func NewPortfolioRepository(conn *sqlx.DB) *PortfolioRepository {
+	return &PortfolioRepository{db: conn}
+}
+
+// Create inserts a portfolio + its holdings in one transaction and returns the new id.
+func (r *PortfolioRepository) Create(ctx context.Context, p domain.Portfolio) (string, error) {
+	id := uuid.NewString()
+	now := time.Now().Unix()
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("portfolio create: begin: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO portfolio (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		id, p.Name, p.Description, now, now,
+	); err != nil {
+		return "", fmt.Errorf("portfolio create: insert: %w", err)
+	}
+	if err := insertHoldings(ctx, tx, id, p.Holdings); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("portfolio create: commit: %w", err)
+	}
+	return id, nil
+}
+
+func insertHoldings(ctx context.Context, tx *sqlx.Tx, portfolioID string, holdings []domain.Holding) error {
+	for i, h := range holdings {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO portfolio_holding (portfolio_id, code, amount, position) VALUES (?, ?, ?, ?)`,
+			portfolioID, h.Code, h.Amount, i,
+		); err != nil {
+			return fmt.Errorf("portfolio holdings insert: %w", err)
+		}
+	}
+	return nil
+}
+
+type portfolioRow struct {
+	ID          string `db:"id"`
+	Name        string `db:"name"`
+	Description string `db:"description"`
+	CreatedAt   int64  `db:"created_at"`
+	UpdatedAt   int64  `db:"updated_at"`
+}
+
+func (r *PortfolioRepository) Get(ctx context.Context, id string) (domain.Portfolio, error) {
+	var row portfolioRow
+	err := r.db.GetContext(ctx, &row,
+		`SELECT id, name, description, created_at, updated_at FROM portfolio WHERE id = ?`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Portfolio{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.Portfolio{}, fmt.Errorf("portfolio get: %w", err)
+	}
+	holdings, err := r.holdingsFor(ctx, id)
+	if err != nil {
+		return domain.Portfolio{}, err
+	}
+	return rowToPortfolio(row, holdings), nil
+}
+
+func (r *PortfolioRepository) holdingsFor(ctx context.Context, portfolioID string) ([]domain.Holding, error) {
+	type hRow struct {
+		Code   string  `db:"code"`
+		Amount float64 `db:"amount"`
+	}
+	var rows []hRow
+	if err := r.db.SelectContext(ctx, &rows,
+		`SELECT code, amount FROM portfolio_holding WHERE portfolio_id = ? ORDER BY position`, portfolioID); err != nil {
+		return nil, fmt.Errorf("portfolio holdings: %w", err)
+	}
+	out := make([]domain.Holding, 0, len(rows))
+	for _, h := range rows {
+		out = append(out, domain.Holding{Code: h.Code, Amount: h.Amount})
+	}
+	return out, nil
+}
+
+func (r *PortfolioRepository) List(ctx context.Context) ([]domain.Portfolio, error) {
+	var rows []portfolioRow
+	if err := r.db.SelectContext(ctx, &rows,
+		`SELECT id, name, description, created_at, updated_at FROM portfolio ORDER BY created_at DESC`); err != nil {
+		return nil, fmt.Errorf("portfolio list: %w", err)
+	}
+	out := make([]domain.Portfolio, 0, len(rows))
+	for _, row := range rows {
+		holdings, err := r.holdingsFor(ctx, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rowToPortfolio(row, holdings))
+	}
+	return out, nil
+}
+
+// Update replaces the portfolio metadata and holdings (delete-then-insert) in one tx.
+func (r *PortfolioRepository) Update(ctx context.Context, p domain.Portfolio) error {
+	now := time.Now().Unix()
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("portfolio update: begin: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE portfolio SET name = ?, description = ?, updated_at = ? WHERE id = ?`,
+		p.Name, p.Description, now, p.ID)
+	if err != nil {
+		return fmt.Errorf("portfolio update: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM portfolio_holding WHERE portfolio_id = ?`, p.ID); err != nil {
+		return fmt.Errorf("portfolio update: clear holdings: %w", err)
+	}
+	if err := insertHoldings(ctx, tx, p.ID, p.Holdings); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("portfolio update: commit: %w", err)
+	}
+	return nil
+}
+
+func (r *PortfolioRepository) Delete(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM portfolio WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("portfolio delete: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func rowToPortfolio(row portfolioRow, holdings []domain.Holding) domain.Portfolio {
+	return domain.Portfolio{
+		ID:          row.ID,
+		Name:        row.Name,
+		Description: row.Description,
+		Holdings:    holdings,
+		CreatedAt:   time.Unix(row.CreatedAt, 0).UTC(),
+		UpdatedAt:   time.Unix(row.UpdatedAt, 0).UTC(),
+	}
+}
