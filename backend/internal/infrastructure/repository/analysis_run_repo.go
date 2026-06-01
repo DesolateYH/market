@@ -1,0 +1,205 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+
+	"market-backend/internal/domain"
+)
+
+type AnalysisRunRepository struct {
+	db *sqlx.DB
+}
+
+func NewAnalysisRunRepository(conn *sqlx.DB) *AnalysisRunRepository {
+	return &AnalysisRunRepository{db: conn}
+}
+
+// RunSummary is the list projection (no heavy JSON bodies).
+type RunSummary struct {
+	ID            string                   `json:"id"`
+	PortfolioID   string                   `json:"portfolio_id"`
+	TriggeredBy   domain.TriggeredBy       `json:"triggered_by"`
+	Status        domain.AnalysisRunStatus `json:"status"`
+	StartedAt     time.Time                `json:"started_at"`
+	CompletedAt   *time.Time               `json:"completed_at,omitempty"`
+	HoldingsCount int                      `json:"holdings_count"`
+	WarningsCount int                      `json:"warnings_count"`
+	ErrorMessage  string                   `json:"error_message"`
+}
+
+// Create inserts a new run in the "running" state and returns its id.
+func (r *AnalysisRunRepository) Create(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error) {
+	id := uuid.NewString()
+	now := time.Now().Unix()
+	if _, err := r.db.ExecContext(ctx,
+		`INSERT INTO analysis_run (id, portfolio_id, triggered_by, status, started_at) VALUES (?, ?, ?, ?, ?)`,
+		id, portfolioID, string(trigger), string(domain.RunStatusRunning), now,
+	); err != nil {
+		return "", fmt.Errorf("analysis run create: %w", err)
+	}
+	return id, nil
+}
+
+// Complete fills in the result columns and marks the run completed.
+func (r *AnalysisRunRepository) Complete(ctx context.Context, id string, result domain.AnalysisRun) error {
+	holdings, _ := json.Marshal(result.Holdings)
+	summary, _ := json.Marshal(result.Summary)
+	warnings, _ := json.Marshal(orEmptySlice(result.Warnings))
+	sourceResults, _ := json.Marshal(orEmptySourceResults(result.SourceResults))
+	dataSources, _ := json.Marshal(orEmptySlice(result.DataSources))
+	sourceConfig, _ := json.Marshal(result.SourceConfig)
+	now := time.Now().Unix()
+
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE analysis_run SET
+			status = ?, completed_at = ?, source_config_json = ?, holdings_json = ?,
+			summary_json = ?, report_md = ?, warnings_json = ?, source_results_json = ?, data_sources_json = ?
+		WHERE id = ?`,
+		string(domain.RunStatusCompleted), now, string(sourceConfig), string(holdings),
+		string(summary), result.Report, string(warnings), string(sourceResults), string(dataSources),
+		id,
+	)
+	if err != nil {
+		return fmt.Errorf("analysis run complete: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *AnalysisRunRepository) Fail(ctx context.Context, id string, message string) error {
+	now := time.Now().Unix()
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE analysis_run SET status = ?, completed_at = ?, error_message = ? WHERE id = ?`,
+		string(domain.RunStatusFailed), now, message, id)
+	if err != nil {
+		return fmt.Errorf("analysis run fail: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+type runRow struct {
+	ID                string        `db:"id"`
+	PortfolioID       string        `db:"portfolio_id"`
+	TriggeredBy       string        `db:"triggered_by"`
+	Status            string        `db:"status"`
+	StartedAt         int64         `db:"started_at"`
+	CompletedAt       sql.NullInt64 `db:"completed_at"`
+	SourceConfigJSON  string        `db:"source_config_json"`
+	HoldingsJSON      string        `db:"holdings_json"`
+	SummaryJSON       string        `db:"summary_json"`
+	ReportMD          string        `db:"report_md"`
+	WarningsJSON      string        `db:"warnings_json"`
+	SourceResultsJSON string        `db:"source_results_json"`
+	DataSourcesJSON   string        `db:"data_sources_json"`
+	ErrorMessage      string        `db:"error_message"`
+}
+
+func (r *AnalysisRunRepository) Get(ctx context.Context, id string) (domain.AnalysisRun, error) {
+	var row runRow
+	err := r.db.GetContext(ctx, &row, `
+		SELECT id, portfolio_id, triggered_by, status, started_at, completed_at,
+		       source_config_json, holdings_json, summary_json, report_md,
+		       warnings_json, source_results_json, data_sources_json, error_message
+		FROM analysis_run WHERE id = ?`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.AnalysisRun{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.AnalysisRun{}, fmt.Errorf("analysis run get: %w", err)
+	}
+	return rowToRun(row), nil
+}
+
+func (r *AnalysisRunRepository) ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]RunSummary, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	var rows []runRow
+	if err := r.db.SelectContext(ctx, &rows, `
+		SELECT id, portfolio_id, triggered_by, status, started_at, completed_at,
+		       source_config_json, holdings_json, summary_json, report_md,
+		       warnings_json, source_results_json, data_sources_json, error_message
+		FROM analysis_run WHERE portfolio_id = ? ORDER BY started_at DESC LIMIT ?`, portfolioID, limit); err != nil {
+		return nil, fmt.Errorf("analysis run list: %w", err)
+	}
+	out := make([]RunSummary, 0, len(rows))
+	for _, row := range rows {
+		run := rowToRun(row)
+		out = append(out, RunSummary{
+			ID:            run.ID,
+			PortfolioID:   run.PortfolioID,
+			TriggeredBy:   run.TriggeredBy,
+			Status:        run.Status,
+			StartedAt:     run.StartedAt,
+			CompletedAt:   run.CompletedAt,
+			HoldingsCount: len(run.Holdings),
+			WarningsCount: len(run.Warnings),
+			ErrorMessage:  run.ErrorMessage,
+		})
+	}
+	return out, nil
+}
+
+func (r *AnalysisRunRepository) Delete(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM analysis_run WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("analysis run delete: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func rowToRun(row runRow) domain.AnalysisRun {
+	run := domain.AnalysisRun{
+		ID:           row.ID,
+		PortfolioID:  row.PortfolioID,
+		TriggeredBy:  domain.TriggeredBy(row.TriggeredBy),
+		Status:       domain.AnalysisRunStatus(row.Status),
+		StartedAt:    time.Unix(row.StartedAt, 0).UTC(),
+		Report:       row.ReportMD,
+		ErrorMessage: row.ErrorMessage,
+	}
+	if row.CompletedAt.Valid {
+		t := time.Unix(row.CompletedAt.Int64, 0).UTC()
+		run.CompletedAt = &t
+	}
+	_ = json.Unmarshal([]byte(row.SourceConfigJSON), &run.SourceConfig)
+	_ = json.Unmarshal([]byte(row.HoldingsJSON), &run.Holdings)
+	_ = json.Unmarshal([]byte(row.SummaryJSON), &run.Summary)
+	_ = json.Unmarshal([]byte(row.WarningsJSON), &run.Warnings)
+	_ = json.Unmarshal([]byte(row.SourceResultsJSON), &run.SourceResults)
+	_ = json.Unmarshal([]byte(row.DataSourcesJSON), &run.DataSources)
+	return run
+}
+
+func orEmptySlice(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func orEmptySourceResults(s []domain.SourceResult) []domain.SourceResult {
+	if s == nil {
+		return []domain.SourceResult{}
+	}
+	return s
+}

@@ -1,0 +1,95 @@
+package repository
+
+import (
+	"context"
+	"testing"
+
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/db"
+)
+
+func newRunRepoForTest(t *testing.T) (*AnalysisRunRepository, *PortfolioRepository) {
+	t.Helper()
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := db.Migrate(context.Background(), conn); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	return NewAnalysisRunRepository(conn), NewPortfolioRepository(conn)
+}
+
+func TestAnalysisRunRepository_Lifecycle(t *testing.T) {
+	runRepo, pRepo := newRunRepoForTest(t)
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+
+	runID, err := runRepo.Create(ctx, pid, domain.TriggeredByManual)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	running, err := runRepo.Get(ctx, runID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if running.Status != domain.RunStatusRunning {
+		t.Fatalf("expected running, got %q", running.Status)
+	}
+	if running.PortfolioID != pid {
+		t.Fatalf("portfolio id mismatch")
+	}
+
+	// Complete with a result
+	result := domain.AnalysisRun{
+		Summary:       domain.PortfolioSummary{TotalAmount: 100, HoldingsCount: 1},
+		Holdings:      []domain.AnalyzedHolding{{Code: "AAPL", Amount: 100, Allocation: 1.0}},
+		Report:        "# Report",
+		Warnings:      []string{"w1"},
+		SourceResults: []domain.SourceResult{},
+		DataSources:   []string{"eastmoney"},
+	}
+	if err := runRepo.Complete(ctx, runID, result); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	done, _ := runRepo.Get(ctx, runID)
+	if done.Status != domain.RunStatusCompleted {
+		t.Fatalf("expected completed, got %q", done.Status)
+	}
+	if done.Report != "# Report" || len(done.Warnings) != 1 || done.Summary.TotalAmount != 100 {
+		t.Fatalf("result not persisted: %+v", done)
+	}
+	if done.CompletedAt == nil {
+		t.Fatal("expected completed_at set")
+	}
+
+	// List projection
+	summaries, err := runRepo.ListByPortfolio(ctx, pid, 10)
+	if err != nil {
+		t.Fatalf("ListByPortfolio: %v", err)
+	}
+	if len(summaries) != 1 {
+		t.Fatalf("expected 1 summary, got %d", len(summaries))
+	}
+	if summaries[0].WarningsCount != 1 || summaries[0].HoldingsCount != 1 {
+		t.Fatalf("summary counts wrong: %+v", summaries[0])
+	}
+
+	// Fail path on a second run
+	runID2, _ := runRepo.Create(ctx, pid, domain.TriggeredByScheduled)
+	if err := runRepo.Fail(ctx, runID2, "boom"); err != nil {
+		t.Fatalf("Fail: %v", err)
+	}
+	failed, _ := runRepo.Get(ctx, runID2)
+	if failed.Status != domain.RunStatusFailed || failed.ErrorMessage != "boom" {
+		t.Fatalf("fail not persisted: %+v", failed)
+	}
+
+	if err := runRepo.Delete(ctx, runID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := runRepo.Get(ctx, runID); err != ErrNotFound {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+}
