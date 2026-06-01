@@ -21,27 +21,30 @@ func TestMigrateAppliesPendingThenIdempotent(t *testing.T) {
 	if err := conn.GetContext(ctx, &count, "SELECT COUNT(*) FROM schema_migration"); err != nil {
 		t.Fatalf("count schema_migration: %v", err)
 	}
-	if count != 1 {
-		t.Fatalf("expected 1 migration applied, got %d", count)
+	if count < 1 {
+		t.Fatalf("expected at least 1 migration applied, got %d", count)
 	}
 
-	var version string
-	if err := conn.GetContext(ctx, &version, "SELECT version FROM schema_migration LIMIT 1"); err != nil {
-		t.Fatalf("select version: %v", err)
+	// The initial migration must be recorded (robust to additional migrations).
+	var initApplied int
+	if err := conn.GetContext(ctx, &initApplied,
+		"SELECT COUNT(*) FROM schema_migration WHERE version = ?", "001_init"); err != nil {
+		t.Fatalf("check 001_init: %v", err)
 	}
-	if version != "001_init" {
-		t.Fatalf("expected version=001_init, got %q", version)
+	if initApplied != 1 {
+		t.Fatalf("expected 001_init recorded exactly once, got %d", initApplied)
 	}
 
-	// Idempotent second run.
+	// Idempotent second run: applied-migration count must not change.
 	if err := Migrate(ctx, conn); err != nil {
 		t.Fatalf("Migrate second call: %v", err)
 	}
-	if err := conn.GetContext(ctx, &count, "SELECT COUNT(*) FROM schema_migration"); err != nil {
+	var countAfter int
+	if err := conn.GetContext(ctx, &countAfter, "SELECT COUNT(*) FROM schema_migration"); err != nil {
 		t.Fatalf("count after rerun: %v", err)
 	}
-	if count != 1 {
-		t.Fatalf("expected 1 migration after rerun, got %d", count)
+	if countAfter != count {
+		t.Fatalf("expected idempotent rerun (count %d), got %d", count, countAfter)
 	}
 
 	// app_setting exists.
