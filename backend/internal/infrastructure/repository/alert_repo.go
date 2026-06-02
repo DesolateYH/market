@@ -1,0 +1,215 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+
+	"market-backend/internal/domain"
+)
+
+type AlertRepository struct {
+	db *sqlx.DB
+}
+
+func NewAlertRepository(conn *sqlx.DB) *AlertRepository {
+	return &AlertRepository{db: conn}
+}
+
+func (r *AlertRepository) CreateRule(ctx context.Context, rule domain.AlertRule) (string, error) {
+	id := uuid.NewString()
+	now := time.Now().Unix()
+	channels, _ := json.Marshal(orEmptySlice(rule.Channels))
+	severity := rule.Severity
+	if severity == "" {
+		severity = domain.SeverityWarning
+	}
+	enabled := 0
+	if rule.Enabled {
+		enabled = 1
+	}
+	if _, err := r.db.ExecContext(ctx, `
+		INSERT INTO alert_rule (id, portfolio_id, name, metric, comparator, threshold, code, severity, channels_json, cooldown_minutes, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, rule.PortfolioID, rule.Name, string(rule.Metric), string(rule.Comparator), rule.Threshold,
+		rule.Code, string(severity), string(channels), rule.CooldownMinutes, enabled, now, now,
+	); err != nil {
+		return "", fmt.Errorf("alert create rule: %w", err)
+	}
+	return id, nil
+}
+
+type alertRuleRow struct {
+	ID              string        `db:"id"`
+	PortfolioID     string        `db:"portfolio_id"`
+	Name            string        `db:"name"`
+	Metric          string        `db:"metric"`
+	Comparator      string        `db:"comparator"`
+	Threshold       float64       `db:"threshold"`
+	Code            string        `db:"code"`
+	Severity        string        `db:"severity"`
+	ChannelsJSON    string        `db:"channels_json"`
+	CooldownMinutes int           `db:"cooldown_minutes"`
+	Enabled         int           `db:"enabled"`
+	LastTriggeredAt sql.NullInt64 `db:"last_triggered_at"`
+	CreatedAt       int64         `db:"created_at"`
+	UpdatedAt       int64         `db:"updated_at"`
+}
+
+const alertRuleCols = `id, portfolio_id, name, metric, comparator, threshold, code, severity, channels_json, cooldown_minutes, enabled, last_triggered_at, created_at, updated_at`
+
+func (r *AlertRepository) GetRule(ctx context.Context, id string) (domain.AlertRule, error) {
+	var row alertRuleRow
+	err := r.db.GetContext(ctx, &row, `SELECT `+alertRuleCols+` FROM alert_rule WHERE id = ?`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.AlertRule{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.AlertRule{}, fmt.Errorf("alert get rule: %w", err)
+	}
+	return rowToAlertRule(row), nil
+}
+
+func (r *AlertRepository) ListRules(ctx context.Context) ([]domain.AlertRule, error) {
+	return r.queryRules(ctx, `SELECT `+alertRuleCols+` FROM alert_rule ORDER BY created_at DESC`)
+}
+
+func (r *AlertRepository) ListRulesByPortfolio(ctx context.Context, portfolioID string) ([]domain.AlertRule, error) {
+	return r.queryRules(ctx, `SELECT `+alertRuleCols+` FROM alert_rule WHERE portfolio_id = ? ORDER BY created_at DESC`, portfolioID)
+}
+
+func (r *AlertRepository) ListEnabledByPortfolio(ctx context.Context, portfolioID string) ([]domain.AlertRule, error) {
+	return r.queryRules(ctx, `SELECT `+alertRuleCols+` FROM alert_rule WHERE portfolio_id = ? AND enabled = 1 ORDER BY created_at DESC`, portfolioID)
+}
+
+func (r *AlertRepository) queryRules(ctx context.Context, sqlStr string, args ...any) ([]domain.AlertRule, error) {
+	var rows []alertRuleRow
+	if err := r.db.SelectContext(ctx, &rows, sqlStr, args...); err != nil {
+		return nil, fmt.Errorf("alert list rules: %w", err)
+	}
+	out := make([]domain.AlertRule, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, rowToAlertRule(row))
+	}
+	return out, nil
+}
+
+func (r *AlertRepository) UpdateRule(ctx context.Context, rule domain.AlertRule) error {
+	now := time.Now().Unix()
+	channels, _ := json.Marshal(orEmptySlice(rule.Channels))
+	severity := rule.Severity
+	if severity == "" {
+		severity = domain.SeverityWarning
+	}
+	enabled := 0
+	if rule.Enabled {
+		enabled = 1
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE alert_rule SET name = ?, metric = ?, comparator = ?, threshold = ?, code = ?, severity = ?, channels_json = ?, cooldown_minutes = ?, enabled = ?, updated_at = ?
+		WHERE id = ?`,
+		rule.Name, string(rule.Metric), string(rule.Comparator), rule.Threshold, rule.Code,
+		string(severity), string(channels), rule.CooldownMinutes, enabled, now, rule.ID,
+	)
+	if err != nil {
+		return fmt.Errorf("alert update rule: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *AlertRepository) MarkTriggered(ctx context.Context, id string, firedAt int64) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE alert_rule SET last_triggered_at = ? WHERE id = ?`, firedAt, id)
+	if err != nil {
+		return fmt.Errorf("alert mark triggered: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *AlertRepository) DeleteRule(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM alert_rule WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("alert delete rule: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *AlertRepository) CreateEvent(ctx context.Context, ev domain.AlertEvent) error {
+	id := uuid.NewString()
+	severity := ev.Severity
+	if severity == "" {
+		severity = domain.SeverityWarning
+	}
+	if _, err := r.db.ExecContext(ctx, `
+		INSERT INTO alert_event (id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, ev.RuleID, ev.PortfolioID, time.Now().Unix(), string(severity), ev.Message, ev.ObservedValue, ev.Threshold,
+	); err != nil {
+		return fmt.Errorf("alert create event: %w", err)
+	}
+	return nil
+}
+
+func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, portfolioID string, limit int) ([]domain.AlertEvent, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	type eventRow struct {
+		ID            string  `db:"id"`
+		RuleID        string  `db:"rule_id"`
+		PortfolioID   string  `db:"portfolio_id"`
+		FiredAt       int64   `db:"fired_at"`
+		Severity      string  `db:"severity"`
+		Message       string  `db:"message"`
+		ObservedValue float64 `db:"observed_value"`
+		Threshold     float64 `db:"threshold"`
+	}
+	var rows []eventRow
+	if err := r.db.SelectContext(ctx, &rows,
+		`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
+		 FROM alert_event WHERE portfolio_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`, portfolioID, limit); err != nil {
+		return nil, fmt.Errorf("alert list events: %w", err)
+	}
+	out := make([]domain.AlertEvent, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, domain.AlertEvent{
+			ID: row.ID, RuleID: row.RuleID, PortfolioID: row.PortfolioID,
+			FiredAt: time.Unix(row.FiredAt, 0).UTC(), Severity: domain.AlertSeverity(row.Severity),
+			Message: row.Message, ObservedValue: row.ObservedValue, Threshold: row.Threshold,
+		})
+	}
+	return out, nil
+}
+
+func rowToAlertRule(row alertRuleRow) domain.AlertRule {
+	rule := domain.AlertRule{
+		ID: row.ID, PortfolioID: row.PortfolioID, Name: row.Name,
+		Metric: domain.AlertMetric(row.Metric), Comparator: domain.Comparator(row.Comparator),
+		Threshold: row.Threshold, Code: row.Code, Severity: domain.AlertSeverity(row.Severity),
+		CooldownMinutes: row.CooldownMinutes, Enabled: row.Enabled == 1,
+		CreatedAt: time.Unix(row.CreatedAt, 0).UTC(), UpdatedAt: time.Unix(row.UpdatedAt, 0).UTC(),
+	}
+	_ = json.Unmarshal([]byte(row.ChannelsJSON), &rule.Channels)
+	if rule.Channels == nil {
+		rule.Channels = []string{}
+	}
+	if row.LastTriggeredAt.Valid {
+		t := time.Unix(row.LastTriggeredAt.Int64, 0).UTC()
+		rule.LastTriggeredAt = &t
+	}
+	return rule
+}

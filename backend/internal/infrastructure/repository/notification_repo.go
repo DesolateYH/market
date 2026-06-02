@@ -1,0 +1,126 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+
+	"market-backend/internal/domain"
+)
+
+type NotificationRepository struct {
+	db *sqlx.DB
+}
+
+func NewNotificationRepository(conn *sqlx.DB) *NotificationRepository {
+	return &NotificationRepository{db: conn}
+}
+
+func (r *NotificationRepository) Create(ctx context.Context, n domain.Notification) (string, error) {
+	id := uuid.NewString()
+	payload := n.Payload
+	if len(payload) == 0 {
+		payload = json.RawMessage(`{}`)
+	}
+	severity := n.Severity
+	if severity == "" {
+		severity = domain.SeverityInfo
+	}
+	if _, err := r.db.ExecContext(ctx, `
+		INSERT INTO notification (id, kind, severity, title, body_md, payload_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, string(n.Kind), string(severity), n.Title, n.BodyMD, string(payload), time.Now().Unix(),
+	); err != nil {
+		return "", fmt.Errorf("notification create: %w", err)
+	}
+	return id, nil
+}
+
+type notificationRow struct {
+	ID          string        `db:"id"`
+	Kind        string        `db:"kind"`
+	Severity    string        `db:"severity"`
+	Title       string        `db:"title"`
+	BodyMD      string        `db:"body_md"`
+	PayloadJSON string        `db:"payload_json"`
+	ReadAt      sql.NullInt64 `db:"read_at"`
+	CreatedAt   int64         `db:"created_at"`
+}
+
+func (r *NotificationRepository) List(ctx context.Context, unreadOnly bool, limit int) ([]domain.Notification, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	q := `SELECT id, kind, severity, title, body_md, payload_json, read_at, created_at FROM notification`
+	if unreadOnly {
+		q += ` WHERE read_at IS NULL`
+	}
+	q += ` ORDER BY created_at DESC, rowid DESC LIMIT ?`
+	var rows []notificationRow
+	if err := r.db.SelectContext(ctx, &rows, q, limit); err != nil {
+		return nil, fmt.Errorf("notification list: %w", err)
+	}
+	out := make([]domain.Notification, 0, len(rows))
+	for _, row := range rows {
+		n := domain.Notification{
+			ID: row.ID, Kind: domain.NotificationKind(row.Kind), Severity: domain.AlertSeverity(row.Severity),
+			Title: row.Title, BodyMD: row.BodyMD, Payload: json.RawMessage(row.PayloadJSON),
+			CreatedAt: time.Unix(row.CreatedAt, 0).UTC(),
+		}
+		if row.ReadAt.Valid {
+			t := time.Unix(row.ReadAt.Int64, 0).UTC()
+			n.ReadAt = &t
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+func (r *NotificationRepository) UnreadCount(ctx context.Context) (int, error) {
+	var n int
+	if err := r.db.GetContext(ctx, &n, `SELECT COUNT(*) FROM notification WHERE read_at IS NULL`); err != nil {
+		return 0, fmt.Errorf("notification unread count: %w", err)
+	}
+	return n, nil
+}
+
+func (r *NotificationRepository) MarkRead(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE notification SET read_at = ? WHERE id = ? AND read_at IS NULL`, time.Now().Unix(), id)
+	if err != nil {
+		return fmt.Errorf("notification mark read: %w", err)
+	}
+	// Not an error if already read; only ErrNotFound when the row is absent.
+	if n, _ := res.RowsAffected(); n == 0 {
+		var exists int
+		if err := r.db.GetContext(ctx, &exists, `SELECT COUNT(*) FROM notification WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("notification mark read check: %w", err)
+		}
+		if exists == 0 {
+			return ErrNotFound
+		}
+	}
+	return nil
+}
+
+func (r *NotificationRepository) MarkAllRead(ctx context.Context) error {
+	if _, err := r.db.ExecContext(ctx, `UPDATE notification SET read_at = ? WHERE read_at IS NULL`, time.Now().Unix()); err != nil {
+		return fmt.Errorf("notification mark all read: %w", err)
+	}
+	return nil
+}
+
+func (r *NotificationRepository) Delete(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM notification WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("notification delete: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
