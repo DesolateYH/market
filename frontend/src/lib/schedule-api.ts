@@ -1,0 +1,70 @@
+import axios from 'axios'
+
+const client = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
+  timeout: 30_000,
+})
+
+export type JobKind = 'run_portfolio_analysis'
+
+export type ScheduledJob = {
+  id: string
+  name: string
+  kind: JobKind
+  cron_expr: string
+  payload: { portfolio_id?: string } | Record<string, unknown>
+  enabled: boolean
+  last_run_at?: string
+  next_run_at?: string
+  created_at: string
+  updated_at: string
+}
+
+export type ScheduleInput = {
+  name: string
+  kind: JobKind
+  cron_expr: string
+  payload: Record<string, unknown>
+  enabled: boolean
+}
+
+export type JobRun = {
+  id: string
+  job_id: string
+  started_at: string
+  completed_at?: string
+  status: 'running' | 'completed' | 'failed'
+  log: string
+}
+
+export async function listSchedules(): Promise<ScheduledJob[]> {
+  return (await client.get<ScheduledJob[]>('/schedules')).data
+}
+export async function getSchedule(id: string): Promise<ScheduledJob> {
+  return (await client.get<ScheduledJob>(`/schedules/${id}`)).data
+}
+export async function createSchedule(input: ScheduleInput): Promise<{ id: string }> {
+  return (await client.post<{ id: string }>('/schedules', input)).data
+}
+export async function updateSchedule(id: string, input: ScheduleInput): Promise<void> {
+  await client.put(`/schedules/${id}`, input)
+}
+export async function deleteSchedule(id: string): Promise<void> {
+  await client.delete(`/schedules/${id}`)
+}
+export async function enableSchedule(id: string): Promise<void> {
+  await client.post(`/schedules/${id}/enable`)
+}
+export async function disableSchedule(id: string): Promise<void> {
+  await client.post(`/schedules/${id}/disable`)
+}
+export async function listJobRuns(id: string, limit = 10): Promise<JobRun[]> {
+  return (await client.get<JobRun[]>(`/schedules/${id}/runs`, { params: { limit } })).data
+}
+
+export const CRON_PRESETS: { label: string; value: string }[] = [
+  { label: '每分钟', value: '* * * * *' },
+  { label: '每小时', value: '0 * * * *' },
+  { label: '每日 16:00', value: '0 16 * * *' },
+  { label: '每周一 9:00', value: '0 9 * * 1' },
+]

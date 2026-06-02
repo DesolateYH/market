@@ -1,11 +1,12 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { Briefcase, Eye, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
+import { Briefcase, CalendarClock, Eye, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const navItems = [
   { to: '/', label: '快速分析', icon: TrendingUp },
   { to: '/portfolios', label: '组合', icon: Briefcase },
   { to: '/watchlists', label: '观察名单', icon: Eye },
+  { to: '/schedules', label: '调度', icon: CalendarClock },
   { to: '/settings', label: '设置', icon: SettingsIcon },
 ]
 

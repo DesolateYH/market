@@ -1,0 +1,52 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { SchedulesPage } from './SchedulesPage'
+
+vi.mock('@/lib/schedule-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/schedule-api')>('@/lib/schedule-api')
+  return {
+    ...actual,
+    listSchedules: vi.fn(),
+    enableSchedule: vi.fn(),
+    disableSchedule: vi.fn(),
+    deleteSchedule: vi.fn(),
+  }
+})
+import { listSchedules } from '@/lib/schedule-api'
+
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <SchedulesPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('SchedulesPage', () => {
+  beforeEach(() => {
+    vi.mocked(listSchedules).mockResolvedValue([
+      {
+        id: 's1', name: 'daily', kind: 'run_portfolio_analysis', cron_expr: '0 16 * * *',
+        payload: { portfolio_id: 'p1' }, enabled: true, created_at: '', updated_at: '',
+      },
+    ])
+  })
+  afterEach(() => cleanup())
+
+  it('renders schedule cards with cron expr', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('daily')).toBeInTheDocument())
+    expect(screen.getByText('0 16 * * *')).toBeInTheDocument()
+  })
+
+  it('shows the enabled toggle label', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('daily'))
+    expect(screen.getByText(/已启用/)).toBeInTheDocument()
+  })
+})

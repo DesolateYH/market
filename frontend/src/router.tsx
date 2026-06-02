@@ -9,6 +9,9 @@ import { PortfolioAnalyzePage } from '@/pages/PortfolioAnalyzePage'
 import { PortfolioHistoryPage } from '@/pages/PortfolioHistoryPage'
 import { AnalysisRunDetailPage } from '@/pages/AnalysisRunDetailPage'
 import { WatchlistsPage } from '@/pages/WatchlistsPage'
+import { SchedulesPage } from '@/pages/SchedulesPage'
+import { ScheduleFormPage } from '@/pages/ScheduleFormPage'
+import { ScheduleDetailPage } from '@/pages/ScheduleDetailPage'
 
 export const router = createBrowserRouter([
   {
@@ -24,6 +27,10 @@ export const router = createBrowserRouter([
       { path: 'portfolios/:id/history', element: <PortfolioHistoryPage /> },
       { path: 'portfolios/:id/runs/:runId', element: <AnalysisRunDetailPage /> },
       { path: 'watchlists', element: <WatchlistsPage /> },
+      { path: 'schedules', element: <SchedulesPage /> },
+      { path: 'schedules/new', element: <ScheduleFormPage /> },
+      { path: 'schedules/:id', element: <ScheduleDetailPage /> },
+      { path: 'schedules/:id/edit', element: <ScheduleFormPage /> },
       { path: 'settings', element: <SettingsPage /> },
     ],
   },

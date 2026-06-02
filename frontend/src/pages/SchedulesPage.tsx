@@ -1,0 +1,79 @@
+import { Link } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CalendarClock, Plus, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  deleteSchedule,
+  disableSchedule,
+  enableSchedule,
+  listSchedules,
+} from '@/lib/schedule-api'
+
+export function SchedulesPage() {
+  const queryClient = useQueryClient()
+  const { data, isLoading, isError } = useQuery({ queryKey: ['schedules'], queryFn: listSchedules })
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['schedules'] })
+  const toggle = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      enabled ? disableSchedule(id) : enableSchedule(id),
+    onSuccess: invalidate,
+  })
+  const del = useMutation({ mutationFn: (id: string) => deleteSchedule(id), onSuccess: invalidate })
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold text-slate-950">调度</h1>
+        <Button asChild>
+          <Link to="/schedules/new">
+            <Plus className="h-4 w-4" /> 新建调度
+          </Link>
+        </Button>
+      </div>
+
+      {isLoading && <p className="text-sm text-slate-500">加载中…</p>}
+      {isError && <p className="text-sm text-red-600">加载失败</p>}
+
+      {data && data.length === 0 && (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 py-12 text-center text-slate-500">
+            <CalendarClock className="h-8 w-8" />
+            <p>还没有调度任务。点击「新建调度」创建定时分析。</p>
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {data?.map((s) => (
+          <Card key={s.id}>
+            <CardHeader className="flex-row items-center justify-between">
+              <CardTitle>
+                <Link to={`/schedules/${s.id}`} className="hover:underline">{s.name}</Link>
+              </CardTitle>
+              <Button variant="ghost" size="icon" onClick={() => del.mutate(s.id)}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              <p className="text-slate-500">
+                <code className="rounded bg-slate-100 px-1">{s.cron_expr}</code>
+              </p>
+              <p className="text-xs text-slate-400">
+                {s.last_run_at ? `上次运行 ${new Date(s.last_run_at).toLocaleString()}` : '尚未运行'}
+              </p>
+              <Button
+                variant={s.enabled ? 'secondary' : 'outline'}
+                size="sm"
+                onClick={() => toggle.mutate({ id: s.id, enabled: s.enabled })}
+              >
+                {s.enabled ? '已启用 · 点击停用' : '已停用 · 点击启用'}
+              </Button>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  )
+}

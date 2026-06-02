@@ -1,0 +1,38 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import axios from 'axios'
+
+vi.mock('axios')
+const mockedAxios = vi.mocked(axios, true)
+
+describe('schedule-api', () => {
+  beforeEach(() => {
+    mockedAxios.create.mockReturnValue(mockedAxios as unknown as ReturnType<typeof axios.create>)
+  })
+  afterEach(() => vi.clearAllMocks())
+
+  it('listSchedules GETs /schedules', async () => {
+    mockedAxios.get.mockResolvedValueOnce({ data: [{ id: 's1', name: 'daily' }] })
+    const { listSchedules } = await import('./schedule-api')
+    const result = await listSchedules()
+    expect(result[0].id).toBe('s1')
+    expect(mockedAxios.get).toHaveBeenCalledWith('/schedules')
+  })
+
+  it('createSchedule POSTs the input', async () => {
+    mockedAxios.post.mockResolvedValueOnce({ data: { id: 'new' } })
+    const { createSchedule } = await import('./schedule-api')
+    const res = await createSchedule({
+      name: 'daily', kind: 'run_portfolio_analysis', cron_expr: '0 16 * * *',
+      payload: { portfolio_id: 'p1' }, enabled: true,
+    })
+    expect(res.id).toBe('new')
+    expect(mockedAxios.post).toHaveBeenCalledWith('/schedules', expect.objectContaining({ name: 'daily' }))
+  })
+
+  it('enableSchedule POSTs the enable endpoint', async () => {
+    mockedAxios.post.mockResolvedValueOnce({})
+    const { enableSchedule } = await import('./schedule-api')
+    await enableSchedule('s1')
+    expect(mockedAxios.post).toHaveBeenCalledWith('/schedules/s1/enable')
+  })
+})

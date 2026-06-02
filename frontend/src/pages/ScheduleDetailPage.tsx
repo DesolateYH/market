@@ -1,0 +1,78 @@
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { deleteSchedule, getSchedule, listJobRuns } from '@/lib/schedule-api'
+
+const statusLabels: Record<string, string> = { running: '进行中', completed: '完成', failed: '失败' }
+
+export function ScheduleDetailPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+
+  const { data: job, isLoading, isError } = useQuery({
+    queryKey: ['schedule', id],
+    queryFn: () => getSchedule(id!),
+    enabled: !!id,
+  })
+  const { data: runs } = useQuery({
+    queryKey: ['jobRuns', id],
+    queryFn: () => listJobRuns(id!, 10),
+    enabled: !!id,
+    refetchInterval: 5000,
+  })
+
+  const del = useMutation({
+    mutationFn: () => deleteSchedule(id!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['schedules'] })
+      navigate('/schedules')
+    },
+  })
+
+  if (isLoading) return <p className="text-sm text-slate-500">加载中…</p>
+  if (isError || !job) return <p className="text-sm text-red-600">加载失败</p>
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-slate-950">{job.name}</h1>
+        <div className="flex gap-2">
+          <Button asChild variant="outline"><Link to={`/schedules/${id}/edit`}>编辑</Link></Button>
+          <Button asChild variant="outline"><Link to="/schedules">返回</Link></Button>
+          <Button variant="destructive" onClick={() => { if (confirm('确认删除该调度？')) del.mutate() }}>删除</Button>
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle>配置</CardTitle></CardHeader>
+        <CardContent className="space-y-1 text-sm">
+          <p>类型：{job.kind}</p>
+          <p>Cron：<code className="rounded bg-slate-100 px-1">{job.cron_expr}</code></p>
+          <p>状态：{job.enabled ? '已启用' : '已停用'}</p>
+          <p>上次运行：{job.last_run_at ? new Date(job.last_run_at).toLocaleString() : '—'}</p>
+          <p>下次运行：{job.next_run_at ? new Date(job.next_run_at).toLocaleString() : '—'}</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>最近运行</CardTitle></CardHeader>
+        <CardContent>
+          {runs && runs.length === 0 && <p className="text-sm text-slate-500">尚无运行记录。</p>}
+          <table className="w-full text-sm">
+            <tbody>
+              {runs?.map((run) => (
+                <tr key={run.id} className="border-t border-slate-100">
+                  <td className="py-1.5">{new Date(run.started_at).toLocaleString()}</td>
+                  <td className="py-1.5">{statusLabels[run.status] ?? run.status}</td>
+                  <td className="py-1.5 text-slate-500">{run.log}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
