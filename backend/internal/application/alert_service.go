@@ -202,7 +202,10 @@ func (s *AlertService) RefreshAndEvaluate(ctx context.Context, portfolioID strin
 }
 
 func (s *AlertService) evaluateRule(ctx context.Context, rule domain.AlertRule) (alerteval.Result, error) {
-	holdings, codes := s.codesFor(ctx, rule)
+	holdings, codes, err := s.codesFor(ctx, rule)
+	if err != nil {
+		return alerteval.Result{}, fmt.Errorf("alert eval: codes for rule %s: %w", rule.ID, err)
+	}
 	recent := make(map[string][]float64, len(codes))
 	for _, code := range codes {
 		cached, err := s.prices.RecentByCode(ctx, code, 2)
@@ -219,20 +222,20 @@ func (s *AlertService) evaluateRule(ctx context.Context, rule domain.AlertRule) 
 }
 
 // codesFor returns the holdings (for weighting) and the set of codes a rule needs.
-func (s *AlertService) codesFor(ctx context.Context, rule domain.AlertRule) ([]domain.Holding, []string) {
+func (s *AlertService) codesFor(ctx context.Context, rule domain.AlertRule) ([]domain.Holding, []string, error) {
 	if rule.Metric.RequiresCode() {
-		return nil, []string{rule.Code}
+		return nil, []string{rule.Code}, nil
 	}
 	// portfolio-scope: need all the portfolio's holdings
 	portfolio, err := s.portfolios.Get(ctx, rule.PortfolioID)
 	if err != nil {
-		return nil, nil
+		return nil, nil, err
 	}
 	codes := make([]string, 0, len(portfolio.Holdings))
 	for _, h := range portfolio.Holdings {
 		codes = append(codes, h.Code)
 	}
-	return portfolio.Holdings, codes
+	return portfolio.Holdings, codes, nil
 }
 
 func inCooldown(rule domain.AlertRule, now time.Time) bool {
@@ -243,6 +246,11 @@ func inCooldown(rule domain.AlertRule, now time.Time) bool {
 }
 
 func (s *AlertService) fire(ctx context.Context, rule domain.AlertRule, res alerteval.Result, now time.Time) {
+	// Persist the cooldown FIRST. If this write fails, skip firing this cycle
+	// rather than risk a duplicate-notification storm on the next evaluation.
+	if err := s.alerts.MarkTriggered(ctx, rule.ID, now.Unix()); err != nil {
+		return
+	}
 	severity := defaultSeverity(rule.Severity)
 	_ = s.alerts.CreateEvent(ctx, domain.AlertEvent{
 		RuleID: rule.ID, PortfolioID: rule.PortfolioID, Severity: severity,
@@ -253,5 +261,4 @@ func (s *AlertService) fire(ctx context.Context, rule domain.AlertRule, res aler
 		Kind: domain.NotificationKindAlert, Severity: severity,
 		Title: fmt.Sprintf("告警：%s", rule.Name), BodyMD: res.Message, Payload: payload,
 	}, defaultChannels(rule.Channels))
-	_ = s.alerts.MarkTriggered(ctx, rule.ID, now.Unix())
 }

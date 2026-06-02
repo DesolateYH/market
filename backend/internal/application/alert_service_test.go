@@ -220,3 +220,23 @@ func TestAlertService_TestRuleDryRun(t *testing.T) {
 		t.Fatal("TestRule must not fire events/notifications")
 	}
 }
+
+func TestAlertService_PortfolioMetricFires(t *testing.T) {
+	svc, alerts, prices, disp, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}, {Code: "MSFT", Amount: 300}}})
+	_, _ = svc.CreateRule(ctx, domain.AlertRule{
+		PortfolioID: pid, Name: "port", Metric: domain.MetricPortfolioPricePct,
+		Comparator: domain.ComparatorLT, Threshold: -0.5, Channels: []string{"inapp"}, CooldownMinutes: 60, Enabled: true,
+	})
+	// AAPL -10% (weight 100), MSFT +2% (weight 300) => weighted (100*-10 + 300*2)/400 = -1.0 < -0.5 => fires
+	prices.recent["AAPL"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 90}, {ObservedAt: 1000, Price: 100}}
+	prices.recent["MSFT"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 102}, {ObservedAt: 1000, Price: 100}}
+
+	if err := svc.EvaluatePortfolio(ctx, pid); err != nil {
+		t.Fatalf("EvaluatePortfolio: %v", err)
+	}
+	if len(alerts.events) != 1 || len(disp.dispatched) != 1 {
+		t.Fatalf("expected portfolio metric to fire once, events=%d notifs=%d", len(alerts.events), len(disp.dispatched))
+	}
+}
