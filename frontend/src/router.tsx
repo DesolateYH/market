@@ -12,6 +12,10 @@ import { WatchlistsPage } from '@/pages/WatchlistsPage'
 import { SchedulesPage } from '@/pages/SchedulesPage'
 import { ScheduleFormPage } from '@/pages/ScheduleFormPage'
 import { ScheduleDetailPage } from '@/pages/ScheduleDetailPage'
+import { AlertsPage } from '@/pages/AlertsPage'
+import { AlertFormPage } from '@/pages/AlertFormPage'
+import { AlertEventsPage } from '@/pages/AlertEventsPage'
+import { NotificationsPage } from '@/pages/NotificationsPage'
 
 export const router = createBrowserRouter([
   {
@@ -31,6 +35,11 @@ export const router = createBrowserRouter([
       { path: 'schedules/new', element: <ScheduleFormPage /> },
       { path: 'schedules/:id', element: <ScheduleDetailPage /> },
       { path: 'schedules/:id/edit', element: <ScheduleFormPage /> },
+      { path: 'alerts', element: <AlertsPage /> },
+      { path: 'alerts/new', element: <AlertFormPage /> },
+      { path: 'alerts/:id/edit', element: <AlertFormPage /> },
+      { path: 'alert-events', element: <AlertEventsPage /> },
+      { path: 'notifications', element: <NotificationsPage /> },
       { path: 'settings', element: <SettingsPage /> },
     ],
   },

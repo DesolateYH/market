@@ -10,9 +10,21 @@ export type AIConfigView = {
   tushare_token_set: boolean
 }
 
+export type SMTPConfigView = {
+  host: string
+  port: number
+  username: string
+  password: string
+  password_set: boolean
+  from: string
+  to: string
+  enabled: boolean
+}
+
 export type SettingsView = {
   ai_config: AIConfigView
   source_config: SourceConfig
+  smtp_config?: SMTPConfigView
 }
 
 export type AIConfigUpdate = Partial<{
@@ -25,6 +37,15 @@ export type AIConfigUpdate = Partial<{
 export type SettingsUpdate = {
   ai_config?: AIConfigUpdate
   source_config?: SourceConfig
+  smtp_config?: Partial<{
+    host: string
+    port: number
+    username: string
+    password: string
+    from: string
+    to: string
+    enabled: boolean
+  }>
 }
 
 const client = axios.create({
