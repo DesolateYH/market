@@ -32,29 +32,37 @@ type ConfigSource interface {
 	GetSourceConfig(ctx context.Context) (domain.SourceConfig, error)
 }
 
+// AlertEvaluator evaluates a portfolio's alert rules after a run. Optional (may be nil).
+type AlertEvaluator interface {
+	EvaluatePortfolio(ctx context.Context, portfolioID string) error
+}
+
 type AnalysisOrchestratorArgs struct {
-	Portfolios  PortfolioRepo
-	Runs        AnalysisRunRepo
-	MarketCache MarketCache
-	Analyzer    PortfolioAnalyzer
-	Config      ConfigSource
+	Portfolios     PortfolioRepo
+	Runs           AnalysisRunRepo
+	MarketCache    MarketCache
+	Analyzer       PortfolioAnalyzer
+	Config         ConfigSource
+	AlertEvaluator AlertEvaluator
 }
 
 type AnalysisOrchestrator struct {
-	portfolios  PortfolioRepo
-	runs        AnalysisRunRepo
-	marketCache MarketCache
-	analyzer    PortfolioAnalyzer
-	config      ConfigSource
+	portfolios     PortfolioRepo
+	runs           AnalysisRunRepo
+	marketCache    MarketCache
+	analyzer       PortfolioAnalyzer
+	config         ConfigSource
+	alertEvaluator AlertEvaluator
 }
 
 func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrator {
 	return &AnalysisOrchestrator{
-		portfolios:  args.Portfolios,
-		runs:        args.Runs,
-		marketCache: args.MarketCache,
-		analyzer:    args.Analyzer,
-		config:      args.Config,
+		portfolios:     args.Portfolios,
+		runs:           args.Runs,
+		marketCache:    args.MarketCache,
+		analyzer:       args.Analyzer,
+		config:         args.Config,
+		alertEvaluator: args.AlertEvaluator,
 	}
 }
 
@@ -119,5 +127,11 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID st
 	if err := o.runs.Complete(ctx, runID, result); err != nil {
 		return runID, fmt.Errorf("orchestrator: complete run: %w", err)
 	}
+
+	if o.alertEvaluator != nil {
+		// Alerts are best-effort; a failure here must not fail the analysis run.
+		_ = o.alertEvaluator.EvaluatePortfolio(ctx, portfolioID)
+	}
+
 	return runID, nil
 }

@@ -14,11 +14,12 @@ type JobKind string
 
 const (
 	JobKindRunPortfolioAnalysis JobKind = "run_portfolio_analysis"
+	JobKindEvaluateAlerts       JobKind = "evaluate_alerts"
 )
 
 func (k JobKind) Valid() bool {
 	switch k {
-	case JobKindRunPortfolioAnalysis:
+	case JobKindRunPortfolioAnalysis, JobKindEvaluateAlerts:
 		return true
 	}
 	return false

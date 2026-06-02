@@ -17,6 +17,7 @@ import (
 	"market-backend/internal/infrastructure/ai"
 	"market-backend/internal/infrastructure/db"
 	"market-backend/internal/infrastructure/marketdata"
+	"market-backend/internal/infrastructure/notifier"
 	"market-backend/internal/infrastructure/repository"
 	"market-backend/internal/infrastructure/scheduler"
 	"market-backend/internal/infrastructure/source"
@@ -47,8 +48,10 @@ func main() {
 	settingsRepo := repository.NewSettingsRepository(conn)
 	settingsService := application.NewSettingsService(settingsRepo)
 
+	marketProvider := marketdata.NewProvider(marketdata.ProviderArgs{Timeout: 10 * time.Second})
+
 	portfolioService := application.NewPortfolioService(application.PortfolioServiceArgs{
-		MarketDataProvider: marketdata.NewProvider(marketdata.ProviderArgs{Timeout: 10 * time.Second}),
+		MarketDataProvider: marketProvider,
 		SourceCollector: source.NewCollector(source.CollectorArgs{
 			Timeout:     10 * time.Second,
 			WebSearcher: ai.NewOpenAIWebSearcher(20 * time.Second),
@@ -60,15 +63,31 @@ func main() {
 	watchlistRepo := repository.NewWatchlistRepository(conn)
 	runRepo := repository.NewAnalysisRunRepository(conn)
 	marketCacheRepo := repository.NewMarketCacheRepository(conn)
+	alertRepo := repository.NewAlertRepository(conn)
+	notificationRepo := repository.NewNotificationRepository(conn)
+
+	smtpChannel := notifier.NewSMTPChannel(settingsService)
+	notificationService := application.NewNotificationService(notificationRepo, smtpChannel)
+
+	alertService := application.NewAlertService(application.AlertServiceArgs{
+		Alerts:        alertRepo,
+		Prices:        marketCacheRepo,
+		Notifications: notificationService,
+		Portfolios:    portfolioRepo,
+		Quotes:        marketProvider,
+		CacheWriter:   marketCacheRepo,
+		Config:        settingsService,
+	})
 
 	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo)
 	watchlistService := application.NewWatchlistService(watchlistRepo)
 	orchestrator := application.NewAnalysisOrchestrator(application.AnalysisOrchestratorArgs{
-		Portfolios:  portfolioRepo,
-		Runs:        runRepo,
-		MarketCache: marketCacheRepo,
-		Analyzer:    portfolioService,
-		Config:      settingsService,
+		Portfolios:     portfolioRepo,
+		Runs:           runRepo,
+		MarketCache:    marketCacheRepo,
+		Analyzer:       portfolioService,
+		Config:         settingsService,
+		AlertEvaluator: alertService,
 	})
 
 	cronManager := scheduler.NewManager()
@@ -90,18 +109,30 @@ func main() {
 		_, err := orchestrator.RunAndPersist(ctx, p.PortfolioID, domain.TriggeredByScheduled)
 		return err
 	})
+	scheduleService.RegisterHandler(domain.JobKindEvaluateAlerts, func(ctx context.Context, job domain.ScheduledJob) error {
+		var p domain.RunPortfolioAnalysisPayload
+		if err := json.Unmarshal(job.Payload, &p); err != nil {
+			return fmt.Errorf("bad payload: %w", err)
+		}
+		if p.PortfolioID == "" {
+			return fmt.Errorf("payload missing portfolio_id")
+		}
+		return alertService.RefreshAndEvaluate(ctx, p.PortfolioID)
+	})
 	if err := scheduleService.LoadAll(context.Background()); err != nil {
 		log.Fatalf("scheduler load: %v", err)
 	}
 	cronManager.Start()
 
 	router := httpapi.NewRouter(httpapi.RouterArgs{
-		PortfolioUseCase: portfolioService,
-		SettingsUseCase:  settingsService,
-		PortfolioHandler: httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
-		WatchlistHandler: httpapi.NewWatchlistHandler(watchlistService),
-		ScheduleHandler:  httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
-		AllowedOrigins:   allowedOrigins,
+		PortfolioUseCase:    portfolioService,
+		SettingsUseCase:     settingsService,
+		PortfolioHandler:    httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
+		WatchlistHandler:    httpapi.NewWatchlistHandler(watchlistService),
+		ScheduleHandler:     httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
+		AlertHandler:        httpapi.NewAlertHandler(alertService),
+		NotificationHandler: httpapi.NewNotificationHandler(notificationService),
+		AllowedOrigins:      allowedOrigins,
 	})
 
 	server := &http.Server{

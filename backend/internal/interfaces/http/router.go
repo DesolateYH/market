@@ -19,12 +19,14 @@ type PortfolioUseCase interface {
 }
 
 type RouterArgs struct {
-	PortfolioUseCase PortfolioUseCase
-	SettingsUseCase  SettingsUseCase
-	PortfolioHandler PortfolioHandler
-	WatchlistHandler WatchlistHandler
-	ScheduleHandler  ScheduleHandler
-	AllowedOrigins   []string
+	PortfolioUseCase    PortfolioUseCase
+	SettingsUseCase     SettingsUseCase
+	PortfolioHandler    PortfolioHandler
+	WatchlistHandler    WatchlistHandler
+	ScheduleHandler     ScheduleHandler
+	AlertHandler        AlertHandler
+	NotificationHandler NotificationHandler
+	AllowedOrigins      []string
 }
 
 func NewRouter(args RouterArgs) *gin.Engine {
@@ -81,6 +83,20 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/schedules/:id/enable", args.ScheduleHandler.Enable)
 		api.POST("/schedules/:id/disable", args.ScheduleHandler.Disable)
 		api.GET("/schedules/:id/runs", args.ScheduleHandler.ListRuns)
+
+		api.GET("/alerts", args.AlertHandler.List)
+		api.POST("/alerts", requireJSONContentType(), args.AlertHandler.Create)
+		api.GET("/alerts/:id", args.AlertHandler.Get)
+		api.PUT("/alerts/:id", requireJSONContentType(), args.AlertHandler.Update)
+		api.DELETE("/alerts/:id", args.AlertHandler.Delete)
+		api.POST("/alerts/:id/test", args.AlertHandler.Test)
+		api.GET("/alert-events", args.AlertHandler.ListEvents)
+
+		api.GET("/notifications", args.NotificationHandler.List)
+		api.GET("/notifications/unread-count", args.NotificationHandler.UnreadCount)
+		api.POST("/notifications/mark-all-read", args.NotificationHandler.MarkAllRead)
+		api.POST("/notifications/:id/read", args.NotificationHandler.MarkRead)
+		api.DELETE("/notifications/:id", args.NotificationHandler.Delete)
 	}
 
 	return router
