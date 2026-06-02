@@ -135,3 +135,41 @@ func TestSettingsService_UpdateSourceConfigReplaces(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+func TestSettingsService_SMTPConfigPartialUpdateAndMask(t *testing.T) {
+	svc := NewSettingsService(newFakeRepo())
+	ctx := context.Background()
+
+	if err := svc.UpdateSMTPConfig(ctx, SMTPConfigUpdate{
+		Host: strPtr("smtp.example.com"), Port: intPtr(465),
+		Username: strPtr("u"), Password: strPtr("secret"),
+		From: strPtr("a@x.com"), To: strPtr("me@x.com"), Enabled: boolPtr(true),
+	}); err != nil {
+		t.Fatalf("UpdateSMTPConfig: %v", err)
+	}
+
+	cfg, _ := svc.GetSMTPConfig(ctx)
+	if cfg.Password != "secret" || cfg.Host != "smtp.example.com" || cfg.Port != 465 {
+		t.Fatalf("raw smtp not stored: %+v", cfg)
+	}
+
+	// partial update keeps password when empty
+	if err := svc.UpdateSMTPConfig(ctx, SMTPConfigUpdate{Password: strPtr("")}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = svc.GetSMTPConfig(ctx)
+	if cfg.Password != "secret" {
+		t.Fatalf("expected password preserved, got %q", cfg.Password)
+	}
+
+	view, _ := svc.View(ctx)
+	if view.SMTPConfig.Password != "" || !view.SMTPConfig.PasswordSet {
+		t.Fatalf("expected masked password with PasswordSet=true, got %+v", view.SMTPConfig)
+	}
+	if view.SMTPConfig.Host != "smtp.example.com" || view.SMTPConfig.To != "me@x.com" {
+		t.Fatalf("expected non-secret smtp fields visible, got %+v", view.SMTPConfig)
+	}
+}
+
+func intPtr(i int) *int    { return &i }
+func boolPtr(b bool) *bool { return &b }

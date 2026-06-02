@@ -11,6 +11,7 @@ import (
 const (
 	settingKeyAIConfig     = "ai_config"
 	settingKeySourceConfig = "source_config"
+	settingKeySMTPConfig   = "smtp_config"
 )
 
 type SettingsRepository interface {
@@ -54,6 +55,7 @@ type AIConfigView struct {
 type SettingsView struct {
 	AIConfig     AIConfigView        `json:"ai_config"`
 	SourceConfig domain.SourceConfig `json:"source_config"`
+	SMTPConfig   SMTPConfigView      `json:"smtp_config"`
 }
 
 func defaultAIConfig() domain.AIConfig {
@@ -125,12 +127,100 @@ func (s *SettingsService) UpdateSourceConfig(ctx context.Context, cfg domain.Sou
 	return s.repo.Set(ctx, settingKeySourceConfig, raw)
 }
 
+// SMTPConfigUpdate is a partial update; nil = leave field untouched, and an empty
+// Password is treated as "leave existing" (same secret-preserve rule as AIConfig).
+type SMTPConfigUpdate struct {
+	Host     *string `json:"host,omitempty"`
+	Port     *int    `json:"port,omitempty"`
+	Username *string `json:"username,omitempty"`
+	Password *string `json:"password,omitempty"`
+	From     *string `json:"from,omitempty"`
+	To       *string `json:"to,omitempty"`
+	Enabled  *bool   `json:"enabled,omitempty"`
+}
+
+// SMTPConfigView masks the password on read.
+type SMTPConfigView struct {
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	Username    string `json:"username"`
+	Password    string `json:"password"` // always ""
+	PasswordSet bool   `json:"password_set"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+	Enabled     bool   `json:"enabled"`
+}
+
+func (s *SettingsService) GetSMTPConfig(ctx context.Context) (domain.SMTPConfig, error) {
+	raw, ok, err := s.repo.Get(ctx, settingKeySMTPConfig)
+	if err != nil {
+		return domain.SMTPConfig{}, err
+	}
+	if !ok {
+		return domain.SMTPConfig{Port: 587}, nil
+	}
+	var cfg domain.SMTPConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return domain.SMTPConfig{}, fmt.Errorf("settings: unmarshal smtp_config: %w", err)
+	}
+	return cfg, nil
+}
+
+func (s *SettingsService) UpdateSMTPConfig(ctx context.Context, patch SMTPConfigUpdate) error {
+	current, err := s.GetSMTPConfig(ctx)
+	if err != nil {
+		return err
+	}
+	if patch.Host != nil {
+		current.Host = *patch.Host
+	}
+	if patch.Port != nil {
+		current.Port = *patch.Port
+	}
+	if patch.Username != nil {
+		current.Username = *patch.Username
+	}
+	if patch.Password != nil && *patch.Password != "" {
+		current.Password = *patch.Password
+	}
+	if patch.From != nil {
+		current.From = *patch.From
+	}
+	if patch.To != nil {
+		current.To = *patch.To
+	}
+	if patch.Enabled != nil {
+		current.Enabled = *patch.Enabled
+	}
+	raw, err := json.Marshal(current)
+	if err != nil {
+		return fmt.Errorf("settings: marshal smtp_config: %w", err)
+	}
+	return s.repo.Set(ctx, settingKeySMTPConfig, raw)
+}
+
+func (s *SettingsService) smtpView(ctx context.Context) (SMTPConfigView, error) {
+	cfg, err := s.GetSMTPConfig(ctx)
+	if err != nil {
+		return SMTPConfigView{}, err
+	}
+	return SMTPConfigView{
+		Host: cfg.Host, Port: cfg.Port, Username: cfg.Username,
+		Password: "", PasswordSet: cfg.Password != "",
+		From: cfg.From, To: cfg.To, Enabled: cfg.Enabled,
+	}, nil
+}
+
 func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 	ai, err := s.GetAIConfig(ctx)
 	if err != nil {
 		return SettingsView{}, err
 	}
 	src, err := s.GetSourceConfig(ctx)
+	if err != nil {
+		return SettingsView{}, err
+	}
+	smtp, err := s.smtpView(ctx)
 	if err != nil {
 		return SettingsView{}, err
 	}
@@ -144,5 +234,6 @@ func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 			TushareTokenSet: ai.TushareToken != "",
 		},
 		SourceConfig: src,
+		SMTPConfig:   smtp,
 	}, nil
 }
