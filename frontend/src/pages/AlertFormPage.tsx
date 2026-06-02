@@ -1,0 +1,146 @@
+import { useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { listPortfolios } from '@/lib/portfolio-api'
+import {
+  METRIC_LABELS,
+  createAlert,
+  getAlert,
+  metricRequiresCode,
+  updateAlert,
+  type AlertMetric,
+  type AlertRule,
+  type Comparator,
+} from '@/lib/alert-api'
+
+const METRICS: AlertMetric[] = ['holding_price_abs', 'holding_price_pct', 'portfolio_price_pct']
+
+type FormProps = { initial?: AlertRule; onDone: (id: string) => void }
+
+function AlertForm({ initial, onDone }: FormProps) {
+  const isEdit = !!initial
+  const [portfolioId, setPortfolioId] = useState(initial?.portfolio_id ?? '')
+  const [name, setName] = useState(initial?.name ?? '')
+  const [metric, setMetric] = useState<AlertMetric>(initial?.metric ?? 'holding_price_abs')
+  const [comparator, setComparator] = useState<Comparator>(initial?.comparator ?? 'lt')
+  const [threshold, setThreshold] = useState(String(initial?.threshold ?? ''))
+  const [code, setCode] = useState(initial?.code ?? '')
+  const [channels, setChannels] = useState<string[]>(initial?.channels ?? ['inapp'])
+  const [cooldown, setCooldown] = useState(String(initial?.cooldown_minutes ?? 60))
+  const [enabled, setEnabled] = useState(initial?.enabled ?? true)
+  const [error, setError] = useState('')
+
+  const { data: portfolios } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+
+  const toggleChannel = (ch: string) =>
+    setChannels((cur) => (cur.includes(ch) ? cur.filter((c) => c !== ch) : [...cur, ch]))
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      if (!portfolioId) throw new Error('请选择组合')
+      if (!name.trim()) throw new Error('请填写名称')
+      const thr = Number(threshold)
+      if (!Number.isFinite(thr)) throw new Error('阈值必须是数字')
+      if (metricRequiresCode(metric) && !code.trim()) throw new Error('该指标需要填写标的代码')
+      const input = {
+        portfolio_id: portfolioId, name: name.trim(), metric, comparator, threshold: thr,
+        code: metricRequiresCode(metric) ? code.trim() : '',
+        severity: 'warning' as const, channels: channels.length ? channels : ['inapp'],
+        cooldown_minutes: Number(cooldown) || 60, enabled,
+      }
+      if (isEdit) {
+        await updateAlert(initial!.id, input)
+        return initial!.id
+      }
+      return (await createAlert(input)).id
+    },
+    onSuccess: onDone,
+    onError: (err) => setError(err instanceof Error ? err.message : '保存失败'),
+  })
+
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader><CardTitle>{isEdit ? '编辑告警' : '新建告警'}</CardTitle></CardHeader>
+      <CardContent>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setError(''); mutation.mutate() }}>
+          <div className="space-y-2">
+            <Label htmlFor="portfolio">组合</Label>
+            <select id="portfolio" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={portfolioId} onChange={(e) => setPortfolioId(e.target.value)}>
+              <option value="">— 选择组合 —</option>
+              {portfolios?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="name">名称</Label>
+            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="metric">指标</Label>
+            <select id="metric" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={metric} onChange={(e) => setMetric(e.target.value as AlertMetric)}>
+              {METRICS.map((m) => <option key={m} value={m}>{METRIC_LABELS[m]}</option>)}
+            </select>
+          </div>
+          {metricRequiresCode(metric) && (
+            <div className="space-y-2">
+              <Label htmlFor="code">标的代码</Label>
+              <Input id="code" placeholder="如 AAPL / 000001" value={code} onChange={(e) => setCode(e.target.value)} />
+            </div>
+          )}
+          <div className="flex gap-3">
+            <div className="flex-1 space-y-2">
+              <Label htmlFor="comparator">条件</Label>
+              <select id="comparator" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={comparator} onChange={(e) => setComparator(e.target.value as Comparator)}>
+                <option value="lt">低于</option>
+                <option value="gt">高于</option>
+              </select>
+            </div>
+            <div className="flex-1 space-y-2">
+              <Label htmlFor="threshold">阈值{metric !== 'holding_price_abs' ? '（%）' : ''}</Label>
+              <Input id="threshold" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label>通知渠道</Label>
+            <div className="flex gap-4 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={channels.includes('inapp')} onChange={() => toggleChannel('inapp')} /> 站内</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={channels.includes('smtp')} onChange={() => toggleChannel('smtp')} /> 邮件</label>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="cooldown">冷却时间（分钟）</Label>
+            <Input id="cooldown" value={cooldown} onChange={(e) => setCooldown(e.target.value)} />
+          </div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> 启用</label>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存'}</Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+export function AlertFormPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const isEdit = !!id
+
+  const { data: existing, isLoading } = useQuery({
+    queryKey: ['alert', id],
+    queryFn: () => getAlert(id!),
+    enabled: isEdit,
+  })
+
+  const onDone = (savedId: string) => {
+    queryClient.invalidateQueries({ queryKey: ['alerts'] })
+    queryClient.invalidateQueries({ queryKey: ['alert', savedId] })
+    navigate('/alerts')
+  }
+
+  if (isEdit && isLoading) return <p className="text-sm text-slate-500">加载中…</p>
+  return <AlertForm key={existing?.id ?? 'new'} initial={existing} onDone={onDone} />
+}

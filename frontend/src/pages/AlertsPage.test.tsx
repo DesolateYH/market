@@ -1,0 +1,46 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { AlertsPage } from './AlertsPage'
+
+vi.mock('@/lib/alert-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/alert-api')>('@/lib/alert-api')
+  return { ...actual, listAlerts: vi.fn(), updateAlert: vi.fn(), deleteAlert: vi.fn(), testAlert: vi.fn() }
+})
+import { listAlerts } from '@/lib/alert-api'
+
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter><AlertsPage /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('AlertsPage', () => {
+  beforeEach(() => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      {
+        id: 'a1', portfolio_id: 'p1', name: 'drop', metric: 'holding_price_abs', comparator: 'lt',
+        threshold: 150, code: 'AAPL', severity: 'warning', channels: ['inapp'], cooldown_minutes: 60,
+        enabled: true, created_at: '', updated_at: '',
+      },
+    ])
+  })
+  afterEach(() => cleanup())
+
+  it('renders alert rule cards', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('drop')).toBeInTheDocument())
+    expect(screen.getByText(/持仓价格阈值/)).toBeInTheDocument()
+  })
+
+  it('shows enabled toggle + test button', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('drop'))
+    expect(screen.getByText(/已启用/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '试跑' })).toBeInTheDocument()
+  })
+})
