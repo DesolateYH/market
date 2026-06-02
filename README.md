@@ -75,6 +75,14 @@ AI API Key、TuShare Token 和信息源配置按当前单用户方案保存在�
 - 新增接口：`/api/portfolios`、`/api/portfolios/:id/analyze`、`/api/portfolios/:id/runs`、`/api/analysis-runs/:id`、`/api/watchlists`。
 - 原有的无状态 `POST /api/portfolio/analyze` 接口保留不变。
 
+## 定时调度 (Phase 2)
+
+- 支持为组合创建「定时分析」任务：用 cron 表达式（如每日 16:00 `0 16 * * *`）让后端自动触发分析。
+- 调度由后端进程内的 cron 调度器驱动（`robfig/cron`）。后端启动时自动加载所有已启用的任务；关闭时停止调度。
+- 每次执行记录一条 `job_run`；分析类任务会产生一条 `triggered_by=scheduled` 的 `analysis_run`，可在组合历史中回看。
+- 新增接口：`/api/schedules`（CRUD）、`/api/schedules/:id/enable`、`/api/schedules/:id/disable`、`/api/schedules/:id/runs`。
+- 注意：调度依赖后端进程常驻；进程未运行期间的任务不会补跑（单用户本地工具的固有限制）。
+
 ## 风险提示
 
 本项目输出内容仅供研究参考，不构成投资建议。行情数据可能延迟、不完整或来自第三方接口异常响应；任何交易决策需自行判断风险。
