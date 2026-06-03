@@ -26,6 +26,8 @@ type RouterArgs struct {
 	ScheduleHandler     ScheduleHandler
 	AlertHandler        AlertHandler
 	NotificationHandler NotificationHandler
+	PerformanceHandler  PerformanceHandler
+	DashboardHandler    DashboardHandler
 	AllowedOrigins      []string
 }
 
@@ -97,6 +99,9 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/notifications/mark-all-read", args.NotificationHandler.MarkAllRead)
 		api.POST("/notifications/:id/read", args.NotificationHandler.MarkRead)
 		api.DELETE("/notifications/:id", args.NotificationHandler.Delete)
+
+		api.GET("/portfolios/:id/performance", args.PerformanceHandler.Get)
+		api.GET("/dashboard/overview", args.DashboardHandler.Overview)
 	}
 
 	return router

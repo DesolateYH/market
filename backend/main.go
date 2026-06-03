@@ -69,6 +69,19 @@ func main() {
 	smtpChannel := notifier.NewSMTPChannel(settingsService)
 	notificationService := application.NewNotificationService(notificationRepo, smtpChannel)
 
+	cronManager := scheduler.NewManager()
+	scheduleRepo := repository.NewScheduleRepository(conn)
+	jobRunRepo := repository.NewJobRunRepository(conn)
+
+	performanceService := application.NewPerformanceService(runRepo)
+	dashboardService := application.NewDashboardService(application.DashboardServiceArgs{
+		Portfolios:    portfolioRepo,
+		Runs:          runRepo,
+		Notifications: notificationService,
+		Alerts:        alertRepo,
+		Schedules:     scheduleRepo,
+	})
+
 	alertService := application.NewAlertService(application.AlertServiceArgs{
 		Alerts:        alertRepo,
 		Prices:        marketCacheRepo,
@@ -89,10 +102,6 @@ func main() {
 		Config:         settingsService,
 		AlertEvaluator: alertService,
 	})
-
-	cronManager := scheduler.NewManager()
-	scheduleRepo := repository.NewScheduleRepository(conn)
-	jobRunRepo := repository.NewJobRunRepository(conn)
 	scheduleService := application.NewScheduleService(application.ScheduleServiceArgs{
 		Schedules: scheduleRepo,
 		JobRuns:   jobRunRepo,
@@ -132,6 +141,8 @@ func main() {
 		ScheduleHandler:     httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
 		AlertHandler:        httpapi.NewAlertHandler(alertService),
 		NotificationHandler: httpapi.NewNotificationHandler(notificationService),
+		PerformanceHandler:  httpapi.NewPerformanceHandler(performanceService),
+		DashboardHandler:    httpapi.NewDashboardHandler(dashboardService),
 		AllowedOrigins:      allowedOrigins,
 	})
 
