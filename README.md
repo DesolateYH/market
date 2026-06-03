@@ -83,6 +83,15 @@ AI API Key、TuShare Token 和信息源配置按当前单用户方案保存在�
 - 新增接口：`/api/schedules`（CRUD）、`/api/schedules/:id/enable`、`/api/schedules/:id/disable`、`/api/schedules/:id/runs`。
 - 注意：调度依赖后端进程常驻；进程未运行期间的任务不会补跑（单用户本地工具的固有限制）。
 
+## 告警与通知 (Phase 3)
+
+- 支持为组合创建价格告警规则，三种指标：持仓价格阈值（`holding_price_abs`）、持仓涨跌幅（`holding_price_pct`）、组合加权涨跌幅（`portfolio_price_pct`）。
+- 告警在两个时机评估：每次分析完成后（钩子），以及独立的 `evaluate_alerts` 定时任务（拉取实时行情、不调用 AI）。
+- 触发后写入告警事件、生成站内通知；若配置了 SMTP 并在规则中勾选「邮件」渠道，则同时发送邮件。冷却时间内不重复触发。
+- 通知中心：侧边栏铃铛显示未读数，`/notifications` 支持标记已读/全部已读/删除。
+- 新增接口：`/api/alerts`（CRUD + `/test` 试跑）、`/api/alert-events`、`/api/notifications`（列表/未读数/已读/删除）。SMTP 配置在「设置」页填写，密钥仅存后端、读取时脱敏。
+- 说明：本期未实现浏览器桌面推送（Web Push），留待后续；组合回撤类告警将在 Phase 4（绩效）随价值序列引擎一起提供。
+
 ## 风险提示
 
 本项目输出内容仅供研究参考，不构成投资建议。行情数据可能延迟、不完整或来自第三方接口异常响应；任何交易决策需自行判断风险。
