@@ -17,7 +17,7 @@ import {
   type Comparator,
 } from '@/lib/alert-api'
 
-const METRICS: AlertMetric[] = ['holding_price_abs', 'holding_price_pct', 'portfolio_price_pct']
+const METRICS: AlertMetric[] = ['holding_price_abs', 'holding_price_pct', 'portfolio_price_pct', 'portfolio_drawdown_pct']
 
 type FormProps = { initial?: AlertRule; onDone: (id: string) => void }
 

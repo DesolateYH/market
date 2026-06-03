@@ -3,7 +3,7 @@ package domain
 import "testing"
 
 func TestAlertMetricValid(t *testing.T) {
-	for _, m := range []AlertMetric{MetricHoldingPriceAbs, MetricHoldingPricePct, MetricPortfolioPricePct} {
+	for _, m := range []AlertMetric{MetricHoldingPriceAbs, MetricHoldingPricePct, MetricPortfolioPricePct, MetricPortfolioDrawdownPct} {
 		if !m.Valid() {
 			t.Fatalf("expected %q valid", m)
 		}
@@ -19,6 +19,9 @@ func TestAlertMetricRequiresCode(t *testing.T) {
 	}
 	if MetricPortfolioPricePct.RequiresCode() {
 		t.Fatal("portfolio metric must not require a code")
+	}
+	if MetricPortfolioDrawdownPct.RequiresCode() {
+		t.Fatal("portfolio_drawdown_pct must not require a code")
 	}
 }
 

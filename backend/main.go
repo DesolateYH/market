@@ -90,6 +90,7 @@ func main() {
 		Quotes:        marketProvider,
 		CacheWriter:   marketCacheRepo,
 		Config:        settingsService,
+		Performance:   performanceService,
 	})
 
 	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo)

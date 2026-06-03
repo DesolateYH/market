@@ -13,14 +13,15 @@ var ErrInvalidAlert = errors.New("invalid alert")
 type AlertMetric string
 
 const (
-	MetricHoldingPriceAbs   AlertMetric = "holding_price_abs"
-	MetricHoldingPricePct   AlertMetric = "holding_price_pct"
-	MetricPortfolioPricePct AlertMetric = "portfolio_price_pct"
+	MetricHoldingPriceAbs      AlertMetric = "holding_price_abs"
+	MetricHoldingPricePct      AlertMetric = "holding_price_pct"
+	MetricPortfolioPricePct    AlertMetric = "portfolio_price_pct"
+	MetricPortfolioDrawdownPct AlertMetric = "portfolio_drawdown_pct"
 )
 
 func (m AlertMetric) Valid() bool {
 	switch m {
-	case MetricHoldingPriceAbs, MetricHoldingPricePct, MetricPortfolioPricePct:
+	case MetricHoldingPriceAbs, MetricHoldingPricePct, MetricPortfolioPricePct, MetricPortfolioDrawdownPct:
 		return true
 	}
 	return false

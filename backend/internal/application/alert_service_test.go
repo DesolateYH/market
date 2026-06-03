@@ -221,6 +221,35 @@ func TestAlertService_TestRuleDryRun(t *testing.T) {
 	}
 }
 
+type fakePerformancePort struct{ dd float64 }
+
+func (f fakePerformancePort) MaxDrawdownPct(_ context.Context, _ string) (float64, error) {
+	return f.dd, nil
+}
+
+func TestAlertService_DrawdownMetricFires(t *testing.T) {
+	alerts := newFakeAlertRepo()
+	prices := &fakePriceSource{recent: map[string][]repository.CachedQuote{}}
+	disp := &fakeDispatcher{}
+	pRepo := newFakePortfolioRepo()
+	svc := NewAlertService(AlertServiceArgs{
+		Alerts: alerts, Prices: prices, Notifications: disp, Portfolios: pRepo,
+		Performance: fakePerformancePort{dd: 15.0}, // 15% drawdown
+	})
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	_, _ = svc.CreateRule(ctx, domain.AlertRule{
+		PortfolioID: pid, Name: "dd", Metric: domain.MetricPortfolioDrawdownPct,
+		Comparator: domain.ComparatorGT, Threshold: 10, Channels: []string{"inapp"}, CooldownMinutes: 60, Enabled: true,
+	})
+	if err := svc.EvaluatePortfolio(ctx, pid); err != nil {
+		t.Fatalf("EvaluatePortfolio: %v", err)
+	}
+	if len(alerts.events) != 1 || len(disp.dispatched) != 1 {
+		t.Fatalf("expected drawdown alert to fire (15%% > 10%%), events=%d notifs=%d", len(alerts.events), len(disp.dispatched))
+	}
+}
+
 func TestAlertService_PortfolioMetricFires(t *testing.T) {
 	svc, alerts, prices, disp, pRepo := newAlertServiceForTest()
 	ctx := context.Background()

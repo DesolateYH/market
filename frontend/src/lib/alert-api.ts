@@ -5,7 +5,7 @@ const client = axios.create({
   timeout: 30_000,
 })
 
-export type AlertMetric = 'holding_price_abs' | 'holding_price_pct' | 'portfolio_price_pct'
+export type AlertMetric = 'holding_price_abs' | 'holding_price_pct' | 'portfolio_price_pct' | 'portfolio_drawdown_pct'
 export type Comparator = 'gt' | 'lt'
 export type AlertSeverity = 'info' | 'warning' | 'critical'
 
@@ -60,6 +60,7 @@ export const METRIC_LABELS: Record<AlertMetric, string> = {
   holding_price_abs: '持仓价格阈值',
   holding_price_pct: '持仓涨跌幅',
   portfolio_price_pct: '组合加权涨跌幅',
+  portfolio_drawdown_pct: '组合最大回撤',
 }
 
 export function metricRequiresCode(m: AlertMetric): boolean {

@@ -48,6 +48,11 @@ type MarketCacheWriter interface {
 	Put(ctx context.Context, quote domain.AssetQuote, observedAt int64) error
 }
 
+// PerformancePort computes portfolio drawdown for drawdown-metric alerts (optional).
+type PerformancePort interface {
+	MaxDrawdownPct(ctx context.Context, portfolioID string) (float64, error)
+}
+
 type AlertServiceArgs struct {
 	Alerts        AlertRepo
 	Prices        PriceSource
@@ -57,6 +62,8 @@ type AlertServiceArgs struct {
 	Quotes      QuoteFetcher
 	CacheWriter MarketCacheWriter
 	Config      ConfigSource
+	// Optional: enables portfolio_drawdown_pct metric evaluation.
+	Performance PerformancePort
 }
 
 type AlertService struct {
@@ -67,12 +74,14 @@ type AlertService struct {
 	quotes        QuoteFetcher
 	cacheWriter   MarketCacheWriter
 	config        ConfigSource
+	performance   PerformancePort
 }
 
 func NewAlertService(args AlertServiceArgs) *AlertService {
 	return &AlertService{
 		alerts: args.Alerts, prices: args.Prices, notifications: args.Notifications,
-		portfolios: args.Portfolios, quotes: args.Quotes, cacheWriter: args.CacheWriter, config: args.Config,
+		portfolios: args.Portfolios, quotes: args.Quotes, cacheWriter: args.CacheWriter,
+		config: args.Config, performance: args.Performance,
 	}
 }
 
@@ -202,6 +211,22 @@ func (s *AlertService) RefreshAndEvaluate(ctx context.Context, portfolioID strin
 }
 
 func (s *AlertService) evaluateRule(ctx context.Context, rule domain.AlertRule) (alerteval.Result, error) {
+	if rule.Metric == domain.MetricPortfolioDrawdownPct {
+		if s.performance == nil {
+			return alerteval.Result{Message: "回撤评估未启用"}, nil
+		}
+		dd, err := s.performance.MaxDrawdownPct(ctx, rule.PortfolioID)
+		if err != nil {
+			return alerteval.Result{}, fmt.Errorf("alert eval: drawdown for %s: %w", rule.PortfolioID, err)
+		}
+		triggered := rule.Comparator.Compare(dd, rule.Threshold)
+		return alerteval.Result{
+			Triggered: triggered,
+			Observed:  dd,
+			Message:   fmt.Sprintf("组合最大回撤 %.2f%% %s 阈值 %.2f%%", dd, comparatorWordForRule(rule.Comparator), rule.Threshold),
+		}, nil
+	}
+
 	holdings, codes, err := s.codesFor(ctx, rule)
 	if err != nil {
 		return alerteval.Result{}, fmt.Errorf("alert eval: codes for rule %s: %w", rule.ID, err)
@@ -219,6 +244,13 @@ func (s *AlertService) evaluateRule(ctx context.Context, rule domain.AlertRule) 
 		recent[code] = series
 	}
 	return alerteval.Evaluate(alerteval.Inputs{Rule: rule, Holdings: holdings, Recent: recent}), nil
+}
+
+func comparatorWordForRule(c domain.Comparator) string {
+	if c == domain.ComparatorLT {
+		return "低于"
+	}
+	return "高于"
 }
 
 // codesFor returns the holdings (for weighting) and the set of codes a rule needs.
