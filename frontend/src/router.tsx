@@ -1,5 +1,7 @@
 import { createBrowserRouter } from 'react-router-dom'
 import { AppLayout } from '@/layouts/AppLayout'
+import { DashboardPage } from '@/pages/DashboardPage'
+import { PerformancePage } from '@/pages/PerformancePage'
 import { QuickAnalyzePage } from '@/pages/QuickAnalyzePage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { PortfoliosPage } from '@/pages/PortfoliosPage'
@@ -22,13 +24,15 @@ export const router = createBrowserRouter([
     path: '/',
     element: <AppLayout />,
     children: [
-      { index: true, element: <QuickAnalyzePage /> },
+      { index: true, element: <DashboardPage /> },
+      { path: 'quick-analyze', element: <QuickAnalyzePage /> },
       { path: 'portfolios', element: <PortfoliosPage /> },
       { path: 'portfolios/new', element: <PortfolioFormPage /> },
       { path: 'portfolios/:id', element: <PortfolioDetailPage /> },
       { path: 'portfolios/:id/edit', element: <PortfolioFormPage /> },
       { path: 'portfolios/:id/analyze', element: <PortfolioAnalyzePage /> },
       { path: 'portfolios/:id/history', element: <PortfolioHistoryPage /> },
+      { path: 'portfolios/:id/performance', element: <PerformancePage /> },
       { path: 'portfolios/:id/runs/:runId', element: <AnalysisRunDetailPage /> },
       { path: 'watchlists', element: <WatchlistsPage /> },
       { path: 'schedules', element: <SchedulesPage /> },

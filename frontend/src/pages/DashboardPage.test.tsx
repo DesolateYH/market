@@ -1,0 +1,35 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { DashboardPage } from './DashboardPage'
+
+vi.mock('@/lib/dashboard-api', () => ({ getOverview: vi.fn() }))
+import { getOverview } from '@/lib/dashboard-api'
+
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter><DashboardPage /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('DashboardPage', () => {
+  beforeEach(() => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 2, total_invested: 300, recent_analysis_count: 4,
+      unread_notifications: 1, latest_notifications: [{ id: 'n1', title: 'AAPL 告警', severity: 'warning', created_at: '2026-06-03T00:00:00Z' }],
+      active_alert_count: 1, recent_alert_events: [], upcoming_jobs: [],
+    })
+  })
+  afterEach(() => cleanup())
+
+  it('renders stat cards', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('仪表盘')).toBeInTheDocument())
+    expect(screen.getByText('近 7 天分析')).toBeInTheDocument()
+    expect(screen.getByText('AAPL 告警')).toBeInTheDocument()
+  })
+})
