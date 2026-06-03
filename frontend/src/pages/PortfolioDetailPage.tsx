@@ -40,6 +40,9 @@ export function PortfolioDetailPage() {
             <Link to={`/portfolios/${id}/history`}>历史</Link>
           </Button>
           <Button asChild variant="outline">
+            <Link to={`/portfolios/${id}/performance`}>绩效</Link>
+          </Button>
+          <Button asChild variant="outline">
             <Link to={`/portfolios/${id}/edit`}>编辑</Link>
           </Button>
           <Button
