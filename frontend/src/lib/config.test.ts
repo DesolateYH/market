@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { DEFAULT_AI_CONFIG, loadSavedConfig, saveConfig } from './config'
-import type { AIConfig } from '../types'
+import type { AIConfig, SourceConfig } from '../types'
 
 class MemoryStorage implements Storage {
   private values = new Map<string, string>()
@@ -53,5 +53,29 @@ describe('config storage', () => {
 
     expect(result.config).toEqual(config)
     expect(result.hasSavedConfig).toBe(true)
+  })
+
+  it('saves and loads information source configuration', () => {
+    const storage = new MemoryStorage()
+    const sourceConfig: SourceConfig = {
+      market_quotes_enabled: false,
+      information_sources: [
+        {
+          id: 'macro',
+          name: 'Macro RSS',
+          type: 'rss_feed',
+          enabled: true,
+          url: 'https://example.com/rss.xml',
+          priority: 10,
+          max_items: 3,
+          timeout_seconds: 8,
+        },
+      ],
+    }
+
+    saveConfig(storage, DEFAULT_AI_CONFIG, sourceConfig)
+    const result = loadSavedConfig(storage)
+
+    expect(result.sourceConfig).toEqual(sourceConfig)
   })
 })

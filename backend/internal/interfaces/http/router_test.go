@@ -36,6 +36,15 @@ func (fakePortfolioUseCase) AnalyzePortfolio(_ context.Context, command applicat
 			HoldingsCount: len(command.Holdings),
 		},
 		Warnings: []string{"risk disclosure"},
+		SourceResults: []domain.SourceResult{
+			{
+				ID:      "macro",
+				Name:    "Macro RSS",
+				Type:    domain.InformationSourceTypeRSSFeed,
+				Status:  domain.SourceResultStatusSuccess,
+				Summary: "macro update",
+			},
+		},
 	}, nil
 }
 
@@ -61,6 +70,41 @@ func TestRouterReturnsUnifiedValidationErrors(t *testing.T) {
 	}
 	if body["code"] != "VALIDATION_ERROR" {
 		t.Fatalf("expected VALIDATION_ERROR, got %#v", body)
+	}
+}
+
+func TestRouterAcceptsSourceConfigOnAnalyze(t *testing.T) {
+	router := httpapi.NewRouter(httpapi.RouterArgs{
+		PortfolioUseCase: fakePortfolioUseCase{},
+		AllowedOrigins:   []string{"http://localhost:5173"},
+	})
+
+	body := []byte(`{
+		"holdings":[{"code":"aapl","amount":1000}],
+		"ai_config":{"base_url":"https://api.openai.com/v1","api_key":"key","model_name":"gpt-4o"},
+		"source_config":{
+			"market_quotes_enabled":true,
+			"information_sources":[{"id":"macro","name":"Macro RSS","type":"rss_feed","enabled":true,"url":"https://example.com/rss.xml"}]
+		}
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolio/analyze", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d with body %s", rec.Code, rec.Body.String())
+	}
+
+	var response struct {
+		SourceResults []domain.SourceResult `json:"source_results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("expected JSON response: %v", err)
+	}
+	if len(response.SourceResults) != 1 || response.SourceResults[0].ID != "macro" {
+		t.Fatalf("expected source result in response, got %#v", response.SourceResults)
 	}
 }
 

@@ -89,10 +89,11 @@ type PortfolioSummary struct {
 }
 
 type PortfolioAnalysis struct {
-	Report      string            `json:"report"`
-	Summary     PortfolioSummary  `json:"summary"`
-	Holdings    []AnalyzedHolding `json:"holdings"`
-	Warnings    []string          `json:"warnings"`
-	DataSources []string          `json:"data_sources"`
-	GeneratedAt time.Time         `json:"generated_at"`
+	Report        string            `json:"report"`
+	Summary       PortfolioSummary  `json:"summary"`
+	Holdings      []AnalyzedHolding `json:"holdings"`
+	Warnings      []string          `json:"warnings"`
+	DataSources   []string          `json:"data_sources"`
+	SourceResults []SourceResult    `json:"source_results"`
+	GeneratedAt   time.Time         `json:"generated_at"`
 }

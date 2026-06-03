@@ -16,26 +16,34 @@ type AIAnalyzer interface {
 	AnalyzePortfolio(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) (string, error)
 }
 
+type SourceCollector interface {
+	Collect(ctx context.Context, config domain.SourceConfig, aiConfig domain.AIConfig, holdings []domain.Holding) []domain.SourceResult
+}
+
 type PortfolioServiceArgs struct {
 	MarketDataProvider MarketDataProvider
+	SourceCollector    SourceCollector
 	AIAnalyzer         AIAnalyzer
 }
 
 type PortfolioService struct {
 	marketDataProvider MarketDataProvider
+	sourceCollector    SourceCollector
 	aiAnalyzer         AIAnalyzer
 }
 
 func NewPortfolioService(args PortfolioServiceArgs) PortfolioService {
 	return PortfolioService{
 		marketDataProvider: args.MarketDataProvider,
+		sourceCollector:    args.SourceCollector,
 		aiAnalyzer:         args.AIAnalyzer,
 	}
 }
 
 type AnalyzePortfolioCommand struct {
-	Holdings []domain.Holding `json:"holdings"`
-	AIConfig domain.AIConfig  `json:"ai_config"`
+	Holdings     []domain.Holding    `json:"holdings"`
+	AIConfig     domain.AIConfig     `json:"ai_config"`
+	SourceConfig domain.SourceConfig `json:"source_config"`
 }
 
 func (s PortfolioService) GetQuote(ctx context.Context, code string, tushareToken string) (domain.AssetQuote, error) {
@@ -74,27 +82,59 @@ func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzeP
 	}
 	dataSources := map[string]struct{}{}
 
-	for _, holding := range command.Holdings {
-		quote, err := s.marketDataProvider.Quote(ctx, holding.Code, command.AIConfig.TushareToken)
-		if err != nil {
-			warning := fmt.Sprintf("%s 行情获取失败: %v", holding.Code, err)
-			analysis.Warnings = append(analysis.Warnings, warning)
-			quote = domain.AssetQuote{
-				Code:  holding.Code,
-				Name:  holding.Code,
-				Error: err.Error(),
+	sourceConfig := command.SourceConfig
+	if !sourceConfig.MarketQuotesEnabled && len(sourceConfig.InformationSources) == 0 {
+		sourceConfig = domain.DefaultSourceConfig()
+	}
+
+	if sourceConfig.MarketQuotesEnabled {
+		for _, holding := range command.Holdings {
+			quote, err := s.marketDataProvider.Quote(ctx, holding.Code, command.AIConfig.TushareToken)
+			if err != nil {
+				warning := fmt.Sprintf("%s 行情获取失败: %v", holding.Code, err)
+				analysis.Warnings = append(analysis.Warnings, warning)
+				quote = domain.AssetQuote{
+					Code:  holding.Code,
+					Name:  holding.Code,
+					Error: err.Error(),
+				}
+			}
+			if quote.Source != "" {
+				dataSources[quote.Source] = struct{}{}
+			}
+
+			analysis.Holdings = append(analysis.Holdings, domain.AnalyzedHolding{
+				Code:       holding.Code,
+				Amount:     holding.Amount,
+				Allocation: holding.Amount / totalAmount,
+				Quote:      quote,
+			})
+		}
+	} else {
+		for _, holding := range command.Holdings {
+			analysis.Holdings = append(analysis.Holdings, domain.AnalyzedHolding{
+				Code:       holding.Code,
+				Amount:     holding.Amount,
+				Allocation: holding.Amount / totalAmount,
+				Quote: domain.AssetQuote{
+					Code: holding.Code,
+					Name: holding.Code,
+				},
+			})
+		}
+		analysis.Warnings = append(analysis.Warnings, "行情数据源已关闭")
+	}
+
+	if s.sourceCollector != nil {
+		analysis.SourceResults = s.sourceCollector.Collect(ctx, sourceConfig, command.AIConfig, command.Holdings)
+		for _, sourceResult := range analysis.SourceResults {
+			if sourceResult.Status == domain.SourceResultStatusSuccess {
+				dataSources[string(sourceResult.Type)+":"+sourceResult.Name] = struct{}{}
+			}
+			if sourceResult.Status == domain.SourceResultStatusFailed || sourceResult.Status == domain.SourceResultStatusSkipped {
+				analysis.Warnings = append(analysis.Warnings, fmt.Sprintf("%s: %s", sourceResult.Name, sourceResult.Error))
 			}
 		}
-		if quote.Source != "" {
-			dataSources[quote.Source] = struct{}{}
-		}
-
-		analysis.Holdings = append(analysis.Holdings, domain.AnalyzedHolding{
-			Code:       holding.Code,
-			Amount:     holding.Amount,
-			Allocation: holding.Amount / totalAmount,
-			Quote:      quote,
-		})
 	}
 
 	for source := range dataSources {

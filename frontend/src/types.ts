@@ -5,6 +5,27 @@ export type AIConfig = {
   tushare_token: string
 }
 
+export type InformationSourceType = 'market_quote' | 'web_url' | 'rss_feed' | 'openai_web_search'
+
+export type SourceResultStatus = 'success' | 'skipped' | 'failed'
+
+export type InformationSource = {
+  id: string
+  name: string
+  type: InformationSourceType
+  enabled: boolean
+  url?: string
+  query?: string
+  priority?: number
+  max_items?: number
+  timeout_seconds?: number
+}
+
+export type SourceConfig = {
+  market_quotes_enabled: boolean
+  information_sources: InformationSource[]
+}
+
 export type HoldingDraft = {
   code: string
   amount: string
@@ -50,10 +71,25 @@ export type PortfolioAnalysis = {
   holdings: AnalyzedHolding[]
   warnings: string[]
   data_sources: string[]
+  source_results: SourceResult[]
   generated_at: string
 }
 
 export type AnalyzeRequest = {
   holdings: HoldingInput[]
   ai_config: AIConfig
+  source_config: SourceConfig
+}
+
+export type SourceResult = {
+  id: string
+  name: string
+  type: InformationSourceType
+  status: SourceResultStatus
+  url?: string
+  title?: string
+  summary?: string
+  published_at?: string
+  fetched_at: string
+  error?: string
 }
