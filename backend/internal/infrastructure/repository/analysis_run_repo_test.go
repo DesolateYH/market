@@ -93,3 +93,36 @@ func TestAnalysisRunRepository_Lifecycle(t *testing.T) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
+
+func TestAnalysisRunRepository_ListCompletedHoldings(t *testing.T) {
+	runRepo, pRepo := newRunRepoForTest(t)
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+
+	// One running (excluded), two completed.
+	r1, _ := runRepo.Create(ctx, pid, domain.TriggeredByManual)
+	_ = runRepo.Complete(ctx, r1, domain.AnalysisRun{
+		Holdings: []domain.AnalyzedHolding{{Code: "AAPL", Amount: 100, Quote: domain.AssetQuote{Code: "AAPL", Price: 100}}},
+	})
+	r2, _ := runRepo.Create(ctx, pid, domain.TriggeredByScheduled)
+	_ = runRepo.Complete(ctx, r2, domain.AnalysisRun{
+		Holdings: []domain.AnalyzedHolding{{Code: "AAPL", Amount: 100, Quote: domain.AssetQuote{Code: "AAPL", Price: 110}}},
+	})
+	rRunning, _ := runRepo.Create(ctx, pid, domain.TriggeredByManual) // stays running
+	_ = rRunning
+
+	snaps, err := runRepo.ListCompletedHoldings(ctx, pid, 0)
+	if err != nil {
+		t.Fatalf("ListCompletedHoldings: %v", err)
+	}
+	if len(snaps) != 2 {
+		t.Fatalf("expected 2 completed snapshots, got %d", len(snaps))
+	}
+	// ascending by started_at; both have one AAPL holding
+	if len(snaps[0].Holdings) != 1 || snaps[0].Holdings[0].Code != "AAPL" {
+		t.Fatalf("snapshot 0 holdings wrong: %+v", snaps[0].Holdings)
+	}
+	if snaps[0].StartedAt.After(snaps[1].StartedAt) {
+		t.Fatal("expected ascending started_at order")
+	}
+}

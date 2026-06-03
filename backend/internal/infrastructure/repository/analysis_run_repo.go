@@ -203,3 +203,33 @@ func orEmptySourceResults(s []domain.SourceResult) []domain.SourceResult {
 	}
 	return s
 }
+
+// HoldingsSnapshot is one completed run's holdings at a point in time (for performance).
+type HoldingsSnapshot struct {
+	StartedAt time.Time
+	Holdings  []domain.AnalyzedHolding
+}
+
+// ListCompletedHoldings returns completed runs' holdings ordered by started_at ASC.
+// sinceUnix=0 means all history.
+func (r *AnalysisRunRepository) ListCompletedHoldings(ctx context.Context, portfolioID string, sinceUnix int64) ([]HoldingsSnapshot, error) {
+	type row struct {
+		StartedAt    int64  `db:"started_at"`
+		HoldingsJSON string `db:"holdings_json"`
+	}
+	var rows []row
+	if err := r.db.SelectContext(ctx, &rows, `
+		SELECT started_at, holdings_json FROM analysis_run
+		WHERE portfolio_id = ? AND status = ? AND started_at >= ?
+		ORDER BY started_at ASC`,
+		portfolioID, string(domain.RunStatusCompleted), sinceUnix); err != nil {
+		return nil, fmt.Errorf("analysis run list completed holdings: %w", err)
+	}
+	out := make([]HoldingsSnapshot, 0, len(rows))
+	for _, row := range rows {
+		var holdings []domain.AnalyzedHolding
+		_ = json.Unmarshal([]byte(row.HoldingsJSON), &holdings)
+		out = append(out, HoldingsSnapshot{StartedAt: time.Unix(row.StartedAt, 0).UTC(), Holdings: holdings})
+	}
+	return out, nil
+}
