@@ -100,6 +100,15 @@ AI API Key、TuShare Token 和信息源配置按当前单用户方案保存在�
 - 新增告警指标 `portfolio_drawdown_pct`（组合最大回撤），兑现 Phase 3 的承诺。
 - 新增接口：`GET /api/portfolios/:id/performance?range=`、`GET /api/dashboard/overview`。
 
+## 报表系统 (Phase 5)
+
+- 支持「报表模板」：选择组合（可多选）、区块（持仓概览 / AI 分析摘要 / 绩效指标 / 近期告警）、输出格式（Markdown / HTML / Excel XLSX）、邮件收件人。
+- 「立即生成」即时出报表，或新建 `generate_report` 定时任务（调度页选「生成报表」+ 模板）周期性生成；配了收件人则把文件作为邮件附件发出。
+- 生成记录可在 `/report-runs` 查看并下载；仪表盘新增「最近报表」卡。
+- 文件存于 `./data/reports/{模板}/{运行}.{ext}`（可用 `REPORTS_DIR` 覆盖）。
+- 新增接口：`/api/report-templates`（CRUD + `/render`）、`/api/report-runs`（列表 + `/:id/download`）。
+- 说明：PDF 暂未实现（HTML 报表可用浏览器「打印为 PDF」）；调度依赖后端常驻进程。
+
 ## 风险提示
 
 本项目输出内容仅供研究参考，不构成投资建议。行情数据可能延迟、不完整或来自第三方接口异常响应；任何交易决策需自行判断风险。
