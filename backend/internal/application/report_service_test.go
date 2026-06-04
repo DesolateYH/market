@@ -1,0 +1,198 @@
+package application
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/reportgen"
+)
+
+// --- fakes ---
+
+type fakeReportRepo struct {
+	templates map[string]domain.ReportTemplate
+	runs      map[string]domain.ReportRun
+	counter   int
+}
+
+func newFakeReportRepo() *fakeReportRepo {
+	return &fakeReportRepo{templates: map[string]domain.ReportTemplate{}, runs: map[string]domain.ReportRun{}}
+}
+func (f *fakeReportRepo) CreateTemplate(_ context.Context, t domain.ReportTemplate) (string, error) {
+	f.counter++
+	id := "t" + string(rune('0'+f.counter))
+	t.ID = id
+	f.templates[id] = t
+	return id, nil
+}
+func (f *fakeReportRepo) GetTemplate(_ context.Context, id string) (domain.ReportTemplate, error) {
+	t, ok := f.templates[id]
+	if !ok {
+		return domain.ReportTemplate{}, ErrReportNotFound
+	}
+	return t, nil
+}
+func (f *fakeReportRepo) ListTemplates(_ context.Context) ([]domain.ReportTemplate, error) {
+	out := []domain.ReportTemplate{}
+	for _, t := range f.templates {
+		out = append(out, t)
+	}
+	return out, nil
+}
+func (f *fakeReportRepo) UpdateTemplate(_ context.Context, t domain.ReportTemplate) error {
+	if _, ok := f.templates[t.ID]; !ok {
+		return ErrReportNotFound
+	}
+	f.templates[t.ID] = t
+	return nil
+}
+func (f *fakeReportRepo) DeleteTemplate(_ context.Context, id string) error {
+	if _, ok := f.templates[id]; !ok {
+		return ErrReportNotFound
+	}
+	delete(f.templates, id)
+	return nil
+}
+func (f *fakeReportRepo) CreateRun(_ context.Context, templateID, triggeredBy string) (string, error) {
+	f.counter++
+	id := "r" + string(rune('0'+f.counter))
+	f.runs[id] = domain.ReportRun{ID: id, TemplateID: templateID, TriggeredBy: triggeredBy, Status: domain.ReportRunRunning}
+	return id, nil
+}
+func (f *fakeReportRepo) CompleteRun(_ context.Context, id, filePath string, format domain.ReportFormat) error {
+	r := f.runs[id]
+	r.Status = domain.ReportRunCompleted
+	r.FilePath = filePath
+	r.OutputFormat = format
+	f.runs[id] = r
+	return nil
+}
+func (f *fakeReportRepo) FailRun(_ context.Context, id, msg string) error {
+	r := f.runs[id]
+	r.Status = domain.ReportRunFailed
+	r.ErrorMessage = msg
+	f.runs[id] = r
+	return nil
+}
+func (f *fakeReportRepo) GetRun(_ context.Context, id string) (domain.ReportRun, error) {
+	r, ok := f.runs[id]
+	if !ok {
+		return domain.ReportRun{}, ErrReportNotFound
+	}
+	return r, nil
+}
+func (f *fakeReportRepo) ListRunsByTemplate(_ context.Context, tid string, _ int) ([]domain.ReportRun, error) {
+	out := []domain.ReportRun{}
+	for _, r := range f.runs {
+		if r.TemplateID == tid {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+type fakeLatestRun struct {
+	run domain.AnalysisRun
+	ok  bool
+}
+
+func (f fakeLatestRun) GetLatestCompleted(_ context.Context, _ string) (domain.AnalysisRun, bool, error) {
+	return f.run, f.ok, nil
+}
+
+type fakePerfReader struct{ perf Performance }
+
+func (f fakePerfReader) Series(_ context.Context, _, _ string) (Performance, error) { return f.perf, nil }
+
+type fakeAlertEventReader struct{ events []domain.AlertEvent }
+
+func (f fakeAlertEventReader) ListEventsByPortfolio(_ context.Context, _ string, _ int) ([]domain.AlertEvent, error) {
+	return f.events, nil
+}
+
+func newReportServiceForTest(t *testing.T) (*ReportService, *fakeReportRepo, *fakePortfolioRepo, string) {
+	t.Helper()
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	dir := t.TempDir()
+	svc := NewReportService(ReportServiceArgs{
+		Reports:    repo,
+		Portfolios: pRepo,
+		LatestRun:  fakeLatestRun{run: domain.AnalysisRun{Report: "# AI says buy"}, ok: true},
+		Perf:       fakePerfReader{perf: Performance{CumulativeReturnPct: 8.0, MaxDrawdownPct: 3.0, Count: 5}},
+		Alerts:     fakeAlertEventReader{events: []domain.AlertEvent{{Message: "x"}}},
+		Renderers:  []reportgen.Renderer{reportgen.NewMarkdownRenderer(), reportgen.NewHTMLRenderer(), reportgen.NewXLSXRenderer()},
+		ReportsDir: dir,
+	})
+	return svc, repo, pRepo, dir
+}
+
+func TestReportService_CreateValidates(t *testing.T) {
+	svc, _, _, _ := newReportServiceForTest(t)
+	ctx := context.Background()
+	if _, err := svc.CreateTemplate(ctx, domain.ReportTemplate{Name: "", OutputFormat: domain.ReportFormatXLSX, PortfolioIDs: []string{"p1"}}); err == nil {
+		t.Fatal("blank name should fail")
+	}
+	id, err := svc.CreateTemplate(ctx, domain.ReportTemplate{Name: "W", OutputFormat: domain.ReportFormatMarkdown, Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{"p1"}})
+	if err != nil || id == "" {
+		t.Fatalf("valid create failed: %v", err)
+	}
+}
+
+func TestReportService_RenderWritesFileAndCompletesRun(t *testing.T) {
+	svc, repo, pRepo, dir := newReportServiceForTest(t)
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "Growth", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	tid, _ := svc.CreateTemplate(ctx, domain.ReportTemplate{
+		Name: "W", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{"portfolio_overview", "ai_summary", "performance", "alerts"}, PortfolioIDs: []string{pid},
+	})
+
+	runID, err := svc.Render(ctx, tid, "manual")
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	run := repo.runs[runID]
+	if run.Status != domain.ReportRunCompleted {
+		t.Fatalf("expected completed, got %q (err=%q)", run.Status, run.ErrorMessage)
+	}
+	if run.FilePath == "" {
+		t.Fatal("expected file path set")
+	}
+	// file exists under dir and contains portfolio name + ai summary
+	if !filepath.HasPrefix(run.FilePath, dir) {
+		t.Fatalf("file should be under reports dir: %s", run.FilePath)
+	}
+	b, err := os.ReadFile(run.FilePath)
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	s := string(b)
+	if !contains(s, "Growth") || !contains(s, "AI says buy") {
+		t.Fatalf("report content missing expected sections:\n%s", s)
+	}
+}
+
+func TestReportService_RenderUnknownFormatFails(t *testing.T) {
+	svc, repo, pRepo, _ := newReportServiceForTest(t)
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+	// Inject a template with a format that has no registered renderer by tampering the repo directly.
+	repo.templates["tbad"] = domain.ReportTemplate{ID: "tbad", Name: "bad", OutputFormat: domain.ReportFormat("pdf"), PortfolioIDs: []string{pid}}
+	if _, err := svc.Render(ctx, "tbad", "manual"); err == nil {
+		t.Fatal("expected error for unknown format")
+	}
+}
+
+func contains(s, sub string) bool { return len(s) >= len(sub) && (func() bool { return indexOf(s, sub) >= 0 })() }
+func indexOf(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}
