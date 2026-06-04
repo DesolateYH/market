@@ -21,7 +21,7 @@ describe('DashboardPage', () => {
     vi.mocked(getOverview).mockResolvedValue({
       portfolio_count: 2, total_invested: 300, recent_analysis_count: 4,
       unread_notifications: 1, latest_notifications: [{ id: 'n1', title: 'AAPL 告警', severity: 'warning', created_at: '2026-06-03T00:00:00Z' }],
-      active_alert_count: 1, recent_alert_events: [], upcoming_jobs: [],
+      active_alert_count: 1, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
     })
   })
   afterEach(() => cleanup())

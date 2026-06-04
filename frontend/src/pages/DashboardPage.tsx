@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Bell, BellRing, Briefcase, CalendarClock, TrendingUp } from 'lucide-react'
+import { Bell, BellRing, Briefcase, CalendarClock, FileText, TrendingUp } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { getOverview } from '@/lib/dashboard-api'
+import { downloadUrl } from '@/lib/report-api'
 
 function StatCard({ title, value, hint }: { title: string; value: string | number; hint?: string }) {
   return (
@@ -33,7 +34,7 @@ export function DashboardPage() {
         <StatCard title="活跃告警" value={data.active_alert_count} hint="条规则" />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
         <Card>
           <CardHeader className="flex-row items-center gap-2"><Bell className="h-4 w-4 text-slate-500" /><CardTitle className="text-base">最新通知</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">
@@ -73,6 +74,20 @@ export function DashboardPage() {
               </div>
             ))}
             <Link to="/schedules" className="text-xs text-indigo-600 hover:underline">查看全部 →</Link>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex-row items-center gap-2"><FileText className="h-4 w-4 text-slate-500" /><CardTitle className="text-base">最近报表</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {data.recent_reports.length === 0 && <p className="text-slate-400">暂无</p>}
+            {data.recent_reports.map((r) => (
+              <div key={r.id} className="flex items-center justify-between border-b border-slate-100 pb-1">
+                <span className="text-slate-700">{r.output_format.toUpperCase()} · {new Date(r.generated_at).toLocaleString()}</span>
+                {r.status === 'completed' && <a href={downloadUrl(r.id)} className="text-xs text-indigo-600 hover:underline">下载</a>}
+              </div>
+            ))}
+            <Link to="/reports" className="text-xs text-indigo-600 hover:underline">报表中心 →</Link>
           </CardContent>
         </Card>
       </div>

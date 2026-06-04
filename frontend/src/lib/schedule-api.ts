@@ -5,7 +5,13 @@ const client = axios.create({
   timeout: 30_000,
 })
 
-export type JobKind = 'run_portfolio_analysis'
+export type JobKind = 'run_portfolio_analysis' | 'evaluate_alerts' | 'generate_report'
+
+export const JOB_KIND_LABELS: Record<JobKind, string> = {
+  run_portfolio_analysis: '组合分析',
+  evaluate_alerts: '告警检查',
+  generate_report: '生成报表',
+}
 
 export type ScheduledJob = {
   id: string

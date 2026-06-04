@@ -6,11 +6,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { listPortfolios } from '@/lib/portfolio-api'
+import { listTemplates } from '@/lib/report-api'
 import {
   CRON_PRESETS,
+  JOB_KIND_LABELS,
   createSchedule,
   getSchedule,
   updateSchedule,
+  type JobKind,
   type ScheduledJob,
 } from '@/lib/schedule-api'
 
@@ -22,24 +25,36 @@ type FormProps = {
 function ScheduleForm({ initial, onDone }: FormProps) {
   const isEdit = !!initial
   const [name, setName] = useState(initial?.name ?? '')
+  const [kind, setKind] = useState<JobKind>(initial?.kind ?? 'run_portfolio_analysis')
   const [cronExpr, setCronExpr] = useState(initial?.cron_expr ?? '0 16 * * *')
   const [portfolioId, setPortfolioId] = useState(
     (initial?.payload as { portfolio_id?: string })?.portfolio_id ?? '',
+  )
+  const [templateId, setTemplateId] = useState(
+    (initial?.payload as { template_id?: string })?.template_id ?? '',
   )
   const [enabled, setEnabled] = useState(initial?.enabled ?? true)
   const [error, setError] = useState('')
 
   const { data: portfolios } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+  const { data: templates } = useQuery({ queryKey: ['report-templates'], queryFn: listTemplates })
 
   const mutation = useMutation({
     mutationFn: async () => {
       if (!name.trim()) throw new Error('请填写名称')
-      if (!portfolioId) throw new Error('请选择组合')
+      if (kind === 'generate_report') {
+        if (!templateId) throw new Error('请选择报表模板')
+      } else {
+        if (!portfolioId) throw new Error('请选择组合')
+      }
+      const payload = kind === 'generate_report'
+        ? { template_id: templateId }
+        : { portfolio_id: portfolioId }
       const input = {
         name: name.trim(),
-        kind: 'run_portfolio_analysis' as const,
+        kind,
         cron_expr: cronExpr.trim(),
-        payload: { portfolio_id: portfolioId },
+        payload,
         enabled,
       }
       if (isEdit) {
@@ -72,19 +87,50 @@ function ScheduleForm({ initial, onDone }: FormProps) {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="portfolio">目标组合</Label>
+            <Label htmlFor="kind">任务类型</Label>
             <select
-              id="portfolio"
+              id="kind"
               className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              value={portfolioId}
-              onChange={(e) => setPortfolioId(e.target.value)}
+              value={kind}
+              onChange={(e) => setKind(e.target.value as JobKind)}
             >
-              <option value="">— 选择组合 —</option>
-              {portfolios?.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+              {(Object.keys(JOB_KIND_LABELS) as JobKind[]).map((k) => (
+                <option key={k} value={k}>{JOB_KIND_LABELS[k]}</option>
               ))}
             </select>
           </div>
+
+          {kind === 'generate_report' ? (
+            <div className="space-y-2">
+              <Label htmlFor="template">报表模板</Label>
+              <select
+                id="template"
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={templateId}
+                onChange={(e) => setTemplateId(e.target.value)}
+              >
+                <option value="">— 选择模板 —</option>
+                {templates?.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="portfolio">目标组合</Label>
+              <select
+                id="portfolio"
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={portfolioId}
+                onChange={(e) => setPortfolioId(e.target.value)}
+              >
+                <option value="">— 选择组合 —</option>
+                {portfolios?.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="cron">Cron 表达式</Label>
