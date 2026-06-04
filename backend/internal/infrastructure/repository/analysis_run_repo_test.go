@@ -126,3 +126,27 @@ func TestAnalysisRunRepository_ListCompletedHoldings(t *testing.T) {
 		t.Fatal("expected ascending started_at order")
 	}
 }
+
+func TestAnalysisRunRepository_GetLatestCompleted(t *testing.T) {
+	runRepo, pRepo := newRunRepoForTest(t)
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+
+	if _, ok, err := runRepo.GetLatestCompleted(ctx, pid); err != nil || ok {
+		t.Fatalf("expected no completed run yet, ok=%v err=%v", ok, err)
+	}
+
+	r1, _ := runRepo.Create(ctx, pid, domain.TriggeredByManual)
+	_ = runRepo.Complete(ctx, r1, domain.AnalysisRun{Report: "# first"})
+	r2, _ := runRepo.Create(ctx, pid, domain.TriggeredByManual)
+	_ = runRepo.Complete(ctx, r2, domain.AnalysisRun{Report: "# second"})
+	_, _ = runRepo.Create(ctx, pid, domain.TriggeredByManual) // running, excluded
+
+	latest, ok, err := runRepo.GetLatestCompleted(ctx, pid)
+	if err != nil || !ok {
+		t.Fatalf("expected a completed run, ok=%v err=%v", ok, err)
+	}
+	if latest.Report != "# second" {
+		t.Fatalf("expected latest completed = second, got %q", latest.Report)
+	}
+}

@@ -210,6 +210,27 @@ type HoldingsSnapshot struct {
 	Holdings  []domain.AnalyzedHolding
 }
 
+// GetLatestCompleted returns the most recent completed run for a portfolio.
+// ok=false when the portfolio has no completed run yet.
+func (r *AnalysisRunRepository) GetLatestCompleted(ctx context.Context, portfolioID string) (domain.AnalysisRun, bool, error) {
+	var row runRow
+	err := r.db.GetContext(ctx, &row, `
+		SELECT id, portfolio_id, triggered_by, status, started_at, completed_at,
+		       source_config_json, holdings_json, summary_json, report_md,
+		       warnings_json, source_results_json, data_sources_json, error_message
+		FROM analysis_run
+		WHERE portfolio_id = ? AND status = ?
+		ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+		portfolioID, string(domain.RunStatusCompleted))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.AnalysisRun{}, false, nil
+	}
+	if err != nil {
+		return domain.AnalysisRun{}, false, fmt.Errorf("analysis run latest completed: %w", err)
+	}
+	return rowToRun(row), true, nil
+}
+
 // ListCompletedHoldings returns completed runs' holdings ordered by started_at ASC.
 // sinceUnix=0 means all history.
 func (r *AnalysisRunRepository) ListCompletedHoldings(ctx context.Context, portfolioID string, sinceUnix int64) ([]HoldingsSnapshot, error) {
