@@ -144,6 +144,7 @@ func (s *ReportService) Render(ctx context.Context, templateID, triggeredBy stri
 		return runID, fmt.Errorf("report render: %w", err)
 	}
 	if err := s.reports.CompleteRun(ctx, runID, outPath, tpl.OutputFormat); err != nil {
+		_ = s.reports.FailRun(ctx, runID, err.Error())
 		return runID, fmt.Errorf("report render: complete run: %w", err)
 	}
 

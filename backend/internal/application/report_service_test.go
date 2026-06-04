@@ -2,8 +2,9 @@ package application
 
 import (
 	"context"
+	"errors"
 	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 
 	"market-backend/internal/domain"
@@ -163,7 +164,7 @@ func TestReportService_RenderWritesFileAndCompletesRun(t *testing.T) {
 		t.Fatal("expected file path set")
 	}
 	// file exists under dir and contains portfolio name + ai summary
-	if !filepath.HasPrefix(run.FilePath, dir) {
+	if !strings.HasPrefix(run.FilePath, dir) {
 		t.Fatalf("file should be under reports dir: %s", run.FilePath)
 	}
 	b, err := os.ReadFile(run.FilePath)
@@ -171,7 +172,7 @@ func TestReportService_RenderWritesFileAndCompletesRun(t *testing.T) {
 		t.Fatalf("read report: %v", err)
 	}
 	s := string(b)
-	if !contains(s, "Growth") || !contains(s, "AI says buy") {
+	if !strings.Contains(s, "Growth") || !strings.Contains(s, "AI says buy") {
 		t.Fatalf("report content missing expected sections:\n%s", s)
 	}
 }
@@ -185,14 +186,44 @@ func TestReportService_RenderUnknownFormatFails(t *testing.T) {
 	if _, err := svc.Render(ctx, "tbad", "manual"); err == nil {
 		t.Fatal("expected error for unknown format")
 	}
-}
-
-func contains(s, sub string) bool { return len(s) >= len(sub) && (func() bool { return indexOf(s, sub) >= 0 })() }
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
+	for _, run := range repo.runs {
+		if run.TemplateID == "tbad" {
+			t.Fatalf("unknown format must not create a run, got %+v", run)
 		}
 	}
-	return -1
+}
+
+type errRenderer struct{}
+
+func (errRenderer) Format() string { return "markdown" }
+func (errRenderer) Render(_ reportgen.ReportData, _ []string, _ string) error {
+	return errReportRender
+}
+
+var errReportRender = errors.New("render boom")
+
+func TestReportService_RenderErrorMarksRunFailed(t *testing.T) {
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	dir := t.TempDir()
+	svc := NewReportService(ReportServiceArgs{
+		Reports:    repo,
+		Portfolios: pRepo,
+		LatestRun:  fakeLatestRun{ok: false},
+		Perf:       fakePerfReader{},
+		Alerts:     fakeAlertEventReader{},
+		Renderers:  []reportgen.Renderer{errRenderer{}},
+		ReportsDir: dir,
+	})
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+	tid, _ := svc.CreateTemplate(ctx, domain.ReportTemplate{Name: "T", OutputFormat: domain.ReportFormatMarkdown, Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{pid}})
+
+	runID, err := svc.Render(ctx, tid, "manual")
+	if err == nil {
+		t.Fatal("expected render error")
+	}
+	if repo.runs[runID].Status != domain.ReportRunFailed {
+		t.Fatalf("expected run failed, got %q", repo.runs[runID].Status)
+	}
 }
