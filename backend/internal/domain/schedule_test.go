@@ -9,6 +9,9 @@ func TestJobKindValid(t *testing.T) {
 	if !JobKindEvaluateAlerts.Valid() {
 		t.Fatal("evaluate_alerts should be valid")
 	}
+	if !JobKindGenerateReport.Valid() {
+		t.Fatal("generate_report should be valid")
+	}
 	if JobKind("bogus").Valid() {
 		t.Fatal("bogus kind should be invalid")
 	}

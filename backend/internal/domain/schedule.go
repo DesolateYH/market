@@ -15,11 +15,12 @@ type JobKind string
 const (
 	JobKindRunPortfolioAnalysis JobKind = "run_portfolio_analysis"
 	JobKindEvaluateAlerts       JobKind = "evaluate_alerts"
+	JobKindGenerateReport       JobKind = "generate_report"
 )
 
 func (k JobKind) Valid() bool {
 	switch k {
-	case JobKindRunPortfolioAnalysis, JobKindEvaluateAlerts:
+	case JobKindRunPortfolioAnalysis, JobKindEvaluateAlerts, JobKindGenerateReport:
 		return true
 	}
 	return false
@@ -68,6 +69,11 @@ type JobRun struct {
 // RunPortfolioAnalysisPayload is the payload shape for JobKindRunPortfolioAnalysis.
 type RunPortfolioAnalysisPayload struct {
 	PortfolioID string `json:"portfolio_id"`
+}
+
+// GenerateReportPayload is the payload for JobKindGenerateReport.
+type GenerateReportPayload struct {
+	TemplateID string `json:"template_id"`
 }
 
 func ValidateScheduledJob(name string, kind JobKind) error {
