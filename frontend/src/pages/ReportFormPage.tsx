@@ -1,0 +1,125 @@
+import { useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { listPortfolios } from '@/lib/portfolio-api'
+import {
+  FORMAT_LABELS,
+  SECTION_LABELS,
+  createTemplate,
+  getTemplate,
+  updateTemplate,
+  type ReportFormat,
+  type ReportSection,
+  type ReportTemplate,
+} from '@/lib/report-api'
+
+const FORMATS: ReportFormat[] = ['markdown', 'html', 'xlsx']
+const SECTIONS: ReportSection[] = ['portfolio_overview', 'ai_summary', 'performance', 'alerts']
+
+type FormProps = { initial?: ReportTemplate; onDone: (id: string) => void }
+
+function ReportForm({ initial, onDone }: FormProps) {
+  const isEdit = !!initial
+  const [name, setName] = useState(initial?.name ?? '')
+  const [format, setFormat] = useState<ReportFormat>(initial?.output_format ?? 'xlsx')
+  const [sections, setSections] = useState<string[]>(initial?.sections ?? ['portfolio_overview', 'performance'])
+  const [portfolioIds, setPortfolioIds] = useState<string[]>(initial?.portfolio_ids ?? [])
+  const [recipients, setRecipients] = useState(initial?.email_recipients.join(', ') ?? '')
+  const [error, setError] = useState('')
+
+  const { data: portfolios } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+
+  const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      if (!name.trim()) throw new Error('请填写名称')
+      if (portfolioIds.length === 0) throw new Error('请至少选择一个组合')
+      const input = {
+        name: name.trim(),
+        output_format: format,
+        sections,
+        portfolio_ids: portfolioIds,
+        email_recipients: recipients.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean),
+      }
+      if (isEdit) {
+        await updateTemplate(initial!.id, input)
+        return initial!.id
+      }
+      return (await createTemplate(input)).id
+    },
+    onSuccess: onDone,
+    onError: (err) => setError(err instanceof Error ? err.message : '保存失败'),
+  })
+
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader><CardTitle>{isEdit ? '编辑报表模板' : '新建报表模板'}</CardTitle></CardHeader>
+      <CardContent>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setError(''); mutation.mutate() }}>
+          <div className="space-y-2">
+            <Label htmlFor="name">名称</Label>
+            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="format">输出格式</Label>
+            <select id="format" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={format} onChange={(e) => setFormat(e.target.value as ReportFormat)}>
+              {FORMATS.map((f) => <option key={f} value={f}>{FORMAT_LABELS[f]}</option>)}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label>区块</Label>
+            <div className="flex flex-wrap gap-3 text-sm">
+              {SECTIONS.map((s) => (
+                <label key={s} className="flex items-center gap-2">
+                  <input type="checkbox" checked={sections.includes(s)} onChange={() => setSections((cur) => toggle(cur, s))} />
+                  {SECTION_LABELS[s]}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label>组合（可多选）</Label>
+            <div className="flex flex-wrap gap-3 text-sm">
+              {portfolios?.map((p) => (
+                <label key={p.id} className="flex items-center gap-2">
+                  <input type="checkbox" checked={portfolioIds.includes(p.id)} onChange={() => setPortfolioIds((cur) => toggle(cur, p.id))} />
+                  {p.name}
+                </label>
+              ))}
+              {portfolios && portfolios.length === 0 && <span className="text-slate-400">先创建组合</span>}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="recipients">邮件收件人（逗号分隔，可选）</Label>
+            <Input id="recipients" placeholder="me@example.com" value={recipients} onChange={(e) => setRecipients(e.target.value)} />
+          </div>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存'}</Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+export function ReportFormPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const isEdit = !!id
+
+  const { data: existing, isLoading } = useQuery({ queryKey: ['report-template', id], queryFn: () => getTemplate(id!), enabled: isEdit })
+
+  const onDone = (savedId: string) => {
+    queryClient.invalidateQueries({ queryKey: ['report-templates'] })
+    queryClient.invalidateQueries({ queryKey: ['report-template', savedId] })
+    navigate('/reports')
+  }
+
+  if (isEdit && isLoading) return <p className="text-sm text-slate-500">加载中…</p>
+  return <ReportForm key={existing?.id ?? 'new'} initial={existing} onDone={onDone} />
+}

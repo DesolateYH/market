@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { BellRing, Briefcase, CalendarClock, Eye, LayoutDashboard, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
+import { BellRing, Briefcase, CalendarClock, Eye, FileText, LayoutDashboard, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { NotificationBell } from '@/components/NotificationBell'
 
@@ -10,6 +10,7 @@ const navItems = [
   { to: '/watchlists', label: '观察名单', icon: Eye },
   { to: '/schedules', label: '调度', icon: CalendarClock },
   { to: '/alerts', label: '告警', icon: BellRing },
+  { to: '/reports', label: '报表', icon: FileText },
   { to: '/settings', label: '设置', icon: SettingsIcon },
 ]
 

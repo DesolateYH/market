@@ -18,6 +18,9 @@ import { AlertsPage } from '@/pages/AlertsPage'
 import { AlertFormPage } from '@/pages/AlertFormPage'
 import { AlertEventsPage } from '@/pages/AlertEventsPage'
 import { NotificationsPage } from '@/pages/NotificationsPage'
+import { ReportsPage } from '@/pages/ReportsPage'
+import { ReportFormPage } from '@/pages/ReportFormPage'
+import { ReportRunsPage } from '@/pages/ReportRunsPage'
 
 export const router = createBrowserRouter([
   {
@@ -44,6 +47,10 @@ export const router = createBrowserRouter([
       { path: 'alerts/:id/edit', element: <AlertFormPage /> },
       { path: 'alert-events', element: <AlertEventsPage /> },
       { path: 'notifications', element: <NotificationsPage /> },
+      { path: 'reports', element: <ReportsPage /> },
+      { path: 'reports/new', element: <ReportFormPage /> },
+      { path: 'reports/:id/edit', element: <ReportFormPage /> },
+      { path: 'report-runs', element: <ReportRunsPage /> },
       { path: 'settings', element: <SettingsPage /> },
     ],
   },
