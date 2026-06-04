@@ -1,0 +1,58 @@
+package reportgen
+
+import (
+	"fmt"
+	"html"
+	"os"
+	"strings"
+
+	"market-backend/internal/domain"
+)
+
+type HTMLRenderer struct{}
+
+func NewHTMLRenderer() *HTMLRenderer { return &HTMLRenderer{} }
+
+func (HTMLRenderer) Format() string { return "html" }
+
+const htmlStyle = `<style>body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:900px;margin:2rem auto;color:#0f172a;padding:0 1rem}h1{border-bottom:2px solid #e2e8f0;padding-bottom:.3rem}h2{margin-top:2rem;color:#1e293b}table{border-collapse:collapse;width:100%;margin:.5rem 0}th,td{border:1px solid #e2e8f0;padding:.4rem .6rem;text-align:left;font-size:14px}th{background:#f8fafc}.muted{color:#64748b;font-size:13px}.sev{font-size:12px;color:#b45309}</style>`
+
+func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) error {
+	var b strings.Builder
+	b.WriteString("<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">")
+	fmt.Fprintf(&b, "<title>%s</title>%s</head><body>", html.EscapeString(data.Title), htmlStyle)
+	fmt.Fprintf(&b, "<h1>%s</h1><p class=\"muted\">生成时间: %s</p>", html.EscapeString(data.Title), data.GeneratedAt.Format("2006-01-02 15:04:05 MST"))
+
+	for _, p := range data.Portfolios {
+		fmt.Fprintf(&b, "<h2>%s</h2>", html.EscapeString(p.Name))
+		if hasSection(sections, domain.SectionPortfolioOverview) {
+			b.WriteString("<h3>持仓</h3><table><tr><th>代码</th><th>金额</th><th>占比</th><th>现价</th></tr>")
+			for _, h := range p.Holdings {
+				price, _ := domain.QuotePrice(h.Quote)
+				fmt.Fprintf(&b, "<tr><td>%s</td><td>%.2f</td><td>%.1f%%</td><td>%.4g</td></tr>", html.EscapeString(h.Code), h.Amount, h.Allocation*100, price)
+			}
+			b.WriteString("</table>")
+		}
+		if hasSection(sections, domain.SectionPerformance) {
+			fmt.Fprintf(&b, "<h3>绩效</h3><ul><li>累计收益率: %.2f%%</li><li>最大回撤: %.2f%%</li><li>观测点: %d</li></ul>", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
+		}
+		if hasSection(sections, domain.SectionAISummary) && p.AISummaryMD != "" {
+			// AI summary is markdown; render as preformatted text (escaped) to avoid HTML injection.
+			fmt.Fprintf(&b, "<h3>AI 分析摘要</h3><pre style=\"white-space:pre-wrap\">%s</pre>", html.EscapeString(p.AISummaryMD))
+		}
+		if hasSection(sections, domain.SectionAlerts) {
+			b.WriteString("<h3>近期告警</h3>")
+			if len(p.RecentEvents) == 0 {
+				b.WriteString("<p class=\"muted\">无</p>")
+			} else {
+				b.WriteString("<ul>")
+				for _, e := range p.RecentEvents {
+					fmt.Fprintf(&b, "<li class=\"sev\">[%s] %s</li>", html.EscapeString(string(e.Severity)), html.EscapeString(e.Message))
+				}
+				b.WriteString("</ul>")
+			}
+		}
+	}
+	b.WriteString("</body></html>")
+	return os.WriteFile(outPath, []byte(b.String()), 0o644)
+}
