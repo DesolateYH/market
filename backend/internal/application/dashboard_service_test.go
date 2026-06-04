@@ -49,6 +49,12 @@ type fakeDashSchedules struct{ jobs []domain.ScheduledJob }
 
 func (f *fakeDashSchedules) ListEnabled(_ context.Context) ([]domain.ScheduledJob, error) { return f.jobs, nil }
 
+type fakeDashReports struct{ runs []domain.ReportRun }
+
+func (f *fakeDashReports) ListRecentRuns(_ context.Context, _ int) ([]domain.ReportRun, error) {
+	return f.runs, nil
+}
+
 func TestDashboard_GetOverview(t *testing.T) {
 	now := time.Now()
 	svc := NewDashboardService(DashboardServiceArgs{
@@ -69,6 +75,7 @@ func TestDashboard_GetOverview(t *testing.T) {
 			events: []domain.AlertEvent{{ID: "e1", Message: "fired"}},
 		},
 		Schedules: &fakeDashSchedules{jobs: []domain.ScheduledJob{{ID: "s1", Name: "daily", Enabled: true}}},
+		Reports:   &fakeDashReports{runs: []domain.ReportRun{{ID: "rr1", Status: domain.ReportRunCompleted}}},
 	})
 
 	ov, err := svc.GetOverview(context.Background())
@@ -92,5 +99,8 @@ func TestDashboard_GetOverview(t *testing.T) {
 	}
 	if len(ov.UpcomingJobs) != 1 {
 		t.Fatalf("expected 1 upcoming job, got %d", len(ov.UpcomingJobs))
+	}
+	if len(ov.RecentReports) != 1 {
+		t.Fatalf("expected 1 recent report, got %d", len(ov.RecentReports))
 	}
 }

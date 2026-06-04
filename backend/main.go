@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"market-backend/internal/infrastructure/db"
 	"market-backend/internal/infrastructure/marketdata"
 	"market-backend/internal/infrastructure/notifier"
+	"market-backend/internal/infrastructure/reportgen"
 	"market-backend/internal/infrastructure/repository"
 	"market-backend/internal/infrastructure/scheduler"
 	"market-backend/internal/infrastructure/source"
@@ -74,12 +76,32 @@ func main() {
 	jobRunRepo := repository.NewJobRunRepository(conn)
 
 	performanceService := application.NewPerformanceService(runRepo)
+
+	reportRepo := repository.NewReportRepository(conn)
+	reportMailer := notifier.NewReportMailer(settingsService)
+	reportsDir := envOrDefault("REPORTS_DIR", filepath.Join(filepath.Dir(dbPath), "reports"))
+	reportService := application.NewReportService(application.ReportServiceArgs{
+		Reports:    reportRepo,
+		Portfolios: portfolioRepo,
+		LatestRun:  runRepo,
+		Perf:       performanceService,
+		Alerts:     alertRepo,
+		Renderers: []reportgen.Renderer{
+			reportgen.NewMarkdownRenderer(),
+			reportgen.NewHTMLRenderer(),
+			reportgen.NewXLSXRenderer(),
+		},
+		ReportsDir: reportsDir,
+		Mailer:     reportMailer,
+	})
+
 	dashboardService := application.NewDashboardService(application.DashboardServiceArgs{
 		Portfolios:    portfolioRepo,
 		Runs:          runRepo,
 		Notifications: notificationService,
 		Alerts:        alertRepo,
 		Schedules:     scheduleRepo,
+		Reports:       reportRepo,
 	})
 
 	alertService := application.NewAlertService(application.AlertServiceArgs{
@@ -129,6 +151,17 @@ func main() {
 		}
 		return alertService.RefreshAndEvaluate(ctx, p.PortfolioID)
 	})
+	scheduleService.RegisterHandler(domain.JobKindGenerateReport, func(ctx context.Context, job domain.ScheduledJob) error {
+		var p domain.GenerateReportPayload
+		if err := json.Unmarshal(job.Payload, &p); err != nil {
+			return fmt.Errorf("bad payload: %w", err)
+		}
+		if p.TemplateID == "" {
+			return fmt.Errorf("payload missing template_id")
+		}
+		_, err := reportService.Render(ctx, p.TemplateID, "scheduled")
+		return err
+	})
 	if err := scheduleService.LoadAll(context.Background()); err != nil {
 		log.Fatalf("scheduler load: %v", err)
 	}
@@ -144,6 +177,7 @@ func main() {
 		NotificationHandler: httpapi.NewNotificationHandler(notificationService),
 		PerformanceHandler:  httpapi.NewPerformanceHandler(performanceService),
 		DashboardHandler:    httpapi.NewDashboardHandler(dashboardService),
+		ReportHandler:       httpapi.NewReportHandler(reportService),
 		AllowedOrigins:      allowedOrigins,
 	})
 

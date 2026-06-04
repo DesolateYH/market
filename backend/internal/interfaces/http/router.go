@@ -28,6 +28,7 @@ type RouterArgs struct {
 	NotificationHandler NotificationHandler
 	PerformanceHandler  PerformanceHandler
 	DashboardHandler    DashboardHandler
+	ReportHandler       ReportHandler
 	AllowedOrigins      []string
 }
 
@@ -102,6 +103,16 @@ func NewRouter(args RouterArgs) *gin.Engine {
 
 		api.GET("/portfolios/:id/performance", args.PerformanceHandler.Get)
 		api.GET("/dashboard/overview", args.DashboardHandler.Overview)
+
+		api.GET("/report-templates", args.ReportHandler.ListTemplates)
+		api.POST("/report-templates", requireJSONContentType(), args.ReportHandler.CreateTemplate)
+		api.GET("/report-templates/:id", args.ReportHandler.GetTemplate)
+		api.PUT("/report-templates/:id", requireJSONContentType(), args.ReportHandler.UpdateTemplate)
+		api.DELETE("/report-templates/:id", args.ReportHandler.DeleteTemplate)
+		api.POST("/report-templates/:id/render", args.ReportHandler.Render)
+		api.GET("/report-runs", args.ReportHandler.ListRuns)
+		api.GET("/report-runs/:id", args.ReportHandler.GetRun)
+		api.GET("/report-runs/:id/download", args.ReportHandler.Download)
 	}
 
 	return router

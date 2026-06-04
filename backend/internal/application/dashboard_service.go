@@ -26,12 +26,17 @@ type DashScheduleReader interface {
 	ListEnabled(ctx context.Context) ([]domain.ScheduledJob, error)
 }
 
+type DashReportReader interface {
+	ListRecentRuns(ctx context.Context, limit int) ([]domain.ReportRun, error)
+}
+
 type DashboardServiceArgs struct {
 	Portfolios    DashPortfolioReader
 	Runs          DashRunReader
 	Notifications DashNotificationReader
 	Alerts        DashAlertReader
 	Schedules     DashScheduleReader
+	Reports       DashReportReader
 }
 
 type DashboardService struct {
@@ -40,12 +45,13 @@ type DashboardService struct {
 	notifications DashNotificationReader
 	alerts        DashAlertReader
 	schedules     DashScheduleReader
+	reports       DashReportReader
 }
 
 func NewDashboardService(args DashboardServiceArgs) *DashboardService {
 	return &DashboardService{
 		portfolios: args.Portfolios, runs: args.Runs, notifications: args.Notifications,
-		alerts: args.Alerts, schedules: args.Schedules,
+		alerts: args.Alerts, schedules: args.Schedules, reports: args.Reports,
 	}
 }
 
@@ -58,6 +64,7 @@ type Overview struct {
 	ActiveAlertCount    int                   `json:"active_alert_count"`
 	RecentAlertEvents   []domain.AlertEvent   `json:"recent_alert_events"`
 	UpcomingJobs        []domain.ScheduledJob `json:"upcoming_jobs"`
+	RecentReports       []domain.ReportRun    `json:"recent_reports"`
 }
 
 func (s *DashboardService) GetOverview(ctx context.Context) (Overview, error) {
@@ -115,6 +122,17 @@ func (s *DashboardService) GetOverview(ctx context.Context) (Overview, error) {
 		return ov, err
 	}
 	ov.UpcomingJobs = jobs
+
+	if s.reports != nil {
+		reports, err := s.reports.ListRecentRuns(ctx, 5)
+		if err != nil {
+			return ov, err
+		}
+		ov.RecentReports = reports
+	}
+	if ov.RecentReports == nil {
+		ov.RecentReports = []domain.ReportRun{}
+	}
 
 	// trim recent alert events to most recent 5 overall (cheap: cap)
 	if len(ov.RecentAlertEvents) > 5 {
