@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ReportPanel } from '@/components/ReportPanel'
@@ -15,10 +16,10 @@ function RunResult({ runId }: { runId: string }) {
     refetchInterval: (query) => (query.state.data?.status === 'running' ? 1500 : false),
   })
 
-  if (!run) return <p className="text-sm text-slate-500">加载运行结果…</p>
-  if (run.status === 'running') return <p className="text-sm text-slate-500">分析进行中…</p>
+  if (!run) return <p className="text-sm text-muted-foreground">加载运行结果…</p>
+  if (run.status === 'running') return <p className="text-sm text-muted-foreground">分析进行中…</p>
   if (run.status === 'failed') {
-    return <p className="text-sm text-red-600">分析失败：{run.error_message}</p>
+    return <p className="text-sm text-destructive">分析失败：{run.error_message}</p>
   }
   return (
     <div className="space-y-3">
@@ -50,16 +51,21 @@ export function PortfolioAnalyzePage() {
   const analyze = useMutation({
     mutationFn: () => analyzePortfolioById(id!),
     onSuccess: (res) => {
+      toast.success('分析已开始')
       setRunId(res.run_id)
       queryClient.invalidateQueries({ queryKey: ['runs', id] })
     },
-    onError: (err) => setError(getApiErrorMessage(err)),
+    onError: (err) => {
+      const message = getApiErrorMessage(err)
+      setError(message)
+      toast.error(message)
+    },
   })
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-950">分析 · {portfolio?.name ?? ''}</h1>
+        <h1 className="text-2xl font-bold text-foreground">分析 · {portfolio?.name ?? ''}</h1>
         <Button asChild variant="outline">
           <Link to={`/portfolios/${id}`}>返回</Link>
         </Button>
@@ -76,11 +82,11 @@ export function PortfolioAnalyzePage() {
           <CardTitle>触发一次分析</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p className="text-sm text-slate-500">分析结果会自动存档到该组合的历史记录。</p>
+          <p className="text-sm text-muted-foreground">分析结果会自动存档到该组合的历史记录。</p>
           <Button onClick={() => { setError(''); analyze.mutate() }} disabled={analyze.isPending || !apiKeyConfigured}>
             {analyze.isPending ? '分析中…' : '开始分析'}
           </Button>
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
         </CardContent>
       </Card>
 

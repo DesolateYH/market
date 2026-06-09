@@ -52,23 +52,24 @@ export function SourceConfigPanel({ sourceConfig, onChange }: SourceConfigPanelP
   }
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-950">AI 信息源</h2>
-          <p className="mt-1 text-sm text-slate-500">配置报告生成时可读取的行情、网页、RSS 和 OpenAI Web Search 来源。</p>
-        </div>
+    <details className="rounded-lg border border-border bg-card p-5 shadow-sm">
+      <summary className="cursor-pointer select-none text-lg font-semibold text-foreground">
+        AI 信息源（高级）
+      </summary>
+      <p className="mt-1 text-sm text-muted-foreground">配置报告生成时可读取的行情、网页、RSS 和 OpenAI Web Search 来源。</p>
+
+      <div className="mt-4 flex items-center justify-end">
         <button
           type="button"
           onClick={addSource}
-          className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          className="inline-flex items-center gap-1 rounded-md border border-input px-3 py-2 text-sm font-medium text-foreground/80 hover:bg-accent"
         >
           <Plus size={16} />
           新增
         </button>
       </div>
 
-      <label className="mb-4 flex items-center gap-2 text-sm text-slate-700">
+      <label className="mb-4 mt-3 flex items-center gap-2 text-sm text-foreground/80">
         <input
           type="checkbox"
           checked={sourceConfig.market_quotes_enabled}
@@ -79,7 +80,7 @@ export function SourceConfigPanel({ sourceConfig, onChange }: SourceConfigPanelP
 
       <div className="space-y-4">
         {sourceConfig.information_sources.map((source, index) => (
-          <div key={source.id} className="rounded-lg border border-slate-200 p-4">
+          <div key={source.id} className="rounded-lg border border-border p-4">
             <div className="mb-3 grid grid-cols-[auto_minmax(0,1fr)_140px_40px] items-center gap-2">
               <input
                 type="checkbox"
@@ -91,13 +92,13 @@ export function SourceConfigPanel({ sourceConfig, onChange }: SourceConfigPanelP
                 type="text"
                 value={source.name}
                 onChange={(event) => updateSource(index, { name: event.target.value })}
-                className="min-w-0 rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring"
                 placeholder="来源名称"
               />
               <select
                 value={source.type}
                 onChange={(event) => updateSource(index, { type: event.target.value as InformationSourceType })}
-                className="rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring"
               >
                 {Object.entries(sourceTypeLabels)
                   .filter(([type]) => type !== 'market_quote')
@@ -111,7 +112,7 @@ export function SourceConfigPanel({ sourceConfig, onChange }: SourceConfigPanelP
                 type="button"
                 aria-label="删除信息源"
                 onClick={() => removeSource(index)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-red-600 hover:bg-red-50"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
               >
                 <Trash2 size={16} />
               </button>
@@ -122,7 +123,7 @@ export function SourceConfigPanel({ sourceConfig, onChange }: SourceConfigPanelP
                 type="text"
                 value={source.query ?? ''}
                 onChange={(event) => updateSource(index, { query: event.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring"
                 placeholder="搜索问题，如 latest market news for portfolio holdings"
               />
             ) : (
@@ -130,13 +131,13 @@ export function SourceConfigPanel({ sourceConfig, onChange }: SourceConfigPanelP
                 type="url"
                 value={source.url ?? ''}
                 onChange={(event) => updateSource(index, { url: event.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring"
                 placeholder="https://example.com/news 或 RSS URL"
               />
             )}
           </div>
         ))}
       </div>
-    </section>
+    </details>
   )
 }
