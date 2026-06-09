@@ -4,6 +4,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   createWatchlist,
   deleteWatchlist,
@@ -44,7 +45,7 @@ export function WatchlistsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold text-slate-950">观察名单</h1>
+      <h1 className="text-2xl font-bold text-foreground">观察名单</h1>
 
       <Card className="max-w-2xl">
         <CardHeader><CardTitle>新建观察名单</CardTitle></CardHeader>
@@ -63,7 +64,7 @@ export function WatchlistsPage() {
               value={codes}
               onChange={(e) => setCodes(e.target.value)}
             />
-            {error && <p className="text-sm text-red-600">{error}</p>}
+            {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="submit" disabled={create.isPending}>
               <Plus className="h-4 w-4" /> 创建
             </Button>
@@ -71,7 +72,7 @@ export function WatchlistsPage() {
         </CardContent>
       </Card>
 
-      {isLoading && <p className="text-sm text-slate-500">加载中…</p>}
+      {isLoading && <Skeleton className="h-32 w-full" />}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {data?.map((wl) => (
@@ -85,11 +86,11 @@ export function WatchlistsPage() {
             <CardContent>
               <div className="flex flex-wrap gap-2">
                 {wl.items.map((it) => (
-                  <span key={it.code} className="rounded-md bg-slate-100 px-2 py-1 text-xs">
+                  <span key={it.code} className="rounded-md bg-muted px-2 py-1 text-xs">
                     {it.code}
                   </span>
                 ))}
-                {wl.items.length === 0 && <span className="text-sm text-slate-400">无标的</span>}
+                {wl.items.length === 0 && <span className="text-sm text-muted-foreground">无标的</span>}
               </div>
             </CardContent>
           </Card>

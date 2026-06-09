@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { listTemplates } from '@/lib/report-api'
 import {
@@ -155,7 +156,7 @@ function ScheduleForm({ initial, onDone }: FormProps) {
             启用
           </label>
 
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
 
           <div className="flex gap-3">
             <Button type="submit" disabled={mutation.isPending}>
@@ -186,7 +187,7 @@ export function ScheduleFormPage() {
     navigate(`/schedules/${savedId}`)
   }
 
-  if (isEdit && isLoading) return <p className="text-sm text-slate-500">加载中…</p>
+  if (isEdit && isLoading) return <Skeleton className="h-32 w-full" />
   // key forces a fresh form instance once `existing` arrives (no useEffect needed)
   return <ScheduleForm key={existing?.id ?? 'new'} initial={existing} onDone={onDone} />
 }

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { listPortfolios } from '@/lib/portfolio-api'
 import {
   METRIC_LABELS,
@@ -115,7 +116,7 @@ function AlertForm({ initial, onDone }: FormProps) {
             <Input id="cooldown" value={cooldown} onChange={(e) => setCooldown(e.target.value)} />
           </div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> 启用</label>
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
           <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存'}</Button>
         </form>
       </CardContent>
@@ -141,6 +142,6 @@ export function AlertFormPage() {
     navigate('/alerts')
   }
 
-  if (isEdit && isLoading) return <p className="text-sm text-slate-500">加载中…</p>
+  if (isEdit && isLoading) return <Skeleton className="h-32 w-full" />
   return <AlertForm key={existing?.id ?? 'new'} initial={existing} onDone={onDone} />
 }

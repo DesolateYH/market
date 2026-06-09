@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { listRuns } from '@/lib/portfolio-api'
 
 const statusLabels: Record<string, string> = {
@@ -17,21 +18,21 @@ export function PortfolioHistoryPage() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-950">分析历史</h1>
+        <h1 className="text-2xl font-bold text-foreground">分析历史</h1>
         <Button asChild variant="outline">
           <Link to={`/portfolios/${id}`}>返回</Link>
         </Button>
       </div>
 
-      {isLoading && <p className="text-sm text-slate-500">加载中…</p>}
-      {data && data.length === 0 && <p className="text-sm text-slate-500">还没有分析记录。</p>}
+      {isLoading && <Skeleton className="h-32 w-full" />}
+      {data && data.length === 0 && <p className="text-sm text-muted-foreground">还没有分析记录。</p>}
 
       <Card>
         <CardHeader><CardTitle>运行记录</CardTitle></CardHeader>
         <CardContent>
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-slate-500">
+              <tr className="text-left text-muted-foreground">
                 <th className="py-1">时间</th>
                 <th className="py-1">状态</th>
                 <th className="py-1">触发</th>
@@ -42,14 +43,14 @@ export function PortfolioHistoryPage() {
             </thead>
             <tbody>
               {data?.map((run) => (
-                <tr key={run.id} className="border-t border-slate-100">
+                <tr key={run.id} className="border-t border-border">
                   <td className="py-1.5">{new Date(run.started_at).toLocaleString()}</td>
                   <td className="py-1.5">{statusLabels[run.status] ?? run.status}</td>
                   <td className="py-1.5">{run.triggered_by}</td>
                   <td className="py-1.5">{run.holdings_count}</td>
                   <td className="py-1.5">{run.warnings_count}</td>
                   <td className="py-1.5">
-                    <Link className="text-indigo-600 underline" to={`/portfolios/${id}/runs/${run.id}`}>
+                    <Link className="text-primary underline" to={`/portfolios/${id}/runs/${run.id}`}>
                       查看
                     </Link>
                   </td>

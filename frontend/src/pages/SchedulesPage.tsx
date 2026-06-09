@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState, ErrorState } from '@/components/states'
 import {
   deleteSchedule,
   disableSchedule,
@@ -12,7 +14,7 @@ import {
 
 export function SchedulesPage() {
   const queryClient = useQueryClient()
-  const { data, isLoading, isError } = useQuery({ queryKey: ['schedules'], queryFn: listSchedules })
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['schedules'], queryFn: listSchedules })
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['schedules'] })
   const toggle = useMutation({
@@ -25,7 +27,7 @@ export function SchedulesPage() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-950">调度</h1>
+        <h1 className="text-2xl font-bold text-foreground">调度</h1>
         <Button asChild>
           <Link to="/schedules/new">
             <Plus className="h-4 w-4" /> 新建调度
@@ -33,16 +35,11 @@ export function SchedulesPage() {
         </Button>
       </div>
 
-      {isLoading && <p className="text-sm text-slate-500">加载中…</p>}
-      {isError && <p className="text-sm text-red-600">加载失败</p>}
+      {isLoading && <Skeleton className="h-32 w-full" />}
+      {isError && <ErrorState onRetry={() => refetch()} />}
 
       {data && data.length === 0 && (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 py-12 text-center text-slate-500">
-            <CalendarClock className="h-8 w-8" />
-            <p>还没有调度任务。点击「新建调度」创建定时分析。</p>
-          </CardContent>
-        </Card>
+        <EmptyState icon={<CalendarClock className="h-8 w-8" />} title="还没有调度任务。点击「新建调度」创建定时分析。" />
       )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -57,10 +54,10 @@ export function SchedulesPage() {
               </Button>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              <p className="text-slate-500">
-                <code className="rounded bg-slate-100 px-1">{s.cron_expr}</code>
+              <p className="text-muted-foreground">
+                <code className="rounded bg-muted px-1">{s.cron_expr}</code>
               </p>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-muted-foreground">
                 {s.last_run_at ? `上次运行 ${new Date(s.last_run_at).toLocaleString()}` : '尚未运行'}
               </p>
               <Button

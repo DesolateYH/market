@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { listPortfolios } from '@/lib/portfolio-api'
 import {
   FORMAT_LABELS,
@@ -91,14 +92,14 @@ function ReportForm({ initial, onDone }: FormProps) {
                   {p.name}
                 </label>
               ))}
-              {portfolios && portfolios.length === 0 && <span className="text-slate-400">先创建组合</span>}
+              {portfolios && portfolios.length === 0 && <span className="text-muted-foreground">先创建组合</span>}
             </div>
           </div>
           <div className="space-y-2">
             <Label htmlFor="recipients">邮件收件人（逗号分隔，可选）</Label>
             <Input id="recipients" placeholder="me@example.com" value={recipients} onChange={(e) => setRecipients(e.target.value)} />
           </div>
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
           <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存'}</Button>
         </form>
       </CardContent>
@@ -120,6 +121,6 @@ export function ReportFormPage() {
     navigate('/reports')
   }
 
-  if (isEdit && isLoading) return <p className="text-sm text-slate-500">加载中…</p>
+  if (isEdit && isLoading) return <Skeleton className="h-32 w-full" />
   return <ReportForm key={existing?.id ?? 'new'} initial={existing} onDone={onDone} />
 }
