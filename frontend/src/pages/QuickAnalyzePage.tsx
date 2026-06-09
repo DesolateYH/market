@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { toast } from 'sonner'
 
 import { HoldingsEditor } from '@/components/HoldingsEditor'
 import { ReportPanel } from '@/components/ReportPanel'
@@ -46,8 +47,11 @@ export function QuickAnalyzePage() {
         source_config: settings!.source_config,
       })
       setAnalysis(response)
+      toast.success('分析完成')
     } catch (err) {
-      setError(getApiErrorMessage(err))
+      const message = getApiErrorMessage(err)
+      setError(message)
+      toast.error(message)
     } finally {
       setIsAnalyzing(false)
     }
@@ -56,8 +60,8 @@ export function QuickAnalyzePage() {
   return (
     <div className="space-y-5">
       <header>
-        <h1 className="text-2xl font-bold tracking-normal text-slate-950 md:text-3xl">快速分析</h1>
-        <p className="mt-2 max-w-2xl text-sm text-slate-500">
+        <h1 className="text-2xl font-bold tracking-normal text-foreground md:text-3xl">快速分析</h1>
+        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           单次组合分析（不会保存历史）。完整组合管理见后续 Phase。
         </p>
       </header>

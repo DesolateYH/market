@@ -21,13 +21,13 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
   }
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+    <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
       <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-slate-950">我的持仓</h2>
+        <h2 className="text-lg font-semibold text-foreground">我的持仓</h2>
         <button
           type="button"
           onClick={() => onChange([...holdings, { code: '', amount: '' }])}
-          className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          className="inline-flex items-center gap-1 rounded-md border border-input px-3 py-2 text-sm font-medium text-foreground/80 hover:bg-accent"
         >
           <Plus size={16} />
           添加
@@ -40,7 +40,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
             <input
               type="text"
               placeholder="代码，如 005827 / AAPL"
-              className="min-w-0 rounded-md border border-slate-300 px-3 py-2 text-sm uppercase outline-none focus:border-slate-900"
+              className="min-w-0 rounded-md border border-input px-3 py-2 text-sm uppercase outline-none focus:border-ring"
               value={holding.code}
               onChange={(event) => updateHolding(index, 'code', event.target.value)}
             />
@@ -49,7 +49,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
               min="0"
               step="0.01"
               placeholder="金额"
-              className="min-w-0 rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className="min-w-0 rounded-md border border-input px-3 py-2 text-sm outline-none focus:border-ring"
               value={holding.amount}
               onChange={(event) => updateHolding(index, 'amount', event.target.value)}
             />
@@ -57,7 +57,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
               type="button"
               aria-label="删除持仓"
               onClick={() => removeHolding(index)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-md text-red-600 hover:bg-red-50"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
             >
               <Trash2 size={16} />
             </button>
@@ -69,7 +69,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
         type="button"
         onClick={onAnalyze}
         disabled={isAnalyzing}
-        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-md bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {isAnalyzing ? (
           <>
@@ -81,7 +81,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
         )}
       </button>
 
-      {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="mt-3 text-sm text-destructive">{error}</p> : null}
     </section>
   )
 }

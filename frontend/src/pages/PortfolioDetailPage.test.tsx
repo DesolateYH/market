@@ -1,0 +1,55 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { PortfolioDetailPage } from './PortfolioDetailPage'
+
+vi.mock('@/lib/portfolio-api', () => ({
+  getPortfolio: vi.fn(),
+  deletePortfolio: vi.fn(),
+  listRuns: vi.fn().mockResolvedValue([]),
+}))
+vi.mock('@/lib/performance-api', () => ({ getPerformance: vi.fn().mockResolvedValue({ points: [], cumulative_return_pct: 0, max_drawdown_pct: 0, start_value: 0, end_value: 0, count: 0 }) }))
+vi.mock('@/lib/alert-api', async (importOriginal) => ({ ...(await importOriginal() as object), listAlerts: vi.fn().mockResolvedValue([]) }))
+import { getPortfolio } from '@/lib/portfolio-api'
+
+function renderAt(path: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes><Route path="/portfolios/:id" element={<PortfolioDetailPage />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('PortfolioDetailPage workbench', () => {
+  beforeEach(() => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', description: '长期',
+      holdings: [{ code: '110011', amount: 1000 }, { code: '600519', amount: 2000 }],
+    } as never)
+  })
+  afterEach(() => cleanup())
+
+  it('renders portfolio name and the overview tab by default', async () => {
+    renderAt('/portfolios/p1')
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    expect(screen.getByText('110011')).toBeInTheDocument()
+  })
+
+  it('switches to the 绩效 tab', async () => {
+    const user = userEvent.setup()
+    renderAt('/portfolios/p1')
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    await user.click(screen.getByRole('tab', { name: '绩效' }))
+    await waitFor(() => expect(screen.getByRole('tab', { name: '绩效' })).toHaveAttribute('data-state', 'active'))
+  })
+
+  it('honors ?tab=history from the URL', async () => {
+    renderAt('/portfolios/p1?tab=history')
+    await waitFor(() => expect(screen.getByRole('tab', { name: '历史' })).toHaveAttribute('data-state', 'active'))
+  })
+})

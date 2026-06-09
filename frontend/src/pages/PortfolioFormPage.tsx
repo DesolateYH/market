@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState } from '@/components/states'
 import {
   createPortfolio,
   getPortfolio,
@@ -127,7 +129,7 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
             </Button>
           </div>
 
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
 
           <div className="flex gap-3">
             <Button type="submit" disabled={mutation.isPending}>
@@ -144,13 +146,13 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
 }
 
 function EditForm({ id }: { id: string }) {
-  const { data: existing, isLoading } = useQuery({
+  const { data: existing, isLoading, refetch } = useQuery({
     queryKey: ['portfolio', id],
     queryFn: () => getPortfolio(id),
   })
 
-  if (isLoading) return <p className="text-sm text-slate-500">加载中…</p>
-  if (!existing) return <p className="text-sm text-red-600">加载失败</p>
+  if (isLoading) return <Skeleton className="h-32 w-full" />
+  if (!existing) return <ErrorState onRetry={() => refetch()} />
 
   return (
     <PortfolioForm

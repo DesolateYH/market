@@ -22,3 +22,5 @@ frontend/*.local
 
 # SQLite database (contains user secrets)
 backend/data/
+
+.superpowers/

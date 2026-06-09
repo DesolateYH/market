@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { fetchSettings, updateSettings, type SettingsView } from '@/lib/settings-api'
 
 const formSchema = z.object({
@@ -92,8 +94,8 @@ export function SettingsPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
   })
 
-  if (isLoading) return <p className="text-sm text-slate-500">加载中…</p>
-  if (isError) return <p className="text-sm text-red-600">加载失败: {String(error)}</p>
+  if (isLoading) return <Skeleton className="h-32 w-full" />
+  if (isError) return <p className="text-sm text-destructive">加载失败: {String(error)}</p>
 
   const apiKeySet = data?.ai_config.api_key_set
   const tushareSet = data?.ai_config.tushare_token_set
@@ -101,6 +103,13 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
+      <Card>
+        <CardContent className="flex items-center justify-between gap-4 py-4">
+          <span className="text-sm font-medium text-foreground">主题（浅色 / 深色 / 跟随系统）</span>
+          <ThemeToggle />
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>系统配置</CardTitle>
@@ -117,11 +126,11 @@ export function SettingsPage() {
               <Label htmlFor="base_url">API Base URL</Label>
               <Input id="base_url" {...form.register('base_url')} />
               {form.formState.errors.base_url && (
-                <p className="text-xs text-red-600">{form.formState.errors.base_url.message}</p>
+                <p className="text-xs text-destructive">{form.formState.errors.base_url.message}</p>
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="api_key">API Key {apiKeySet && <span className="text-xs text-slate-500">(已配置)</span>}</Label>
+              <Label htmlFor="api_key">API Key {apiKeySet && <span className="text-xs text-muted-foreground">(已配置)</span>}</Label>
               <Input
                 id="api_key"
                 type="password"
@@ -135,7 +144,7 @@ export function SettingsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="tushare_token">
-                TuShare Token {tushareSet && <span className="text-xs text-slate-500">(已配置)</span>}
+                TuShare Token {tushareSet && <span className="text-xs text-muted-foreground">(已配置)</span>}
               </Label>
               <Input
                 id="tushare_token"
@@ -149,7 +158,7 @@ export function SettingsPage() {
                 {mutation.isPending ? '保存中…' : '保存'}
               </Button>
               {mutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
-              {mutation.isError && <span className="text-sm text-red-600">保存失败</span>}
+              {mutation.isError && <span className="text-sm text-destructive">保存失败</span>}
             </div>
           </form>
         </CardContent>
@@ -181,7 +190,7 @@ export function SettingsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="smtp_password">
-                密码 {smtpPasswordSet && <span className="text-xs text-slate-500">(已配置)</span>}
+                密码 {smtpPasswordSet && <span className="text-xs text-muted-foreground">(已配置)</span>}
               </Label>
               <Input
                 id="smtp_password"
@@ -209,7 +218,7 @@ export function SettingsPage() {
                 {smtpMutation.isPending ? '提交中…' : '提交 SMTP 配置'}
               </Button>
               {smtpMutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
-              {smtpMutation.isError && <span className="text-sm text-red-600">保存失败</span>}
+              {smtpMutation.isError && <span className="text-sm text-destructive">保存失败</span>}
             </div>
           </form>
         </CardContent>

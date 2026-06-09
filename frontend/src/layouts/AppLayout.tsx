@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { BellRing, Briefcase, CalendarClock, Eye, FileText, LayoutDashboard, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
+import { BellRing, Briefcase, CalendarClock, Eye, FileText, LayoutDashboard, Menu, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { NotificationBell } from '@/components/NotificationBell'
+import { ThemeToggle } from '@/components/ThemeToggle'
+import { Sheet, SheetContent, SheetClose, SheetTrigger } from '@/components/ui/sheet'
 
 const navItems = [
   { to: '/', label: '仪表盘', icon: LayoutDashboard },
@@ -14,41 +17,84 @@ const navItems = [
   { to: '/settings', label: '设置', icon: SettingsIcon },
 ]
 
-export function AppLayout() {
+function NavList({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      <aside className="hidden w-56 shrink-0 border-r border-slate-200 bg-white p-4 md:block">
+    <nav className="flex flex-col gap-1">
+      {navItems.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.to === '/'}
+          onClick={onNavigate}
+          className={({ isActive }) =>
+            cn(
+              'flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors',
+              isActive ? 'bg-primary text-primary-foreground' : 'text-foreground/70 hover:bg-accent hover:text-accent-foreground',
+            )
+          }
+        >
+          <item.icon className="h-4 w-4" />
+          {item.label}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+function Brand() {
+  return (
+    <div className="flex items-center gap-2 text-base font-semibold text-foreground">
+      <TrendingUp className="h-5 w-5 text-primary" />
+      AI 基金分析
+    </div>
+  )
+}
+
+export function AppLayout() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="flex min-h-screen bg-background text-foreground">
+      {/* Desktop sidebar */}
+      <aside className="hidden w-56 shrink-0 border-r border-border bg-card p-4 md:block">
         <div className="mb-6 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-base font-semibold">
-            <TrendingUp className="h-5 w-5 text-indigo-600" />
-            AI 基金分析
-          </div>
+          <Brand />
           <NotificationBell />
         </div>
-        <nav className="flex flex-col gap-1">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/'}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-2 rounded-md px-3 py-2 text-sm',
-                  isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100',
-                )
-              }
-            >
-              <item.icon className="h-4 w-4" />
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
+        <NavList />
       </aside>
-      <main className="flex-1 px-4 py-6 md:px-8">
-        <div className="mx-auto max-w-6xl">
-          <Outlet />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile top bar */}
+        <header className="flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-3 md:hidden">
+          <Sheet open={open} onOpenChange={setOpen}>
+            <SheetTrigger asChild>
+              <button className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" aria-label="打开菜单">
+                <Menu className="h-5 w-5" />
+              </button>
+            </SheetTrigger>
+            <SheetContent title="导航菜单">
+              <div className="mb-6 mt-1"><Brand /></div>
+              <SheetClose asChild><div><NavList onNavigate={() => setOpen(false)} /></div></SheetClose>
+            </SheetContent>
+          </Sheet>
+          <Brand />
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <NotificationBell />
+          </div>
+        </header>
+
+        {/* Desktop top-right utility bar */}
+        <div className="hidden items-center justify-end gap-1 px-8 pt-4 md:flex">
+          <ThemeToggle />
         </div>
-      </main>
+
+        <main className="flex-1 px-4 py-6 md:px-8 md:pt-4">
+          <div className="mx-auto max-w-6xl">
+            <Outlet />
+          </div>
+        </main>
+      </div>
     </div>
   )
 }

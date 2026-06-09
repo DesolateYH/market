@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   deleteNotification,
   listNotifications,
@@ -23,11 +24,11 @@ export function NotificationsPage() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-950">通知</h1>
+        <h1 className="text-2xl font-bold text-foreground">通知</h1>
         <Button variant="outline" onClick={() => allRead.mutate()}>全部已读</Button>
       </div>
-      {isLoading && <p className="text-sm text-slate-500">加载中…</p>}
-      {data && data.length === 0 && <p className="text-sm text-slate-500">暂无通知。</p>}
+      {isLoading && <Skeleton className="h-32 w-full" />}
+      {data && data.length === 0 && <p className="text-sm text-muted-foreground">暂无通知。</p>}
       <div className="space-y-3">
         {data?.map((n) => (
           <Card key={n.id} className={n.read_at ? 'opacity-60' : ''}>
@@ -39,8 +40,8 @@ export function NotificationsPage() {
               </div>
             </CardHeader>
             <CardContent>
-              <p className="text-sm text-slate-600">{n.body_md}</p>
-              <p className="mt-1 text-xs text-slate-400">{new Date(n.created_at).toLocaleString()}</p>
+              <p className="text-sm text-muted-foreground">{n.body_md}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{new Date(n.created_at).toLocaleString()}</p>
             </CardContent>
           </Card>
         ))}

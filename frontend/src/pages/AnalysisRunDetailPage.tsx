@@ -3,23 +3,25 @@ import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { ReportPanel } from '@/components/ReportPanel'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState } from '@/components/states'
 import { getRun } from '@/lib/portfolio-api'
 
 export function AnalysisRunDetailPage() {
   const { id, runId } = useParams()
-  const { data: run, isLoading, isError } = useQuery({
+  const { data: run, isLoading, isError, refetch } = useQuery({
     queryKey: ['run', runId],
     queryFn: () => getRun(runId!),
     enabled: !!runId,
   })
 
-  if (isLoading) return <p className="text-sm text-slate-500">加载中…</p>
-  if (isError || !run) return <p className="text-sm text-red-600">加载失败</p>
+  if (isLoading) return <Skeleton className="h-32 w-full" />
+  if (isError || !run) return <ErrorState onRetry={() => refetch()} />
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-950">运行详情</h1>
+        <h1 className="text-2xl font-bold text-foreground">运行详情</h1>
         <Button asChild variant="outline">
           <Link to={`/portfolios/${id}/history`}>返回历史</Link>
         </Button>
@@ -34,7 +36,7 @@ export function AnalysisRunDetailPage() {
           {run.completed_at && <p>完成：{new Date(run.completed_at).toLocaleString()}</p>}
           <p>总额：{run.summary.total_amount}</p>
           <p>持仓数：{run.summary.holdings_count}</p>
-          {run.error_message && <p className="text-red-600">错误：{run.error_message}</p>}
+          {run.error_message && <p className="text-destructive">错误：{run.error_message}</p>}
         </CardContent>
       </Card>
 
