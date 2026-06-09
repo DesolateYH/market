@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
-import { Delta, gainLossClass } from './Delta'
+import { Delta } from './Delta'
+import { gainLossClass } from '@/lib/gain-loss'
 
 afterEach(() => cleanup())
 

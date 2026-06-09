@@ -1,16 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-
-export type Theme = 'system' | 'light' | 'dark'
-type ResolvedTheme = 'light' | 'dark'
-
-type ThemeContextValue = {
-  theme: Theme
-  resolvedTheme: ResolvedTheme
-  setTheme: (theme: Theme) => void
-}
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ThemeContext, type ResolvedTheme, type Theme } from './theme-context'
 
 const STORAGE_KEY = 'theme'
-const ThemeContext = createContext<ThemeContextValue | null>(null)
 
 function readStored(): Theme {
   const v = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
@@ -47,10 +38,4 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo(() => ({ theme, resolvedTheme, setTheme }), [theme, resolvedTheme, setTheme])
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
-}
-
-export function useTheme(): ThemeContextValue {
-  const ctx = useContext(ThemeContext)
-  if (!ctx) throw new Error('useTheme must be used within ThemeProvider')
-  return ctx
 }

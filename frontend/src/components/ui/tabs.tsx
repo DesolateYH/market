@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components -- shadcn-style primitive re-export file */
 import * as React from 'react'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { cn } from '@/lib/utils'

@@ -1,6 +1,6 @@
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useTheme, type Theme } from './theme-provider'
+import { useTheme, type Theme } from './theme-context'
 
 const ORDER: Theme[] = ['system', 'light', 'dark']
 const LABEL: Record<Theme, string> = { system: '跟随系统', light: '浅色', dark: '深色' }
