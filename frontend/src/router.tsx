@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router-dom'
 import { AppLayout } from '@/layouts/AppLayout'
+import { RedirectToTab } from '@/components/RedirectToTab'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { PerformancePage } from '@/pages/PerformancePage'
 import { QuickAnalyzePage } from '@/pages/QuickAnalyzePage'
@@ -8,7 +9,6 @@ import { PortfoliosPage } from '@/pages/PortfoliosPage'
 import { PortfolioFormPage } from '@/pages/PortfolioFormPage'
 import { PortfolioDetailPage } from '@/pages/PortfolioDetailPage'
 import { PortfolioAnalyzePage } from '@/pages/PortfolioAnalyzePage'
-import { PortfolioHistoryPage } from '@/pages/PortfolioHistoryPage'
 import { AnalysisRunDetailPage } from '@/pages/AnalysisRunDetailPage'
 import { WatchlistsPage } from '@/pages/WatchlistsPage'
 import { SchedulesPage } from '@/pages/SchedulesPage'
@@ -34,7 +34,7 @@ export const router = createBrowserRouter([
       { path: 'portfolios/:id', element: <PortfolioDetailPage /> },
       { path: 'portfolios/:id/edit', element: <PortfolioFormPage /> },
       { path: 'portfolios/:id/analyze', element: <PortfolioAnalyzePage /> },
-      { path: 'portfolios/:id/history', element: <PortfolioHistoryPage /> },
+      { path: 'portfolios/:id/history', element: <RedirectToTab tab="history" /> },
       { path: 'portfolios/:id/performance', element: <PerformancePage /> },
       { path: 'portfolios/:id/runs/:runId', element: <AnalysisRunDetailPage /> },
       { path: 'watchlists', element: <WatchlistsPage /> },

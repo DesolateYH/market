@@ -15,14 +15,14 @@ export function SummaryCard({ analysis }: SummaryCardProps) {
   }))
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+    <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
       <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
         <div>
-          <p className="text-sm text-slate-500">总持仓金额</p>
-          <p className="mt-1 text-3xl font-bold text-slate-950">¥{analysis.summary.total_amount.toLocaleString()}</p>
-          <p className="mt-2 text-sm text-slate-500">共 {analysis.summary.holdings_count} 支资产</p>
+          <p className="text-sm text-muted-foreground">总持仓金额</p>
+          <p className="mt-1 text-3xl font-bold text-foreground">¥{analysis.summary.total_amount.toLocaleString()}</p>
+          <p className="mt-2 text-sm text-muted-foreground">共 {analysis.summary.holdings_count} 支资产</p>
           {analysis.data_sources.length > 0 ? (
-            <p className="mt-2 text-xs text-slate-400">数据源：{analysis.data_sources.join(', ')}</p>
+            <p className="mt-2 text-xs text-muted-foreground">数据源：{analysis.data_sources.join(', ')}</p>
           ) : null}
         </div>
         <div className="h-40">
