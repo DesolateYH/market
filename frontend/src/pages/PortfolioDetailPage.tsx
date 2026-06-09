@@ -1,84 +1,138 @@
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { deletePortfolio, getPortfolio } from '@/lib/portfolio-api'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import { Skeleton } from '@/components/ui/skeleton'
+import { PageHeader, ErrorState, EmptyState } from '@/components/states'
+import { Delta } from '@/components/Delta'
+import { deletePortfolio, getPortfolio, listRuns } from '@/lib/portfolio-api'
+import { getPerformance } from '@/lib/performance-api'
+import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
+
+const TABS = ['overview', 'performance', 'alerts', 'history'] as const
+type TabKey = (typeof TABS)[number]
+const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', performance: '绩效', alerts: '告警', history: '历史' }
+
+function HoldingsTab({ holdings }: { holdings: { code: string; amount: number }[] }) {
+  if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
+  return (
+    <Card>
+      <CardHeader><CardTitle>持仓 ({holdings.length})</CardTitle></CardHeader>
+      <CardContent>
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">金额</th></tr></thead>
+          <tbody>
+            {holdings.map((h) => (
+              <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.amount.toLocaleString()}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
+  )
+}
+
+function PerformanceTab({ id }: { id: string }) {
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['performance', id, 'all'], queryFn: () => getPerformance(id, 'all') })
+  if (isLoading) return <Skeleton className="h-40 w-full" />
+  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+  if (data.count === 0) return <EmptyState title="暂无绩效数据" hint="执行一次分析后即可查看" />
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">累计收益</CardTitle></CardHeader><CardContent><div className="text-2xl"><Delta value={data.cumulative_return_pct} percent /></div></CardContent></Card>
+      <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">最大回撤</CardTitle></CardHeader><CardContent><div className="text-2xl"><Delta value={-Math.abs(data.max_drawdown_pct)} percent /></div></CardContent></Card>
+      <div className="sm:col-span-2"><Button asChild variant="outline"><Link to={`/portfolios/${id}/performance`}>查看完整绩效图表 →</Link></Button></div>
+    </div>
+  )
+}
+
+function AlertsTab({ id }: { id: string }) {
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['alerts', id], queryFn: () => listAlerts(id) })
+  if (isLoading) return <Skeleton className="h-32 w-full" />
+  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+  if (data.length === 0) return <EmptyState title="暂无告警规则" hint="为该组合创建价格/涨跌/回撤告警" action={<Button asChild size="sm"><Link to="/alerts/new">新建告警</Link></Button>} />
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between"><CardTitle className="text-base">告警规则 ({data.length})</CardTitle><Button asChild size="sm" variant="outline"><Link to="/alerts">管理</Link></Button></CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        {data.map((a) => (
+          <div key={a.id} className="flex items-center justify-between border-b border-border pb-1">
+            <span className="text-foreground">{a.name} · <span className="text-muted-foreground">{METRIC_LABELS[a.metric]}</span></span>
+            <span className={a.enabled ? 'text-xs text-primary' : 'text-xs text-muted-foreground'}>{a.enabled ? '启用' : '停用'}</span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  )
+}
+
+function HistoryTab({ id }: { id: string }) {
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['runs', id], queryFn: () => listRuns(id) })
+  if (isLoading) return <Skeleton className="h-32 w-full" />
+  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+  if (data.length === 0) return <EmptyState title="暂无分析历史" hint="发起一次分析后会记录在此" />
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">分析历史 ({data.length})</CardTitle></CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        {data.map((r) => (
+          <Link key={r.id} to={`/portfolios/${id}/runs/${r.id}`} className="flex items-center justify-between border-b border-border pb-1 hover:text-primary">
+            <span>{new Date(r.started_at).toLocaleString()} · {r.triggered_by}</span>
+            <span className="text-xs text-muted-foreground">{r.status}</span>
+          </Link>
+        ))}
+      </CardContent>
+    </Card>
+  )
+}
 
 export function PortfolioDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['portfolio', id],
-    queryFn: () => getPortfolio(id!),
-    enabled: !!id,
-  })
+  const [params, setParams] = useSearchParams()
+  const tabParam = params.get('tab')
+  const tab: TabKey = (TABS as readonly string[]).includes(tabParam ?? '') ? (tabParam as TabKey) : 'overview'
+
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['portfolio', id], queryFn: () => getPortfolio(id!), enabled: !!id })
 
   const del = useMutation({
     mutationFn: () => deletePortfolio(id!),
     onSuccess: () => {
+      toast.success('组合已删除')
       queryClient.invalidateQueries({ queryKey: ['portfolios'] })
       navigate('/portfolios')
     },
   })
 
-  if (isLoading) return <p className="text-sm text-slate-500">加载中…</p>
-  if (isError || !data) return <p className="text-sm text-red-600">加载失败</p>
+  if (isLoading) return <div className="space-y-4"><Skeleton className="h-9 w-48" /><Skeleton className="h-40 w-full" /></div>
+  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-950">{data.name}</h1>
-          <p className="mt-1 text-sm text-slate-500">{data.description || '无描述'}</p>
-        </div>
-        <div className="flex gap-2">
-          <Button asChild>
-            <Link to={`/portfolios/${id}/analyze`}>立即分析</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to={`/portfolios/${id}/history`}>历史</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to={`/portfolios/${id}/performance`}>绩效</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to={`/portfolios/${id}/edit`}>编辑</Link>
-          </Button>
-          <Button
-            variant="destructive"
-            onClick={() => {
-              if (confirm('确认删除该组合及其所有历史？')) del.mutate()
-            }}
-          >
-            删除
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title={data.name}
+        subtitle={data.description || '无描述'}
+        actions={
+          <>
+            <Button asChild><Link to={`/portfolios/${id}/analyze`}>＋ 发起分析</Link></Button>
+            <Button asChild variant="outline"><Link to={`/portfolios/${id}/edit`}>编辑</Link></Button>
+            <Button variant="destructive" onClick={() => { if (confirm('确认删除该组合及其所有历史？')) del.mutate() }}>删除</Button>
+          </>
+        }
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>持仓 ({data.holdings.length})</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-slate-500">
-                <th className="py-1">代码</th>
-                <th className="py-1">金额</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.holdings.map((h) => (
-                <tr key={h.code} className="border-t border-slate-100">
-                  <td className="py-1.5 font-medium">{h.code}</td>
-                  <td className="py-1.5">{h.amount}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
+      <Tabs value={tab} onValueChange={(v) => setParams({ tab: v }, { replace: true })}>
+        <TabsList>
+          {TABS.map((t) => <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>)}
+        </TabsList>
+        <TabsContent value="overview"><HoldingsTab holdings={data.holdings} /></TabsContent>
+        <TabsContent value="performance">{tab === 'performance' && <PerformanceTab id={id!} />}</TabsContent>
+        <TabsContent value="alerts">{tab === 'alerts' && <AlertsTab id={id!} />}</TabsContent>
+        <TabsContent value="history">{tab === 'history' && <HistoryTab id={id!} />}</TabsContent>
+      </Tabs>
     </div>
   )
 }
