@@ -58,7 +58,7 @@ func main() {
 			Timeout:     10 * time.Second,
 			WebSearcher: ai.NewOpenAIWebSearcher(20 * time.Second),
 		}),
-		AIAnalyzer: ai.NewOpenAIAnalyzer(),
+		AIAnalyzer: ai.NewAnalyzerDispatcher(),
 	})
 
 	portfolioRepo := repository.NewPortfolioRepository(conn)

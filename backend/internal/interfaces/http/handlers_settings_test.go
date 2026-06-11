@@ -54,7 +54,7 @@ func (settingsTestPortfolioUseCase) AnalyzePortfolio(context.Context, applicatio
 
 func TestGetSettingsReturnsView(t *testing.T) {
 	fake := &fakeSettings{view: application.SettingsView{
-		AIConfig: application.AIConfigView{BaseURL: "https://api.openai.com/v1", ModelName: "gpt-4o-mini", APIKeySet: true},
+		AIConfig:     application.AIConfigView{BaseURL: "https://api.openai.com/v1", ModelName: "gpt-4o-mini", APIKeySet: true},
 		SourceConfig: domain.SourceConfig{MarketQuotesEnabled: true},
 	}}
 	r := newRouterWithSettings(t, fake)
@@ -110,6 +110,37 @@ func TestPutSettingsUpdatesAIAndSource(t *testing.T) {
 	}
 	if fake.lastSourceUpdate == nil || fake.lastSourceUpdate.MarketQuotesEnabled {
 		t.Fatalf("unexpected source update: %+v", fake.lastSourceUpdate)
+	}
+}
+
+func TestPutSettingsUpdatesACPConfig(t *testing.T) {
+	fake := &fakeSettings{}
+	r := newRouterWithSettings(t, fake)
+
+	payload := map[string]any{
+		"ai_config": map[string]any{
+			"provider": "acp",
+			"acp_config": map[string]any{
+				"agent":           "claude_code_cli",
+				"timeout_seconds": 75,
+				"auto_approve":    false,
+			},
+		},
+	}
+	raw, _ := json.Marshal(payload)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if fake.lastAIUpdate == nil || fake.lastAIUpdate.Provider == nil || *fake.lastAIUpdate.Provider != "acp" {
+		t.Fatalf("unexpected AI update: %+v", fake.lastAIUpdate)
+	}
+	if fake.lastAIUpdate.ACPConfig == nil || fake.lastAIUpdate.ACPConfig.Agent == nil || *fake.lastAIUpdate.ACPConfig.Agent != "claude_code_cli" {
+		t.Fatalf("unexpected ACP update: %+v", fake.lastAIUpdate.ACPConfig)
 	}
 }
 

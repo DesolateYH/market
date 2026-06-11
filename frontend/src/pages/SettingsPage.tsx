@@ -11,10 +11,17 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { fetchSettings, updateSettings, type SettingsView } from '@/lib/settings-api'
 
 const formSchema = z.object({
+  provider: z.enum(['openai_compatible', 'acp']),
   base_url: z.string().url('请输入有效的 URL'),
   api_key: z.string(),
   model_name: z.string().min(1, '不能为空'),
   tushare_token: z.string(),
+  acp_agent: z.enum(['', 'codex_cli', 'claude_code_cli', 'custom']),
+  acp_command: z.string(),
+  acp_args: z.string(),
+  acp_cwd: z.string(),
+  acp_timeout_seconds: z.coerce.number().int().min(1).max(3600),
+  acp_auto_approve: z.boolean(),
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -42,10 +49,17 @@ export function SettingsPage() {
     resolver: zodResolver(formSchema),
     values: data
       ? {
+          provider: data.ai_config.provider ?? 'openai_compatible',
           base_url: data.ai_config.base_url,
           api_key: '',
           model_name: data.ai_config.model_name,
           tushare_token: '',
+          acp_agent: data.ai_config.acp_config?.agent ?? '',
+          acp_command: data.ai_config.acp_config?.command ?? '',
+          acp_args: data.ai_config.acp_config?.args?.join('\n') ?? '',
+          acp_cwd: data.ai_config.acp_config?.cwd ?? '',
+          acp_timeout_seconds: data.ai_config.acp_config?.timeout_seconds || 120,
+          acp_auto_approve: data.ai_config.acp_config?.auto_approve ?? false,
         }
       : undefined,
   })
@@ -69,10 +83,22 @@ export function SettingsPage() {
     mutationFn: (values: FormValues) =>
       updateSettings({
         ai_config: {
+          provider: values.provider,
           base_url: values.base_url,
           api_key: values.api_key || undefined,
           model_name: values.model_name,
           tushare_token: values.tushare_token || undefined,
+          acp_config: {
+            agent: values.acp_agent,
+            command: values.acp_command,
+            args: values.acp_args
+              .split('\n')
+              .map((arg) => arg.trim())
+              .filter(Boolean),
+            cwd: values.acp_cwd,
+            timeout_seconds: values.acp_timeout_seconds,
+            auto_approve: values.acp_auto_approve,
+          },
         },
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
@@ -123,6 +149,30 @@ export function SettingsPage() {
             className="grid grid-cols-1 gap-4 md:grid-cols-2"
           >
             <div className="space-y-2">
+              <Label htmlFor="provider">AI Provider</Label>
+              <select
+                id="provider"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                {...form.register('provider')}
+              >
+                <option value="openai_compatible">OpenAI Compatible</option>
+                <option value="acp">ACP</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="acp_agent">ACP Agent</Label>
+              <select
+                id="acp_agent"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                {...form.register('acp_agent')}
+              >
+                <option value="">未选择</option>
+                <option value="codex_cli">Codex CLI</option>
+                <option value="claude_code_cli">Claude Code CLI</option>
+                <option value="custom">Custom Command</option>
+              </select>
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="base_url">API Base URL</Label>
               <Input id="base_url" {...form.register('base_url')} />
               {form.formState.errors.base_url && (
@@ -152,6 +202,30 @@ export function SettingsPage() {
                 placeholder={tushareSet ? '••••••• 留空则不修改' : '可选'}
                 {...form.register('tushare_token')}
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="acp_command">ACP Command</Label>
+              <Input id="acp_command" placeholder="custom agent command" {...form.register('acp_command')} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="acp_cwd">ACP CWD</Label>
+              <Input id="acp_cwd" placeholder="/path/to/workdir" {...form.register('acp_cwd')} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="acp_timeout_seconds">Timeout Seconds</Label>
+              <Input id="acp_timeout_seconds" type="number" {...form.register('acp_timeout_seconds')} />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="acp_args">ACP Args</Label>
+              <textarea
+                id="acp_args"
+                className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                {...form.register('acp_args')}
+              />
+            </div>
+            <div className="md:col-span-2 flex items-center gap-2 text-sm">
+              <input id="acp_auto_approve" type="checkbox" {...form.register('acp_auto_approve')} />
+              <Label htmlFor="acp_auto_approve">Auto Approve ACP Permission Requests</Label>
             </div>
             <div className="md:col-span-2 flex items-center gap-3">
               <Button type="submit" disabled={mutation.isPending}>

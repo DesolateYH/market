@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -30,5 +31,79 @@ func TestNormalizeCodeConvertsShanghaiSuffixForTuShare(t *testing.T) {
 	code := domain.NormalizeTuShareCode("600519.SS")
 	if code != "600519.SH" {
 		t.Fatalf("expected 600519.SH, got %q", code)
+	}
+}
+
+func TestAIConfigValidateOpenAICompatible(t *testing.T) {
+	cfg := domain.AIConfig{
+		Provider:  domain.AIProviderOpenAICompatible,
+		BaseURL:   "https://api.openai.com/v1",
+		APIKey:    "secret",
+		ModelName: "gpt-4o-mini",
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+}
+
+func TestAIConfigValidateDefaultsProviderToOpenAICompatible(t *testing.T) {
+	cfg := domain.AIConfig{
+		BaseURL: "https://api.openai.com/v1",
+		APIKey:  "secret",
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if cfg.NormalizedProvider() != domain.AIProviderOpenAICompatible {
+		t.Fatalf("expected default provider %q, got %q", domain.AIProviderOpenAICompatible, cfg.NormalizedProvider())
+	}
+}
+
+func TestAIConfigValidateACPRequiresCommand(t *testing.T) {
+	cfg := domain.AIConfig{Provider: domain.AIProviderACP}
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("expected validation error")
+	}
+	if !errors.Is(err, domain.ErrInvalidAIConfig) {
+		t.Fatalf("expected ErrInvalidAIConfig, got %v", err)
+	}
+}
+
+func TestAIConfigValidateACPAllowsCodexPreset(t *testing.T) {
+	cfg := domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent: domain.AIACPAgentCodex,
+		},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	cmd, args := cfg.ACPConfig.CommandLine()
+	if cmd != "npx" {
+		t.Fatalf("expected npx command, got %q", cmd)
+	}
+	if len(args) != 2 || args[1] != "@zed-industries/codex-acp@0.16.0" {
+		t.Fatalf("unexpected args: %+v", args)
+	}
+}
+
+func TestAIConfigValidateACPAllowsClaudeCodePreset(t *testing.T) {
+	cfg := domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent: domain.AIACPAgentClaudeCode,
+		},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	cmd, args := cfg.ACPConfig.CommandLine()
+	if cmd != "npx" {
+		t.Fatalf("expected npx command, got %q", cmd)
+	}
+	if len(args) != 2 || args[1] != "@zed-industries/claude-code-acp@0.16.2" {
+		t.Fatalf("unexpected args: %+v", args)
 	}
 }
