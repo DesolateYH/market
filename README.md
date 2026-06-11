@@ -1,14 +1,15 @@
 # AI 基金智能分析系统
 
-单用户本地投资组合分析工作台。前端输入持仓和 AI 配置，后端聚合行情数据并调用 OpenAI-compatible Chat Completion API 生成 Markdown 分析报告。
+单用户本地投资组合分析工作台。前端输入持仓和 AI 配置，后端聚合行情数据，并通过 OpenAI-compatible Chat Completion API 或 ACP 本地 agent 生成 Markdown 分析报告。
 
 ## 功能
 
 - 支持基金代码、A 股后缀代码和 Yahoo Finance 代码的行情查询。
 - 支持 OpenAI-compatible API Base URL、API Key、模型名、TuShare Token 配置。
+- 支持 ACP provider，通过本地 Codex CLI、Claude Code CLI 或自定义 ACP agent 生成分析报告。
 - 支持配置 AI 分析信息源：行情源、网页 URL、RSS、OpenAI Web Search。
 - 分析结果返回本次使用的信息源、抓取状态、摘要和失败原因。
-- 前端本地保存配置到浏览器 `localStorage`，后端不会记录密钥。
+- 应用配置存储在后端本地 SQLite，密钥读取时脱敏。
 - 后端按领域、应用、基础设施、HTTP 接口分层，带输入校验、限流、CORS、请求大小限制和 graceful shutdown。
 - 前后端均有基础自动化验证。
 
@@ -53,7 +54,20 @@ npm run dev
 
 - `VITE_API_BASE_URL`：API 前缀，默认 `/api`，开发模式由 Vite proxy 转发到后端。
 
-AI API Key、TuShare Token 和信息源配置按当前单用户方案保存在浏览器本地配置中。不要在共享设备或不可信浏览器环境保存密钥。
+AI API Key、TuShare Token 和信息源配置按当前单用户方案保存在后端本地 SQLite 中。不要在共享设备或不可信机器环境保存密钥。
+
+AI Provider 配置：
+
+- `openai_compatible`：默认模式，使用 OpenAI-compatible Chat Completion API，需要配置 API Base URL、API Key 和 Model Name。
+- `acp`：通过 Agent Client Protocol 启动本地 agent 进程，后端通过 stdio 与 agent 通信。
+
+ACP 预设：
+
+- Codex CLI：后端会启动 `npx -y @zed-industries/codex-acp@0.16.0`
+- Claude Code CLI：后端会启动 `npx -y @zed-industries/claude-code-acp@0.16.2`
+- Custom：填写自定义 command 和逐行 args
+
+ACP 依赖本机已具备对应 agent 的认证状态。生产使用时不要开启会修改文件的自动授权；当前分析报告场景只需要模型输出 Markdown，不需要文件写入能力。
 
 信息源配置说明：
 

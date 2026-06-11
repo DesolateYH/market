@@ -36,20 +36,42 @@ func NewSettingsService(repo SettingsRepository) *SettingsService {
 //     a non-Update path (or extend this API later).
 //   - For non-secrets (BaseURL, ModelName): an empty string is applied literally.
 type AIConfigUpdate struct {
-	BaseURL      *string `json:"base_url,omitempty"`
-	APIKey       *string `json:"api_key,omitempty"`
-	ModelName    *string `json:"model_name,omitempty"`
-	TushareToken *string `json:"tushare_token,omitempty"`
+	Provider     *string          `json:"provider,omitempty"`
+	BaseURL      *string          `json:"base_url,omitempty"`
+	APIKey       *string          `json:"api_key,omitempty"`
+	ModelName    *string          `json:"model_name,omitempty"`
+	TushareToken *string          `json:"tushare_token,omitempty"`
+	ACPConfig    *ACPConfigUpdate `json:"acp_config,omitempty"`
+}
+
+type ACPConfigUpdate struct {
+	Agent          *string   `json:"agent,omitempty"`
+	Command        *string   `json:"command,omitempty"`
+	Args           *[]string `json:"args,omitempty"`
+	Cwd            *string   `json:"cwd,omitempty"`
+	TimeoutSeconds *int      `json:"timeout_seconds,omitempty"`
+	AutoApprove    *bool     `json:"auto_approve,omitempty"`
 }
 
 // AIConfigView is the read-side projection with secrets masked.
 type AIConfigView struct {
-	BaseURL         string `json:"base_url"`
-	APIKey          string `json:"api_key"`          // always ""
-	APIKeySet       bool   `json:"api_key_set"`
-	ModelName       string `json:"model_name"`
-	TushareToken    string `json:"tushare_token"`    // always ""
-	TushareTokenSet bool   `json:"tushare_token_set"`
+	Provider        string        `json:"provider"`
+	BaseURL         string        `json:"base_url"`
+	APIKey          string        `json:"api_key"` // always ""
+	APIKeySet       bool          `json:"api_key_set"`
+	ModelName       string        `json:"model_name"`
+	TushareToken    string        `json:"tushare_token"` // always ""
+	TushareTokenSet bool          `json:"tushare_token_set"`
+	ACPConfig       ACPConfigView `json:"acp_config"`
+}
+
+type ACPConfigView struct {
+	Agent          string   `json:"agent"`
+	Command        string   `json:"command"`
+	Args           []string `json:"args"`
+	Cwd            string   `json:"cwd"`
+	TimeoutSeconds int      `json:"timeout_seconds"`
+	AutoApprove    bool     `json:"auto_approve"`
 }
 
 type SettingsView struct {
@@ -60,6 +82,7 @@ type SettingsView struct {
 
 func defaultAIConfig() domain.AIConfig {
 	return domain.AIConfig{
+		Provider:  domain.AIProviderOpenAICompatible,
 		BaseURL:   "https://api.openai.com/v1",
 		ModelName: "gpt-4o-mini",
 	}
@@ -85,6 +108,9 @@ func (s *SettingsService) UpdateAIConfig(ctx context.Context, patch AIConfigUpda
 	if err != nil {
 		return err
 	}
+	if patch.Provider != nil {
+		current.Provider = domain.AIProvider(*patch.Provider)
+	}
 	if patch.BaseURL != nil {
 		current.BaseURL = *patch.BaseURL
 	}
@@ -97,11 +123,36 @@ func (s *SettingsService) UpdateAIConfig(ctx context.Context, patch AIConfigUpda
 	if patch.TushareToken != nil && *patch.TushareToken != "" {
 		current.TushareToken = *patch.TushareToken
 	}
+	if patch.ACPConfig != nil {
+		current.ACPConfig = applyACPConfigPatch(current.ACPConfig, *patch.ACPConfig)
+	}
 	raw, err := json.Marshal(current)
 	if err != nil {
 		return fmt.Errorf("settings: marshal ai_config: %w", err)
 	}
 	return s.repo.Set(ctx, settingKeyAIConfig, raw)
+}
+
+func applyACPConfigPatch(current domain.ACPConfig, patch ACPConfigUpdate) domain.ACPConfig {
+	if patch.Agent != nil {
+		current.Agent = domain.AIACPAgent(*patch.Agent)
+	}
+	if patch.Command != nil {
+		current.Command = *patch.Command
+	}
+	if patch.Args != nil {
+		current.Args = append([]string(nil), (*patch.Args)...)
+	}
+	if patch.Cwd != nil {
+		current.Cwd = *patch.Cwd
+	}
+	if patch.TimeoutSeconds != nil {
+		current.TimeoutSeconds = *patch.TimeoutSeconds
+	}
+	if patch.AutoApprove != nil {
+		current.AutoApprove = *patch.AutoApprove
+	}
+	return current
 }
 
 func (s *SettingsService) GetSourceConfig(ctx context.Context) (domain.SourceConfig, error) {
@@ -226,12 +277,21 @@ func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 	}
 	return SettingsView{
 		AIConfig: AIConfigView{
+			Provider:        string(ai.NormalizedProvider()),
 			BaseURL:         ai.BaseURL,
 			ModelName:       ai.ModelName,
 			APIKey:          "",
 			APIKeySet:       ai.APIKey != "",
 			TushareToken:    "",
 			TushareTokenSet: ai.TushareToken != "",
+			ACPConfig: ACPConfigView{
+				Agent:          string(ai.ACPConfig.Agent),
+				Command:        ai.ACPConfig.Command,
+				Args:           append([]string(nil), ai.ACPConfig.Args...),
+				Cwd:            ai.ACPConfig.Cwd,
+				TimeoutSeconds: ai.ACPConfig.TimeoutSeconds,
+				AutoApprove:    ai.ACPConfig.AutoApprove,
+			},
 		},
 		SourceConfig: src,
 		SMTPConfig:   smtp,

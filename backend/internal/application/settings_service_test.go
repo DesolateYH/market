@@ -173,3 +173,76 @@ func TestSettingsService_SMTPConfigPartialUpdateAndMask(t *testing.T) {
 
 func intPtr(i int) *int    { return &i }
 func boolPtr(b bool) *bool { return &b }
+
+func TestSettingsService_UpdateAIConfigPersistsACPConfigAndMasksSecrets(t *testing.T) {
+	svc := NewSettingsService(newFakeRepo())
+	ctx := context.Background()
+
+	err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+		Provider: strPtr(string(domain.AIProviderACP)),
+		ACPConfig: &ACPConfigUpdate{
+			Agent:          strPtr(string(domain.AIACPAgentCodex)),
+			TimeoutSeconds: intPtr(90),
+			AutoApprove:    boolPtr(false),
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateAIConfig: %v", err)
+	}
+
+	cfg, err := svc.GetAIConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider != domain.AIProviderACP || cfg.ACPConfig.Agent != domain.AIACPAgentCodex {
+		t.Fatalf("unexpected raw config: %+v", cfg)
+	}
+	if cfg.ACPConfig.TimeoutSeconds != 90 {
+		t.Fatalf("expected timeout 90, got %d", cfg.ACPConfig.TimeoutSeconds)
+	}
+
+	view, err := svc.View(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.AIConfig.Provider != string(domain.AIProviderACP) {
+		t.Fatalf("unexpected view provider: %+v", view.AIConfig)
+	}
+	if view.AIConfig.ACPConfig.Agent != string(domain.AIACPAgentCodex) {
+		t.Fatalf("unexpected view acp config: %+v", view.AIConfig.ACPConfig)
+	}
+}
+
+func TestSettingsService_ACPPartialUpdatePreservesCustomArgs(t *testing.T) {
+	svc := NewSettingsService(newFakeRepo())
+	ctx := context.Background()
+
+	err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+		Provider: strPtr(string(domain.AIProviderACP)),
+		ACPConfig: &ACPConfigUpdate{
+			Agent:   strPtr(string(domain.AIACPAgentCustom)),
+			Command: strPtr("my-acp-agent"),
+			Args:    &[]string{"--model", "x"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = svc.UpdateAIConfig(ctx, AIConfigUpdate{
+		ACPConfig: &ACPConfigUpdate{TimeoutSeconds: intPtr(30)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, _ := svc.GetAIConfig(ctx)
+	if cfg.ACPConfig.Command != "my-acp-agent" {
+		t.Fatalf("expected command preserved, got %+v", cfg.ACPConfig)
+	}
+	if len(cfg.ACPConfig.Args) != 2 || cfg.ACPConfig.Args[1] != "x" {
+		t.Fatalf("expected args preserved, got %+v", cfg.ACPConfig.Args)
+	}
+	if cfg.ACPConfig.TimeoutSeconds != 30 {
+		t.Fatalf("expected timeout updated, got %d", cfg.ACPConfig.TimeoutSeconds)
+	}
+}
