@@ -29,12 +29,21 @@ describe('SettingsPage', () => {
   beforeEach(() => {
     vi.mocked(fetchSettings).mockResolvedValue({
       ai_config: {
+        provider: 'openai_compatible',
         base_url: 'https://api.openai.com/v1',
         api_key: '',
         api_key_set: true,
         model_name: 'gpt-4o-mini',
         tushare_token: '',
         tushare_token_set: false,
+        acp_config: {
+          agent: '',
+          command: '',
+          args: [],
+          cwd: '',
+          timeout_seconds: 120,
+          auto_approve: false,
+        },
       },
       source_config: { market_quotes_enabled: true, information_sources: [] },
     })
@@ -57,5 +66,29 @@ describe('SettingsPage', () => {
     await user.click(screen.getByRole('button', { name: /保存/ }))
     await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1))
     expect(vi.mocked(updateSettings).mock.calls[0][0].ai_config?.model_name).toBe('gpt-4o')
+  })
+
+  it('submits ACP provider config for Codex CLI', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('系统配置')
+
+    await user.selectOptions(screen.getByLabelText('AI Provider'), 'acp')
+    await user.selectOptions(screen.getByLabelText('ACP Agent'), 'codex_cli')
+    await user.clear(screen.getByLabelText('Timeout Seconds'))
+    await user.type(screen.getByLabelText('Timeout Seconds'), '90')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith({
+        ai_config: expect.objectContaining({
+          provider: 'acp',
+          acp_config: expect.objectContaining({
+            agent: 'codex_cli',
+            timeout_seconds: 90,
+          }),
+        }),
+      }),
+    )
   })
 })

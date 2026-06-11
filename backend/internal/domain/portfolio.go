@@ -41,19 +41,80 @@ func NormalizeTuShareCode(code string) string {
 	return strings.Replace(normalizedCode, ".SS", ".SH", 1)
 }
 
+type AIProvider string
+
+const (
+	AIProviderOpenAICompatible AIProvider = "openai_compatible"
+	AIProviderACP              AIProvider = "acp"
+)
+
+type AIACPAgent string
+
+const (
+	AIACPAgentCustom     AIACPAgent = "custom"
+	AIACPAgentCodex      AIACPAgent = "codex_cli"
+	AIACPAgentClaudeCode AIACPAgent = "claude_code_cli"
+)
+
+type ACPConfig struct {
+	Agent          AIACPAgent `json:"agent"`
+	Command        string     `json:"command"`
+	Args           []string   `json:"args"`
+	Cwd            string     `json:"cwd"`
+	TimeoutSeconds int        `json:"timeout_seconds"`
+	AutoApprove    bool       `json:"auto_approve"`
+}
+
+func (c ACPConfig) CommandLine() (string, []string) {
+	switch c.Agent {
+	case AIACPAgentCodex:
+		return "npx", []string{"-y", "@zed-industries/codex-acp@0.16.0"}
+	case AIACPAgentClaudeCode:
+		return "npx", []string{"-y", "@zed-industries/claude-code-acp@0.16.2"}
+	default:
+		return strings.TrimSpace(c.Command), append([]string(nil), c.Args...)
+	}
+}
+
+func (c ACPConfig) Timeout() time.Duration {
+	if c.TimeoutSeconds <= 0 {
+		return 120 * time.Second
+	}
+	return time.Duration(c.TimeoutSeconds) * time.Second
+}
+
 type AIConfig struct {
-	BaseURL      string `json:"base_url"`
-	APIKey       string `json:"api_key"`
-	ModelName    string `json:"model_name"`
-	TushareToken string `json:"tushare_token"`
+	Provider     AIProvider `json:"provider"`
+	BaseURL      string     `json:"base_url"`
+	APIKey       string     `json:"api_key"`
+	ModelName    string     `json:"model_name"`
+	TushareToken string     `json:"tushare_token"`
+	ACPConfig    ACPConfig  `json:"acp_config"`
+}
+
+func (c AIConfig) NormalizedProvider() AIProvider {
+	if c.Provider == "" {
+		return AIProviderOpenAICompatible
+	}
+	return c.Provider
 }
 
 func (c AIConfig) Validate() error {
-	if strings.TrimSpace(c.APIKey) == "" {
-		return fmt.Errorf("%w: api_key is required", ErrInvalidAIConfig)
-	}
-	if strings.TrimSpace(c.BaseURL) == "" {
-		return fmt.Errorf("%w: base_url is required", ErrInvalidAIConfig)
+	switch c.NormalizedProvider() {
+	case AIProviderOpenAICompatible:
+		if strings.TrimSpace(c.APIKey) == "" {
+			return fmt.Errorf("%w: api_key is required", ErrInvalidAIConfig)
+		}
+		if strings.TrimSpace(c.BaseURL) == "" {
+			return fmt.Errorf("%w: base_url is required", ErrInvalidAIConfig)
+		}
+	case AIProviderACP:
+		command, _ := c.ACPConfig.CommandLine()
+		if strings.TrimSpace(command) == "" {
+			return fmt.Errorf("%w: acp command is required", ErrInvalidAIConfig)
+		}
+	default:
+		return fmt.Errorf("%w: unsupported provider %q", ErrInvalidAIConfig, c.Provider)
 	}
 	return nil
 }
