@@ -68,8 +68,9 @@ func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrato
 
 // RunAndPersist loads a portfolio, runs an analysis using stored config, persists the
 // run record, and caches the observed quotes. Returns the run id. On analysis failure
-// the run is marked failed and the error is returned.
-func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error) {
+// the run is marked failed and the error is returned. An optional progress callback
+// receives stage events while the analysis runs.
+func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID string, trigger domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error) {
 	portfolio, err := o.portfolios.Get(ctx, portfolioID)
 	if err != nil {
 		return "", err
@@ -92,10 +93,15 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID st
 		return "", fmt.Errorf("orchestrator: create run: %w", err)
 	}
 
+	var progress func(domain.AnalysisProgress)
+	if len(onProgress) > 0 {
+		progress = onProgress[0]
+	}
 	analysis, err := o.analyzer.AnalyzePortfolio(ctx, AnalyzePortfolioCommand{
 		Holdings:     portfolio.Holdings,
 		AIConfig:     aiConfig,
 		SourceConfig: sourceConfig,
+		OnProgress:   progress,
 	})
 	if err != nil {
 		if failErr := o.runs.Fail(ctx, runID, err.Error()); failErr != nil {

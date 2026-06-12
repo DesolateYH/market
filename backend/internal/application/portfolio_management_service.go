@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"market-backend/internal/domain"
 )
@@ -30,19 +31,23 @@ func NewPortfolioManagementService(repo PortfolioRepo) *PortfolioManagementServi
 type CreatePortfolioCommand struct {
 	Name        string
 	Description string
+	CashAmount  float64
+	RiskProfile domain.RiskProfile
 	Holdings    []domain.Holding
 }
 
 type UpdatePortfolioCommand struct {
 	Name        string
 	Description string
+	CashAmount  float64
+	RiskProfile domain.RiskProfile
 	Holdings    []domain.Holding
 }
 
 func validateHoldings(in []domain.Holding) ([]domain.Holding, error) {
 	out := make([]domain.Holding, 0, len(in))
 	for _, h := range in {
-		nh, err := domain.NewHolding(h.Code, h.Amount)
+		nh, err := domain.NormalizeHolding(h)
 		if err != nil {
 			return nil, err
 		}
@@ -51,8 +56,21 @@ func validateHoldings(in []domain.Holding) ([]domain.Holding, error) {
 	return out, nil
 }
 
+func validatePortfolioFinancials(cashAmount float64, riskProfile domain.RiskProfile) error {
+	if cashAmount < 0 {
+		return fmt.Errorf("%w: cash_amount must be non-negative", domain.ErrInvalidPortfolio)
+	}
+	if !riskProfile.Valid() {
+		return fmt.Errorf("%w: invalid risk_profile", domain.ErrInvalidPortfolio)
+	}
+	return nil
+}
+
 func (s *PortfolioManagementService) Create(ctx context.Context, cmd CreatePortfolioCommand) (string, error) {
 	if err := domain.ValidatePortfolioName(cmd.Name); err != nil {
+		return "", err
+	}
+	if err := validatePortfolioFinancials(cmd.CashAmount, cmd.RiskProfile); err != nil {
 		return "", err
 	}
 	holdings, err := validateHoldings(cmd.Holdings)
@@ -62,6 +80,8 @@ func (s *PortfolioManagementService) Create(ctx context.Context, cmd CreatePortf
 	return s.repo.Create(ctx, domain.Portfolio{
 		Name:        cmd.Name,
 		Description: cmd.Description,
+		CashAmount:  cmd.CashAmount,
+		RiskProfile: cmd.RiskProfile.Normalized(),
 		Holdings:    holdings,
 	})
 }
@@ -78,6 +98,9 @@ func (s *PortfolioManagementService) Update(ctx context.Context, id string, cmd 
 	if err := domain.ValidatePortfolioName(cmd.Name); err != nil {
 		return err
 	}
+	if err := validatePortfolioFinancials(cmd.CashAmount, cmd.RiskProfile); err != nil {
+		return err
+	}
 	holdings, err := validateHoldings(cmd.Holdings)
 	if err != nil {
 		return err
@@ -86,6 +109,8 @@ func (s *PortfolioManagementService) Update(ctx context.Context, id string, cmd 
 		ID:          id,
 		Name:        cmd.Name,
 		Description: cmd.Description,
+		CashAmount:  cmd.CashAmount,
+		RiskProfile: cmd.RiskProfile.Normalized(),
 		Holdings:    holdings,
 	})
 }

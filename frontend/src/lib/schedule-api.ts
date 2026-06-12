@@ -5,12 +5,13 @@ const client = axios.create({
   timeout: 30_000,
 })
 
-export type JobKind = 'run_portfolio_analysis' | 'evaluate_alerts' | 'generate_report'
+export type JobKind = 'run_portfolio_analysis' | 'evaluate_alerts' | 'generate_report' | 'generate_recommendation'
 
 export const JOB_KIND_LABELS: Record<JobKind, string> = {
   run_portfolio_analysis: '组合分析',
   evaluate_alerts: '告警检查',
   generate_report: '生成报表',
+  generate_recommendation: '生成调仓建议',
 }
 
 export type ScheduledJob = {
@@ -18,7 +19,7 @@ export type ScheduledJob = {
   name: string
   kind: JobKind
   cron_expr: string
-  payload: { portfolio_id?: string } | Record<string, unknown>
+  payload: { portfolio_id?: string; template_id?: string } | Record<string, unknown>
   enabled: boolean
   last_run_at?: string
   next_run_at?: string

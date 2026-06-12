@@ -15,6 +15,7 @@ type SettingsUseCase interface {
 	View(ctx context.Context) (application.SettingsView, error)
 	UpdateAIConfig(ctx context.Context, patch application.AIConfigUpdate) error
 	UpdateSourceConfig(ctx context.Context, cfg domain.SourceConfig) error
+	UpdateOCRConfig(ctx context.Context, patch application.OCRConfigUpdate) error
 	GetAIConfig(ctx context.Context) (domain.AIConfig, error)
 }
 
@@ -32,8 +33,9 @@ func (h SettingsHandler) Get(c *gin.Context) {
 }
 
 type updateSettingsRequest struct {
-	AIConfig     *application.AIConfigUpdate `json:"ai_config,omitempty"`
-	SourceConfig *domain.SourceConfig        `json:"source_config,omitempty"`
+	AIConfig     *application.AIConfigUpdate  `json:"ai_config,omitempty"`
+	SourceConfig *domain.SourceConfig         `json:"source_config,omitempty"`
+	OCRConfig    *application.OCRConfigUpdate `json:"ocr_config,omitempty"`
 }
 
 func (h SettingsHandler) Put(c *gin.Context) {
@@ -55,6 +57,12 @@ func (h SettingsHandler) Put(c *gin.Context) {
 			return
 		}
 	}
+	if req.OCRConfig != nil {
+		if err := h.useCase.UpdateOCRConfig(ctx, *req.OCRConfig); err != nil {
+			writeSettingsError(c, err)
+			return
+		}
+	}
 	c.Status(http.StatusNoContent)
 }
 
@@ -63,7 +71,9 @@ func (h SettingsHandler) Put(c *gin.Context) {
 // Unlike writeMappedError, it does NOT default to 502 (which would imply the
 // failure came from an upstream service, not local persistence).
 func writeSettingsError(c *gin.Context, err error) {
-	if errors.Is(err, domain.ErrInvalidAIConfig) || errors.Is(err, domain.ErrInvalidSourceConfig) {
+	if errors.Is(err, domain.ErrInvalidAIConfig) ||
+		errors.Is(err, domain.ErrInvalidSourceConfig) ||
+		errors.Is(err, domain.ErrInvalidOCRConfig) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}

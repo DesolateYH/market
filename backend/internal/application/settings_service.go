@@ -12,6 +12,7 @@ const (
 	settingKeyAIConfig     = "ai_config"
 	settingKeySourceConfig = "source_config"
 	settingKeySMTPConfig   = "smtp_config"
+	settingKeyOCRConfig    = "ocr_config"
 )
 
 type SettingsRepository interface {
@@ -74,10 +75,27 @@ type ACPConfigView struct {
 	AutoApprove    bool     `json:"auto_approve"`
 }
 
+type OCRConfigUpdate struct {
+	Provider  *string `json:"provider,omitempty"`
+	SecretID  *string `json:"secret_id,omitempty"`
+	SecretKey *string `json:"secret_key,omitempty"`
+	Region    *string `json:"region,omitempty"`
+}
+
+type OCRConfigView struct {
+	Provider     string `json:"provider"`
+	SecretID     string `json:"secret_id"`
+	SecretIDSet  bool   `json:"secret_id_set"`
+	SecretKey    string `json:"secret_key"`
+	SecretKeySet bool   `json:"secret_key_set"`
+	Region       string `json:"region"`
+}
+
 type SettingsView struct {
 	AIConfig     AIConfigView        `json:"ai_config"`
 	SourceConfig domain.SourceConfig `json:"source_config"`
 	SMTPConfig   SMTPConfigView      `json:"smtp_config"`
+	OCRConfig    OCRConfigView       `json:"ocr_config"`
 }
 
 func defaultAIConfig() domain.AIConfig {
@@ -178,6 +196,58 @@ func (s *SettingsService) UpdateSourceConfig(ctx context.Context, cfg domain.Sou
 	return s.repo.Set(ctx, settingKeySourceConfig, raw)
 }
 
+func defaultOCRConfig() domain.OCRConfig {
+	return domain.OCRConfig{
+		Provider: domain.OCRProviderTencentCloud,
+		Region:   "ap-guangzhou",
+	}
+}
+
+func (s *SettingsService) GetOCRConfig(ctx context.Context) (domain.OCRConfig, error) {
+	raw, ok, err := s.repo.Get(ctx, settingKeyOCRConfig)
+	if err != nil {
+		return domain.OCRConfig{}, err
+	}
+	if !ok {
+		return defaultOCRConfig(), nil
+	}
+	var cfg domain.OCRConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return domain.OCRConfig{}, fmt.Errorf("settings: unmarshal ocr_config: %w", err)
+	}
+	if cfg.Provider == "" {
+		cfg.Provider = domain.OCRProviderTencentCloud
+	}
+	if cfg.Region == "" {
+		cfg.Region = "ap-guangzhou"
+	}
+	return cfg, nil
+}
+
+func (s *SettingsService) UpdateOCRConfig(ctx context.Context, patch OCRConfigUpdate) error {
+	current, err := s.GetOCRConfig(ctx)
+	if err != nil {
+		return err
+	}
+	if patch.Provider != nil {
+		current.Provider = domain.OCRProvider(*patch.Provider)
+	}
+	if patch.SecretID != nil && *patch.SecretID != "" {
+		current.SecretID = *patch.SecretID
+	}
+	if patch.SecretKey != nil && *patch.SecretKey != "" {
+		current.SecretKey = *patch.SecretKey
+	}
+	if patch.Region != nil {
+		current.Region = *patch.Region
+	}
+	raw, err := json.Marshal(current)
+	if err != nil {
+		return fmt.Errorf("settings: marshal ocr_config: %w", err)
+	}
+	return s.repo.Set(ctx, settingKeyOCRConfig, raw)
+}
+
 // SMTPConfigUpdate is a partial update; nil = leave field untouched, and an empty
 // Password is treated as "leave existing" (same secret-preserve rule as AIConfig).
 type SMTPConfigUpdate struct {
@@ -262,6 +332,21 @@ func (s *SettingsService) smtpView(ctx context.Context) (SMTPConfigView, error) 
 	}, nil
 }
 
+func (s *SettingsService) ocrView(ctx context.Context) (OCRConfigView, error) {
+	cfg, err := s.GetOCRConfig(ctx)
+	if err != nil {
+		return OCRConfigView{}, err
+	}
+	return OCRConfigView{
+		Provider:     string(cfg.NormalizedProvider()),
+		SecretID:     "",
+		SecretIDSet:  cfg.SecretID != "",
+		SecretKey:    "",
+		SecretKeySet: cfg.SecretKey != "",
+		Region:       cfg.NormalizedRegion(),
+	}, nil
+}
+
 func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 	ai, err := s.GetAIConfig(ctx)
 	if err != nil {
@@ -272,6 +357,10 @@ func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 		return SettingsView{}, err
 	}
 	smtp, err := s.smtpView(ctx)
+	if err != nil {
+		return SettingsView{}, err
+	}
+	ocr, err := s.ocrView(ctx)
 	if err != nil {
 		return SettingsView{}, err
 	}
@@ -295,5 +384,6 @@ func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 		},
 		SourceConfig: src,
 		SMTPConfig:   smtp,
+		OCRConfig:    ocr,
 	}, nil
 }

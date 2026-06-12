@@ -127,6 +127,23 @@ func TestOrchestrator_RunAndPersist_Success(t *testing.T) {
 	}
 }
 
+func TestOrchestrator_RunAndPersist_ForwardsProgressCallback(t *testing.T) {
+	orch, _, _, analyzer, pid := orchestratorWithPortfolio(t, []domain.Holding{{Code: "AAPL", Amount: 100}})
+
+	var events []domain.AnalysisProgress
+	onProgress := func(p domain.AnalysisProgress) { events = append(events, p) }
+	if _, err := orch.RunAndPersist(context.Background(), pid, domain.TriggeredByManual, onProgress); err != nil {
+		t.Fatalf("RunAndPersist: %v", err)
+	}
+	if analyzer.gotCmd.OnProgress == nil {
+		t.Fatal("expected progress callback forwarded to analyzer command")
+	}
+	analyzer.gotCmd.OnProgress(domain.AnalysisProgress{Stage: domain.StageAI})
+	if len(events) != 1 || events[0].Stage != domain.StageAI {
+		t.Fatalf("expected forwarded callback to record event, got %#v", events)
+	}
+}
+
 func TestOrchestrator_RunAndPersist_AnalyzerErrorMarksFailed(t *testing.T) {
 	orch, runRepo, _, analyzer, pid := orchestratorWithPortfolio(t, []domain.Holding{{Code: "AAPL", Amount: 100}})
 	analyzer.err = errors.New("openai down")

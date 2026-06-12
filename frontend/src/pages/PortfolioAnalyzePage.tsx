@@ -5,9 +5,11 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ReportPanel } from '@/components/ReportPanel'
-import { analyzePortfolioById, getPortfolio, getRun } from '@/lib/portfolio-api'
-import { fetchSettings } from '@/lib/settings-api'
+import { analyzePortfolioByIdStream } from '@/lib/analyze-stream'
+import { getPortfolio, getRun } from '@/lib/portfolio-api'
+import { fetchSettings, isAIConfigReady } from '@/lib/settings-api'
 import { getApiErrorMessage } from '@/lib/api'
+import type { AnalysisProgress } from '@/types'
 
 function RunResult({ runId }: { runId: string }) {
   const { data: run } = useQuery({
@@ -42,16 +44,18 @@ export function PortfolioAnalyzePage() {
   const { id } = useParams()
   const queryClient = useQueryClient()
   const [runId, setRunId] = useState<string | null>(null)
+  const [progress, setProgress] = useState<AnalysisProgress | null>(null)
   const [error, setError] = useState('')
 
   const { data: portfolio } = useQuery({ queryKey: ['portfolio', id], queryFn: () => getPortfolio(id!), enabled: !!id })
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
-  const apiKeyConfigured = !!settings?.ai_config.api_key_set
+  const aiConfigured = isAIConfigReady(settings?.ai_config)
 
   const analyze = useMutation({
-    mutationFn: () => analyzePortfolioById(id!),
+    mutationFn: () => analyzePortfolioByIdStream(id!, setProgress),
+    onMutate: () => setProgress(null),
     onSuccess: (res) => {
-      toast.success('分析已开始')
+      toast.success('分析完成')
       setRunId(res.run_id)
       queryClient.invalidateQueries({ queryKey: ['runs', id] })
     },
@@ -71,9 +75,9 @@ export function PortfolioAnalyzePage() {
         </Button>
       </div>
 
-      {!apiKeyConfigured && (
+      {!aiConfigured && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-          尚未配置 API Key。请前往 <Link to="/settings" className="font-medium underline">/settings</Link>。
+          尚未配置 AI。请前往 <Link to="/settings" className="font-medium underline">/settings</Link>。
         </div>
       )}
 
@@ -83,14 +87,15 @@ export function PortfolioAnalyzePage() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">分析结果会自动存档到该组合的历史记录。</p>
-          <Button onClick={() => { setError(''); analyze.mutate() }} disabled={analyze.isPending || !apiKeyConfigured}>
+          <Button onClick={() => { setError(''); analyze.mutate() }} disabled={analyze.isPending || !aiConfigured}>
             {analyze.isPending ? '分析中…' : '开始分析'}
           </Button>
           {error && <p className="text-sm text-destructive">{error}</p>}
         </CardContent>
       </Card>
 
-      {runId && <RunResult runId={runId} />}
+      {analyze.isPending && <ReportPanel report="" isAnalyzing progress={progress} />}
+      {!analyze.isPending && runId && <RunResult runId={runId} />}
     </div>
   )
 }

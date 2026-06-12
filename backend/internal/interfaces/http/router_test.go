@@ -134,3 +134,25 @@ func TestRouterExposesQuoteEndpoint(t *testing.T) {
 		t.Fatalf("unexpected quote response: %#v", body)
 	}
 }
+
+func TestRouterAllowsConfiguredLoopbackOrigin(t *testing.T) {
+	router := httpapi.NewRouter(httpapi.RouterArgs{
+		PortfolioUseCase: fakePortfolioUseCase{},
+		AllowedOrigins:   []string{"http://localhost:5173", "http://127.0.0.1:5173"},
+	})
+
+	req := httptest.NewRequest(http.MethodOptions, "/api/settings", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:5173")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPut)
+	req.Header.Set("Access-Control-Request-Headers", "content-type")
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code == http.StatusForbidden {
+		t.Fatalf("expected 127.0.0.1 origin to be allowed, got 403")
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://127.0.0.1:5173" {
+		t.Fatalf("unexpected Access-Control-Allow-Origin: %q", got)
+	}
+}

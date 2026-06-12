@@ -21,7 +21,13 @@ type fakePortfolioMgmt struct {
 }
 
 func (f *fakePortfolioMgmt) Create(_ context.Context, cmd application.CreatePortfolioCommand) (string, error) {
-	f.created = domain.Portfolio{Name: cmd.Name, Description: cmd.Description, Holdings: cmd.Holdings}
+	f.created = domain.Portfolio{
+		Name:        cmd.Name,
+		Description: cmd.Description,
+		CashAmount:  cmd.CashAmount,
+		RiskProfile: cmd.RiskProfile,
+		Holdings:    cmd.Holdings,
+	}
 	return "new-id", nil
 }
 func (f *fakePortfolioMgmt) Get(_ context.Context, id string) (domain.Portfolio, error) {
@@ -43,7 +49,10 @@ type fakeAnalysisUC struct {
 	err   error
 }
 
-func (f *fakeAnalysisUC) RunAndPersist(_ context.Context, _ string, _ domain.TriggeredBy) (string, error) {
+func (f *fakeAnalysisUC) RunAndPersist(_ context.Context, _ string, _ domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error) {
+	if len(onProgress) > 0 && onProgress[0] != nil {
+		onProgress[0](domain.AnalysisProgress{Stage: domain.StageQuotes, Message: "获取行情 (1/1)", Current: 1, Total: 1})
+	}
 	return f.runID, f.err
 }
 
@@ -77,8 +86,10 @@ func TestCreatePortfolio(t *testing.T) {
 	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
 
 	body, _ := json.Marshal(map[string]any{
-		"name": "Growth", "description": "x",
-		"holdings": []map[string]any{{"code": "AAPL", "amount": 1000}},
+		"name": "Growth", "description": "x", "cash_amount": 300, "risk_profile": "aggressive",
+		"holdings": []map[string]any{{
+			"code": "AAPL", "amount": 1000, "cost_amount": 900, "yesterday_gain": 12.5, "holding_gain": 100,
+		}},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/portfolios", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -88,8 +99,11 @@ func TestCreatePortfolio(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if mgmt.created.Name != "Growth" || len(mgmt.created.Holdings) != 1 {
+	if mgmt.created.Name != "Growth" || mgmt.created.CashAmount != 300 || mgmt.created.RiskProfile != domain.RiskProfileAggressive {
 		t.Fatalf("create not forwarded: %+v", mgmt.created)
+	}
+	if len(mgmt.created.Holdings) != 1 || mgmt.created.Holdings[0].CostAmount != 900 || mgmt.created.Holdings[0].YesterdayGain != 12.5 || mgmt.created.Holdings[0].HoldingGain != 100 {
+		t.Fatalf("holding fields not forwarded: %+v", mgmt.created.Holdings)
 	}
 }
 

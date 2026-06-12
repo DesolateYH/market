@@ -1,0 +1,85 @@
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+var ErrInvalidOCRConfig = errors.New("invalid ocr config")
+
+type OCRProvider string
+
+const OCRProviderTencentCloud OCRProvider = "tencent_cloud"
+
+type OCRConfig struct {
+	Provider  OCRProvider `json:"provider"`
+	SecretID  string      `json:"secret_id"`
+	SecretKey string      `json:"secret_key"`
+	Region    string      `json:"region"`
+}
+
+func (c OCRConfig) NormalizedProvider() OCRProvider {
+	if c.Provider == "" {
+		return OCRProviderTencentCloud
+	}
+	return c.Provider
+}
+
+func (c OCRConfig) NormalizedRegion() string {
+	region := strings.TrimSpace(c.Region)
+	if region == "" {
+		return "ap-guangzhou"
+	}
+	return region
+}
+
+func (c OCRConfig) Validate() error {
+	switch c.NormalizedProvider() {
+	case OCRProviderTencentCloud:
+		if strings.TrimSpace(c.SecretID) == "" {
+			return fmt.Errorf("%w: secret_id is required", ErrInvalidOCRConfig)
+		}
+		if strings.TrimSpace(c.SecretKey) == "" {
+			return fmt.Errorf("%w: secret_key is required", ErrInvalidOCRConfig)
+		}
+	default:
+		return fmt.Errorf("%w: unsupported provider %q", ErrInvalidOCRConfig, c.Provider)
+	}
+	return nil
+}
+
+type ImportedHoldingDraft struct {
+	Name          string  `json:"name"`
+	Amount        float64 `json:"amount"`
+	YesterdayGain float64 `json:"yesterday_gain,omitempty"`
+	HoldingGain   float64 `json:"holding_gain,omitempty"`
+	RawText       string  `json:"raw_text,omitempty"`
+}
+
+type FundMatchCandidate struct {
+	Code       string  `json:"code"`
+	Name       string  `json:"name"`
+	Source     string  `json:"source"`
+	Confidence float64 `json:"confidence"`
+}
+
+type ImportedHoldingPreview struct {
+	Name            string               `json:"name"`
+	Amount          float64              `json:"amount"`
+	YesterdayGain   float64              `json:"yesterday_gain,omitempty"`
+	HoldingGain     float64              `json:"holding_gain,omitempty"`
+	RecommendedCode string               `json:"recommended_code,omitempty"`
+	MatchConfidence float64              `json:"match_confidence,omitempty"`
+	Candidates      []FundMatchCandidate `json:"candidates"`
+	Warnings        []string             `json:"warnings"`
+}
+
+type PortfolioImportPreview struct {
+	ID          string                   `json:"id"`
+	Items       []ImportedHoldingPreview `json:"items"`
+	Warnings    []string                 `json:"warnings"`
+	OCRProvider string                   `json:"ocr_provider"`
+	GeneratedAt time.Time                `json:"generated_at"`
+}

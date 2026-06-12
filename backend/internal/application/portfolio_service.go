@@ -44,6 +44,15 @@ type AnalyzePortfolioCommand struct {
 	Holdings     []domain.Holding    `json:"holdings"`
 	AIConfig     domain.AIConfig     `json:"ai_config"`
 	SourceConfig domain.SourceConfig `json:"source_config"`
+	// OnProgress, when non-nil, is invoked synchronously as the analysis
+	// enters each stage. It must not block for long.
+	OnProgress func(domain.AnalysisProgress) `json:"-"`
+}
+
+func (c AnalyzePortfolioCommand) notify(p domain.AnalysisProgress) {
+	if c.OnProgress != nil {
+		c.OnProgress(p)
+	}
 }
 
 func (s PortfolioService) GetQuote(ctx context.Context, code string, tushareToken string) (domain.AssetQuote, error) {
@@ -88,7 +97,13 @@ func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzeP
 	}
 
 	if sourceConfig.MarketQuotesEnabled {
-		for _, holding := range command.Holdings {
+		for i, holding := range command.Holdings {
+			command.notify(domain.AnalysisProgress{
+				Stage:   domain.StageQuotes,
+				Message: fmt.Sprintf("获取行情 %s (%d/%d)", holding.Code, i+1, len(command.Holdings)),
+				Current: i + 1,
+				Total:   len(command.Holdings),
+			})
 			quote, err := s.marketDataProvider.Quote(ctx, holding.Code, command.AIConfig.TushareToken)
 			if err != nil {
 				warning := fmt.Sprintf("%s 行情获取失败: %v", holding.Code, err)
@@ -125,6 +140,7 @@ func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzeP
 		analysis.Warnings = append(analysis.Warnings, "行情数据源已关闭")
 	}
 
+	command.notify(domain.AnalysisProgress{Stage: domain.StageSources, Message: "收集资讯源"})
 	if s.sourceCollector != nil {
 		analysis.SourceResults = s.sourceCollector.Collect(ctx, sourceConfig, command.AIConfig, command.Holdings)
 		for _, sourceResult := range analysis.SourceResults {
@@ -141,6 +157,7 @@ func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzeP
 		analysis.DataSources = append(analysis.DataSources, source)
 	}
 
+	command.notify(domain.AnalysisProgress{Stage: domain.StageAI, Message: "AI 生成分析报告"})
 	report, err := s.aiAnalyzer.AnalyzePortfolio(ctx, analysis, command.AIConfig)
 	if err != nil {
 		return domain.PortfolioAnalysis{}, err

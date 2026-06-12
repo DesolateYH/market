@@ -1,8 +1,17 @@
 export type AIConfig = {
+  provider?: 'openai_compatible' | 'acp'
   base_url: string
   api_key: string
   model_name: string
   tushare_token: string
+  acp_config?: {
+    agent: 'codex_cli' | 'claude_code_cli' | 'custom' | ''
+    command: string
+    args: string[]
+    cwd: string
+    timeout_seconds: number
+    auto_approve: boolean
+  }
 }
 
 export type InformationSourceType = 'market_quote' | 'web_url' | 'rss_feed' | 'openai_web_search'
@@ -73,6 +82,15 @@ export type PortfolioAnalysis = {
   data_sources: string[]
   source_results: SourceResult[]
   generated_at: string
+}
+
+export type AnalysisStage = 'quotes' | 'sources' | 'ai'
+
+export type AnalysisProgress = {
+  stage: AnalysisStage
+  message: string
+  current?: number
+  total?: number
 }
 
 export type AnalyzeRequest = {
