@@ -45,15 +45,17 @@ type holdingRequest struct {
 	Amount float64 `json:"amount" binding:"required"`
 }
 
-func (h Handler) AnalyzePortfolio(c *gin.Context) {
+// bindAnalyzeCommand parses the analyze request and merges stored AI settings.
+// On failure it writes the error response and returns ok=false.
+func (h Handler) bindAnalyzeCommand(c *gin.Context) (application.AnalyzePortfolioCommand, bool) {
 	var req analyzePortfolioRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
-		return
+		return application.AnalyzePortfolioCommand{}, false
 	}
 	if len(req.Holdings) == 0 {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "holdings are required")
-		return
+		return application.AnalyzePortfolioCommand{}, false
 	}
 
 	holdings := make([]domain.Holding, 0, len(req.Holdings))
@@ -61,7 +63,7 @@ func (h Handler) AnalyzePortfolio(c *gin.Context) {
 		holding, err := domain.NewHolding(input.Code, input.Amount)
 		if err != nil {
 			writeMappedError(c, err)
-			return
+			return application.AnalyzePortfolioCommand{}, false
 		}
 		holdings = append(holdings, holding)
 	}
@@ -84,11 +86,20 @@ func (h Handler) AnalyzePortfolio(c *gin.Context) {
 		}
 	}
 
-	analysis, err := h.portfolioUseCase.AnalyzePortfolio(c.Request.Context(), application.AnalyzePortfolioCommand{
+	return application.AnalyzePortfolioCommand{
 		Holdings:     holdings,
 		AIConfig:     aiConfig,
 		SourceConfig: req.SourceConfig,
-	})
+	}, true
+}
+
+func (h Handler) AnalyzePortfolio(c *gin.Context) {
+	command, ok := h.bindAnalyzeCommand(c)
+	if !ok {
+		return
+	}
+
+	analysis, err := h.portfolioUseCase.AnalyzePortfolio(c.Request.Context(), command)
 	if err != nil {
 		writeMappedError(c, err)
 		return

@@ -55,6 +55,8 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(screen.getByLabelText(/API Base URL/i)).toHaveValue('https://api.openai.com/v1'))
     expect(screen.getByLabelText(/Model Name/i)).toHaveValue('gpt-4o-mini')
     expect(screen.getByText(/\(已配置\)/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('ACP Agent')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('ACP Command')).not.toBeInTheDocument()
   })
 
   it('submits a partial update', async () => {
@@ -75,8 +77,12 @@ describe('SettingsPage', () => {
 
     await user.selectOptions(screen.getByLabelText('AI Provider'), 'acp')
     await user.selectOptions(screen.getByLabelText('ACP Agent'), 'codex_cli')
-    await user.clear(screen.getByLabelText('Timeout Seconds'))
-    await user.type(screen.getByLabelText('Timeout Seconds'), '90')
+    expect(screen.queryByLabelText(/API Base URL/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/API Key/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Model Name/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('ACP Command')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('ACP Args')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Timeout Seconds')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() =>
@@ -85,10 +91,24 @@ describe('SettingsPage', () => {
           provider: 'acp',
           acp_config: expect.objectContaining({
             agent: 'codex_cli',
-            timeout_seconds: 90,
           }),
         }),
       }),
     )
+  })
+
+  it('shows custom ACP fields only when custom agent is selected', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('系统配置')
+
+    await user.selectOptions(screen.getByLabelText('AI Provider'), 'acp')
+    expect(screen.queryByLabelText('ACP Command')).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('ACP Agent'), 'custom')
+    expect(screen.getByLabelText('ACP Command')).toBeInTheDocument()
+    expect(screen.getByLabelText('ACP Args')).toBeInTheDocument()
+    expect(screen.getByLabelText('ACP CWD')).toBeInTheDocument()
+    expect(screen.getByLabelText('Timeout Seconds')).toBeInTheDocument()
   })
 })

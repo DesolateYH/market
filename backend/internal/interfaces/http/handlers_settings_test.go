@@ -17,6 +17,7 @@ type fakeSettings struct {
 	view             application.SettingsView
 	lastAIUpdate     *application.AIConfigUpdate
 	lastSourceUpdate *domain.SourceConfig
+	lastOCRUpdate    *application.OCRConfigUpdate
 }
 
 func (f *fakeSettings) View(_ context.Context) (application.SettingsView, error) {
@@ -28,6 +29,10 @@ func (f *fakeSettings) UpdateAIConfig(_ context.Context, patch application.AICon
 }
 func (f *fakeSettings) UpdateSourceConfig(_ context.Context, cfg domain.SourceConfig) error {
 	f.lastSourceUpdate = &cfg
+	return nil
+}
+func (f *fakeSettings) UpdateOCRConfig(_ context.Context, patch application.OCRConfigUpdate) error {
+	f.lastOCRUpdate = &patch
 	return nil
 }
 func (f *fakeSettings) GetAIConfig(_ context.Context) (domain.AIConfig, error) {
@@ -95,6 +100,12 @@ func TestPutSettingsUpdatesAIAndSource(t *testing.T) {
 			"market_quotes_enabled": false,
 			"information_sources":   []any{},
 		},
+		"ocr_config": map[string]any{
+			"provider":   "tencent_cloud",
+			"secret_id":  "sid",
+			"secret_key": "skey",
+			"region":     "ap-guangzhou",
+		},
 	}
 	raw, _ := json.Marshal(payload)
 	req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(raw))
@@ -110,6 +121,9 @@ func TestPutSettingsUpdatesAIAndSource(t *testing.T) {
 	}
 	if fake.lastSourceUpdate == nil || fake.lastSourceUpdate.MarketQuotesEnabled {
 		t.Fatalf("unexpected source update: %+v", fake.lastSourceUpdate)
+	}
+	if fake.lastOCRUpdate == nil || fake.lastOCRUpdate.SecretID == nil || *fake.lastOCRUpdate.SecretID != "sid" {
+		t.Fatalf("unexpected OCR update: %+v", fake.lastOCRUpdate)
 	}
 }
 

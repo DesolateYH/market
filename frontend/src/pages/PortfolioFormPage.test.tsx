@@ -1,0 +1,66 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { PortfolioFormPage } from './PortfolioFormPage'
+
+vi.mock('@/components/PortfolioScreenshotImport', () => ({
+  PortfolioScreenshotImport: () => <div data-testid="screenshot-import" />,
+}))
+
+vi.mock('@/lib/portfolio-api', () => ({
+  createPortfolio: vi.fn().mockResolvedValue({ id: 'p1' }),
+  getPortfolio: vi.fn(),
+  updatePortfolio: vi.fn(),
+}))
+
+import { createPortfolio } from '@/lib/portfolio-api'
+
+function renderNewForm() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/portfolios/new']}>
+        <Routes>
+          <Route path="/portfolios/new" element={<PortfolioFormPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('PortfolioFormPage', () => {
+  afterEach(() => cleanup())
+
+  it('submits cash, risk profile, and holding display fields', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+
+    await user.type(screen.getByLabelText('名称'), '核心组合')
+    await user.type(screen.getByLabelText('描述'), '长期')
+    await user.clear(screen.getByLabelText('可用现金'))
+    await user.type(screen.getByLabelText('可用现金'), '300')
+    await user.selectOptions(screen.getByLabelText('风险档位'), 'aggressive')
+    await user.type(screen.getByPlaceholderText('代码'), '510300')
+    await user.type(screen.getByPlaceholderText('金额'), '1000')
+    await user.type(screen.getByPlaceholderText('成本'), '900')
+    await user.type(screen.getByPlaceholderText('昨日收益'), '12.5')
+    await user.type(screen.getByPlaceholderText('持有收益'), '100')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(createPortfolio).toHaveBeenCalledWith({
+      name: '核心组合',
+      description: '长期',
+      cash_amount: 300,
+      risk_profile: 'aggressive',
+      holdings: [{
+        code: '510300',
+        amount: 1000,
+        cost_amount: 900,
+        yesterday_gain: 12.5,
+        holding_gain: 100,
+      }],
+    }))
+  })
+})

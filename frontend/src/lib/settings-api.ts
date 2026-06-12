@@ -3,6 +3,7 @@ import type { SourceConfig } from '@/types'
 
 export type AIProvider = 'openai_compatible' | 'acp'
 export type ACPAgent = 'codex_cli' | 'claude_code_cli' | 'custom' | ''
+export type OCRProvider = 'tencent_cloud'
 
 export type ACPConfigView = {
   agent: ACPAgent
@@ -35,10 +36,20 @@ export type SMTPConfigView = {
   enabled: boolean
 }
 
+export type OCRConfigView = {
+  provider: OCRProvider
+  secret_id: string
+  secret_id_set: boolean
+  secret_key: string
+  secret_key_set: boolean
+  region: string
+}
+
 export type SettingsView = {
   ai_config: AIConfigView
   source_config: SourceConfig
   smtp_config?: SMTPConfigView
+  ocr_config?: OCRConfigView
 }
 
 export type AIConfigUpdate = Partial<{
@@ -69,6 +80,23 @@ export type SettingsUpdate = {
     to: string
     enabled: boolean
   }>
+  ocr_config?: Partial<{
+    provider: OCRProvider
+    secret_id: string
+    secret_key: string
+    region: string
+  }>
+}
+
+export function isAIConfigReady(aiConfig: AIConfigView | undefined): boolean {
+  if (!aiConfig) return false
+  if (aiConfig.provider === 'acp') {
+    if (aiConfig.acp_config.agent === 'custom') {
+      return aiConfig.acp_config.command.trim() !== ''
+    }
+    return aiConfig.acp_config.agent === 'codex_cli' || aiConfig.acp_config.agent === 'claude_code_cli'
+  }
+  return aiConfig.api_key_set
 }
 
 const client = axios.create({

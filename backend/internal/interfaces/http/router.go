@@ -19,23 +19,24 @@ type PortfolioUseCase interface {
 }
 
 type RouterArgs struct {
-	PortfolioUseCase    PortfolioUseCase
-	SettingsUseCase     SettingsUseCase
-	PortfolioHandler    PortfolioHandler
-	WatchlistHandler    WatchlistHandler
-	ScheduleHandler     ScheduleHandler
-	AlertHandler        AlertHandler
-	NotificationHandler NotificationHandler
-	PerformanceHandler  PerformanceHandler
-	DashboardHandler    DashboardHandler
-	ReportHandler       ReportHandler
-	AllowedOrigins      []string
+	PortfolioUseCase       PortfolioUseCase
+	SettingsUseCase        SettingsUseCase
+	PortfolioHandler       PortfolioHandler
+	RecommendationHandler  RecommendationHandler
+	WatchlistHandler       WatchlistHandler
+	ScheduleHandler        ScheduleHandler
+	AlertHandler           AlertHandler
+	NotificationHandler    NotificationHandler
+	PerformanceHandler     PerformanceHandler
+	DashboardHandler       DashboardHandler
+	ReportHandler          ReportHandler
+	PortfolioImportHandler PortfolioImportHandler
+	AllowedOrigins         []string
 }
 
 func NewRouter(args RouterArgs) *gin.Engine {
 	router := gin.New()
 	router.Use(gin.Recovery())
-	router.Use(requestSizeLimit(1 << 20))
 	router.Use(simpleRateLimit(60, time.Minute))
 	router.Use(cors.New(cors.Config{
 		AllowOrigins:     args.AllowedOrigins,
@@ -54,10 +55,14 @@ func NewRouter(args RouterArgs) *gin.Engine {
 
 	api := router.Group("/api")
 	{
+		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
+		api.Use(requestSizeLimit(1 << 20))
+
 		api.GET("/health", handler.Health)
 		api.GET("/assets/quote", handler.GetQuote)
 		api.GET("/fund/info", handler.GetQuote)
 		api.POST("/portfolio/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
+		api.POST("/portfolio/analyze/stream", requireJSONContentType(), handler.AnalyzePortfolioStream)
 		api.POST("/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
 		api.GET("/settings", settings.Get)
 		api.PUT("/settings", requireJSONContentType(), settings.Put)
@@ -68,9 +73,14 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.PUT("/portfolios/:id", requireJSONContentType(), args.PortfolioHandler.Update)
 		api.DELETE("/portfolios/:id", args.PortfolioHandler.Delete)
 		api.POST("/portfolios/:id/analyze", args.PortfolioHandler.Analyze)
+		api.POST("/portfolios/:id/analyze/stream", args.PortfolioHandler.AnalyzeStream)
+		api.POST("/portfolios/:id/recommendations", args.RecommendationHandler.Generate)
+		api.GET("/portfolios/:id/recommendations", args.RecommendationHandler.ListByPortfolio)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
 		api.GET("/analysis-runs/:runId", args.PortfolioHandler.GetRun)
 		api.DELETE("/analysis-runs/:runId", args.PortfolioHandler.DeleteRun)
+		api.GET("/recommendation-runs/:id", args.RecommendationHandler.Get)
+		api.POST("/recommendation-runs/:id/execute", args.RecommendationHandler.Execute)
 
 		api.GET("/watchlists", args.WatchlistHandler.List)
 		api.POST("/watchlists", requireJSONContentType(), args.WatchlistHandler.Create)

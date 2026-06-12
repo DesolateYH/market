@@ -1,0 +1,291 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
+)
+
+var ErrRecommendationConflict = errors.New("recommendation conflict")
+
+type RecommendationRepo interface {
+	Create(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error)
+	Complete(ctx context.Context, id string, result domain.RecommendationRun) error
+	Fail(ctx context.Context, id string, message string) error
+	Get(ctx context.Context, id string) (domain.RecommendationRun, error)
+	ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]repository.RecommendationRunSummary, error)
+	MarkExecuted(ctx context.Context, id string, portfolio domain.Portfolio) error
+}
+
+type RecommendationAI interface {
+	RecommendTargets(ctx context.Context, input domain.RecommendationInput, config domain.AIConfig) (domain.RecommendationDraft, error)
+}
+
+type FundETFValidator interface {
+	ValidateFundOrETF(ctx context.Context, code string, tushareToken string) (domain.AssetQuote, bool, error)
+}
+
+type RecommendationQuoteProvider interface {
+	Quote(ctx context.Context, code string, tushareToken string) (domain.AssetQuote, error)
+}
+
+type RecommendationServiceArgs struct {
+	Portfolios PortfolioRepo
+	Runs       RecommendationRepo
+	Config     ConfigSource
+	AI         RecommendationAI
+	Validator  FundETFValidator
+	Quotes     RecommendationQuoteProvider
+	Now        func() time.Time
+}
+
+type RecommendationService struct {
+	portfolios PortfolioRepo
+	runs       RecommendationRepo
+	config     ConfigSource
+	ai         RecommendationAI
+	validator  FundETFValidator
+	quotes     RecommendationQuoteProvider
+	now        func() time.Time
+}
+
+func NewRecommendationService(args RecommendationServiceArgs) *RecommendationService {
+	now := args.Now
+	if now == nil {
+		now = func() time.Time { return time.Now().UTC() }
+	}
+	return &RecommendationService{
+		portfolios: args.Portfolios,
+		runs:       args.Runs,
+		config:     args.Config,
+		ai:         args.AI,
+		validator:  args.Validator,
+		quotes:     args.Quotes,
+		now:        now,
+	}
+}
+
+type GenerateRecommendationArgs struct {
+	PortfolioID string
+	TriggeredBy domain.TriggeredBy
+}
+
+func (s *RecommendationService) Generate(ctx context.Context, args GenerateRecommendationArgs) (string, error) {
+	if args.TriggeredBy == "" {
+		args.TriggeredBy = domain.TriggeredByManual
+	}
+	portfolio, err := s.portfolios.Get(ctx, args.PortfolioID)
+	if err != nil {
+		return "", err
+	}
+	if len(portfolio.Holdings) == 0 && portfolio.CashAmount <= 0 {
+		return "", fmt.Errorf("%w: portfolio has no holdings or cash", domain.ErrInvalidPortfolio)
+	}
+	if !portfolio.RiskProfile.Valid() {
+		return "", fmt.Errorf("%w: invalid risk_profile", domain.ErrInvalidPortfolio)
+	}
+	aiConfig, err := s.config.GetAIConfig(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := aiConfig.Validate(); err != nil {
+		return "", err
+	}
+	runID, err := s.runs.Create(ctx, portfolio.ID, args.TriggeredBy)
+	if err != nil {
+		return "", err
+	}
+	result, err := s.buildRecommendation(ctx, portfolio, args.TriggeredBy, aiConfig)
+	if err != nil {
+		if failErr := s.runs.Fail(ctx, runID, err.Error()); failErr != nil {
+			return runID, errors.Join(err, failErr)
+		}
+		return runID, err
+	}
+	if err := s.runs.Complete(ctx, runID, result); err != nil {
+		return runID, err
+	}
+	return runID, nil
+}
+
+func (s *RecommendationService) ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]repository.RecommendationRunSummary, error) {
+	return s.runs.ListByPortfolio(ctx, portfolioID, limit)
+}
+
+func (s *RecommendationService) Get(ctx context.Context, id string) (domain.RecommendationRun, error) {
+	return s.runs.Get(ctx, id)
+}
+
+func (s *RecommendationService) Execute(ctx context.Context, id string) error {
+	run, err := s.runs.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if run.Status != domain.RecommendationRunCompleted || run.ExecutedAt != nil {
+		return ErrRecommendationConflict
+	}
+	portfolio, err := s.portfolios.Get(ctx, run.PortfolioID)
+	if err != nil {
+		return err
+	}
+	updated, err := applyRecommendationActions(portfolio, run.Actions)
+	if err != nil {
+		return err
+	}
+	if err := s.runs.MarkExecuted(ctx, id, updated); err != nil {
+		if errors.Is(err, repository.ErrConflict) {
+			return ErrRecommendationConflict
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *RecommendationService) buildRecommendation(ctx context.Context, portfolio domain.Portfolio, trigger domain.TriggeredBy, aiConfig domain.AIConfig) (domain.RecommendationRun, error) {
+	rules := domain.RulesForRiskProfile(portfolio.RiskProfile)
+	quotes := make([]domain.AnalyzedHolding, 0, len(portfolio.Holdings))
+	positions := make([]domain.CurrentPosition, 0, len(portfolio.Holdings))
+	total := portfolio.CashAmount
+	for _, holding := range portfolio.Holdings {
+		quote := domain.AssetQuote{Code: holding.Code, Name: holding.Code}
+		if s.quotes != nil {
+			got, err := s.quotes.Quote(ctx, holding.Code, aiConfig.TushareToken)
+			if err == nil {
+				quote = got
+			}
+		}
+		quotes = append(quotes, domain.AnalyzedHolding{Code: holding.Code, Amount: holding.Amount, Quote: quote})
+		positions = append(positions, domain.CurrentPosition{Code: holding.Code, Name: quote.Name, Amount: holding.Amount})
+		total += holding.Amount
+	}
+	input := domain.RecommendationInput{Portfolio: portfolio, Quotes: quotes, Rules: rules}
+	draft, err := s.ai.RecommendTargets(ctx, input, aiConfig)
+	if err != nil {
+		return domain.RecommendationRun{}, err
+	}
+	targets, warnings := s.validateTargets(ctx, draft.Targets, portfolio, aiConfig)
+	actions, computeWarnings := domain.ComputeRecommendationActions(domain.ComputeRecommendationActionsArgs{
+		Positions:  positions,
+		Targets:    targets,
+		CashAmount: portfolio.CashAmount,
+		Rules:      rules,
+	})
+	warnings = append(warnings, draft.Warnings...)
+	warnings = append(warnings, computeWarnings...)
+	return domain.RecommendationRun{
+		PortfolioID:      portfolio.ID,
+		TriggeredBy:      trigger,
+		Status:           domain.RecommendationRunCompleted,
+		RiskProfile:      portfolio.RiskProfile.Normalized(),
+		CashAmount:       portfolio.CashAmount,
+		TotalAssetAmount: total,
+		Targets:          targets,
+		Actions:          actions,
+		Report:           draft.Report,
+		Warnings:         warnings,
+	}, nil
+}
+
+func (s *RecommendationService) validateTargets(ctx context.Context, targets []domain.RecommendationTarget, portfolio domain.Portfolio, aiConfig domain.AIConfig) ([]domain.RecommendationTarget, []string) {
+	existing := map[string]struct{}{}
+	for _, holding := range portfolio.Holdings {
+		existing[domain.NormalizeCode(holding.Code)] = struct{}{}
+	}
+	out := make([]domain.RecommendationTarget, 0, len(targets))
+	warnings := []string{}
+	for _, target := range targets {
+		target.Code = domain.NormalizeCode(target.Code)
+		if target.Code == "" {
+			target.Validated = false
+			target.Warning = "代码为空"
+			warnings = append(warnings, "AI 推荐了空代码标的")
+			out = append(out, target)
+			continue
+		}
+		_, exists := existing[target.Code]
+		target.IsNew = !exists
+		if s.validator == nil {
+			target.Validated = true
+			out = append(out, target)
+			continue
+		}
+		quote, ok, err := s.validator.ValidateFundOrETF(ctx, target.Code, aiConfig.TushareToken)
+		if err != nil || !ok {
+			target.Validated = false
+			target.Warning = "基金/ETF 校验失败"
+			if err != nil {
+				target.Warning = err.Error()
+			}
+			warnings = append(warnings, fmt.Sprintf("%s 未通过基金/ETF 校验", target.Code))
+			out = append(out, target)
+			continue
+		}
+		target.Validated = true
+		if target.Name == "" {
+			target.Name = quote.Name
+		}
+		out = append(out, target)
+	}
+	return out, warnings
+}
+
+func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.RecommendationAction) (domain.Portfolio, error) {
+	amounts := map[string]domain.Holding{}
+	order := []string{}
+	for _, holding := range portfolio.Holdings {
+		code := domain.NormalizeCode(holding.Code)
+		holding.Code = code
+		amounts[code] = holding
+		order = append(order, code)
+	}
+	cash := portfolio.CashAmount
+	for _, action := range actions {
+		if !action.Executable {
+			continue
+		}
+		code := domain.NormalizeCode(action.Code)
+		if action.Amount < 0 {
+			return domain.Portfolio{}, fmt.Errorf("%w: action amount must be non-negative", domain.ErrInvalidRecommendation)
+		}
+		holding := amounts[code]
+		switch action.Type {
+		case domain.RecommendationActionSell:
+			if holding.Amount+0.0001 < action.Amount {
+				return domain.Portfolio{}, ErrRecommendationConflict
+			}
+			holding.Amount = domainAmountRound(holding.Amount - action.Amount)
+			cash = domainAmountRound(cash + action.Amount)
+			amounts[code] = holding
+		case domain.RecommendationActionBuy:
+			if cash+0.0001 < action.Amount {
+				return domain.Portfolio{}, ErrRecommendationConflict
+			}
+			if holding.Code == "" {
+				holding = domain.Holding{Code: code}
+				order = append(order, code)
+			}
+			holding.Amount = domainAmountRound(holding.Amount + action.Amount)
+			cash = domainAmountRound(cash - action.Amount)
+			amounts[code] = holding
+		}
+	}
+	holdings := make([]domain.Holding, 0, len(order))
+	for _, code := range order {
+		holding := amounts[code]
+		if holding.Amount > 0.009 {
+			holdings = append(holdings, holding)
+		}
+	}
+	portfolio.CashAmount = cash
+	portfolio.Holdings = holdings
+	return portfolio, nil
+}
+
+func domainAmountRound(value float64) float64 {
+	return math.Round(value*100) / 100
+}

@@ -23,7 +23,16 @@ function renderPage() {
 describe('PortfoliosPage', () => {
   beforeEach(() => {
     vi.mocked(listPortfolios).mockResolvedValue([
-      { id: 'p1', name: 'Growth', description: 'tech', holdings_count: 3, created_at: 0, updated_at: 0 },
+      {
+        id: 'p1',
+        name: 'Growth',
+        description: 'tech',
+        cash_amount: 0,
+        risk_profile: 'balanced',
+        holdings_count: 3,
+        created_at: 0,
+        updated_at: 0,
+      },
     ])
   })
   afterEach(() => cleanup())

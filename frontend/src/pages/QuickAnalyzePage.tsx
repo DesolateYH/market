@@ -7,24 +7,26 @@ import { HoldingsEditor } from '@/components/HoldingsEditor'
 import { ReportPanel } from '@/components/ReportPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { SummaryCard } from '@/components/SummaryCard'
-import { analyzePortfolio, getApiErrorMessage } from '@/lib/api'
-import { fetchSettings, type SettingsView } from '@/lib/settings-api'
+import { getApiErrorMessage } from '@/lib/api'
+import { analyzePortfolioStream } from '@/lib/analyze-stream'
+import { fetchSettings, isAIConfigReady, type SettingsView } from '@/lib/settings-api'
 import { parseHoldingDrafts } from '@/lib/holdings'
-import type { HoldingDraft, PortfolioAnalysis } from '@/types'
+import type { AnalysisProgress, HoldingDraft, PortfolioAnalysis } from '@/types'
 
 export function QuickAnalyzePage() {
   const { data: settings } = useQuery<SettingsView>({ queryKey: ['settings'], queryFn: fetchSettings })
 
   const [holdings, setHoldings] = useState<HoldingDraft[]>([{ code: '', amount: '' }])
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [progress, setProgress] = useState<AnalysisProgress | null>(null)
   const [analysis, setAnalysis] = useState<PortfolioAnalysis | null>(null)
   const [error, setError] = useState('')
 
-  const apiKeyConfigured = !!settings?.ai_config.api_key_set
+  const aiConfigured = isAIConfigReady(settings?.ai_config)
 
   const handleAnalyze = async () => {
-    if (!apiKeyConfigured) {
-      setError('请先在 /settings 配置 API Key')
+    if (!aiConfigured) {
+      setError('请先在 /settings 配置 AI')
       return
     }
     const parsed = parseHoldingDrafts(holdings)
@@ -33,19 +35,25 @@ export function QuickAnalyzePage() {
       return
     }
     setIsAnalyzing(true)
+    setProgress(null)
     setError('')
     setAnalysis(null)
     try {
-      const response = await analyzePortfolio({
-        holdings: parsed.holdings,
-        ai_config: {
-          base_url: settings!.ai_config.base_url,
-          api_key: '', // backend fills from settings
-          model_name: settings!.ai_config.model_name,
-          tushare_token: '',
+      const response = await analyzePortfolioStream(
+        {
+          holdings: parsed.holdings,
+          ai_config: {
+            base_url: settings!.ai_config.base_url,
+            api_key: '', // backend fills from settings
+            model_name: settings!.ai_config.model_name,
+            tushare_token: '',
+            provider: settings!.ai_config.provider,
+            acp_config: settings!.ai_config.acp_config,
+          },
+          source_config: settings!.source_config,
         },
-        source_config: settings!.source_config,
-      })
+        setProgress,
+      )
       setAnalysis(response)
       toast.success('分析完成')
     } catch (err) {
@@ -66,9 +74,9 @@ export function QuickAnalyzePage() {
         </p>
       </header>
 
-      {!apiKeyConfigured && (
+      {!aiConfigured && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-          尚未配置 API Key。请前往 <Link to="/settings" className="font-medium underline">/settings</Link>。
+          尚未配置 AI。请前往 <Link to="/settings" className="font-medium underline">/settings</Link>。
         </div>
       )}
 
@@ -83,7 +91,7 @@ export function QuickAnalyzePage() {
         <div className="space-y-5">
           {analysis ? <SummaryCard analysis={analysis} /> : null}
           {analysis ? <SourceResultsPanel sourceResults={analysis.source_results} /> : null}
-          <ReportPanel report={analysis?.report ?? ''} isAnalyzing={isAnalyzing} />
+          <ReportPanel report={analysis?.report ?? ''} isAnalyzing={isAnalyzing} progress={progress} />
         </div>
       </div>
     </div>

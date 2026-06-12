@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
+import { PortfolioScreenshotImport } from '@/components/PortfolioScreenshotImport'
 import {
   createPortfolio,
   getPortfolio,
@@ -16,18 +17,44 @@ import {
   type Portfolio,
 } from '@/lib/portfolio-api'
 
-type HoldingDraft = { code: string; amount: string }
+type HoldingDraft = {
+  code: string
+  amount: string
+  cost_amount: string
+  yesterday_gain: string
+  holding_gain: string
+}
+
+const emptyHoldingDraft = (): HoldingDraft => ({
+  code: '',
+  amount: '',
+  cost_amount: '',
+  yesterday_gain: '',
+  holding_gain: '',
+})
 
 function toHoldingDrafts(holdings: HoldingInput[]): HoldingDraft[] {
   return holdings.length
-    ? holdings.map((h) => ({ code: h.code, amount: String(h.amount) }))
-    : [{ code: '', amount: '' }]
+    ? holdings.map((h) => ({
+        code: h.code,
+        amount: String(h.amount),
+        cost_amount: h.cost_amount ? String(h.cost_amount) : '',
+        yesterday_gain: h.yesterday_gain ? String(h.yesterday_gain) : '',
+        holding_gain: h.holding_gain ? String(h.holding_gain) : '',
+      }))
+    : [emptyHoldingDraft()]
 }
 
 interface FormProps {
   portfolioId: string | undefined
   isEdit: boolean
-  initial: { name: string; description: string; holdings: HoldingDraft[] }
+  initial: {
+    name: string
+    description: string
+    cash_amount: string
+    risk_profile: Portfolio['risk_profile']
+    holdings: HoldingDraft[]
+  }
 }
 
 function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
@@ -36,11 +63,15 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
 
   const [name, setName] = useState(initial.name)
   const [description, setDescription] = useState(initial.description)
+  const [cashAmount, setCashAmount] = useState(initial.cash_amount)
+  const [riskProfile, setRiskProfile] = useState<Portfolio['risk_profile']>(initial.risk_profile)
   const [holdings, setHoldings] = useState<HoldingDraft[]>(initial.holdings)
   const [error, setError] = useState('')
 
   const mutation = useMutation({
     mutationFn: async () => {
+      const cash = Number(cashAmount || '0')
+      if (!Number.isFinite(cash) || cash < 0) throw new Error('可用现金必须为非负数')
       const parsed: HoldingInput[] = []
       for (const h of holdings) {
         const code = h.code.trim()
@@ -49,11 +80,23 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
         if (!Number.isFinite(amount) || amount <= 0) {
           throw new Error(`持仓 ${code} 的金额必须为正数`)
         }
-        parsed.push({ code, amount })
+        parsed.push({
+          code,
+          amount,
+          cost_amount: Number(h.cost_amount || '0') || undefined,
+          yesterday_gain: Number(h.yesterday_gain || '0') || undefined,
+          holding_gain: Number(h.holding_gain || '0') || undefined,
+        })
       }
       if (!name.trim()) throw new Error('请填写组合名称')
       if (parsed.length === 0) throw new Error('至少添加一个持仓')
-      const input = { name: name.trim(), description: description.trim(), holdings: parsed }
+      const input = {
+        name: name.trim(),
+        description: description.trim(),
+        cash_amount: cash,
+        risk_profile: riskProfile,
+        holdings: parsed,
+      }
       if (isEdit) {
         await updatePortfolio(portfolioId!, input)
         return portfolioId!
@@ -71,6 +114,34 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
 
   const updateHolding = (idx: number, patch: Partial<HoldingDraft>) =>
     setHoldings((hs) => hs.map((h, i) => (i === idx ? { ...h, ...patch } : h)))
+
+  const applyImportedHoldings = (imported: HoldingInput[], mode: 'append' | 'replace') => {
+    if (mode === 'replace') {
+      setHoldings(toHoldingDrafts(imported))
+      return
+    }
+    setHoldings((current) => {
+      const merged = new Map<string, number>()
+      for (const h of current) {
+        const code = h.code.trim().toUpperCase()
+        const amount = Number(h.amount)
+        if (code && Number.isFinite(amount) && amount > 0) {
+          merged.set(code, (merged.get(code) ?? 0) + amount)
+        }
+      }
+      for (const h of imported) {
+        const code = h.code.trim().toUpperCase()
+        merged.set(code, (merged.get(code) ?? 0) + h.amount)
+      }
+      return Array.from(merged.entries()).map(([code, amount]) => ({
+        code,
+        amount: String(Number(amount.toFixed(2))),
+        cost_amount: '',
+        yesterday_gain: '',
+        holding_gain: '',
+      }))
+    })
+  }
 
   return (
     <Card className="max-w-2xl">
@@ -94,13 +165,34 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
             <Label htmlFor="desc">描述</Label>
             <Input id="desc" value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="cash">可用现金</Label>
+              <Input id="cash" value={cashAmount} onChange={(e) => setCashAmount(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="risk">风险档位</Label>
+              <select
+                id="risk"
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={riskProfile}
+                onChange={(e) => setRiskProfile(e.target.value as Portfolio['risk_profile'])}
+              >
+                <option value="conservative">保守</option>
+                <option value="balanced">平衡</option>
+                <option value="aggressive">进取</option>
+              </select>
+            </div>
+          </div>
+
+          <PortfolioScreenshotImport mode={isEdit ? 'edit' : 'create'} onApply={applyImportedHoldings} />
 
           <div className="space-y-2">
             <Label>持仓</Label>
             {holdings.map((h, idx) => (
-              <div key={idx} className="flex gap-2">
+              <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1.1fr_1fr_1fr_1fr_1fr_auto]">
                 <Input
-                  placeholder="代码 (如 AAPL / 000001)"
+                  placeholder="代码"
                   value={h.code}
                   onChange={(e) => updateHolding(idx, { code: e.target.value })}
                 />
@@ -108,6 +200,21 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
                   placeholder="金额"
                   value={h.amount}
                   onChange={(e) => updateHolding(idx, { amount: e.target.value })}
+                />
+                <Input
+                  placeholder="成本"
+                  value={h.cost_amount}
+                  onChange={(e) => updateHolding(idx, { cost_amount: e.target.value })}
+                />
+                <Input
+                  placeholder="昨日收益"
+                  value={h.yesterday_gain}
+                  onChange={(e) => updateHolding(idx, { yesterday_gain: e.target.value })}
+                />
+                <Input
+                  placeholder="持有收益"
+                  value={h.holding_gain}
+                  onChange={(e) => updateHolding(idx, { holding_gain: e.target.value })}
                 />
                 <Button
                   type="button"
@@ -123,7 +230,7 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setHoldings((hs) => [...hs, { code: '', amount: '' }])}
+              onClick={() => setHoldings((hs) => [...hs, emptyHoldingDraft()])}
             >
               <Plus className="h-4 w-4" /> 添加持仓
             </Button>
@@ -162,6 +269,8 @@ function EditForm({ id }: { id: string }) {
       initial={{
         name: existing.name,
         description: existing.description,
+        cash_amount: String(existing.cash_amount ?? 0),
+        risk_profile: existing.risk_profile ?? 'balanced',
         holdings: toHoldingDrafts(existing.holdings),
       }}
     />
@@ -179,7 +288,7 @@ export function PortfolioFormPage() {
     <PortfolioForm
       portfolioId={undefined}
       isEdit={false}
-      initial={{ name: '', description: '', holdings: [{ code: '', amount: '' }] }}
+      initial={{ name: '', description: '', cash_amount: '0', risk_profile: 'balanced', holdings: [emptyHoldingDraft()] }}
     />
   )
 }

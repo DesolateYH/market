@@ -23,7 +23,7 @@ type PortfolioManagementUseCase interface {
 
 // AnalysisUseCase triggers a persisted analysis run.
 type AnalysisUseCase interface {
-	RunAndPersist(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error)
+	RunAndPersist(ctx context.Context, portfolioID string, trigger domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error)
 }
 
 // AnalysisHistoryReader reads persisted runs.
@@ -44,31 +44,44 @@ func NewPortfolioHandler(p PortfolioManagementUseCase, a AnalysisUseCase, h Anal
 }
 
 type holdingPayload struct {
-	Code   string  `json:"code"`
-	Amount float64 `json:"amount"`
+	Code          string  `json:"code"`
+	Amount        float64 `json:"amount"`
+	CostAmount    float64 `json:"cost_amount,omitempty"`
+	YesterdayGain float64 `json:"yesterday_gain,omitempty"`
+	HoldingGain   float64 `json:"holding_gain,omitempty"`
 }
 
 type portfolioPayload struct {
 	Name        string           `json:"name"`
 	Description string           `json:"description"`
+	CashAmount  float64          `json:"cash_amount"`
+	RiskProfile string           `json:"risk_profile"`
 	Holdings    []holdingPayload `json:"holdings"`
 }
 
 func toDomainHoldings(in []holdingPayload) []domain.Holding {
 	out := make([]domain.Holding, 0, len(in))
 	for _, h := range in {
-		out = append(out, domain.Holding{Code: h.Code, Amount: h.Amount})
+		out = append(out, domain.Holding{
+			Code:          h.Code,
+			Amount:        h.Amount,
+			CostAmount:    h.CostAmount,
+			YesterdayGain: h.YesterdayGain,
+			HoldingGain:   h.HoldingGain,
+		})
 	}
 	return out
 }
 
 type portfolioListItem struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Description   string `json:"description"`
-	HoldingsCount int    `json:"holdings_count"`
-	CreatedAt     int64  `json:"created_at"`
-	UpdatedAt     int64  `json:"updated_at"`
+	ID            string  `json:"id"`
+	Name          string  `json:"name"`
+	Description   string  `json:"description"`
+	CashAmount    float64 `json:"cash_amount"`
+	RiskProfile   string  `json:"risk_profile"`
+	HoldingsCount int     `json:"holdings_count"`
+	CreatedAt     int64   `json:"created_at"`
+	UpdatedAt     int64   `json:"updated_at"`
 }
 
 func (h PortfolioHandler) List(c *gin.Context) {
@@ -81,6 +94,7 @@ func (h PortfolioHandler) List(c *gin.Context) {
 	for _, p := range items {
 		out = append(out, portfolioListItem{
 			ID: p.ID, Name: p.Name, Description: p.Description,
+			CashAmount: p.CashAmount, RiskProfile: string(p.RiskProfile.Normalized()),
 			HoldingsCount: len(p.Holdings),
 			CreatedAt:     p.CreatedAt.Unix(), UpdatedAt: p.UpdatedAt.Unix(),
 		})
@@ -95,7 +109,8 @@ func (h PortfolioHandler) Create(c *gin.Context) {
 		return
 	}
 	id, err := h.portfolios.Create(c.Request.Context(), application.CreatePortfolioCommand{
-		Name: req.Name, Description: req.Description, Holdings: toDomainHoldings(req.Holdings),
+		Name: req.Name, Description: req.Description, CashAmount: req.CashAmount,
+		RiskProfile: domain.RiskProfile(req.RiskProfile), Holdings: toDomainHoldings(req.Holdings),
 	})
 	if err != nil {
 		writePortfolioError(c, err)
@@ -120,7 +135,8 @@ func (h PortfolioHandler) Update(c *gin.Context) {
 		return
 	}
 	err := h.portfolios.Update(c.Request.Context(), c.Param("id"), application.UpdatePortfolioCommand{
-		Name: req.Name, Description: req.Description, Holdings: toDomainHoldings(req.Holdings),
+		Name: req.Name, Description: req.Description, CashAmount: req.CashAmount,
+		RiskProfile: domain.RiskProfile(req.RiskProfile), Holdings: toDomainHoldings(req.Holdings),
 	})
 	if err != nil {
 		writePortfolioError(c, err)

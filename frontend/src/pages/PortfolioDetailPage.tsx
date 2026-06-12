@@ -7,13 +7,14 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { RecommendationTab } from '@/components/RecommendationTab'
 import { deletePortfolio, getPortfolio, listRuns } from '@/lib/portfolio-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 
-const TABS = ['overview', 'performance', 'alerts', 'history'] as const
+const TABS = ['overview', 'recommendations', 'performance', 'alerts', 'history'] as const
 type TabKey = (typeof TABS)[number]
-const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', performance: '绩效', alerts: '告警', history: '历史' }
+const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', recommendations: '调仓建议', performance: '绩效', alerts: '告警', history: '历史' }
 
 function HoldingsTab({ holdings }: { holdings: { code: string; amount: number }[] }) {
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
@@ -129,6 +130,7 @@ export function PortfolioDetailPage() {
           {TABS.map((t) => <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="overview"><HoldingsTab holdings={data.holdings} /></TabsContent>
+        <TabsContent value="recommendations">{tab === 'recommendations' && <RecommendationTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="performance">{tab === 'performance' && <PerformanceTab id={id!} />}</TabsContent>
         <TabsContent value="alerts">{tab === 'alerts' && <AlertsTab id={id!} />}</TabsContent>
         <TabsContent value="history">{tab === 'history' && <HistoryTab id={id!} />}</TabsContent>

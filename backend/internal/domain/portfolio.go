@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -13,23 +14,40 @@ var (
 )
 
 type Holding struct {
-	Code   string  `json:"code"`
-	Amount float64 `json:"amount"`
+	Code          string  `json:"code"`
+	Amount        float64 `json:"amount"`
+	CostAmount    float64 `json:"cost_amount,omitempty"`
+	YesterdayGain float64 `json:"yesterday_gain,omitempty"`
+	HoldingGain   float64 `json:"holding_gain,omitempty"`
 }
 
 func NewHolding(code string, amount float64) (Holding, error) {
-	normalizedCode := NormalizeCode(code)
+	return NormalizeHolding(Holding{Code: code, Amount: amount})
+}
+
+func NormalizeHolding(holding Holding) (Holding, error) {
+	normalizedCode := NormalizeCode(holding.Code)
 	if normalizedCode == "" {
 		return Holding{}, fmt.Errorf("%w: code is required", ErrInvalidHolding)
 	}
-	if amount <= 0 {
+	if holding.Amount <= 0 || !isFiniteAmount(holding.Amount) {
 		return Holding{}, fmt.Errorf("%w: amount must be greater than 0", ErrInvalidHolding)
 	}
+	if holding.CostAmount < 0 || !isFiniteAmount(holding.CostAmount) {
+		return Holding{}, fmt.Errorf("%w: cost_amount must be non-negative", ErrInvalidHolding)
+	}
+	if !isFiniteAmount(holding.YesterdayGain) {
+		return Holding{}, fmt.Errorf("%w: yesterday_gain must be finite", ErrInvalidHolding)
+	}
+	if !isFiniteAmount(holding.HoldingGain) {
+		return Holding{}, fmt.Errorf("%w: holding_gain must be finite", ErrInvalidHolding)
+	}
+	holding.Code = normalizedCode
+	return holding, nil
+}
 
-	return Holding{
-		Code:   normalizedCode,
-		Amount: amount,
-	}, nil
+func isFiniteAmount(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
 func NormalizeCode(code string) string {
