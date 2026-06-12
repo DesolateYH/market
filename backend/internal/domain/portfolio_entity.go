@@ -11,12 +11,14 @@ var ErrInvalidPortfolio = errors.New("invalid portfolio")
 
 // Portfolio is a named, persisted set of holdings.
 type Portfolio struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Holdings    []Holding `json:"holdings"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string      `json:"id"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Holdings    []Holding   `json:"holdings"`
+	CashAmount  float64     `json:"cash_amount"`
+	RiskProfile RiskProfile `json:"risk_profile"`
+	CreatedAt   time.Time   `json:"created_at"`
+	UpdatedAt   time.Time   `json:"updated_at"`
 }
 
 // Watchlist is a named set of tracked codes (not necessarily held).

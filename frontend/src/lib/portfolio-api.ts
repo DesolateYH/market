@@ -6,12 +6,22 @@ const client = axios.create({
   timeout: 120_000,
 })
 
-export type HoldingInput = { code: string; amount: number }
+export type RiskProfile = 'conservative' | 'balanced' | 'aggressive'
+
+export type HoldingInput = {
+  code: string
+  amount: number
+  cost_amount?: number
+  yesterday_gain?: number
+  holding_gain?: number
+}
 
 export type PortfolioListItem = {
   id: string
   name: string
   description: string
+  cash_amount: number
+  risk_profile: RiskProfile
   holdings_count: number
   created_at: number
   updated_at: number
@@ -21,6 +31,8 @@ export type Portfolio = {
   id: string
   name: string
   description: string
+  cash_amount: number
+  risk_profile: RiskProfile
   holdings: HoldingInput[]
   created_at: string
   updated_at: string
@@ -29,6 +41,8 @@ export type Portfolio = {
 export type PortfolioInput = {
   name: string
   description: string
+  cash_amount: number
+  risk_profile: RiskProfile
   holdings: HoldingInput[]
 }
 

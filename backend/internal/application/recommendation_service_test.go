@@ -1,0 +1,201 @@
+package application
+
+import (
+	"context"
+	"testing"
+
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
+)
+
+type fakeRecommendationPortfolioRepo struct {
+	portfolio domain.Portfolio
+	executed  domain.Portfolio
+}
+
+func (f *fakeRecommendationPortfolioRepo) Create(_ context.Context, p domain.Portfolio) (string, error) {
+	f.portfolio = p
+	return "p1", nil
+}
+func (f *fakeRecommendationPortfolioRepo) Get(_ context.Context, id string) (domain.Portfolio, error) {
+	if id != f.portfolio.ID {
+		return domain.Portfolio{}, ErrPortfolioNotFound
+	}
+	return f.portfolio, nil
+}
+func (f *fakeRecommendationPortfolioRepo) List(_ context.Context) ([]domain.Portfolio, error) {
+	return []domain.Portfolio{f.portfolio}, nil
+}
+func (f *fakeRecommendationPortfolioRepo) Update(_ context.Context, p domain.Portfolio) error {
+	f.executed = p
+	f.portfolio = p
+	return nil
+}
+func (f *fakeRecommendationPortfolioRepo) Delete(_ context.Context, _ string) error { return nil }
+
+type fakeRecommendationRepo struct {
+	store    map[string]domain.RecommendationRun
+	executed domain.Portfolio
+	counter  int
+}
+
+func newFakeRecommendationRepo() *fakeRecommendationRepo {
+	return &fakeRecommendationRepo{store: map[string]domain.RecommendationRun{}}
+}
+func (f *fakeRecommendationRepo) Create(_ context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error) {
+	f.counter++
+	id := "r1"
+	if f.counter > 1 {
+		id = "r2"
+	}
+	f.store[id] = domain.RecommendationRun{ID: id, PortfolioID: portfolioID, TriggeredBy: trigger, Status: domain.RecommendationRunRunning}
+	return id, nil
+}
+func (f *fakeRecommendationRepo) Complete(_ context.Context, id string, result domain.RecommendationRun) error {
+	result.ID = id
+	result.Status = domain.RecommendationRunCompleted
+	f.store[id] = result
+	return nil
+}
+func (f *fakeRecommendationRepo) Fail(_ context.Context, id string, message string) error {
+	run := f.store[id]
+	run.Status = domain.RecommendationRunFailed
+	run.ErrorMessage = message
+	f.store[id] = run
+	return nil
+}
+func (f *fakeRecommendationRepo) Get(_ context.Context, id string) (domain.RecommendationRun, error) {
+	run, ok := f.store[id]
+	if !ok {
+		return domain.RecommendationRun{}, repository.ErrNotFound
+	}
+	return run, nil
+}
+func (f *fakeRecommendationRepo) ListByPortfolio(_ context.Context, _ string, _ int) ([]repository.RecommendationRunSummary, error) {
+	return []repository.RecommendationRunSummary{}, nil
+}
+func (f *fakeRecommendationRepo) MarkExecuted(_ context.Context, id string, portfolio domain.Portfolio) error {
+	run := f.store[id]
+	run.Status = domain.RecommendationRunExecuted
+	f.store[id] = run
+	f.executed = portfolio
+	return nil
+}
+
+type fakeRecommendationConfig struct{ ai domain.AIConfig }
+
+func (f fakeRecommendationConfig) GetAIConfig(_ context.Context) (domain.AIConfig, error) {
+	return f.ai, nil
+}
+func (f fakeRecommendationConfig) GetSourceConfig(_ context.Context) (domain.SourceConfig, error) {
+	return domain.DefaultSourceConfig(), nil
+}
+
+type fakeRecommendationAI struct{ draft domain.RecommendationDraft }
+
+func (f fakeRecommendationAI) RecommendTargets(_ context.Context, _ domain.RecommendationInput, _ domain.AIConfig) (domain.RecommendationDraft, error) {
+	return f.draft, nil
+}
+
+type fakeRecommendationValidator struct {
+	valid bool
+	quote domain.AssetQuote
+}
+
+func (f fakeRecommendationValidator) ValidateFundOrETF(_ context.Context, _ string, _ string) (domain.AssetQuote, bool, error) {
+	return f.quote, f.valid, nil
+}
+
+type fakeRecommendationQuotes struct{ quote domain.AssetQuote }
+
+func (f fakeRecommendationQuotes) Quote(_ context.Context, code string, _ string) (domain.AssetQuote, error) {
+	q := f.quote
+	if q.Code == "" {
+		q.Code = code
+	}
+	return q, nil
+}
+
+func newTestRecommendationService(repo *fakeRecommendationRepo, ai fakeRecommendationAI) *RecommendationService {
+	return NewRecommendationService(RecommendationServiceArgs{
+		Portfolios: &fakeRecommendationPortfolioRepo{portfolio: domain.Portfolio{
+			ID: "p1", Name: "Core", CashAmount: 200, RiskProfile: domain.RiskProfileBalanced,
+			Holdings: []domain.Holding{{Code: "110011", Amount: 1000}},
+		}},
+		Runs:      repo,
+		Config:    fakeRecommendationConfig{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, APIKey: "key", BaseURL: "http://example.com"}},
+		AI:        ai,
+		Validator: fakeRecommendationValidator{valid: true, quote: domain.AssetQuote{Code: "510300", Name: "沪深300ETF", NetValue: "1.2"}},
+		Quotes:    fakeRecommendationQuotes{quote: domain.AssetQuote{Code: "110011", Name: "Fund A", NetValue: "1.1"}},
+	})
+}
+
+func TestRecommendationServiceGenerateCompletesRun(t *testing.T) {
+	ctx := context.Background()
+	portfolios := &fakeRecommendationPortfolioRepo{portfolio: domain.Portfolio{
+		ID: "p1", Name: "Core", CashAmount: 200, RiskProfile: domain.RiskProfileBalanced,
+		Holdings: []domain.Holding{{Code: "110011", Amount: 1000}},
+	}}
+	repo := newFakeRecommendationRepo()
+	svc := NewRecommendationService(RecommendationServiceArgs{
+		Portfolios: portfolios,
+		Runs:       repo,
+		Config:     fakeRecommendationConfig{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, APIKey: "key", BaseURL: "http://example.com"}},
+		AI: fakeRecommendationAI{draft: domain.RecommendationDraft{
+			Targets: []domain.RecommendationTarget{{Code: "510300", Name: "沪深300ETF", TargetWeight: 0.25, Reason: "宽基", IsNew: true}},
+			Report:  "report",
+		}},
+		Validator: fakeRecommendationValidator{valid: true, quote: domain.AssetQuote{Code: "510300", Name: "沪深300ETF", NetValue: "1.2"}},
+		Quotes:    fakeRecommendationQuotes{quote: domain.AssetQuote{Code: "110011", Name: "Fund A", NetValue: "1.1"}},
+	})
+	id, err := svc.Generate(ctx, GenerateRecommendationArgs{PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual})
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	run := repo.store[id]
+	if run.Status != domain.RecommendationRunCompleted || len(run.Actions) == 0 || run.Report != "report" {
+		t.Fatalf("run not completed: %+v", run)
+	}
+}
+
+func TestRecommendationServiceGenerateTurnsInvalidNewTargetIntoWatch(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRecommendationRepo()
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{draft: domain.RecommendationDraft{
+		Targets: []domain.RecommendationTarget{{Code: "BAD", Name: "Bad", TargetWeight: 0.2, Reason: "ai"}},
+	}})
+	svc.validator = fakeRecommendationValidator{valid: false}
+	id, err := svc.Generate(ctx, GenerateRecommendationArgs{PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual})
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if repo.store[id].Actions[0].Type != domain.RecommendationActionWatch {
+		t.Fatalf("invalid target should be watch, got %+v", repo.store[id].Actions)
+	}
+}
+
+func TestRecommendationServiceExecuteUpdatesPortfolio(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRecommendationRepo()
+	portfolios := &fakeRecommendationPortfolioRepo{portfolio: domain.Portfolio{
+		ID: "p1", Name: "Core", CashAmount: 200, RiskProfile: domain.RiskProfileBalanced,
+		Holdings: []domain.Holding{{Code: "110011", Amount: 1000}},
+	}}
+	repo.store["r1"] = domain.RecommendationRun{
+		ID: "r1", PortfolioID: "p1", Status: domain.RecommendationRunCompleted,
+		Actions: []domain.RecommendationAction{
+			{Type: domain.RecommendationActionSell, Code: "110011", Amount: 100, Executable: true},
+			{Type: domain.RecommendationActionBuy, Code: "510300", Amount: 150, Executable: true},
+		},
+	}
+	svc := NewRecommendationService(RecommendationServiceArgs{Portfolios: portfolios, Runs: repo})
+	if err := svc.Execute(ctx, "r1"); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if repo.executed.CashAmount != 150 {
+		t.Fatalf("expected cash 150 after sell 100 and buy 150, got %+v", repo.executed)
+	}
+	if len(repo.executed.Holdings) != 2 {
+		t.Fatalf("expected new holding added, got %+v", repo.executed.Holdings)
+	}
+}

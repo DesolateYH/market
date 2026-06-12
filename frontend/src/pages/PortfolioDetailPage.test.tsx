@@ -12,6 +12,7 @@ vi.mock('@/lib/portfolio-api', () => ({
 }))
 vi.mock('@/lib/performance-api', () => ({ getPerformance: vi.fn().mockResolvedValue({ points: [], cumulative_return_pct: 0, max_drawdown_pct: 0, start_value: 0, end_value: 0, count: 0 }) }))
 vi.mock('@/lib/alert-api', async (importOriginal) => ({ ...(await importOriginal() as object), listAlerts: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/components/RecommendationTab', () => ({ RecommendationTab: () => <div>调仓建议内容</div> }))
 import { getPortfolio } from '@/lib/portfolio-api'
 
 function renderAt(path: string) {
@@ -29,6 +30,7 @@ describe('PortfolioDetailPage workbench', () => {
   beforeEach(() => {
     vi.mocked(getPortfolio).mockResolvedValue({
       id: 'p1', name: '核心组合', description: '长期',
+      cash_amount: 300, risk_profile: 'balanced',
       holdings: [{ code: '110011', amount: 1000 }, { code: '600519', amount: 2000 }],
     } as never)
   })
@@ -51,5 +53,11 @@ describe('PortfolioDetailPage workbench', () => {
   it('honors ?tab=history from the URL', async () => {
     renderAt('/portfolios/p1?tab=history')
     await waitFor(() => expect(screen.getByRole('tab', { name: '历史' })).toHaveAttribute('data-state', 'active'))
+  })
+
+  it('honors ?tab=recommendations from the URL', async () => {
+    renderAt('/portfolios/p1?tab=recommendations')
+    await waitFor(() => expect(screen.getByRole('tab', { name: '调仓建议' })).toHaveAttribute('data-state', 'active'))
+    expect(screen.getByText('调仓建议内容')).toBeInTheDocument()
   })
 })

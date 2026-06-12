@@ -17,6 +17,11 @@ func (s *stubProviderAnalyzer) AnalyzePortfolio(_ context.Context, _ domain.Port
 	return s.report, nil
 }
 
+func (s *stubProviderAnalyzer) GenerateText(_ context.Context, _ string, _ string, _ domain.AIConfig) (string, error) {
+	s.called = true
+	return s.report, nil
+}
+
 func TestAnalyzerDispatcherRoutesOpenAICompatibleByDefault(t *testing.T) {
 	openAI := &stubProviderAnalyzer{report: "openai"}
 	acp := &stubProviderAnalyzer{report: "acp"}
@@ -30,6 +35,23 @@ func TestAnalyzerDispatcherRoutesOpenAICompatibleByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if report != "openai" || !openAI.called || acp.called {
+		t.Fatalf("unexpected route: report=%q openai=%v acp=%v", report, openAI.called, acp.called)
+	}
+}
+
+func TestAnalyzerDispatcherRoutesGenerateTextToACP(t *testing.T) {
+	openAI := &stubProviderAnalyzer{report: "openai"}
+	acp := &stubProviderAnalyzer{report: "acp"}
+	dispatcher := NewAnalyzerDispatcherWithProviders(openAI, acp)
+
+	report, err := dispatcher.GenerateText(context.Background(), "system", "user", domain.AIConfig{
+		Provider:  domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentCodex},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report != "acp" || openAI.called || !acp.called {
 		t.Fatalf("unexpected route: report=%q openai=%v acp=%v", report, openAI.called, acp.called)
 	}
 }

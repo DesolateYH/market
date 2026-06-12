@@ -45,6 +45,15 @@ func TestSettingsService_ViewReturnsDefaultsWhenEmpty(t *testing.T) {
 	if !view.SourceConfig.MarketQuotesEnabled {
 		t.Fatal("expected market_quotes_enabled=true by default")
 	}
+	if view.OCRConfig.Provider != string(domain.OCRProviderTencentCloud) {
+		t.Fatalf("expected default OCR provider tencent_cloud, got %+v", view.OCRConfig)
+	}
+	if view.OCRConfig.Region != "ap-guangzhou" {
+		t.Fatalf("expected default OCR region ap-guangzhou, got %+v", view.OCRConfig)
+	}
+	if view.OCRConfig.SecretIDSet || view.OCRConfig.SecretKeySet {
+		t.Fatalf("expected OCR secrets unset by default, got %+v", view.OCRConfig)
+	}
 }
 
 func TestSettingsService_UpdateAIConfigPersistsAndMasksOnRead(t *testing.T) {
@@ -79,6 +88,50 @@ func TestSettingsService_UpdateAIConfigPersistsAndMasksOnRead(t *testing.T) {
 	}
 	if view.AIConfig.BaseURL != "https://api.example.com/v1" {
 		t.Fatalf("non-secret should be visible, got %q", view.AIConfig.BaseURL)
+	}
+}
+
+func TestSettingsService_UpdateOCRConfigPersistsAndMasksSecrets(t *testing.T) {
+	svc := NewSettingsService(newFakeRepo())
+	ctx := context.Background()
+
+	if err := svc.UpdateOCRConfig(ctx, OCRConfigUpdate{
+		Provider:  strPtr(string(domain.OCRProviderTencentCloud)),
+		SecretID:  strPtr("secret-id"),
+		SecretKey: strPtr("secret-key"),
+		Region:    strPtr("ap-shanghai"),
+	}); err != nil {
+		t.Fatalf("UpdateOCRConfig: %v", err)
+	}
+
+	cfg, err := svc.GetOCRConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SecretID != "secret-id" || cfg.SecretKey != "secret-key" || cfg.Region != "ap-shanghai" {
+		t.Fatalf("raw OCR config not stored: %+v", cfg)
+	}
+
+	if err := svc.UpdateOCRConfig(ctx, OCRConfigUpdate{SecretID: strPtr(""), SecretKey: strPtr("")}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = svc.GetOCRConfig(ctx)
+	if cfg.SecretID != "secret-id" || cfg.SecretKey != "secret-key" {
+		t.Fatalf("expected empty secret update to preserve values, got %+v", cfg)
+	}
+
+	view, err := svc.View(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.OCRConfig.SecretID != "" || view.OCRConfig.SecretKey != "" {
+		t.Fatalf("expected masked OCR secrets, got %+v", view.OCRConfig)
+	}
+	if !view.OCRConfig.SecretIDSet || !view.OCRConfig.SecretKeySet {
+		t.Fatalf("expected OCR secret flags true, got %+v", view.OCRConfig)
+	}
+	if view.OCRConfig.Region != "ap-shanghai" {
+		t.Fatalf("expected region visible, got %+v", view.OCRConfig)
 	}
 }
 

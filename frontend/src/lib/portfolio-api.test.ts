@@ -21,11 +21,16 @@ describe('portfolio-api', () => {
   it('createPortfolio POSTs the input', async () => {
     mockedAxios.post.mockResolvedValueOnce({ data: { id: 'new' } })
     const { createPortfolio } = await import('./portfolio-api')
-    const res = await createPortfolio({ name: 'X', description: '', holdings: [{ code: 'AAPL', amount: 1 }] })
+    const input = {
+      name: 'X',
+      description: '',
+      cash_amount: 100,
+      risk_profile: 'balanced' as const,
+      holdings: [{ code: 'AAPL', amount: 1, cost_amount: 0 }],
+    }
+    const res = await createPortfolio(input)
     expect(res.id).toBe('new')
-    expect(mockedAxios.post).toHaveBeenCalledWith('/portfolios', {
-      name: 'X', description: '', holdings: [{ code: 'AAPL', amount: 1 }],
-    })
+    expect(mockedAxios.post).toHaveBeenCalledWith('/portfolios', input)
   })
 
   it('analyzePortfolioById POSTs the analyze endpoint', async () => {

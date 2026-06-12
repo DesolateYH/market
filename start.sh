@@ -49,22 +49,36 @@ ensure_frontend_dependencies
 # --- Proxy auto-injection for the backend ----------------------------------
 # Upstream AI providers (OpenRouter -> OpenAI) are region-blocked from CN, so
 # the backend must egress through a proxy. Go's net/http only honors the
-# HTTP(S)_PROXY env vars (NOT the Windows system proxy), and it reads them once
-# at process start -- so we resolve the proxy here, before launching the backend.
+# HTTP(S)_PROXY env vars (NOT the system proxy), and it reads them once at
+# process start -- so we resolve the proxy here, before launching the backend.
 #   - If you already exported HTTPS_PROXY (e.g. via a `proxy` helper), we reuse it.
-#   - Otherwise we probe the WSL2 default gateway (the Windows host) on PROXY_PORT
-#     (default 7890, override by exporting PROXY_PORT) and use it if reachable.
+#   - On macOS we probe a local proxy (ClashX/Surge etc.) at 127.0.0.1.
+#   - On Linux/WSL2 we probe the default gateway (the Windows host under WSL2).
+#   - Port defaults to 7890; override by exporting PROXY_PORT.
+# Detection must never abort the script: every probe degrades to a warning.
+probe_tcp() {
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 2 bash -c "</dev/tcp/$1/$2" >/dev/null 2>&1
+  else
+    bash -c "</dev/tcp/$1/$2" >/dev/null 2>&1
+  fi
+}
+
 PROXY_PORT="${PROXY_PORT:-7890}"
 BACKEND_PROXY="${HTTPS_PROXY:-${https_proxy:-}}"
 if [ -n "$BACKEND_PROXY" ]; then
   echo ">>> Using existing proxy for backend: $BACKEND_PROXY"
 else
-  GATEWAY_IP="$(ip route show default 2>/dev/null | awk '/default/ {print $3; exit}')"
-  if [ -n "$GATEWAY_IP" ] && timeout 2 bash -c "</dev/tcp/$GATEWAY_IP/$PROXY_PORT" >/dev/null 2>&1; then
-    BACKEND_PROXY="http://$GATEWAY_IP:$PROXY_PORT"
-    echo ">>> Auto-detected WSL proxy at $BACKEND_PROXY (enabled for backend)"
+  if [ "$(uname -s)" = "Darwin" ]; then
+    PROXY_HOST="127.0.0.1"
   else
-    echo ">>> WARNING: no proxy set and none reachable at gateway:$PROXY_PORT."
+    PROXY_HOST="$(ip route show default 2>/dev/null | awk '/default/ {print $3; exit}' || true)"
+  fi
+  if [ -n "$PROXY_HOST" ] && probe_tcp "$PROXY_HOST" "$PROXY_PORT"; then
+    BACKEND_PROXY="http://$PROXY_HOST:$PROXY_PORT"
+    echo ">>> Auto-detected proxy at $BACKEND_PROXY (enabled for backend)"
+  else
+    echo ">>> WARNING: no proxy set and none reachable at ${PROXY_HOST:-gateway}:$PROXY_PORT."
     echo "    Backend will connect directly; AI calls may return 403 'not available in your region'."
     echo "    Start your proxy (or export HTTPS_PROXY / PROXY_PORT) and re-run."
   fi

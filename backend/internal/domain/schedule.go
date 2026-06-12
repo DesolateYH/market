@@ -13,14 +13,15 @@ var ErrInvalidSchedule = errors.New("invalid schedule")
 type JobKind string
 
 const (
-	JobKindRunPortfolioAnalysis JobKind = "run_portfolio_analysis"
-	JobKindEvaluateAlerts       JobKind = "evaluate_alerts"
-	JobKindGenerateReport       JobKind = "generate_report"
+	JobKindRunPortfolioAnalysis   JobKind = "run_portfolio_analysis"
+	JobKindEvaluateAlerts         JobKind = "evaluate_alerts"
+	JobKindGenerateReport         JobKind = "generate_report"
+	JobKindGenerateRecommendation JobKind = "generate_recommendation"
 )
 
 func (k JobKind) Valid() bool {
 	switch k {
-	case JobKindRunPortfolioAnalysis, JobKindEvaluateAlerts, JobKindGenerateReport:
+	case JobKindRunPortfolioAnalysis, JobKindEvaluateAlerts, JobKindGenerateReport, JobKindGenerateRecommendation:
 		return true
 	}
 	return false
@@ -74,6 +75,11 @@ type RunPortfolioAnalysisPayload struct {
 // GenerateReportPayload is the payload for JobKindGenerateReport.
 type GenerateReportPayload struct {
 	TemplateID string `json:"template_id"`
+}
+
+// GenerateRecommendationPayload is the payload for JobKindGenerateRecommendation.
+type GenerateRecommendationPayload struct {
+	PortfolioID string `json:"portfolio_id"`
 }
 
 func ValidateScheduledJob(name string, kind JobKind) error {

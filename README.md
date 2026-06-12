@@ -48,7 +48,7 @@ npm run dev
 后端环境变量：
 
 - `PORT`：后端端口，默认 `8000`
-- `ALLOWED_ORIGINS`：CORS 白名单，默认 `http://localhost:5173`
+- `ALLOWED_ORIGINS`：CORS 白名单，默认 `http://localhost:5173,http://127.0.0.1:5173`
 
 前端环境变量：
 
@@ -75,6 +75,12 @@ ACP 依赖本机已具备对应 agent 的认证状态。生产使用时不要开
 - 网页 URL/RSS 由后端抓取，并限制协议、超时、重定向和内网地址访问。
 - OpenAI Web Search 只在 API Base URL 为官方 OpenAI API 时启用；其他 OpenAI-compatible 服务会跳过该来源并返回 warning。
 
+OCR 截图导入：
+
+- 截图导入使用腾讯云 OCR。需要在「设置」页填写 Secret ID、Secret Key 和 Region（默认 `ap-guangzhou`）。
+- OCR 密钥与 AI Key 一样保存在后端 SQLite 中，读取时脱敏。
+- 上传图片只在请求内处理，不保存原图；截图中的昨日收益和持有收益只用于导入确认，不写入组合持仓。
+
 ## 持久化 (Phase 0)
 
 后端使用本地 SQLite 数据库（默认 `./backend/data/app.db`，可通过 `DB_PATH` 环境变量覆盖）。所有应用配置（AI Key、TuShare Token、信息源配置）通过 `/api/settings` 端点存储到该数据库；前端不再使用 `localStorage` 保存密钥。
@@ -84,6 +90,7 @@ ACP 依赖本机已具备对应 agent 的认证状态。生产使用时不要开
 ## 组合与历史 (Phase 1)
 
 - 支持创建多个命名「组合」（portfolio），每个组合包含若干持仓。
+- 支持在新建/编辑组合时上传持仓截图，生成可确认的持仓草稿；确认后可覆盖或追加到当前组合。
 - 支持「观察名单」（watchlist）跟踪不持有但关注的标的。
 - 对组合执行分析会自动存档为一次「分析运行」（analysis run），记录输入、报告、数据源与警告，可在历史中回看。
 - 新增接口：`/api/portfolios`、`/api/portfolios/:id/analyze`、`/api/portfolios/:id/runs`、`/api/analysis-runs/:id`、`/api/watchlists`。
@@ -113,6 +120,14 @@ ACP 依赖本机已具备对应 agent 的认证状态。生产使用时不要开
 - 绩效采用「按首次分析价格买入并持有」的**名义模型**（本应用记录的是投入金额成本 + 各时点行情价，不含份额/真实市值），UI 已注明，仅供趋势参考。
 - 新增告警指标 `portfolio_drawdown_pct`（组合最大回撤），兑现 Phase 3 的承诺。
 - 新增接口：`GET /api/portfolios/:id/performance?range=`、`GET /api/dashboard/overview`。
+
+## 调仓建议
+
+- 支持为组合配置可用现金和风险档位（保守 / 平衡 / 进取）。
+- 系统可手动或定时生成基金/ETF 调仓建议，输出目标仓位、买入、卖出、持有和观察项。
+- AI 只生成目标仓位和理由；后端按现金、最小交易金额、单标的上限和单日最大调仓比例计算可执行金额。
+- 可将建议标记为已执行，系统会按金额近似更新本地组合和现金。
+- 不接券商真实下单，不做份额级成交、费用或税费模拟；输出仅供研究参考，不构成投资建议。
 
 ## 报表系统 (Phase 5)
 

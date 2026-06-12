@@ -54,4 +54,13 @@ func TestMigrateAppliesPendingThenIdempotent(t *testing.T) {
 	); err != nil {
 		t.Fatalf("insert app_setting: %v", err)
 	}
+
+	var recommendationTables int
+	if err := conn.GetContext(ctx, &recommendationTables,
+		"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'recommendation_run'"); err != nil {
+		t.Fatalf("check recommendation_run table: %v", err)
+	}
+	if recommendationTables != 1 {
+		t.Fatalf("expected recommendation_run table, got %d", recommendationTables)
+	}
 }
