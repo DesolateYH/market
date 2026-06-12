@@ -31,8 +31,8 @@ func (r *PortfolioRepository) Create(ctx context.Context, p domain.Portfolio) (s
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO portfolio (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
-		id, p.Name, p.Description, now, now,
+		`INSERT INTO portfolio (id, name, description, cash_amount, risk_profile, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, p.Name, p.Description, p.CashAmount, string(p.RiskProfile.Normalized()), now, now,
 	); err != nil {
 		return "", fmt.Errorf("portfolio create: insert: %w", err)
 	}
@@ -48,8 +48,8 @@ func (r *PortfolioRepository) Create(ctx context.Context, p domain.Portfolio) (s
 func insertHoldings(ctx context.Context, tx *sqlx.Tx, portfolioID string, holdings []domain.Holding) error {
 	for i, h := range holdings {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO portfolio_holding (portfolio_id, code, amount, position) VALUES (?, ?, ?, ?)`,
-			portfolioID, h.Code, h.Amount, i,
+			`INSERT INTO portfolio_holding (portfolio_id, code, amount, cost_amount, yesterday_gain, holding_gain, position) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			portfolioID, h.Code, h.Amount, h.CostAmount, h.YesterdayGain, h.HoldingGain, i,
 		); err != nil {
 			return fmt.Errorf("portfolio holdings insert: %w", err)
 		}
@@ -58,17 +58,19 @@ func insertHoldings(ctx context.Context, tx *sqlx.Tx, portfolioID string, holdin
 }
 
 type portfolioRow struct {
-	ID          string `db:"id"`
-	Name        string `db:"name"`
-	Description string `db:"description"`
-	CreatedAt   int64  `db:"created_at"`
-	UpdatedAt   int64  `db:"updated_at"`
+	ID          string  `db:"id"`
+	Name        string  `db:"name"`
+	Description string  `db:"description"`
+	CashAmount  float64 `db:"cash_amount"`
+	RiskProfile string  `db:"risk_profile"`
+	CreatedAt   int64   `db:"created_at"`
+	UpdatedAt   int64   `db:"updated_at"`
 }
 
 func (r *PortfolioRepository) Get(ctx context.Context, id string) (domain.Portfolio, error) {
 	var row portfolioRow
 	err := r.db.GetContext(ctx, &row,
-		`SELECT id, name, description, created_at, updated_at FROM portfolio WHERE id = ?`, id)
+		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at FROM portfolio WHERE id = ?`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Portfolio{}, ErrNotFound
 	}
@@ -84,17 +86,26 @@ func (r *PortfolioRepository) Get(ctx context.Context, id string) (domain.Portfo
 
 func (r *PortfolioRepository) holdingsFor(ctx context.Context, portfolioID string) ([]domain.Holding, error) {
 	type hRow struct {
-		Code   string  `db:"code"`
-		Amount float64 `db:"amount"`
+		Code          string  `db:"code"`
+		Amount        float64 `db:"amount"`
+		CostAmount    float64 `db:"cost_amount"`
+		YesterdayGain float64 `db:"yesterday_gain"`
+		HoldingGain   float64 `db:"holding_gain"`
 	}
 	var rows []hRow
 	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT code, amount FROM portfolio_holding WHERE portfolio_id = ? ORDER BY position`, portfolioID); err != nil {
+		`SELECT code, amount, cost_amount, yesterday_gain, holding_gain FROM portfolio_holding WHERE portfolio_id = ? ORDER BY position`, portfolioID); err != nil {
 		return nil, fmt.Errorf("portfolio holdings: %w", err)
 	}
 	out := make([]domain.Holding, 0, len(rows))
 	for _, h := range rows {
-		out = append(out, domain.Holding{Code: h.Code, Amount: h.Amount})
+		out = append(out, domain.Holding{
+			Code:          h.Code,
+			Amount:        h.Amount,
+			CostAmount:    h.CostAmount,
+			YesterdayGain: h.YesterdayGain,
+			HoldingGain:   h.HoldingGain,
+		})
 	}
 	return out, nil
 }
@@ -102,7 +113,7 @@ func (r *PortfolioRepository) holdingsFor(ctx context.Context, portfolioID strin
 func (r *PortfolioRepository) List(ctx context.Context) ([]domain.Portfolio, error) {
 	var rows []portfolioRow
 	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT id, name, description, created_at, updated_at FROM portfolio ORDER BY created_at DESC`); err != nil {
+		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at FROM portfolio ORDER BY created_at DESC`); err != nil {
 		return nil, fmt.Errorf("portfolio list: %w", err)
 	}
 	out := make([]domain.Portfolio, 0, len(rows))
@@ -125,8 +136,8 @@ func (r *PortfolioRepository) Update(ctx context.Context, p domain.Portfolio) er
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE portfolio SET name = ?, description = ?, updated_at = ? WHERE id = ?`,
-		p.Name, p.Description, now, p.ID)
+		`UPDATE portfolio SET name = ?, description = ?, cash_amount = ?, risk_profile = ?, updated_at = ? WHERE id = ?`,
+		p.Name, p.Description, p.CashAmount, string(p.RiskProfile.Normalized()), now, p.ID)
 	if err != nil {
 		return fmt.Errorf("portfolio update: %w", err)
 	}
@@ -163,6 +174,8 @@ func rowToPortfolio(row portfolioRow, holdings []domain.Holding) domain.Portfoli
 		ID:          row.ID,
 		Name:        row.Name,
 		Description: row.Description,
+		CashAmount:  row.CashAmount,
+		RiskProfile: domain.RiskProfile(row.RiskProfile).Normalized(),
 		Holdings:    holdings,
 		CreatedAt:   time.Unix(row.CreatedAt, 0).UTC(),
 		UpdatedAt:   time.Unix(row.UpdatedAt, 0).UTC(),

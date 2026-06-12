@@ -29,6 +29,11 @@ describe('schedule-api', () => {
     expect(mockedAxios.post).toHaveBeenCalledWith('/schedules', expect.objectContaining({ name: 'daily' }))
   })
 
+  it('labels generate_recommendation jobs', async () => {
+    const { JOB_KIND_LABELS } = await import('./schedule-api')
+    expect(JOB_KIND_LABELS.generate_recommendation).toBe('生成调仓建议')
+  })
+
   it('enableSchedule POSTs the enable endpoint', async () => {
     mockedAxios.post.mockResolvedValueOnce({})
     const { enableSchedule } = await import('./schedule-api')

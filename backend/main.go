@@ -19,6 +19,7 @@ import (
 	"market-backend/internal/infrastructure/db"
 	"market-backend/internal/infrastructure/marketdata"
 	"market-backend/internal/infrastructure/notifier"
+	ocrinfra "market-backend/internal/infrastructure/ocr"
 	"market-backend/internal/infrastructure/reportgen"
 	"market-backend/internal/infrastructure/repository"
 	"market-backend/internal/infrastructure/scheduler"
@@ -34,7 +35,7 @@ func main() {
 	}
 
 	port := envOrDefault("PORT", "8000")
-	allowedOrigins := strings.Split(envOrDefault("ALLOWED_ORIGINS", "http://localhost:5173"), ",")
+	allowedOrigins := allowedOriginsFromEnv(os.Getenv("ALLOWED_ORIGINS"))
 	dbPath := envOrDefault("DB_PATH", "./data/app.db")
 
 	conn, err := db.Open(dbPath)
@@ -51,6 +52,12 @@ func main() {
 	settingsService := application.NewSettingsService(settingsRepo)
 
 	marketProvider := marketdata.NewProvider(marketdata.ProviderArgs{Timeout: 10 * time.Second})
+	importService := application.NewPortfolioImportService(application.PortfolioImportServiceArgs{
+		Config:     settingsService,
+		OCR:        ocrinfra.NewTencentRecognizer(),
+		Structurer: ai.NewImportStructurer(),
+		Matcher:    marketdata.NewFundSearcher(10 * time.Second),
+	})
 
 	portfolioService := application.NewPortfolioService(application.PortfolioServiceArgs{
 		MarketDataProvider: marketProvider,
@@ -65,6 +72,7 @@ func main() {
 	watchlistRepo := repository.NewWatchlistRepository(conn)
 	runRepo := repository.NewAnalysisRunRepository(conn)
 	marketCacheRepo := repository.NewMarketCacheRepository(conn)
+	recommendationRepo := repository.NewRecommendationRepository(conn)
 	alertRepo := repository.NewAlertRepository(conn)
 	notificationRepo := repository.NewNotificationRepository(conn)
 
@@ -93,6 +101,15 @@ func main() {
 		},
 		ReportsDir: reportsDir,
 		Mailer:     reportMailer,
+	})
+
+	recommendationService := application.NewRecommendationService(application.RecommendationServiceArgs{
+		Portfolios: portfolioRepo,
+		Runs:       recommendationRepo,
+		Config:     settingsService,
+		AI:         ai.NewRecommendationStructurer(),
+		Validator:  marketdata.NewFundETFValidator(marketProvider),
+		Quotes:     marketProvider,
 	})
 
 	dashboardService := application.NewDashboardService(application.DashboardServiceArgs{
@@ -162,23 +179,39 @@ func main() {
 		_, err := reportService.Render(ctx, p.TemplateID, "scheduled")
 		return err
 	})
+	scheduleService.RegisterHandler(domain.JobKindGenerateRecommendation, func(ctx context.Context, job domain.ScheduledJob) error {
+		var p domain.GenerateRecommendationPayload
+		if err := json.Unmarshal(job.Payload, &p); err != nil {
+			return fmt.Errorf("bad payload: %w", err)
+		}
+		if p.PortfolioID == "" {
+			return fmt.Errorf("payload missing portfolio_id")
+		}
+		_, err := recommendationService.Generate(ctx, application.GenerateRecommendationArgs{
+			PortfolioID: p.PortfolioID,
+			TriggeredBy: domain.TriggeredByScheduled,
+		})
+		return err
+	})
 	if err := scheduleService.LoadAll(context.Background()); err != nil {
 		log.Fatalf("scheduler load: %v", err)
 	}
 	cronManager.Start()
 
 	router := httpapi.NewRouter(httpapi.RouterArgs{
-		PortfolioUseCase:    portfolioService,
-		SettingsUseCase:     settingsService,
-		PortfolioHandler:    httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
-		WatchlistHandler:    httpapi.NewWatchlistHandler(watchlistService),
-		ScheduleHandler:     httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
-		AlertHandler:        httpapi.NewAlertHandler(alertService),
-		NotificationHandler: httpapi.NewNotificationHandler(notificationService),
-		PerformanceHandler:  httpapi.NewPerformanceHandler(performanceService),
-		DashboardHandler:    httpapi.NewDashboardHandler(dashboardService),
-		ReportHandler:       httpapi.NewReportHandler(reportService),
-		AllowedOrigins:      allowedOrigins,
+		PortfolioUseCase:       portfolioService,
+		SettingsUseCase:        settingsService,
+		PortfolioHandler:       httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
+		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService),
+		WatchlistHandler:       httpapi.NewWatchlistHandler(watchlistService),
+		ScheduleHandler:        httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
+		AlertHandler:           httpapi.NewAlertHandler(alertService),
+		NotificationHandler:    httpapi.NewNotificationHandler(notificationService),
+		PerformanceHandler:     httpapi.NewPerformanceHandler(performanceService),
+		DashboardHandler:       httpapi.NewDashboardHandler(dashboardService),
+		ReportHandler:          httpapi.NewReportHandler(reportService),
+		PortfolioImportHandler: httpapi.NewPortfolioImportHandler(importService),
+		AllowedOrigins:         allowedOrigins,
 	})
 
 	server := &http.Server{
@@ -221,4 +254,21 @@ func envOrDefault(key string, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+func allowedOriginsFromEnv(value string) []string {
+	if strings.TrimSpace(value) == "" {
+		return []string{"http://localhost:5173", "http://127.0.0.1:5173"}
+	}
+
+	parts := strings.Split(value, ",")
+	origins := make([]string, 0, len(parts))
+	for _, part := range parts {
+		origin := strings.TrimSpace(part)
+		if origin == "" {
+			continue
+		}
+		origins = append(origins, origin)
+	}
+	return origins
 }

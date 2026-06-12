@@ -12,6 +12,9 @@ func TestJobKindValid(t *testing.T) {
 	if !JobKindGenerateReport.Valid() {
 		t.Fatal("generate_report should be valid")
 	}
+	if !JobKindGenerateRecommendation.Valid() {
+		t.Fatal("generate_recommendation should be valid")
+	}
 	if JobKind("bogus").Valid() {
 		t.Fatal("bogus kind should be invalid")
 	}

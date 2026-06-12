@@ -101,14 +101,17 @@ func (c *acpAnalysisClient) Report() string {
 }
 
 func (a ACPAnalyzer) AnalyzePortfolio(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) (string, error) {
-	if err := config.Validate(); err != nil {
-		return "", err
-	}
 	systemPrompt, userPrompt, err := BuildPortfolioAnalysisMessages(analysis)
 	if err != nil {
 		return "", err
 	}
+	return a.GenerateText(ctx, systemPrompt, userPrompt, config)
+}
 
+func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, userPrompt string, config domain.AIConfig) (string, error) {
+	if err := config.Validate(); err != nil {
+		return "", err
+	}
 	command, args := config.ACPConfig.CommandLine()
 	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
 	defer cancel()
@@ -167,7 +170,7 @@ func (a ACPAnalyzer) AnalyzePortfolio(ctx context.Context, analysis domain.Portf
 	}
 	report := strings.TrimSpace(client.Report())
 	if report == "" {
-		return "", fmt.Errorf("acp analysis returned empty report")
+		return "", fmt.Errorf("acp text request returned empty response")
 	}
 	return report, nil
 }

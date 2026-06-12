@@ -89,6 +89,76 @@ func TestAnalyzePortfolioReturnsWarningsForMarketDataFailures(t *testing.T) {
 	}
 }
 
+func TestAnalyzePortfolioReportsProgressStages(t *testing.T) {
+	holdingA, _ := domain.NewHolding("AAPL", 600)
+	holdingB, _ := domain.NewHolding("MSFT", 400)
+
+	service := application.NewPortfolioService(application.PortfolioServiceArgs{
+		MarketDataProvider: fakeMarketDataProvider{
+			quotes: map[string]domain.AssetQuote{
+				"AAPL": {Source: "YahooFinance", Code: "AAPL", Price: 100},
+				"MSFT": {Source: "YahooFinance", Code: "MSFT", Price: 200},
+			},
+		},
+		AIAnalyzer: fakeAIAnalyzer{report: "analysis report"},
+	})
+
+	var events []domain.AnalysisProgress
+	_, err := service.AnalyzePortfolio(context.Background(), application.AnalyzePortfolioCommand{
+		Holdings: []domain.Holding{holdingA, holdingB},
+		AIConfig: domain.AIConfig{
+			BaseURL:   "https://api.openai.com/v1",
+			APIKey:    "test-key",
+			ModelName: "gpt-4o",
+		},
+		SourceConfig: domain.SourceConfig{MarketQuotesEnabled: true},
+		OnProgress: func(p domain.AnalysisProgress) {
+			events = append(events, p)
+		},
+	})
+	if err != nil {
+		t.Fatalf("expected analysis, got error: %v", err)
+	}
+
+	want := []domain.AnalysisProgress{
+		{Stage: domain.StageQuotes, Current: 1, Total: 2},
+		{Stage: domain.StageQuotes, Current: 2, Total: 2},
+		{Stage: domain.StageSources},
+		{Stage: domain.StageAI},
+	}
+	if len(events) != len(want) {
+		t.Fatalf("expected %d progress events, got %d: %#v", len(want), len(events), events)
+	}
+	for i, w := range want {
+		got := events[i]
+		if got.Stage != w.Stage || got.Current != w.Current || got.Total != w.Total {
+			t.Fatalf("event %d: expected %+v, got %+v", i, w, got)
+		}
+		if got.Message == "" {
+			t.Fatalf("event %d: expected non-empty message, got %+v", i, got)
+		}
+	}
+}
+
+func TestAnalyzePortfolioWithoutProgressCallbackDoesNotPanic(t *testing.T) {
+	holding, _ := domain.NewHolding("AAPL", 1000)
+
+	service := application.NewPortfolioService(application.PortfolioServiceArgs{
+		MarketDataProvider: fakeMarketDataProvider{
+			quotes: map[string]domain.AssetQuote{"AAPL": {Code: "AAPL", Price: 100}},
+		},
+		AIAnalyzer: fakeAIAnalyzer{report: "analysis report"},
+	})
+
+	_, err := service.AnalyzePortfolio(context.Background(), application.AnalyzePortfolioCommand{
+		Holdings: []domain.Holding{holding},
+		AIConfig: domain.AIConfig{BaseURL: "https://api.openai.com/v1", APIKey: "k", ModelName: "m"},
+	})
+	if err != nil {
+		t.Fatalf("expected analysis, got error: %v", err)
+	}
+}
+
 func TestAnalyzePortfolioCollectsConfiguredWebSources(t *testing.T) {
 	holding, err := domain.NewHolding("AAPL", 1000)
 	if err != nil {

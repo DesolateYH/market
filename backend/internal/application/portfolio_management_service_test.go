@@ -70,10 +70,26 @@ func TestPortfolioManagement_CreateValidates(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected error for non-positive amount")
 	}
+	if _, err := svc.Create(ctx, CreatePortfolioCommand{
+		Name:        "P",
+		CashAmount:  -1,
+		RiskProfile: domain.RiskProfileBalanced,
+	}); err == nil {
+		t.Fatal("expected error for negative cash")
+	}
+	if _, err := svc.Create(ctx, CreatePortfolioCommand{
+		Name:        "P",
+		CashAmount:  1,
+		RiskProfile: domain.RiskProfile("wild"),
+	}); err == nil {
+		t.Fatal("expected error for invalid risk profile")
+	}
 
 	id, err := svc.Create(ctx, CreatePortfolioCommand{
-		Name:     "Good",
-		Holdings: []domain.Holding{{Code: "aapl", Amount: 100}},
+		Name:        "Good",
+		CashAmount:  200,
+		RiskProfile: domain.RiskProfileAggressive,
+		Holdings:    []domain.Holding{{Code: "aapl", Amount: 100, CostAmount: 90}},
 	})
 	if err != nil {
 		t.Fatalf("Create valid: %v", err)
@@ -81,6 +97,12 @@ func TestPortfolioManagement_CreateValidates(t *testing.T) {
 	got, _ := svc.Get(ctx, id)
 	if got.Holdings[0].Code != "AAPL" {
 		t.Fatalf("expected normalized code AAPL, got %q", got.Holdings[0].Code)
+	}
+	if got.CashAmount != 200 || got.RiskProfile != domain.RiskProfileAggressive {
+		t.Fatalf("expected cash/risk persisted, got %+v", got)
+	}
+	if got.Holdings[0].CostAmount != 90 {
+		t.Fatalf("expected holding cost persisted, got %+v", got.Holdings[0])
 	}
 }
 
