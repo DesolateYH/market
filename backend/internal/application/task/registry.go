@@ -188,3 +188,32 @@ func (t *Task) viewOrEmpty() TaskView {
 	}
 	return t.view()
 }
+
+// Cancel cancels a running task (via its context) or marks a queued task so the
+// worker skips it. Idempotent; no-op on terminal tasks.
+func (r *Registry) Cancel(id string) {
+	r.mu.Lock()
+	t := r.tasks[id]
+	if t == nil || isTerminal(t.Status) {
+		r.mu.Unlock()
+		return
+	}
+	t.canceled = true
+	switch t.Status {
+	case StatusRunning:
+		if t.cancel != nil {
+			t.cancel()
+		}
+		r.mu.Unlock() // terminal transition + publish happens in run()
+		return
+	case StatusQueued:
+		t.Status = StatusCanceled
+		t.FinishedAt = r.now()
+		view := t.view()
+		r.mu.Unlock()
+		r.broker.publish(Event{Task: view})
+		r.fireTerminal(view)
+	default:
+		r.mu.Unlock()
+	}
+}
