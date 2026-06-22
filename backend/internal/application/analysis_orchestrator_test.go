@@ -11,11 +11,12 @@ import (
 // --- fakes ---
 
 type fakeRunRepo struct {
-	created   []string
-	completed map[string]domain.AnalysisRun
-	failed    map[string]string
-	counter   int
-	runs      map[string]domain.AnalysisRun
+	created      []string
+	completed    map[string]domain.AnalysisRun
+	failed       map[string]string
+	counter      int
+	runs         map[string]domain.AnalysisRun
+	quickCreated bool
 }
 
 func newFakeRunRepo() *fakeRunRepo {
@@ -26,6 +27,14 @@ func (f *fakeRunRepo) Create(_ context.Context, portfolioID string, trigger doma
 	id := "r" + string(rune('0'+f.counter))
 	f.created = append(f.created, id)
 	f.runs[id] = domain.AnalysisRun{ID: id, PortfolioID: portfolioID, TriggeredBy: trigger, Status: domain.RunStatusRunning}
+	return id, nil
+}
+func (f *fakeRunRepo) CreateQuick(_ context.Context, trigger domain.TriggeredBy) (string, error) {
+	f.counter++
+	id := "r" + string(rune('0'+f.counter))
+	f.created = append(f.created, id)
+	f.quickCreated = true
+	f.runs[id] = domain.AnalysisRun{ID: id, TriggeredBy: trigger, Status: domain.RunStatusRunning}
 	return id, nil
 }
 func (f *fakeRunRepo) Complete(_ context.Context, id string, result domain.AnalysisRun) error {
@@ -161,6 +170,90 @@ func TestOrchestrator_RunAndPersist_AnalyzerErrorMarksFailed(t *testing.T) {
 	}
 	if _, ok := runRepo.failed[runID]; !ok {
 		t.Fatalf("expected the returned runID %q to be the one marked failed", runID)
+	}
+}
+
+func TestRunQuickAndPersist(t *testing.T) {
+	runs := newFakeRunRepo()
+	cache := &fakeMarketCache{}
+	analyzer := &fakeAnalyzer{result: domain.PortfolioAnalysis{
+		Report:  "R",
+		Summary: domain.PortfolioSummary{},
+		Holdings: []domain.AnalyzedHolding{
+			{Code: "AAPL", Amount: 1, Quote: domain.AssetQuote{Code: "AAPL"}},
+		},
+	}}
+	orch := NewAnalysisOrchestrator(AnalysisOrchestratorArgs{
+		Runs:        runs,
+		MarketCache: cache,
+		Analyzer:    analyzer,
+	})
+
+	var events []domain.AnalysisProgress
+	onProgress := func(p domain.AnalysisProgress) { events = append(events, p) }
+
+	id, err := orch.RunQuickAndPersist(context.Background(), AnalyzePortfolioCommand{
+		Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}},
+	}, onProgress)
+	if err != nil {
+		t.Fatalf("RunQuickAndPersist: %v", err)
+	}
+	if !runs.quickCreated {
+		t.Fatal("expected CreateQuick to be called")
+	}
+	if id == "" {
+		t.Fatal("expected a non-empty run id")
+	}
+	completed, ok := runs.completed[id]
+	if !ok {
+		t.Fatalf("run %q was not completed; completed=%v", id, runs.completed)
+	}
+	if completed.Report != "R" {
+		t.Fatalf("completed report = %q, want R", completed.Report)
+	}
+	// Progress callback forwarded to the analyzer command.
+	if analyzer.gotCmd.OnProgress == nil {
+		t.Fatal("expected progress callback forwarded to analyzer command")
+	}
+	analyzer.gotCmd.OnProgress(domain.AnalysisProgress{Stage: domain.StageAI})
+	if len(events) != 1 || events[0].Stage != domain.StageAI {
+		t.Fatalf("expected forwarded callback to record event, got %#v", events)
+	}
+}
+
+func TestRunQuickAndPersist_EmptyHoldings(t *testing.T) {
+	runs := newFakeRunRepo()
+	orch := NewAnalysisOrchestrator(AnalysisOrchestratorArgs{
+		Runs:        runs,
+		MarketCache: &fakeMarketCache{},
+		Analyzer:    &fakeAnalyzer{},
+	})
+	if _, err := orch.RunQuickAndPersist(context.Background(), AnalyzePortfolioCommand{}); err == nil {
+		t.Fatal("expected error for command with no holdings")
+	}
+	if runs.quickCreated {
+		t.Fatal("expected no run created when holdings are empty")
+	}
+}
+
+func TestRunQuickAndPersist_AnalyzerErrorMarksFailed(t *testing.T) {
+	runs := newFakeRunRepo()
+	orch := NewAnalysisOrchestrator(AnalysisOrchestratorArgs{
+		Runs:        runs,
+		MarketCache: &fakeMarketCache{},
+		Analyzer:    &fakeAnalyzer{err: errors.New("openai down")},
+	})
+	id, err := orch.RunQuickAndPersist(context.Background(), AnalyzePortfolioCommand{
+		Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}},
+	})
+	if err == nil {
+		t.Fatal("expected error bubbled up")
+	}
+	if id == "" {
+		t.Fatal("expected non-empty run id even on analyzer failure")
+	}
+	if _, ok := runs.failed[id]; !ok {
+		t.Fatalf("expected run %q to be marked failed; failed=%v", id, runs.failed)
 	}
 }
 
