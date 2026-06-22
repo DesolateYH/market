@@ -238,3 +238,39 @@ func (r *Registry) Retry(id string) (string, error) {
 	r.mu.Unlock()
 	return r.Enqueue(spec), nil
 }
+
+var ErrTaskActive = errors.New("task still active")
+
+// Clear removes a terminal task and publishes a removal event. Errors if active.
+func (r *Registry) Clear(id string) error {
+	r.mu.Lock()
+	t := r.tasks[id]
+	if t == nil {
+		r.mu.Unlock()
+		return nil
+	}
+	if !isTerminal(t.Status) {
+		r.mu.Unlock()
+		return ErrTaskActive
+	}
+	delete(r.tasks, id)
+	r.mu.Unlock()
+	r.broker.publish(Event{Task: TaskView{ID: id}, Removed: true})
+	return nil
+}
+
+// ClearFinished removes all terminal tasks.
+func (r *Registry) ClearFinished() {
+	r.mu.Lock()
+	ids := make([]string, 0)
+	for id, t := range r.tasks {
+		if isTerminal(t.Status) {
+			ids = append(ids, id)
+			delete(r.tasks, id)
+		}
+	}
+	r.mu.Unlock()
+	for _, id := range ids {
+		r.broker.publish(Event{Task: TaskView{ID: id}, Removed: true})
+	}
+}
