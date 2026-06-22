@@ -1,23 +1,38 @@
-import { describe, expect, it, afterEach } from 'vitest'
+import { describe, expect, it, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { ThemeProvider } from '@/components/theme-provider'
+import { TaskCenterContext, type TaskCenterValue } from '@/components/task-center-context'
 import { AppLayout } from './AppLayout'
+
+const taskCenterStub: TaskCenterValue = {
+  tasks: [],
+  enqueuePortfolioAnalysis: vi.fn(),
+  enqueueRecommendation: vi.fn(),
+  enqueueQuickAnalysis: vi.fn(),
+  getTask: () => undefined,
+  cancel: vi.fn(),
+  retry: vi.fn(),
+  clear: vi.fn(),
+  clearFinished: vi.fn(),
+} as unknown as TaskCenterValue
 
 function renderLayout() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <ThemeProvider>
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/']}>
-          <Routes>
-            <Route path="/" element={<AppLayout />}>
-              <Route index element={<div>home-content</div>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
+        <TaskCenterContext.Provider value={taskCenterStub}>
+          <MemoryRouter initialEntries={['/']}>
+            <Routes>
+              <Route path="/" element={<AppLayout />}>
+                <Route index element={<div>home-content</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </TaskCenterContext.Provider>
       </QueryClientProvider>
     </ThemeProvider>,
   )
