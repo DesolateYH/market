@@ -51,39 +51,3 @@ func (s sseStream) sendError(err error) {
 	}
 	s.send("error", errorResponse{Code: code, Message: err.Error()})
 }
-
-// AnalyzePortfolioStream runs a one-off analysis, streaming stage progress as
-// SSE before the final result event.
-func (h Handler) AnalyzePortfolioStream(c *gin.Context) {
-	command, ok := bindAnalyzeCommand(c, h.settingsUseCase)
-	if !ok {
-		return
-	}
-
-	stream := newSSEStream(c)
-	command.OnProgress = func(p domain.AnalysisProgress) {
-		stream.send("progress", p)
-	}
-
-	analysis, err := h.portfolioUseCase.AnalyzePortfolio(c.Request.Context(), command)
-	if err != nil {
-		stream.sendError(err)
-		return
-	}
-	stream.send("result", analysis)
-}
-
-// AnalyzeStream runs a persisted portfolio analysis, streaming stage progress
-// as SSE before a final result event carrying the run id.
-func (h PortfolioHandler) AnalyzeStream(c *gin.Context) {
-	stream := newSSEStream(c)
-	runID, err := h.analysis.RunAndPersist(c.Request.Context(), c.Param("id"), domain.TriggeredByManual,
-		func(p domain.AnalysisProgress) {
-			stream.send("progress", p)
-		})
-	if err != nil {
-		stream.sendError(err)
-		return
-	}
-	stream.send("result", gin.H{"run_id": runID})
-}
