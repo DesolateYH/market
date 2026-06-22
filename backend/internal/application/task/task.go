@@ -2,7 +2,6 @@ package task
 
 import (
 	"context"
-	"sync"
 
 	"market-backend/internal/domain"
 )
@@ -110,6 +109,3 @@ type Executors struct {
 	// OnTerminal is called once per task when it reaches a terminal state.
 	OnTerminal func(view TaskView)
 }
-
-// guard against unused import in this file before registry.go lands.
-var _ = sync.Mutex{}
