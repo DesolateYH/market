@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -14,8 +15,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
-
-func timeAfter(sec int) <-chan time.Time { return time.After(time.Duration(sec) * time.Second) }
 
 func newTaskTestRouter(reg *task.Registry) *gin.Engine {
 	gin.SetMode(gin.TestMode)
@@ -72,31 +71,58 @@ func TestTaskStreamEmitsSnapshotAndTaskEvents(t *testing.T) {
 	h := NewTaskHandler(reg, nil)
 	r.GET("/api/tasks/stream", h.Stream)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequest(http.MethodGet, "/api/tasks/stream", nil).WithContext(ctx)
-	w := httptest.NewRecorder()
-	done := make(chan struct{})
-	go func() { r.ServeHTTP(w, req); close(done) }()
+	srv := httptest.NewServer(r)
+	defer srv.Close()
 
-	// allow the snapshot + a couple events to flush, then finish the task and stop.
-	// (helper polls w.Body for the task id; close release so the run completes.)
-	waitForBody := func(sub string) {
-		dl := timeAfter(2)
+	// Issue a real streaming request. The body is read from a single goroutine
+	// below, so there is no shared buffer racing with the SSE handler.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/tasks/stream", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("do request: %v", err)
+	}
+	defer resp.Body.Close()
+
+	// Read the stream incrementally from this goroutine only, accumulating into
+	// a local string. waitFor scans the accumulator until it contains sub, or
+	// fails after a deadline. The task is released after the first event is seen
+	// so the terminal "succeeded" event flushes through the same stream.
+	scanner := bufio.NewScanner(resp.Body)
+	var acc strings.Builder
+	deadline := time.After(2 * time.Second)
+	waitFor := func(sub string) {
 		for {
-			if strings.Contains(w.Body.String(), sub) {
+			if strings.Contains(acc.String(), sub) {
 				return
 			}
+			lines := make(chan string, 1)
+			go func() {
+				if scanner.Scan() {
+					lines <- scanner.Text()
+				} else {
+					close(lines)
+				}
+			}()
 			select {
-			case <-dl:
-				t.Fatalf("stream missing %q; got: %s", sub, w.Body.String())
-			default:
+			case <-deadline:
+				t.Fatalf("stream missing %q; got: %s", sub, acc.String())
+			case line, ok := <-lines:
+				if !ok {
+					t.Fatalf("stream closed before %q; got: %s", sub, acc.String())
+				}
+				acc.WriteString(line)
+				acc.WriteByte('\n')
 			}
 		}
 	}
-	waitForBody("snapshot")
-	waitForBody(id)
+
+	waitFor("snapshot")
+	waitFor(id)
 	close(release)
-	waitForBody(`"status":"succeeded"`)
-	cancel()
-	<-done
+	waitFor(`"status":"succeeded"`)
 }
