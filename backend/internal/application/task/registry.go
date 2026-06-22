@@ -1,0 +1,190 @@
+package task
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"sort"
+	"sync"
+	"time"
+
+	"market-backend/internal/domain"
+)
+
+type Config struct {
+	Workers   int
+	Executors Executors
+	NewID     func() string // optional; defaults to random hex
+	Now       func() int64  // optional; defaults to time.Now().Unix()
+}
+
+type Registry struct {
+	mu      sync.Mutex
+	tasks   map[string]*Task
+	queue   chan string
+	broker  *broker
+	ex      Executors
+	newID   func() string
+	now     func() int64
+	workers int
+}
+
+func New(cfg Config) *Registry {
+	newID := cfg.NewID
+	if newID == nil {
+		newID = randomID
+	}
+	now := cfg.Now
+	if now == nil {
+		now = func() int64 { return time.Now().Unix() }
+	}
+	workers := cfg.Workers
+	if workers <= 0 {
+		workers = 2
+	}
+	return &Registry{
+		tasks:   make(map[string]*Task),
+		queue:   make(chan string, 256),
+		broker:  newBroker(),
+		ex:      cfg.Executors,
+		newID:   newID,
+		now:     now,
+		workers: workers,
+	}
+}
+
+func randomID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (r *Registry) Start() {
+	for i := 0; i < r.workers; i++ {
+		go r.worker()
+	}
+}
+
+// Stop closes the queue so workers exit. In-flight executors finish on their own
+// goroutine; callers do not wait (single-user local tool, in-memory state).
+func (r *Registry) Stop() { close(r.queue) }
+
+func (r *Registry) Subscribe() (<-chan Event, func()) { return r.broker.subscribe() }
+
+func (r *Registry) Snapshot() []TaskView {
+	r.mu.Lock()
+	views := make([]TaskView, 0, len(r.tasks))
+	for _, t := range r.tasks {
+		views = append(views, t.view())
+	}
+	r.mu.Unlock()
+	sort.Slice(views, func(i, j int) bool { return views[i].CreatedAt > views[j].CreatedAt })
+	return views
+}
+
+func (r *Registry) Enqueue(spec Spec) string {
+	r.mu.Lock()
+	id := r.newID()
+	r.tasks[id] = &Task{ID: id, Spec: spec, Status: StatusQueued, CreatedAt: r.now()}
+	view := r.tasks[id].view()
+	r.mu.Unlock()
+	r.broker.publish(Event{Task: view})
+	r.queue <- id
+	return id
+}
+
+func (r *Registry) worker() {
+	for id := range r.queue {
+		r.run(id)
+	}
+}
+
+func (r *Registry) run(id string) {
+	r.mu.Lock()
+	t := r.tasks[id]
+	if t == nil || t.canceled { // canceled while queued
+		if t != nil && t.canceled {
+			t.Status = StatusCanceled
+			t.FinishedAt = r.now()
+		}
+		view := t.viewOrEmpty()
+		r.mu.Unlock()
+		if view.ID != "" {
+			r.broker.publish(Event{Task: view})
+			r.fireTerminal(view)
+		}
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.cancel = cancel
+	t.Status = StatusRunning
+	t.StartedAt = r.now()
+	view := t.view()
+	r.mu.Unlock()
+	r.broker.publish(Event{Task: view})
+
+	onProgress := func(p domain.AnalysisProgress) {
+		r.mu.Lock()
+		pc := p
+		t.Progress = &pc
+		v := t.view()
+		r.mu.Unlock()
+		r.broker.publish(Event{Task: v})
+	}
+
+	runID, err := r.exec(ctx, t.Spec, onProgress)
+
+	r.mu.Lock()
+	t.FinishedAt = r.now()
+	t.cancel = nil
+	switch {
+	case ctx.Err() == context.Canceled:
+		t.Status = StatusCanceled
+	case err != nil:
+		t.Status = StatusFailed
+		t.Err = err.Error()
+	default:
+		t.Status = StatusSucceeded
+		t.ResultRun = runID
+	}
+	final := t.view()
+	r.mu.Unlock()
+	r.broker.publish(Event{Task: final})
+	r.fireTerminal(final)
+}
+
+func (r *Registry) exec(ctx context.Context, spec Spec, onProgress func(domain.AnalysisProgress)) (string, error) {
+	switch spec.Type {
+	case TypeQuickAnalysis:
+		return r.ex.QuickAnalysis(ctx, *spec.Quick, onProgress)
+	case TypePortfolioAnalysis:
+		return r.ex.PortfolioAnalysis(ctx, spec.PortfolioID, onProgress)
+	case TypeRecommendation:
+		return r.ex.Recommendation(ctx, spec.PortfolioID)
+	default:
+		return "", nil
+	}
+}
+
+func (r *Registry) fireTerminal(v TaskView) {
+	if r.ex.OnTerminal != nil && isTerminal(v.Status) {
+		r.ex.OnTerminal(v)
+	}
+}
+
+// get / viewOrEmpty are test + internal helpers.
+func (r *Registry) get(id string) Task {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t := r.tasks[id]; t != nil {
+		return *t
+	}
+	return Task{}
+}
+
+func (t *Task) viewOrEmpty() TaskView {
+	if t == nil {
+		return TaskView{}
+	}
+	return t.view()
+}
