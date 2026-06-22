@@ -72,6 +72,34 @@ func (h TaskHandler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"tasks": h.registry.Snapshot()})
 }
 
+// Stream is the global task SSE endpoint. It writes on the request goroutine,
+// reading from the broker subscription; it exits when the request context is
+// canceled or the subscription channel closes. Reuses newSSEStream.
+func (h TaskHandler) Stream(c *gin.Context) {
+	stream := newSSEStream(c)
+	sub, unsub := h.registry.Subscribe()
+	defer unsub()
+
+	stream.send("snapshot", gin.H{"tasks": h.registry.Snapshot()})
+
+	ctx := c.Request.Context()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-sub:
+			if !ok {
+				return
+			}
+			if ev.Removed {
+				stream.send("removed", gin.H{"id": ev.Task.ID})
+			} else {
+				stream.send("task", ev.Task)
+			}
+		}
+	}
+}
+
 func (h TaskHandler) Cancel(c *gin.Context) {
 	h.registry.Cancel(c.Param("id"))
 	c.Status(http.StatusNoContent)
