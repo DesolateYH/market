@@ -107,3 +107,46 @@ func TestRetryFailedTask(t *testing.T) {
 	}
 	waitFor(t, func() bool { return r.get(newID).Status == StatusSucceeded })
 }
+
+func TestClearFinishedRemovesAndPublishesRemoval(t *testing.T) {
+	r := testRegistry(t, Executors{
+		PortfolioAnalysis: func(_ context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+			return "ok", nil
+		},
+	})
+	sub, _ := r.Subscribe()
+	id := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p"})
+	waitFor(t, func() bool { return r.get(id).Status == StatusSucceeded })
+
+	r.ClearFinished()
+	waitFor(t, func() bool { return r.get(id).ID == "" })
+
+	// drain until we see the removal event for id
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case ev := <-sub:
+			if ev.Removed && ev.Task.ID == id {
+				return
+			}
+		case <-deadline:
+			t.Fatal("no removal event")
+		}
+	}
+}
+
+func TestClearRunningTaskRejected(t *testing.T) {
+	release := make(chan struct{})
+	r := testRegistry(t, Executors{
+		PortfolioAnalysis: func(_ context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+			<-release
+			return "ok", nil
+		},
+	})
+	id := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p"})
+	waitFor(t, func() bool { return r.get(id).Status == StatusRunning })
+	if err := r.Clear(id); err == nil {
+		t.Fatal("Clear of running task should error")
+	}
+	close(release)
+}
