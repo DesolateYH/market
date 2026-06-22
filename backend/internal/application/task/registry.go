@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"sort"
 	"sync"
 	"time"
 
 	"market-backend/internal/domain"
 )
+
+var ErrNotRetryable = errors.New("task not retryable")
 
 type Config struct {
 	Workers   int
@@ -216,4 +219,22 @@ func (r *Registry) Cancel(id string) {
 	default:
 		r.mu.Unlock()
 	}
+}
+
+// Retry re-enqueues a failed/canceled task using its original spec, returning the
+// new task id. The old task record is left in place (clearable).
+func (r *Registry) Retry(id string) (string, error) {
+	r.mu.Lock()
+	t := r.tasks[id]
+	if t == nil {
+		r.mu.Unlock()
+		return "", ErrNotRetryable
+	}
+	if t.Status != StatusFailed && t.Status != StatusCanceled {
+		r.mu.Unlock()
+		return "", ErrNotRetryable
+	}
+	spec := t.Spec
+	r.mu.Unlock()
+	return r.Enqueue(spec), nil
 }

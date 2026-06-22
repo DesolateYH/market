@@ -83,3 +83,27 @@ func TestCancelRunningTask(t *testing.T) {
 	r.Cancel(id)
 	waitFor(t, func() bool { return r.get(id).Status == StatusCanceled })
 }
+
+func TestRetryFailedTask(t *testing.T) {
+	calls := 0
+	r := testRegistry(t, Executors{
+		PortfolioAnalysis: func(_ context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+			calls++
+			if calls == 1 {
+				return "", context.DeadlineExceeded
+			}
+			return "run-ok", nil
+		},
+	})
+	id := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p"})
+	waitFor(t, func() bool { return r.get(id).Status == StatusFailed })
+
+	newID, err := r.Retry(id)
+	if err != nil {
+		t.Fatalf("Retry error: %v", err)
+	}
+	if newID == id {
+		t.Fatal("Retry must create a new task id")
+	}
+	waitFor(t, func() bool { return r.get(newID).Status == StatusSucceeded })
+}
