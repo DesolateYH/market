@@ -55,7 +55,7 @@ func (s sseStream) sendError(err error) {
 // AnalyzePortfolioStream runs a one-off analysis, streaming stage progress as
 // SSE before the final result event.
 func (h Handler) AnalyzePortfolioStream(c *gin.Context) {
-	command, ok := h.bindAnalyzeCommand(c)
+	command, ok := bindAnalyzeCommand(c, h.settingsUseCase)
 	if !ok {
 		return
 	}
