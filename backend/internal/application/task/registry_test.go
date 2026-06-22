@@ -68,3 +68,18 @@ func TestConcurrencyCapQueuesThirdTask(t *testing.T) {
 	}
 	close(release)
 }
+
+func TestCancelRunningTask(t *testing.T) {
+	started := make(chan struct{})
+	r := testRegistry(t, Executors{
+		PortfolioAnalysis: func(ctx context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+			close(started)
+			<-ctx.Done() // block until canceled
+			return "", ctx.Err()
+		},
+	})
+	id := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p"})
+	<-started
+	r.Cancel(id)
+	waitFor(t, func() bool { return r.get(id).Status == StatusCanceled })
+}
