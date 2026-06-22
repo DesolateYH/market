@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"market-backend/internal/application"
+	"market-backend/internal/application/task"
 	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/ai"
 	"market-backend/internal/infrastructure/db"
@@ -142,6 +143,55 @@ func main() {
 		Config:         settingsService,
 		AlertEvaluator: alertService,
 	})
+
+	taskRegistry := task.New(task.Config{
+		Workers: 2,
+		Executors: task.Executors{
+			QuickAnalysis: func(ctx context.Context, spec task.QuickAnalysisSpec, onProgress func(domain.AnalysisProgress)) (string, error) {
+				return orchestrator.RunQuickAndPersist(ctx, application.AnalyzePortfolioCommand{
+					Holdings:     spec.Holdings,
+					AIConfig:     spec.AIConfig,
+					SourceConfig: spec.SourceConfig,
+				}, onProgress)
+			},
+			PortfolioAnalysis: func(ctx context.Context, portfolioID string, onProgress func(domain.AnalysisProgress)) (string, error) {
+				return orchestrator.RunAndPersist(ctx, portfolioID, domain.TriggeredByManual, onProgress)
+			},
+			Recommendation: func(ctx context.Context, portfolioID string) (string, error) {
+				return recommendationService.Generate(ctx, application.GenerateRecommendationArgs{
+					PortfolioID: portfolioID,
+					TriggeredBy: domain.TriggeredByManual,
+				})
+			},
+			OnTerminal: func(v task.TaskView) {
+				severity := domain.SeverityInfo
+				title := v.Label + "完成"
+				if v.Status == task.StatusFailed {
+					severity = domain.SeverityWarning
+					title = v.Label + "失败"
+				} else if v.Status == task.StatusCanceled {
+					title = v.Label + "已取消"
+				}
+				body := "任务已" + string(v.Status)
+				if v.Error != "" {
+					body = v.Error
+				}
+				payload, _ := json.Marshal(map[string]string{
+					"task_type":     string(v.Type),
+					"result_run_id": v.ResultRunID,
+					"portfolio_id":  v.PortfolioID,
+				})
+				_, _ = notificationService.Dispatch(context.Background(), domain.Notification{
+					Kind:     domain.NotificationKindSystem,
+					Severity: severity,
+					Title:    title,
+					BodyMD:   body,
+					Payload:  payload,
+				}, []string{"inapp"})
+			},
+		},
+	})
+	taskRegistry.Start()
 	scheduleService := application.NewScheduleService(application.ScheduleServiceArgs{
 		Schedules: scheduleRepo,
 		JobRuns:   jobRunRepo,
@@ -211,6 +261,7 @@ func main() {
 		DashboardHandler:       httpapi.NewDashboardHandler(dashboardService),
 		ReportHandler:          httpapi.NewReportHandler(reportService),
 		PortfolioImportHandler: httpapi.NewPortfolioImportHandler(importService),
+		TaskHandler:            httpapi.NewTaskHandler(taskRegistry, settingsService),
 		AllowedOrigins:         allowedOrigins,
 	})
 
@@ -236,6 +287,9 @@ func main() {
 	if err := server.Shutdown(ctx); err != nil {
 		log.Fatalf("Server shutdown failed: %v", err)
 	}
+	// Stop accepting new background tasks. In-flight task goroutines finish on
+	// their own (in-memory state, single-user local tool) and are not awaited.
+	taskRegistry.Stop()
 	// Stop the scheduler and give in-flight jobs a bounded window to finish
 	// before the deferred conn.Close() runs (avoids "database is closed" on a
 	// mid-flight scheduled analysis). Bounded so a slow job can't hang shutdown.
