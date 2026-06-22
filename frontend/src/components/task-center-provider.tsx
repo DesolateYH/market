@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useMemo, useReducer } from 'react'
+import type { ReactNode } from 'react'
+import { toast } from 'sonner'
+import type { AnalyzeRequest, Task } from '@/types'
+import {
+  cancelTask,
+  clearFinishedTasks,
+  clearTask,
+  enqueuePortfolioAnalysis,
+  enqueueQuickAnalysis,
+  enqueueRecommendation,
+  fetchTasks,
+  retryTask,
+} from '@/lib/task-api'
+import { TaskCenterContext } from './task-center-context'
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
+
+type State = Record<string, Task>
+type Action =
+  | { type: 'snapshot'; tasks: Task[] }
+  | { type: 'upsert'; task: Task }
+  | { type: 'remove'; id: string }
+
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'snapshot': {
+      const next: State = {}
+      for (const t of action.tasks) next[t.id] = t
+      return next
+    }
+    case 'upsert':
+      return { ...state, [action.task.id]: action.task }
+    case 'remove': {
+      const next = { ...state }
+      delete next[action.id]
+      return next
+    }
+  }
+}
+
+const TERMINAL = new Set(['succeeded', 'failed', 'canceled'])
+
+export function TaskCenterProvider({ children }: { children: ReactNode }) {
+  const [state, dispatch] = useReducer(reducer, {})
+
+  useEffect(() => {
+    let closed = false
+    const loadSnapshot = () => {
+      fetchTasks()
+        .then((tasks) => {
+          if (!closed) dispatch({ type: 'snapshot', tasks })
+        })
+        .catch(() => {})
+    }
+    loadSnapshot()
+
+    const es = new EventSource(`${API_BASE}/tasks/stream`)
+    es.addEventListener('snapshot', (e) => {
+      dispatch({ type: 'snapshot', tasks: JSON.parse((e as MessageEvent).data).tasks ?? [] })
+    })
+    es.addEventListener('task', (e) => {
+      const task = JSON.parse((e as MessageEvent).data) as Task
+      dispatch({ type: 'upsert', task })
+      if (TERMINAL.has(task.status)) {
+        if (task.status === 'succeeded') toast.success(`${task.label}完成`)
+        else if (task.status === 'failed') toast.error(`${task.label}失败：${task.error ?? ''}`)
+      }
+    })
+    es.addEventListener('removed', (e) => {
+      dispatch({ type: 'remove', id: JSON.parse((e as MessageEvent).data).id })
+    })
+    es.addEventListener('open', loadSnapshot) // resync after reconnect
+
+    return () => {
+      closed = true
+      es.close()
+    }
+  }, [])
+
+  const tasks = useMemo(
+    () => Object.values(state).sort((a, b) => b.created_at - a.created_at),
+    [state],
+  )
+  const getTask = useCallback(
+    (id: string | null | undefined) => (id ? state[id] : undefined),
+    [state],
+  )
+
+  const value = useMemo(
+    () => ({
+      tasks,
+      enqueuePortfolioAnalysis,
+      enqueueRecommendation,
+      enqueueQuickAnalysis: (request: AnalyzeRequest) => enqueueQuickAnalysis(request),
+      getTask,
+      cancel: cancelTask,
+      retry: retryTask,
+      clear: clearTask,
+      clearFinished: clearFinishedTasks,
+    }),
+    [tasks, getTask],
+  )
+
+  return <TaskCenterContext.Provider value={value}>{children}</TaskCenterContext.Provider>
+}
