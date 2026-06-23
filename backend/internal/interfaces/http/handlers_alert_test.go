@@ -52,7 +52,7 @@ func (fakeNotificationUC) Delete(_ context.Context, _ string) error     { return
 
 func newAlertRouter(t *testing.T, auc *fakeAlertUC) http.Handler {
 	t.Helper()
-	return NewRouter(RouterArgs{
+	return newTestRouter(RouterArgs{
 		PortfolioUseCase:    settingsTestPortfolioUseCase{},
 		SettingsUseCase:     &fakeSettings{},
 		AlertHandler:        NewAlertHandler(auc),

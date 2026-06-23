@@ -33,7 +33,7 @@ func (f *fakeWatchlistUC) Delete(_ context.Context, _ string) error { return nil
 
 func TestCreateWatchlist(t *testing.T) {
 	wuc := &fakeWatchlistUC{}
-	r := NewRouter(RouterArgs{
+	r := newTestRouter(RouterArgs{
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  &fakeSettings{},
 		PortfolioHandler: NewPortfolioHandler(&fakePortfolioMgmt{}, &fakeAnalysisUC{}, &fakeHistory{}),

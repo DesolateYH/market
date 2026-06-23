@@ -52,7 +52,7 @@ func (f *fakeJobRunReader) ListByJob(_ context.Context, _ string, _ int) ([]doma
 
 func newScheduleRouter(t *testing.T, uc *fakeScheduleUC, jr *fakeJobRunReader) http.Handler {
 	t.Helper()
-	return NewRouter(RouterArgs{
+	return newTestRouter(RouterArgs{
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  &fakeSettings{},
 		ScheduleHandler:  NewScheduleHandler(uc, jr),

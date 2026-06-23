@@ -42,7 +42,7 @@ func (f *fakeReportUC) GetRun(_ context.Context, _ string) (domain.ReportRun, er
 
 func newReportRouter(t *testing.T, uc *fakeReportUC) http.Handler {
 	t.Helper()
-	return NewRouter(RouterArgs{
+	return newTestRouter(RouterArgs{
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  &fakeSettings{},
 		ReportHandler:    NewReportHandler(uc),
