@@ -73,6 +73,16 @@ func DefaultSourceConfig() SourceConfig {
 		MarketQuotesEnabled: true,
 		InformationSources: []InformationSource{
 			{
+				ID:             "wallstreetcn-news",
+				Name:           "华尔街见闻",
+				Type:           InformationSourceTypeRSSFeed,
+				Enabled:        true,
+				URL:            "https://dedicated.wallstreetcn.com/rss.xml",
+				Priority:       5,
+				MaxItems:       5,
+				TimeoutSeconds: 10,
+			},
+			{
 				ID:             "macro-news",
 				Name:           "宏观新闻",
 				Type:           InformationSourceTypeWebURL,
