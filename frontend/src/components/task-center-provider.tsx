@@ -65,6 +65,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       if (TERMINAL.has(task.status)) {
         if (task.status === 'succeeded') toast.success(`${task.label}完成`)
         else if (task.status === 'failed') toast.error(`${task.label}失败：${task.error ?? ''}`)
+        else if (task.status === 'canceled') toast(`${task.label}已取消`)
       }
     })
     es.addEventListener('removed', (e) => {
