@@ -199,3 +199,38 @@ func TestRecommendationServiceExecuteUpdatesPortfolio(t *testing.T) {
 		t.Fatalf("expected new holding added, got %+v", repo.executed.Holdings)
 	}
 }
+
+func TestRecommendationServiceExecuteCarriesActionName(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRecommendationRepo()
+	portfolios := &fakeRecommendationPortfolioRepo{portfolio: domain.Portfolio{
+		ID: "p1", Name: "Core", CashAmount: 200, RiskProfile: domain.RiskProfileBalanced,
+		Holdings: []domain.Holding{{Code: "110011", Amount: 1000, Name: "Fund A"}},
+	}}
+	repo.store["r1"] = domain.RecommendationRun{
+		ID: "r1", PortfolioID: "p1", Status: domain.RecommendationRunCompleted,
+		Actions: []domain.RecommendationAction{
+			{Type: domain.RecommendationActionBuy, Code: "510300", Name: "沪深300ETF", Amount: 150, Executable: true},
+		},
+	}
+	svc := NewRecommendationService(RecommendationServiceArgs{Portfolios: portfolios, Runs: repo})
+	if err := svc.Execute(ctx, "r1"); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+
+	var bought, existing domain.Holding
+	for _, h := range repo.executed.Holdings {
+		switch h.Code {
+		case "510300":
+			bought = h
+		case "110011":
+			existing = h
+		}
+	}
+	if bought.Name != "沪深300ETF" {
+		t.Fatalf("new holding should carry action name, got %+v", repo.executed.Holdings)
+	}
+	if existing.Name != "Fund A" {
+		t.Fatalf("existing holding name must be preserved, got %q", existing.Name)
+	}
+}
