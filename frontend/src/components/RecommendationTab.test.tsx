@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RecommendationTab } from './RecommendationTab'
+import { TaskCenterContext, type TaskCenterValue } from './task-center-context'
 
 vi.mock('@/lib/recommendation-api', () => ({
   listRecommendations: vi.fn().mockResolvedValue([
@@ -25,17 +26,33 @@ vi.mock('@/lib/recommendation-api', () => ({
     created_at: '2026-06-12T08:00:00Z',
     error_message: '',
   }),
-  generateRecommendation: vi.fn().mockResolvedValue({ id: 'r2' }),
   executeRecommendation: vi.fn().mockResolvedValue(undefined),
 }))
 
-function renderTab() {
+function renderTab(value?: Partial<TaskCenterValue>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={qc}>
-      <RecommendationTab portfolioId="p1" />
-    </QueryClientProvider>,
-  )
+  const ctx: TaskCenterValue = {
+    tasks: [],
+    enqueuePortfolioAnalysis: vi.fn(),
+    enqueueRecommendation: vi.fn().mockResolvedValue('task-1'),
+    enqueueQuickAnalysis: vi.fn(),
+    getTask: () => undefined,
+    cancel: vi.fn(),
+    retry: vi.fn(),
+    clear: vi.fn(),
+    clearFinished: vi.fn(),
+    ...value,
+  } as unknown as TaskCenterValue
+  return {
+    ctx,
+    ...render(
+      <QueryClientProvider client={qc}>
+        <TaskCenterContext.Provider value={ctx}>
+          <RecommendationTab portfolioId="p1" />
+        </TaskCenterContext.Provider>
+      </QueryClientProvider>,
+    ),
+  }
 }
 
 describe('RecommendationTab', () => {
@@ -49,11 +66,11 @@ describe('RecommendationTab', () => {
     expect(screen.getByRole('button', { name: '标记已执行' })).toBeInTheDocument()
   })
 
-  it('generates a new recommendation', async () => {
+  it('enqueues a recommendation task on generate', async () => {
     const user = userEvent.setup()
-    renderTab()
+    const { ctx } = renderTab()
     await waitFor(() => expect(screen.getByRole('button', { name: '生成今日建议' })).toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: '生成今日建议' }))
-    await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
+    await waitFor(() => expect(ctx.enqueueRecommendation).toHaveBeenCalledWith('p1', '调仓建议'))
   })
 })
