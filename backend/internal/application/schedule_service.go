@@ -16,13 +16,17 @@ var ErrScheduleNotFound = errors.New("schedule not found")
 // ScheduleRepo is the persistence port for scheduled jobs.
 type ScheduleRepo interface {
 	Create(ctx context.Context, job domain.ScheduledJob) (string, error)
-	Get(ctx context.Context, id string) (domain.ScheduledJob, error)
-	List(ctx context.Context) ([]domain.ScheduledJob, error)
-	ListEnabled(ctx context.Context) ([]domain.ScheduledJob, error)
-	Update(ctx context.Context, job domain.ScheduledJob) error
-	SetEnabled(ctx context.Context, id string, enabled bool) error
+	Get(ctx context.Context, userID, id string) (domain.ScheduledJob, error)
+	// GetForExecution loads a job by id with no user scoping, for the cron path
+	// which runs without an HTTP user context. The job carries its owner via UserID.
+	GetForExecution(ctx context.Context, id string) (domain.ScheduledJob, error)
+	List(ctx context.Context, userID string) ([]domain.ScheduledJob, error)
+	// LoadAllEnabled lists every enabled job across all users (startup load).
+	LoadAllEnabled(ctx context.Context) ([]domain.ScheduledJob, error)
+	Update(ctx context.Context, userID string, job domain.ScheduledJob) error
+	SetEnabled(ctx context.Context, userID, id string, enabled bool) error
 	MarkRan(ctx context.Context, id string, lastRunAt, nextRunAt int64) error
-	Delete(ctx context.Context, id string) error
+	Delete(ctx context.Context, userID, id string) error
 }
 
 // JobRunRepo records executions.
@@ -95,12 +99,12 @@ func (s *ScheduleService) validate(name string, kind domain.JobKind, cronExpr st
 	return nil
 }
 
-func (s *ScheduleService) Create(ctx context.Context, cmd CreateScheduleCommand) (string, error) {
+func (s *ScheduleService) Create(ctx context.Context, userID string, cmd CreateScheduleCommand) (string, error) {
 	if err := s.validate(cmd.Name, cmd.Kind, cmd.CronExpr); err != nil {
 		return "", err
 	}
 	id, err := s.schedules.Create(ctx, domain.ScheduledJob{
-		Name: cmd.Name, Kind: cmd.Kind, CronExpr: cmd.CronExpr, Payload: cmd.Payload, Enabled: cmd.Enabled,
+		UserID: userID, Name: cmd.Name, Kind: cmd.Kind, CronExpr: cmd.CronExpr, Payload: cmd.Payload, Enabled: cmd.Enabled,
 	})
 	if err != nil {
 		return "", err
@@ -108,26 +112,26 @@ func (s *ScheduleService) Create(ctx context.Context, cmd CreateScheduleCommand)
 	if cmd.Enabled {
 		if err := s.scheduleInCron(id, cmd.CronExpr); err != nil {
 			// Roll back the row so we never leave an enabled job that isn't scheduled.
-			_ = s.schedules.Delete(ctx, id)
+			_ = s.schedules.Delete(ctx, userID, id)
 			return "", err
 		}
 	}
 	return id, nil
 }
 
-func (s *ScheduleService) Get(ctx context.Context, id string) (domain.ScheduledJob, error) {
-	return s.schedules.Get(ctx, id)
+func (s *ScheduleService) Get(ctx context.Context, userID, id string) (domain.ScheduledJob, error) {
+	return s.schedules.Get(ctx, userID, id)
 }
 
-func (s *ScheduleService) List(ctx context.Context) ([]domain.ScheduledJob, error) {
-	return s.schedules.List(ctx)
+func (s *ScheduleService) List(ctx context.Context, userID string) ([]domain.ScheduledJob, error) {
+	return s.schedules.List(ctx, userID)
 }
 
-func (s *ScheduleService) Update(ctx context.Context, id string, cmd UpdateScheduleCommand) error {
+func (s *ScheduleService) Update(ctx context.Context, userID, id string, cmd UpdateScheduleCommand) error {
 	if err := s.validate(cmd.Name, cmd.Kind, cmd.CronExpr); err != nil {
 		return err
 	}
-	if err := s.schedules.Update(ctx, domain.ScheduledJob{
+	if err := s.schedules.Update(ctx, userID, domain.ScheduledJob{
 		ID: id, Name: cmd.Name, Kind: cmd.Kind, CronExpr: cmd.CronExpr, Payload: cmd.Payload, Enabled: cmd.Enabled,
 	}); err != nil {
 		return err
@@ -140,27 +144,27 @@ func (s *ScheduleService) Update(ctx context.Context, id string, cmd UpdateSched
 	return nil
 }
 
-func (s *ScheduleService) Enable(ctx context.Context, id string) error {
-	job, err := s.schedules.Get(ctx, id)
+func (s *ScheduleService) Enable(ctx context.Context, userID, id string) error {
+	job, err := s.schedules.Get(ctx, userID, id)
 	if err != nil {
 		return err
 	}
-	if err := s.schedules.SetEnabled(ctx, id, true); err != nil {
+	if err := s.schedules.SetEnabled(ctx, userID, id, true); err != nil {
 		return err
 	}
 	return s.scheduleInCron(id, job.CronExpr)
 }
 
-func (s *ScheduleService) Disable(ctx context.Context, id string) error {
-	if err := s.schedules.SetEnabled(ctx, id, false); err != nil {
+func (s *ScheduleService) Disable(ctx context.Context, userID, id string) error {
+	if err := s.schedules.SetEnabled(ctx, userID, id, false); err != nil {
 		return err
 	}
 	s.cron.Unschedule(id)
 	return nil
 }
 
-func (s *ScheduleService) Delete(ctx context.Context, id string) error {
-	if err := s.schedules.Delete(ctx, id); err != nil {
+func (s *ScheduleService) Delete(ctx context.Context, userID, id string) error {
+	if err := s.schedules.Delete(ctx, userID, id); err != nil {
 		return err
 	}
 	s.cron.Unschedule(id)
@@ -169,7 +173,7 @@ func (s *ScheduleService) Delete(ctx context.Context, id string) error {
 
 // LoadAll schedules every enabled job. Call once at startup before Start().
 func (s *ScheduleService) LoadAll(ctx context.Context) error {
-	jobs, err := s.schedules.ListEnabled(ctx)
+	jobs, err := s.schedules.LoadAllEnabled(ctx)
 	if err != nil {
 		return err
 	}
@@ -191,7 +195,7 @@ func (s *ScheduleService) scheduleInCron(id, expr string) error {
 // dispatches by kind to the registered handler, then finishes the run and updates
 // the schedule's last/next run timestamps.
 func (s *ScheduleService) executeJob(ctx context.Context, jobID string) {
-	job, err := s.schedules.Get(ctx, jobID)
+	job, err := s.schedules.GetForExecution(ctx, jobID)
 	if err != nil {
 		return // job vanished; nothing to do
 	}

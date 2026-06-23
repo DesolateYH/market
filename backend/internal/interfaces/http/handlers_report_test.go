@@ -17,26 +17,30 @@ type fakeReportUC struct {
 	runID     string
 }
 
-func (f *fakeReportUC) CreateTemplate(_ context.Context, t domain.ReportTemplate) (string, error) {
+func (f *fakeReportUC) CreateTemplate(_ context.Context, _ string, t domain.ReportTemplate) (string, error) {
 	f.created = t
 	if f.createErr != nil {
 		return "", f.createErr
 	}
 	return "tpl-1", nil
 }
-func (f *fakeReportUC) GetTemplate(_ context.Context, _ string) (domain.ReportTemplate, error) {
+func (f *fakeReportUC) GetTemplate(_ context.Context, _, _ string) (domain.ReportTemplate, error) {
 	return domain.ReportTemplate{ID: "t1", Name: "W"}, nil
 }
-func (f *fakeReportUC) ListTemplates(_ context.Context) ([]domain.ReportTemplate, error) {
+func (f *fakeReportUC) ListTemplates(_ context.Context, _ string) ([]domain.ReportTemplate, error) {
 	return []domain.ReportTemplate{{ID: "t1", Name: "W"}}, nil
 }
-func (f *fakeReportUC) UpdateTemplate(_ context.Context, _ string, _ domain.ReportTemplate) error { return nil }
-func (f *fakeReportUC) DeleteTemplate(_ context.Context, _ string) error                          { return nil }
-func (f *fakeReportUC) Render(_ context.Context, _, _ string) (string, error)                     { return f.runID, nil }
-func (f *fakeReportUC) ListRuns(_ context.Context, _ string, _ int) ([]domain.ReportRun, error) {
+func (f *fakeReportUC) UpdateTemplate(_ context.Context, _, _ string, _ domain.ReportTemplate) error {
+	return nil
+}
+func (f *fakeReportUC) DeleteTemplate(_ context.Context, _, _ string) error { return nil }
+func (f *fakeReportUC) Render(_ context.Context, _, _, _ string) (string, error) {
+	return f.runID, nil
+}
+func (f *fakeReportUC) ListRuns(_ context.Context, _, _ string, _ int) ([]domain.ReportRun, error) {
 	return []domain.ReportRun{{ID: "r1", Status: domain.ReportRunCompleted}}, nil
 }
-func (f *fakeReportUC) GetRun(_ context.Context, _ string) (domain.ReportRun, error) {
+func (f *fakeReportUC) GetRun(_ context.Context, _, _ string) (domain.ReportRun, error) {
 	return domain.ReportRun{ID: "r1", Status: domain.ReportRunCompleted}, nil
 }
 

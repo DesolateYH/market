@@ -13,10 +13,10 @@ import (
 )
 
 type RecommendationUseCase interface {
-	Generate(ctx context.Context, args application.GenerateRecommendationArgs) (string, error)
-	ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]repository.RecommendationRunSummary, error)
-	Get(ctx context.Context, id string) (domain.RecommendationRun, error)
-	Execute(ctx context.Context, id string) error
+	Generate(ctx context.Context, userID string, args application.GenerateRecommendationArgs) (string, error)
+	ListByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]repository.RecommendationRunSummary, error)
+	Get(ctx context.Context, userID, id string) (domain.RecommendationRun, error)
+	Execute(ctx context.Context, userID, id string) error
 }
 
 type RecommendationHandler struct {
@@ -28,7 +28,7 @@ func NewRecommendationHandler(useCase RecommendationUseCase) RecommendationHandl
 }
 
 func (h RecommendationHandler) Generate(c *gin.Context) {
-	id, err := h.useCase.Generate(c.Request.Context(), application.GenerateRecommendationArgs{
+	id, err := h.useCase.Generate(c.Request.Context(), currentUserID(c), application.GenerateRecommendationArgs{
 		PortfolioID: c.Param("id"),
 		TriggeredBy: domain.TriggeredByManual,
 	})
@@ -41,7 +41,7 @@ func (h RecommendationHandler) Generate(c *gin.Context) {
 
 func (h RecommendationHandler) ListByPortfolio(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
-	runs, err := h.useCase.ListByPortfolio(c.Request.Context(), c.Param("id"), limit)
+	runs, err := h.useCase.ListByPortfolio(c.Request.Context(), currentUserID(c), c.Param("id"), limit)
 	if err != nil {
 		writeRecommendationError(c, err)
 		return
@@ -50,7 +50,7 @@ func (h RecommendationHandler) ListByPortfolio(c *gin.Context) {
 }
 
 func (h RecommendationHandler) Get(c *gin.Context) {
-	run, err := h.useCase.Get(c.Request.Context(), c.Param("id"))
+	run, err := h.useCase.Get(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
 		writeRecommendationError(c, err)
 		return
@@ -59,7 +59,7 @@ func (h RecommendationHandler) Get(c *gin.Context) {
 }
 
 func (h RecommendationHandler) Execute(c *gin.Context) {
-	if err := h.useCase.Execute(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.useCase.Execute(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		writeRecommendationError(c, err)
 		return
 	}

@@ -22,7 +22,7 @@ func NewPortfolioRepository(conn *sqlx.DB) *PortfolioRepository {
 }
 
 // Create inserts a portfolio + its holdings in one transaction and returns the new id.
-func (r *PortfolioRepository) Create(ctx context.Context, p domain.Portfolio) (string, error) {
+func (r *PortfolioRepository) Create(ctx context.Context, userID string, p domain.Portfolio) (string, error) {
 	id := uuid.NewString()
 	now := time.Now().Unix()
 	tx, err := r.db.BeginTxx(ctx, nil)
@@ -31,8 +31,8 @@ func (r *PortfolioRepository) Create(ctx context.Context, p domain.Portfolio) (s
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO portfolio (id, name, description, cash_amount, risk_profile, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, p.Name, p.Description, p.CashAmount, string(p.RiskProfile.Normalized()), now, now,
+		`INSERT INTO portfolio (id, user_id, name, description, cash_amount, risk_profile, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, userID, p.Name, p.Description, p.CashAmount, string(p.RiskProfile.Normalized()), now, now,
 	); err != nil {
 		return "", fmt.Errorf("portfolio create: insert: %w", err)
 	}
@@ -67,10 +67,10 @@ type portfolioRow struct {
 	UpdatedAt   int64   `db:"updated_at"`
 }
 
-func (r *PortfolioRepository) Get(ctx context.Context, id string) (domain.Portfolio, error) {
+func (r *PortfolioRepository) Get(ctx context.Context, userID, id string) (domain.Portfolio, error) {
 	var row portfolioRow
 	err := r.db.GetContext(ctx, &row,
-		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at FROM portfolio WHERE id = ?`, id)
+		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at FROM portfolio WHERE id = ? AND user_id = ?`, id, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Portfolio{}, ErrNotFound
 	}
@@ -112,10 +112,10 @@ func (r *PortfolioRepository) holdingsFor(ctx context.Context, portfolioID strin
 	return out, nil
 }
 
-func (r *PortfolioRepository) List(ctx context.Context) ([]domain.Portfolio, error) {
+func (r *PortfolioRepository) List(ctx context.Context, userID string) ([]domain.Portfolio, error) {
 	var rows []portfolioRow
 	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at FROM portfolio ORDER BY created_at DESC`); err != nil {
+		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at FROM portfolio WHERE user_id = ? ORDER BY created_at DESC`, userID); err != nil {
 		return nil, fmt.Errorf("portfolio list: %w", err)
 	}
 	out := make([]domain.Portfolio, 0, len(rows))
@@ -130,7 +130,7 @@ func (r *PortfolioRepository) List(ctx context.Context) ([]domain.Portfolio, err
 }
 
 // Update replaces the portfolio metadata and holdings (delete-then-insert) in one tx.
-func (r *PortfolioRepository) Update(ctx context.Context, p domain.Portfolio) error {
+func (r *PortfolioRepository) Update(ctx context.Context, userID string, p domain.Portfolio) error {
 	now := time.Now().Unix()
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -138,8 +138,8 @@ func (r *PortfolioRepository) Update(ctx context.Context, p domain.Portfolio) er
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE portfolio SET name = ?, description = ?, cash_amount = ?, risk_profile = ?, updated_at = ? WHERE id = ?`,
-		p.Name, p.Description, p.CashAmount, string(p.RiskProfile.Normalized()), now, p.ID)
+		`UPDATE portfolio SET name = ?, description = ?, cash_amount = ?, risk_profile = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+		p.Name, p.Description, p.CashAmount, string(p.RiskProfile.Normalized()), now, p.ID, userID)
 	if err != nil {
 		return fmt.Errorf("portfolio update: %w", err)
 	}
@@ -159,8 +159,8 @@ func (r *PortfolioRepository) Update(ctx context.Context, p domain.Portfolio) er
 	return nil
 }
 
-func (r *PortfolioRepository) Delete(ctx context.Context, id string) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM portfolio WHERE id = ?`, id)
+func (r *PortfolioRepository) Delete(ctx context.Context, userID, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM portfolio WHERE id = ? AND user_id = ?`, id, userID)
 	if err != nil {
 		return fmt.Errorf("portfolio delete: %w", err)
 	}

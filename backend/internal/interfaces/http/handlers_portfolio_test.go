@@ -18,9 +18,11 @@ type fakePortfolioMgmt struct {
 	getResult domain.Portfolio
 	getErr    error
 	deleted   string
+	gotUserID string // userID threaded into Create
 }
 
-func (f *fakePortfolioMgmt) Create(_ context.Context, cmd application.CreatePortfolioCommand) (string, error) {
+func (f *fakePortfolioMgmt) Create(_ context.Context, userID string, cmd application.CreatePortfolioCommand) (string, error) {
+	f.gotUserID = userID
 	f.created = domain.Portfolio{
 		Name:        cmd.Name,
 		Description: cmd.Description,
@@ -30,26 +32,29 @@ func (f *fakePortfolioMgmt) Create(_ context.Context, cmd application.CreatePort
 	}
 	return "new-id", nil
 }
-func (f *fakePortfolioMgmt) Get(_ context.Context, id string) (domain.Portfolio, error) {
+func (f *fakePortfolioMgmt) Get(_ context.Context, _ string, id string) (domain.Portfolio, error) {
 	if f.getErr != nil {
 		return domain.Portfolio{}, f.getErr
 	}
 	return f.getResult, nil
 }
-func (f *fakePortfolioMgmt) List(_ context.Context) ([]domain.Portfolio, error) {
+func (f *fakePortfolioMgmt) List(_ context.Context, _ string) ([]domain.Portfolio, error) {
 	return []domain.Portfolio{{ID: "p1", Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}}}, nil
 }
-func (f *fakePortfolioMgmt) Update(_ context.Context, _ string, _ application.UpdatePortfolioCommand) error {
+func (f *fakePortfolioMgmt) Update(_ context.Context, _ string, _ string, _ application.UpdatePortfolioCommand) error {
 	return nil
 }
-func (f *fakePortfolioMgmt) Delete(_ context.Context, id string) error { f.deleted = id; return nil }
+func (f *fakePortfolioMgmt) Delete(_ context.Context, _ string, id string) error {
+	f.deleted = id
+	return nil
+}
 
 type fakeAnalysisUC struct {
 	runID string
 	err   error
 }
 
-func (f *fakeAnalysisUC) RunAndPersist(_ context.Context, _ string, _ domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error) {
+func (f *fakeAnalysisUC) RunAndPersist(_ context.Context, _ string, _ string, _ domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error) {
 	if len(onProgress) > 0 && onProgress[0] != nil {
 		onProgress[0](domain.AnalysisProgress{Stage: domain.StageQuotes, Message: "获取行情 (1/1)", Current: 1, Total: 1})
 	}
@@ -62,13 +67,13 @@ type fakeHistory struct {
 	getErr    error
 }
 
-func (f *fakeHistory) ListByPortfolio(_ context.Context, _ string, _ int) ([]repository.RunSummary, error) {
+func (f *fakeHistory) ListByPortfolio(_ context.Context, _ string, _ string, _ int) ([]repository.RunSummary, error) {
 	return f.summaries, nil
 }
-func (f *fakeHistory) Get(_ context.Context, _ string) (domain.AnalysisRun, error) {
+func (f *fakeHistory) Get(_ context.Context, _ string, _ string) (domain.AnalysisRun, error) {
 	return f.run, f.getErr
 }
-func (f *fakeHistory) Delete(_ context.Context, _ string) error { return nil }
+func (f *fakeHistory) Delete(_ context.Context, _ string, _ string) error { return nil }
 
 func newPortfolioRouter(t *testing.T, mgmt *fakePortfolioMgmt, an *fakeAnalysisUC, hist *fakeHistory) http.Handler {
 	t.Helper()
@@ -104,6 +109,10 @@ func TestCreatePortfolio(t *testing.T) {
 	}
 	if len(mgmt.created.Holdings) != 1 || mgmt.created.Holdings[0].CostAmount != 900 || mgmt.created.Holdings[0].YesterdayGain != 12.5 || mgmt.created.Holdings[0].HoldingGain != 100 {
 		t.Fatalf("holding fields not forwarded: %+v", mgmt.created.Holdings)
+	}
+	// currentUserID(c) must thread the authenticated user ("u-test") into the use case.
+	if mgmt.gotUserID != "u-test" {
+		t.Fatalf("userID not threaded to use case: got %q, want u-test", mgmt.gotUserID)
 	}
 }
 

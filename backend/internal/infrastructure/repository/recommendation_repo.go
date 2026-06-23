@@ -41,14 +41,14 @@ type RecommendationRunSummary struct {
 	ErrorMessage     string                         `json:"error_message"`
 }
 
-func (r *RecommendationRepository) Create(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error) {
+func (r *RecommendationRepository) Create(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy) (string, error) {
 	id := uuid.NewString()
 	now := time.Now().Unix()
 	if _, err := r.db.ExecContext(ctx, `
 		INSERT INTO recommendation_run
-		  (recommendation_run_id, portfolio_id, triggered_by, status, risk_profile, cash_amount, total_asset_amount, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, portfolioID, string(trigger), string(domain.RecommendationRunRunning), string(domain.RiskProfileBalanced), 0, 0, now); err != nil {
+		  (recommendation_run_id, user_id, portfolio_id, triggered_by, status, risk_profile, cash_amount, total_asset_amount, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, userID, portfolioID, string(trigger), string(domain.RecommendationRunRunning), string(domain.RiskProfileBalanced), 0, 0, now); err != nil {
 		return "", fmt.Errorf("recommendation run create: %w", err)
 	}
 	return id, nil
@@ -97,9 +97,9 @@ func (r *RecommendationRepository) Fail(ctx context.Context, id string, message 
 	return nil
 }
 
-func (r *RecommendationRepository) Get(ctx context.Context, id string) (domain.RecommendationRun, error) {
+func (r *RecommendationRepository) Get(ctx context.Context, userID, id string) (domain.RecommendationRun, error) {
 	var row recommendationRunRow
-	err := r.db.GetContext(ctx, &row, `SELECT `+recommendationRunColumns+` FROM recommendation_run WHERE recommendation_run_id = ?`, id)
+	err := r.db.GetContext(ctx, &row, `SELECT `+recommendationRunColumns+` FROM recommendation_run WHERE recommendation_run_id = ? AND user_id = ?`, id, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.RecommendationRun{}, ErrNotFound
 	}
@@ -120,13 +120,13 @@ func (r *RecommendationRepository) Get(ctx context.Context, id string) (domain.R
 	return run, nil
 }
 
-func (r *RecommendationRepository) ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]RecommendationRunSummary, error) {
+func (r *RecommendationRepository) ListByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]RecommendationRunSummary, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	var rows []recommendationRunRow
 	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT `+recommendationRunColumns+` FROM recommendation_run WHERE portfolio_id = ? ORDER BY created_at DESC LIMIT ?`, portfolioID, limit); err != nil {
+		`SELECT `+recommendationRunColumns+` FROM recommendation_run WHERE portfolio_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT ?`, portfolioID, userID, limit); err != nil {
 		return nil, fmt.Errorf("recommendation run list: %w", err)
 	}
 	out := make([]RecommendationRunSummary, 0, len(rows))
@@ -144,7 +144,7 @@ func (r *RecommendationRepository) ListByPortfolio(ctx context.Context, portfoli
 	return out, nil
 }
 
-func (r *RecommendationRepository) MarkExecuted(ctx context.Context, id string, portfolio domain.Portfolio) error {
+func (r *RecommendationRepository) MarkExecuted(ctx context.Context, userID, id string, portfolio domain.Portfolio) error {
 	now := time.Now().Unix()
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -152,8 +152,8 @@ func (r *RecommendationRepository) MarkExecuted(ctx context.Context, id string, 
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE portfolio SET cash_amount = ?, risk_profile = ?, updated_at = ? WHERE id = ?`,
-		portfolio.CashAmount, string(portfolio.RiskProfile.Normalized()), now, portfolio.ID)
+		`UPDATE portfolio SET cash_amount = ?, risk_profile = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+		portfolio.CashAmount, string(portfolio.RiskProfile.Normalized()), now, portfolio.ID, userID)
 	if err != nil {
 		return fmt.Errorf("recommendation run execute: update portfolio: %w", err)
 	}
@@ -167,8 +167,8 @@ func (r *RecommendationRepository) MarkExecuted(ctx context.Context, id string, 
 		return err
 	}
 	res, err = tx.ExecContext(ctx,
-		`UPDATE recommendation_run SET status = ?, executed_at = ? WHERE recommendation_run_id = ? AND status = ?`,
-		string(domain.RecommendationRunExecuted), now, id, string(domain.RecommendationRunCompleted))
+		`UPDATE recommendation_run SET status = ?, executed_at = ? WHERE recommendation_run_id = ? AND user_id = ? AND status = ?`,
+		string(domain.RecommendationRunExecuted), now, id, userID, string(domain.RecommendationRunCompleted))
 	if err != nil {
 		return fmt.Errorf("recommendation run execute: mark executed: %w", err)
 	}

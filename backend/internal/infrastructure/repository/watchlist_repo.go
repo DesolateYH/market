@@ -21,7 +21,7 @@ func NewWatchlistRepository(conn *sqlx.DB) *WatchlistRepository {
 	return &WatchlistRepository{db: conn}
 }
 
-func (r *WatchlistRepository) Create(ctx context.Context, w domain.Watchlist) (string, error) {
+func (r *WatchlistRepository) Create(ctx context.Context, userID string, w domain.Watchlist) (string, error) {
 	id := uuid.NewString()
 	now := time.Now().Unix()
 	tx, err := r.db.BeginTxx(ctx, nil)
@@ -30,8 +30,8 @@ func (r *WatchlistRepository) Create(ctx context.Context, w domain.Watchlist) (s
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO watchlist (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`,
-		id, w.Name, now, now,
+		`INSERT INTO watchlist (id, user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		id, userID, w.Name, now, now,
 	); err != nil {
 		return "", fmt.Errorf("watchlist create: insert: %w", err)
 	}
@@ -63,10 +63,10 @@ type watchlistRow struct {
 	UpdatedAt int64  `db:"updated_at"`
 }
 
-func (r *WatchlistRepository) Get(ctx context.Context, id string) (domain.Watchlist, error) {
+func (r *WatchlistRepository) Get(ctx context.Context, userID, id string) (domain.Watchlist, error) {
 	var row watchlistRow
 	err := r.db.GetContext(ctx, &row,
-		`SELECT id, name, created_at, updated_at FROM watchlist WHERE id = ?`, id)
+		`SELECT id, name, created_at, updated_at FROM watchlist WHERE id = ? AND user_id = ?`, id, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Watchlist{}, ErrNotFound
 	}
@@ -97,10 +97,10 @@ func (r *WatchlistRepository) itemsFor(ctx context.Context, watchlistID string) 
 	return out, nil
 }
 
-func (r *WatchlistRepository) List(ctx context.Context) ([]domain.Watchlist, error) {
+func (r *WatchlistRepository) List(ctx context.Context, userID string) ([]domain.Watchlist, error) {
 	var rows []watchlistRow
 	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT id, name, created_at, updated_at FROM watchlist ORDER BY created_at DESC`); err != nil {
+		`SELECT id, name, created_at, updated_at FROM watchlist WHERE user_id = ? ORDER BY created_at DESC`, userID); err != nil {
 		return nil, fmt.Errorf("watchlist list: %w", err)
 	}
 	out := make([]domain.Watchlist, 0, len(rows))
@@ -114,7 +114,7 @@ func (r *WatchlistRepository) List(ctx context.Context) ([]domain.Watchlist, err
 	return out, nil
 }
 
-func (r *WatchlistRepository) Update(ctx context.Context, w domain.Watchlist) error {
+func (r *WatchlistRepository) Update(ctx context.Context, userID string, w domain.Watchlist) error {
 	now := time.Now().Unix()
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -122,7 +122,7 @@ func (r *WatchlistRepository) Update(ctx context.Context, w domain.Watchlist) er
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE watchlist SET name = ?, updated_at = ? WHERE id = ?`, w.Name, now, w.ID)
+		`UPDATE watchlist SET name = ?, updated_at = ? WHERE id = ? AND user_id = ?`, w.Name, now, w.ID, userID)
 	if err != nil {
 		return fmt.Errorf("watchlist update: %w", err)
 	}
@@ -142,8 +142,8 @@ func (r *WatchlistRepository) Update(ctx context.Context, w domain.Watchlist) er
 	return nil
 }
 
-func (r *WatchlistRepository) Delete(ctx context.Context, id string) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM watchlist WHERE id = ?`, id)
+func (r *WatchlistRepository) Delete(ctx context.Context, userID, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM watchlist WHERE id = ? AND user_id = ?`, id, userID)
 	if err != nil {
 		return fmt.Errorf("watchlist delete: %w", err)
 	}

@@ -14,17 +14,20 @@ type fakeNotifStore struct {
 	markedAll bool
 }
 
-func (f *fakeNotifStore) Create(_ context.Context, n domain.Notification) (string, error) {
+func (f *fakeNotifStore) Create(_ context.Context, _ string, n domain.Notification) (string, error) {
 	f.created = append(f.created, n)
 	return "n1", nil
 }
-func (f *fakeNotifStore) List(_ context.Context, _ bool, _ int) ([]domain.Notification, error) {
+func (f *fakeNotifStore) List(_ context.Context, _ string, _ bool, _ int) ([]domain.Notification, error) {
 	return f.created, nil
 }
-func (f *fakeNotifStore) UnreadCount(_ context.Context) (int, error) { return f.unread, nil }
-func (f *fakeNotifStore) MarkRead(_ context.Context, _ string) error { return nil }
-func (f *fakeNotifStore) MarkAllRead(_ context.Context) error        { f.markedAll = true; return nil }
-func (f *fakeNotifStore) Delete(_ context.Context, _ string) error   { return nil }
+func (f *fakeNotifStore) UnreadCount(_ context.Context, _ string) (int, error) { return f.unread, nil }
+func (f *fakeNotifStore) MarkRead(_ context.Context, _, _ string) error        { return nil }
+func (f *fakeNotifStore) MarkAllRead(_ context.Context, _ string) error {
+	f.markedAll = true
+	return nil
+}
+func (f *fakeNotifStore) Delete(_ context.Context, _, _ string) error { return nil }
 
 type fakeChannel struct {
 	name string
@@ -43,7 +46,7 @@ func TestNotificationService_DispatchArchivesAndFansOut(t *testing.T) {
 	smtp := &fakeChannel{name: "smtp"}
 	svc := NewNotificationService(store, smtp)
 
-	id, err := svc.Dispatch(context.Background(), domain.Notification{Title: "t"}, []string{"inapp", "smtp"})
+	id, err := svc.Dispatch(context.Background(), testUserID, domain.Notification{Title: "t"}, []string{"inapp", "smtp"})
 	if err != nil {
 		t.Fatalf("Dispatch: %v", err)
 	}
@@ -63,7 +66,7 @@ func TestNotificationService_DispatchChannelErrorDoesNotBlock(t *testing.T) {
 	smtp := &fakeChannel{name: "smtp", err: errors.New("smtp down")}
 	svc := NewNotificationService(store, smtp)
 
-	if _, err := svc.Dispatch(context.Background(), domain.Notification{Title: "t"}, []string{"smtp"}); err != nil {
+	if _, err := svc.Dispatch(context.Background(), testUserID, domain.Notification{Title: "t"}, []string{"smtp"}); err != nil {
 		t.Fatalf("dispatch should not fail on channel error: %v", err)
 	}
 	if len(store.created) != 1 {
@@ -74,7 +77,7 @@ func TestNotificationService_DispatchChannelErrorDoesNotBlock(t *testing.T) {
 func TestNotificationService_MarkAllRead(t *testing.T) {
 	store := &fakeNotifStore{}
 	svc := NewNotificationService(store)
-	if err := svc.MarkAllRead(context.Background()); err != nil {
+	if err := svc.MarkAllRead(context.Background(), testUserID); err != nil {
 		t.Fatal(err)
 	}
 	if !store.markedAll {

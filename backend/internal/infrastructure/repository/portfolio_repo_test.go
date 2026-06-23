@@ -24,6 +24,7 @@ func newPortfolioRepoForTest(t *testing.T) *PortfolioRepository {
 func TestPortfolioRepository_CreateGetListUpdateDelete(t *testing.T) {
 	repo := newPortfolioRepoForTest(t)
 	ctx := context.Background()
+	const userID = "u1"
 
 	p := domain.Portfolio{
 		Name:        "Growth",
@@ -35,7 +36,7 @@ func TestPortfolioRepository_CreateGetListUpdateDelete(t *testing.T) {
 			{Code: "MSFT", Amount: 500, CostAmount: 450},
 		},
 	}
-	id, err := repo.Create(ctx, p)
+	id, err := repo.Create(ctx, userID, p)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -43,7 +44,7 @@ func TestPortfolioRepository_CreateGetListUpdateDelete(t *testing.T) {
 		t.Fatal("expected non-empty id")
 	}
 
-	got, err := repo.Get(ctx, id)
+	got, err := repo.Get(ctx, userID, id)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -67,7 +68,7 @@ func TestPortfolioRepository_CreateGetListUpdateDelete(t *testing.T) {
 		t.Fatal("expected created_at set")
 	}
 
-	list, err := repo.List(ctx)
+	list, err := repo.List(ctx, userID)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -83,10 +84,10 @@ func TestPortfolioRepository_CreateGetListUpdateDelete(t *testing.T) {
 	got.CashAmount = 120
 	got.RiskProfile = domain.RiskProfileConservative
 	got.Holdings = []domain.Holding{{Code: "NVDA", Amount: 2000, CostAmount: 1800, HoldingGain: 200}}
-	if err := repo.Update(ctx, got); err != nil {
+	if err := repo.Update(ctx, userID, got); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	reloaded, _ := repo.Get(ctx, id)
+	reloaded, _ := repo.Get(ctx, userID, id)
 	if reloaded.Name != "Growth v2" {
 		t.Fatalf("name not updated: %q", reloaded.Name)
 	}
@@ -100,17 +101,17 @@ func TestPortfolioRepository_CreateGetListUpdateDelete(t *testing.T) {
 		t.Fatalf("holding fields not updated: %+v", reloaded.Holdings[0])
 	}
 
-	if err := repo.Delete(ctx, id); err != nil {
+	if err := repo.Delete(ctx, userID, id); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
-	if _, err := repo.Get(ctx, id); err != ErrNotFound {
+	if _, err := repo.Get(ctx, userID, id); err != ErrNotFound {
 		t.Fatalf("expected ErrNotFound after delete, got %v", err)
 	}
 }
 
 func TestPortfolioRepository_GetMissing(t *testing.T) {
 	repo := newPortfolioRepoForTest(t)
-	if _, err := repo.Get(context.Background(), "nope"); err != ErrNotFound {
+	if _, err := repo.Get(context.Background(), "u1", "nope"); err != ErrNotFound {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
@@ -118,8 +119,9 @@ func TestPortfolioRepository_GetMissing(t *testing.T) {
 func TestPortfolioRepository_HoldingNameRoundTrip(t *testing.T) {
 	repo := newPortfolioRepoForTest(t)
 	ctx := context.Background()
+	const userID = "u1"
 
-	id, err := repo.Create(ctx, domain.Portfolio{
+	id, err := repo.Create(ctx, userID, domain.Portfolio{
 		Name:        "Named",
 		RiskProfile: domain.RiskProfileBalanced,
 		Holdings: []domain.Holding{
@@ -130,7 +132,7 @@ func TestPortfolioRepository_HoldingNameRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	got, err := repo.Get(ctx, id)
+	got, err := repo.Get(ctx, userID, id)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -142,5 +144,48 @@ func TestPortfolioRepository_HoldingNameRoundTrip(t *testing.T) {
 	}
 	if got.Holdings[1].Name != "" {
 		t.Fatalf("expected empty name for AAPL, got %q", got.Holdings[1].Name)
+	}
+}
+
+func TestPortfolioRepository_CrossUserIsolation(t *testing.T) {
+	repo := newPortfolioRepoForTest(t)
+	ctx := context.Background()
+
+	id, err := repo.Create(ctx, "userA", domain.Portfolio{
+		Name:        "A's portfolio",
+		RiskProfile: domain.RiskProfileBalanced,
+		Holdings:    []domain.Holding{{Code: "AAPL", Amount: 100}},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// userB cannot Get userA's portfolio.
+	if _, err := repo.Get(ctx, "userB", id); err != ErrNotFound {
+		t.Fatalf("Get as userB: expected ErrNotFound, got %v", err)
+	}
+	// userB cannot Update it.
+	if err := repo.Update(ctx, "userB", domain.Portfolio{ID: id, Name: "hijack", RiskProfile: domain.RiskProfileBalanced}); err != ErrNotFound {
+		t.Fatalf("Update as userB: expected ErrNotFound, got %v", err)
+	}
+	// userB cannot Delete it.
+	if err := repo.Delete(ctx, "userB", id); err != ErrNotFound {
+		t.Fatalf("Delete as userB: expected ErrNotFound, got %v", err)
+	}
+	// userB's List is empty.
+	listB, err := repo.List(ctx, "userB")
+	if err != nil {
+		t.Fatalf("List as userB: %v", err)
+	}
+	if len(listB) != 0 {
+		t.Fatalf("expected empty list for userB, got %d", len(listB))
+	}
+	// userA still sees it intact.
+	got, err := repo.Get(ctx, "userA", id)
+	if err != nil {
+		t.Fatalf("Get as userA: %v", err)
+	}
+	if got.Name != "A's portfolio" {
+		t.Fatalf("userA's portfolio was mutated: %+v", got)
 	}
 }
