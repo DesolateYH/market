@@ -12,11 +12,11 @@ import (
 )
 
 type NotificationUseCase interface {
-	List(ctx context.Context, unreadOnly bool, limit int) ([]domain.Notification, error)
-	UnreadCount(ctx context.Context) (int, error)
-	MarkRead(ctx context.Context, id string) error
-	MarkAllRead(ctx context.Context) error
-	Delete(ctx context.Context, id string) error
+	List(ctx context.Context, userID string, unreadOnly bool, limit int) ([]domain.Notification, error)
+	UnreadCount(ctx context.Context, userID string) (int, error)
+	MarkRead(ctx context.Context, userID, id string) error
+	MarkAllRead(ctx context.Context, userID string) error
+	Delete(ctx context.Context, userID, id string) error
 }
 
 type NotificationHandler struct {
@@ -30,7 +30,7 @@ func NewNotificationHandler(n NotificationUseCase) NotificationHandler {
 func (h NotificationHandler) List(c *gin.Context) {
 	unreadOnly := c.Query("unread") == "true"
 	limit := parseLimit(c.Query("limit"), 50)
-	items, err := h.notifications.List(c.Request.Context(), unreadOnly, limit)
+	items, err := h.notifications.List(c.Request.Context(), currentUserID(c), unreadOnly, limit)
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -39,7 +39,7 @@ func (h NotificationHandler) List(c *gin.Context) {
 }
 
 func (h NotificationHandler) UnreadCount(c *gin.Context) {
-	n, err := h.notifications.UnreadCount(c.Request.Context())
+	n, err := h.notifications.UnreadCount(c.Request.Context(), currentUserID(c))
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -48,7 +48,7 @@ func (h NotificationHandler) UnreadCount(c *gin.Context) {
 }
 
 func (h NotificationHandler) MarkRead(c *gin.Context) {
-	if err := h.notifications.MarkRead(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.notifications.MarkRead(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "NOT_FOUND", err.Error())
 			return
@@ -60,7 +60,7 @@ func (h NotificationHandler) MarkRead(c *gin.Context) {
 }
 
 func (h NotificationHandler) MarkAllRead(c *gin.Context) {
-	if err := h.notifications.MarkAllRead(c.Request.Context()); err != nil {
+	if err := h.notifications.MarkAllRead(c.Request.Context(), currentUserID(c)); err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -68,7 +68,7 @@ func (h NotificationHandler) MarkAllRead(c *gin.Context) {
 }
 
 func (h NotificationHandler) Delete(c *gin.Context) {
-	if err := h.notifications.Delete(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.notifications.Delete(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "NOT_FOUND", err.Error())
 			return

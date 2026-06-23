@@ -14,13 +14,13 @@ import (
 )
 
 type ScheduleUseCase interface {
-	Create(ctx context.Context, cmd application.CreateScheduleCommand) (string, error)
-	Get(ctx context.Context, id string) (domain.ScheduledJob, error)
-	List(ctx context.Context) ([]domain.ScheduledJob, error)
-	Update(ctx context.Context, id string, cmd application.UpdateScheduleCommand) error
-	Enable(ctx context.Context, id string) error
-	Disable(ctx context.Context, id string) error
-	Delete(ctx context.Context, id string) error
+	Create(ctx context.Context, userID string, cmd application.CreateScheduleCommand) (string, error)
+	Get(ctx context.Context, userID, id string) (domain.ScheduledJob, error)
+	List(ctx context.Context, userID string) ([]domain.ScheduledJob, error)
+	Update(ctx context.Context, userID, id string, cmd application.UpdateScheduleCommand) error
+	Enable(ctx context.Context, userID, id string) error
+	Disable(ctx context.Context, userID, id string) error
+	Delete(ctx context.Context, userID, id string) error
 }
 
 // JobRunReader reads execution history for a job.
@@ -46,7 +46,7 @@ type schedulePayload struct {
 }
 
 func (h ScheduleHandler) List(c *gin.Context) {
-	jobs, err := h.schedules.List(c.Request.Context())
+	jobs, err := h.schedules.List(c.Request.Context(), currentUserID(c))
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -60,7 +60,7 @@ func (h ScheduleHandler) Create(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	id, err := h.schedules.Create(c.Request.Context(), application.CreateScheduleCommand{
+	id, err := h.schedules.Create(c.Request.Context(), currentUserID(c), application.CreateScheduleCommand{
 		Name: req.Name, Kind: domain.JobKind(req.Kind), CronExpr: req.CronExpr, Payload: req.Payload, Enabled: req.Enabled,
 	})
 	if err != nil {
@@ -71,7 +71,7 @@ func (h ScheduleHandler) Create(c *gin.Context) {
 }
 
 func (h ScheduleHandler) Get(c *gin.Context) {
-	job, err := h.schedules.Get(c.Request.Context(), c.Param("id"))
+	job, err := h.schedules.Get(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
 		writeScheduleError(c, err)
 		return
@@ -85,7 +85,7 @@ func (h ScheduleHandler) Update(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	err := h.schedules.Update(c.Request.Context(), c.Param("id"), application.UpdateScheduleCommand{
+	err := h.schedules.Update(c.Request.Context(), currentUserID(c), c.Param("id"), application.UpdateScheduleCommand{
 		Name: req.Name, Kind: domain.JobKind(req.Kind), CronExpr: req.CronExpr, Payload: req.Payload, Enabled: req.Enabled,
 	})
 	if err != nil {
@@ -96,7 +96,7 @@ func (h ScheduleHandler) Update(c *gin.Context) {
 }
 
 func (h ScheduleHandler) Enable(c *gin.Context) {
-	if err := h.schedules.Enable(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.schedules.Enable(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		writeScheduleError(c, err)
 		return
 	}
@@ -104,7 +104,7 @@ func (h ScheduleHandler) Enable(c *gin.Context) {
 }
 
 func (h ScheduleHandler) Disable(c *gin.Context) {
-	if err := h.schedules.Disable(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.schedules.Disable(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		writeScheduleError(c, err)
 		return
 	}
@@ -112,7 +112,7 @@ func (h ScheduleHandler) Disable(c *gin.Context) {
 }
 
 func (h ScheduleHandler) Delete(c *gin.Context) {
-	if err := h.schedules.Delete(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.schedules.Delete(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		writeScheduleError(c, err)
 		return
 	}
@@ -120,6 +120,12 @@ func (h ScheduleHandler) Delete(c *gin.Context) {
 }
 
 func (h ScheduleHandler) ListRuns(c *gin.Context) {
+	// job_run is a child table without its own user_id; verify the parent job is
+	// owned by the requester before exposing its run history.
+	if _, err := h.schedules.Get(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
+		writeScheduleError(c, err)
+		return
+	}
 	limit := parseLimit(c.Query("limit"), 50)
 	runs, err := h.jobRuns.ListByJob(c.Request.Context(), c.Param("id"), limit)
 	if err != nil {

@@ -9,25 +9,25 @@ import (
 )
 
 type DashPortfolioReader interface {
-	List(ctx context.Context) ([]domain.Portfolio, error)
+	List(ctx context.Context, userID string) ([]domain.Portfolio, error)
 }
 type DashRunReader interface {
-	ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]repository.RunSummary, error)
+	ListByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]repository.RunSummary, error)
 }
 type DashNotificationReader interface {
-	UnreadCount(ctx context.Context) (int, error)
-	List(ctx context.Context, unreadOnly bool, limit int) ([]domain.Notification, error)
+	UnreadCount(ctx context.Context, userID string) (int, error)
+	List(ctx context.Context, userID string, unreadOnly bool, limit int) ([]domain.Notification, error)
 }
 type DashAlertReader interface {
-	ListRules(ctx context.Context) ([]domain.AlertRule, error)
-	ListEventsByPortfolio(ctx context.Context, portfolioID string, limit int) ([]domain.AlertEvent, error)
+	ListRules(ctx context.Context, userID string) ([]domain.AlertRule, error)
+	ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
 }
 type DashScheduleReader interface {
-	ListEnabled(ctx context.Context) ([]domain.ScheduledJob, error)
+	ListEnabledByUser(ctx context.Context, userID string) ([]domain.ScheduledJob, error)
 }
 
 type DashReportReader interface {
-	ListRecentRuns(ctx context.Context, limit int) ([]domain.ReportRun, error)
+	ListRecentRuns(ctx context.Context, userID string, limit int) ([]domain.ReportRun, error)
 }
 
 type DashboardServiceArgs struct {
@@ -67,10 +67,10 @@ type Overview struct {
 	RecentReports       []domain.ReportRun    `json:"recent_reports"`
 }
 
-func (s *DashboardService) GetOverview(ctx context.Context) (Overview, error) {
+func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Overview, error) {
 	var ov Overview
 
-	portfolios, err := s.portfolios.List(ctx)
+	portfolios, err := s.portfolios.List(ctx, userID)
 	if err != nil {
 		return ov, err
 	}
@@ -80,7 +80,7 @@ func (s *DashboardService) GetOverview(ctx context.Context) (Overview, error) {
 		for _, h := range p.Holdings {
 			ov.TotalInvested += h.Amount
 		}
-		runs, err := s.runs.ListByPortfolio(ctx, p.ID, 100)
+		runs, err := s.runs.ListByPortfolio(ctx, userID, p.ID, 100)
 		if err != nil {
 			return ov, err
 		}
@@ -89,25 +89,25 @@ func (s *DashboardService) GetOverview(ctx context.Context) (Overview, error) {
 				ov.RecentAnalysisCount++
 			}
 		}
-		events, err := s.alerts.ListEventsByPortfolio(ctx, p.ID, 5)
+		events, err := s.alerts.ListEventsByPortfolio(ctx, userID, p.ID, 5)
 		if err != nil {
 			return ov, err
 		}
 		ov.RecentAlertEvents = append(ov.RecentAlertEvents, events...)
 	}
 
-	unread, err := s.notifications.UnreadCount(ctx)
+	unread, err := s.notifications.UnreadCount(ctx, userID)
 	if err != nil {
 		return ov, err
 	}
 	ov.UnreadNotifications = unread
-	latest, err := s.notifications.List(ctx, false, 3)
+	latest, err := s.notifications.List(ctx, userID, false, 3)
 	if err != nil {
 		return ov, err
 	}
 	ov.LatestNotifications = latest
 
-	rules, err := s.alerts.ListRules(ctx)
+	rules, err := s.alerts.ListRules(ctx, userID)
 	if err != nil {
 		return ov, err
 	}
@@ -117,14 +117,14 @@ func (s *DashboardService) GetOverview(ctx context.Context) (Overview, error) {
 		}
 	}
 
-	jobs, err := s.schedules.ListEnabled(ctx)
+	jobs, err := s.schedules.ListEnabledByUser(ctx, userID)
 	if err != nil {
 		return ov, err
 	}
 	ov.UpcomingJobs = jobs
 
 	if s.reports != nil {
-		reports, err := s.reports.ListRecentRuns(ctx, 5)
+		reports, err := s.reports.ListRecentRuns(ctx, userID, 5)
 		if err != nil {
 			return ov, err
 		}

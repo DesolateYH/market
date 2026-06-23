@@ -13,25 +13,27 @@ type fakeRecommendationPortfolioRepo struct {
 	executed  domain.Portfolio
 }
 
-func (f *fakeRecommendationPortfolioRepo) Create(_ context.Context, p domain.Portfolio) (string, error) {
+func (f *fakeRecommendationPortfolioRepo) Create(_ context.Context, _ string, p domain.Portfolio) (string, error) {
 	f.portfolio = p
 	return "p1", nil
 }
-func (f *fakeRecommendationPortfolioRepo) Get(_ context.Context, id string) (domain.Portfolio, error) {
+func (f *fakeRecommendationPortfolioRepo) Get(_ context.Context, _ string, id string) (domain.Portfolio, error) {
 	if id != f.portfolio.ID {
 		return domain.Portfolio{}, ErrPortfolioNotFound
 	}
 	return f.portfolio, nil
 }
-func (f *fakeRecommendationPortfolioRepo) List(_ context.Context) ([]domain.Portfolio, error) {
+func (f *fakeRecommendationPortfolioRepo) List(_ context.Context, _ string) ([]domain.Portfolio, error) {
 	return []domain.Portfolio{f.portfolio}, nil
 }
-func (f *fakeRecommendationPortfolioRepo) Update(_ context.Context, p domain.Portfolio) error {
+func (f *fakeRecommendationPortfolioRepo) Update(_ context.Context, _ string, p domain.Portfolio) error {
 	f.executed = p
 	f.portfolio = p
 	return nil
 }
-func (f *fakeRecommendationPortfolioRepo) Delete(_ context.Context, _ string) error { return nil }
+func (f *fakeRecommendationPortfolioRepo) Delete(_ context.Context, _ string, _ string) error {
+	return nil
+}
 
 type fakeRecommendationRepo struct {
 	store    map[string]domain.RecommendationRun
@@ -42,7 +44,7 @@ type fakeRecommendationRepo struct {
 func newFakeRecommendationRepo() *fakeRecommendationRepo {
 	return &fakeRecommendationRepo{store: map[string]domain.RecommendationRun{}}
 }
-func (f *fakeRecommendationRepo) Create(_ context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error) {
+func (f *fakeRecommendationRepo) Create(_ context.Context, _ string, portfolioID string, trigger domain.TriggeredBy) (string, error) {
 	f.counter++
 	id := "r1"
 	if f.counter > 1 {
@@ -64,17 +66,17 @@ func (f *fakeRecommendationRepo) Fail(_ context.Context, id string, message stri
 	f.store[id] = run
 	return nil
 }
-func (f *fakeRecommendationRepo) Get(_ context.Context, id string) (domain.RecommendationRun, error) {
+func (f *fakeRecommendationRepo) Get(_ context.Context, _ string, id string) (domain.RecommendationRun, error) {
 	run, ok := f.store[id]
 	if !ok {
 		return domain.RecommendationRun{}, repository.ErrNotFound
 	}
 	return run, nil
 }
-func (f *fakeRecommendationRepo) ListByPortfolio(_ context.Context, _ string, _ int) ([]repository.RecommendationRunSummary, error) {
+func (f *fakeRecommendationRepo) ListByPortfolio(_ context.Context, _ string, _ string, _ int) ([]repository.RecommendationRunSummary, error) {
 	return []repository.RecommendationRunSummary{}, nil
 }
-func (f *fakeRecommendationRepo) MarkExecuted(_ context.Context, id string, portfolio domain.Portfolio) error {
+func (f *fakeRecommendationRepo) MarkExecuted(_ context.Context, _ string, id string, portfolio domain.Portfolio) error {
 	run := f.store[id]
 	run.Status = domain.RecommendationRunExecuted
 	f.store[id] = run
@@ -148,7 +150,7 @@ func TestRecommendationServiceGenerateCompletesRun(t *testing.T) {
 		Validator: fakeRecommendationValidator{valid: true, quote: domain.AssetQuote{Code: "510300", Name: "沪深300ETF", NetValue: "1.2"}},
 		Quotes:    fakeRecommendationQuotes{quote: domain.AssetQuote{Code: "110011", Name: "Fund A", NetValue: "1.1"}},
 	})
-	id, err := svc.Generate(ctx, GenerateRecommendationArgs{PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual})
+	id, err := svc.Generate(ctx, testUserID, GenerateRecommendationArgs{PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -165,7 +167,7 @@ func TestRecommendationServiceGenerateTurnsInvalidNewTargetIntoWatch(t *testing.
 		Targets: []domain.RecommendationTarget{{Code: "BAD", Name: "Bad", TargetWeight: 0.2, Reason: "ai"}},
 	}})
 	svc.validator = fakeRecommendationValidator{valid: false}
-	id, err := svc.Generate(ctx, GenerateRecommendationArgs{PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual})
+	id, err := svc.Generate(ctx, testUserID, GenerateRecommendationArgs{PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -189,7 +191,7 @@ func TestRecommendationServiceExecuteUpdatesPortfolio(t *testing.T) {
 		},
 	}
 	svc := NewRecommendationService(RecommendationServiceArgs{Portfolios: portfolios, Runs: repo})
-	if err := svc.Execute(ctx, "r1"); err != nil {
+	if err := svc.Execute(ctx, testUserID, "r1"); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 	if repo.executed.CashAmount != 150 {
@@ -214,7 +216,7 @@ func TestRecommendationServiceExecuteCarriesActionName(t *testing.T) {
 		},
 	}
 	svc := NewRecommendationService(RecommendationServiceArgs{Portfolios: portfolios, Runs: repo})
-	if err := svc.Execute(ctx, "r1"); err != nil {
+	if err := svc.Execute(ctx, testUserID, "r1"); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 

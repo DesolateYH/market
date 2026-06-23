@@ -22,7 +22,7 @@ func NewAlertRepository(conn *sqlx.DB) *AlertRepository {
 	return &AlertRepository{db: conn}
 }
 
-func (r *AlertRepository) CreateRule(ctx context.Context, rule domain.AlertRule) (string, error) {
+func (r *AlertRepository) CreateRule(ctx context.Context, userID string, rule domain.AlertRule) (string, error) {
 	id := uuid.NewString()
 	now := time.Now().Unix()
 	channels, _ := json.Marshal(orEmptySlice(rule.Channels))
@@ -35,9 +35,9 @@ func (r *AlertRepository) CreateRule(ctx context.Context, rule domain.AlertRule)
 		enabled = 1
 	}
 	if _, err := r.db.ExecContext(ctx, `
-		INSERT INTO alert_rule (id, portfolio_id, name, metric, comparator, threshold, code, severity, channels_json, cooldown_minutes, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, rule.PortfolioID, rule.Name, string(rule.Metric), string(rule.Comparator), rule.Threshold,
+		INSERT INTO alert_rule (id, user_id, portfolio_id, name, metric, comparator, threshold, code, severity, channels_json, cooldown_minutes, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, userID, rule.PortfolioID, rule.Name, string(rule.Metric), string(rule.Comparator), rule.Threshold,
 		rule.Code, string(severity), string(channels), rule.CooldownMinutes, enabled, now, now,
 	); err != nil {
 		return "", fmt.Errorf("alert create rule: %w", err)
@@ -64,9 +64,9 @@ type alertRuleRow struct {
 
 const alertRuleCols = `id, portfolio_id, name, metric, comparator, threshold, code, severity, channels_json, cooldown_minutes, enabled, last_triggered_at, created_at, updated_at`
 
-func (r *AlertRepository) GetRule(ctx context.Context, id string) (domain.AlertRule, error) {
+func (r *AlertRepository) GetRule(ctx context.Context, userID, id string) (domain.AlertRule, error) {
 	var row alertRuleRow
-	err := r.db.GetContext(ctx, &row, `SELECT `+alertRuleCols+` FROM alert_rule WHERE id = ?`, id)
+	err := r.db.GetContext(ctx, &row, `SELECT `+alertRuleCols+` FROM alert_rule WHERE id = ? AND user_id = ?`, id, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.AlertRule{}, ErrNotFound
 	}
@@ -76,16 +76,16 @@ func (r *AlertRepository) GetRule(ctx context.Context, id string) (domain.AlertR
 	return rowToAlertRule(row), nil
 }
 
-func (r *AlertRepository) ListRules(ctx context.Context) ([]domain.AlertRule, error) {
-	return r.queryRules(ctx, `SELECT `+alertRuleCols+` FROM alert_rule ORDER BY created_at DESC`)
+func (r *AlertRepository) ListRules(ctx context.Context, userID string) ([]domain.AlertRule, error) {
+	return r.queryRules(ctx, `SELECT `+alertRuleCols+` FROM alert_rule WHERE user_id = ? ORDER BY created_at DESC`, userID)
 }
 
-func (r *AlertRepository) ListRulesByPortfolio(ctx context.Context, portfolioID string) ([]domain.AlertRule, error) {
-	return r.queryRules(ctx, `SELECT `+alertRuleCols+` FROM alert_rule WHERE portfolio_id = ? ORDER BY created_at DESC`, portfolioID)
+func (r *AlertRepository) ListRulesByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.AlertRule, error) {
+	return r.queryRules(ctx, `SELECT `+alertRuleCols+` FROM alert_rule WHERE portfolio_id = ? AND user_id = ? ORDER BY created_at DESC`, portfolioID, userID)
 }
 
-func (r *AlertRepository) ListEnabledByPortfolio(ctx context.Context, portfolioID string) ([]domain.AlertRule, error) {
-	return r.queryRules(ctx, `SELECT `+alertRuleCols+` FROM alert_rule WHERE portfolio_id = ? AND enabled = 1 ORDER BY created_at DESC`, portfolioID)
+func (r *AlertRepository) ListEnabledByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.AlertRule, error) {
+	return r.queryRules(ctx, `SELECT `+alertRuleCols+` FROM alert_rule WHERE portfolio_id = ? AND user_id = ? AND enabled = 1 ORDER BY created_at DESC`, portfolioID, userID)
 }
 
 func (r *AlertRepository) queryRules(ctx context.Context, sqlStr string, args ...any) ([]domain.AlertRule, error) {
@@ -100,7 +100,7 @@ func (r *AlertRepository) queryRules(ctx context.Context, sqlStr string, args ..
 	return out, nil
 }
 
-func (r *AlertRepository) UpdateRule(ctx context.Context, rule domain.AlertRule) error {
+func (r *AlertRepository) UpdateRule(ctx context.Context, userID string, rule domain.AlertRule) error {
 	now := time.Now().Unix()
 	channels, _ := json.Marshal(orEmptySlice(rule.Channels))
 	severity := rule.Severity
@@ -113,9 +113,9 @@ func (r *AlertRepository) UpdateRule(ctx context.Context, rule domain.AlertRule)
 	}
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE alert_rule SET name = ?, metric = ?, comparator = ?, threshold = ?, code = ?, severity = ?, channels_json = ?, cooldown_minutes = ?, enabled = ?, updated_at = ?
-		WHERE id = ?`,
+		WHERE id = ? AND user_id = ?`,
 		rule.Name, string(rule.Metric), string(rule.Comparator), rule.Threshold, rule.Code,
-		string(severity), string(channels), rule.CooldownMinutes, enabled, now, rule.ID,
+		string(severity), string(channels), rule.CooldownMinutes, enabled, now, rule.ID, userID,
 	)
 	if err != nil {
 		return fmt.Errorf("alert update rule: %w", err)
@@ -126,8 +126,8 @@ func (r *AlertRepository) UpdateRule(ctx context.Context, rule domain.AlertRule)
 	return nil
 }
 
-func (r *AlertRepository) MarkTriggered(ctx context.Context, id string, firedAt int64) error {
-	res, err := r.db.ExecContext(ctx, `UPDATE alert_rule SET last_triggered_at = ? WHERE id = ?`, firedAt, id)
+func (r *AlertRepository) MarkTriggered(ctx context.Context, userID, id string, firedAt int64) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE alert_rule SET last_triggered_at = ? WHERE id = ? AND user_id = ?`, firedAt, id, userID)
 	if err != nil {
 		return fmt.Errorf("alert mark triggered: %w", err)
 	}
@@ -137,8 +137,8 @@ func (r *AlertRepository) MarkTriggered(ctx context.Context, id string, firedAt 
 	return nil
 }
 
-func (r *AlertRepository) DeleteRule(ctx context.Context, id string) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM alert_rule WHERE id = ?`, id)
+func (r *AlertRepository) DeleteRule(ctx context.Context, userID, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM alert_rule WHERE id = ? AND user_id = ?`, id, userID)
 	if err != nil {
 		return fmt.Errorf("alert delete rule: %w", err)
 	}
@@ -148,23 +148,23 @@ func (r *AlertRepository) DeleteRule(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *AlertRepository) CreateEvent(ctx context.Context, ev domain.AlertEvent) error {
+func (r *AlertRepository) CreateEvent(ctx context.Context, userID string, ev domain.AlertEvent) error {
 	id := uuid.NewString()
 	severity := ev.Severity
 	if severity == "" {
 		severity = domain.SeverityWarning
 	}
 	if _, err := r.db.ExecContext(ctx, `
-		INSERT INTO alert_event (id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, ev.RuleID, ev.PortfolioID, time.Now().Unix(), string(severity), ev.Message, ev.ObservedValue, ev.Threshold,
+		INSERT INTO alert_event (id, user_id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, userID, ev.RuleID, ev.PortfolioID, time.Now().Unix(), string(severity), ev.Message, ev.ObservedValue, ev.Threshold,
 	); err != nil {
 		return fmt.Errorf("alert create event: %w", err)
 	}
 	return nil
 }
 
-func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, portfolioID string, limit int) ([]domain.AlertEvent, error) {
+func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -181,7 +181,7 @@ func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, portfolioID
 	var rows []eventRow
 	if err := r.db.SelectContext(ctx, &rows,
 		`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
-		 FROM alert_event WHERE portfolio_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`, portfolioID, limit); err != nil {
+		 FROM alert_event WHERE portfolio_id = ? AND user_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`, portfolioID, userID, limit); err != nil {
 		return nil, fmt.Errorf("alert list events: %w", err)
 	}
 	out := make([]domain.AlertEvent, 0, len(rows))

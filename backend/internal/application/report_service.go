@@ -15,31 +15,31 @@ import (
 var ErrReportNotFound = errors.New("report not found")
 
 type ReportRepo interface {
-	CreateTemplate(ctx context.Context, t domain.ReportTemplate) (string, error)
-	GetTemplate(ctx context.Context, id string) (domain.ReportTemplate, error)
-	ListTemplates(ctx context.Context) ([]domain.ReportTemplate, error)
-	UpdateTemplate(ctx context.Context, t domain.ReportTemplate) error
-	DeleteTemplate(ctx context.Context, id string) error
+	CreateTemplate(ctx context.Context, userID string, t domain.ReportTemplate) (string, error)
+	GetTemplate(ctx context.Context, userID, id string) (domain.ReportTemplate, error)
+	ListTemplates(ctx context.Context, userID string) ([]domain.ReportTemplate, error)
+	UpdateTemplate(ctx context.Context, userID string, t domain.ReportTemplate) error
+	DeleteTemplate(ctx context.Context, userID, id string) error
 	CreateRun(ctx context.Context, templateID, triggeredBy string) (string, error)
 	CompleteRun(ctx context.Context, id, filePath string, format domain.ReportFormat) error
 	FailRun(ctx context.Context, id, message string) error
-	GetRun(ctx context.Context, id string) (domain.ReportRun, error)
-	ListRunsByTemplate(ctx context.Context, templateID string, limit int) ([]domain.ReportRun, error)
+	GetRun(ctx context.Context, userID, id string) (domain.ReportRun, error)
+	ListRunsByTemplate(ctx context.Context, userID, templateID string, limit int) ([]domain.ReportRun, error)
 }
 
 // LatestRunReader returns a portfolio's latest completed analysis (for ai_summary).
 type LatestRunReader interface {
-	GetLatestCompleted(ctx context.Context, portfolioID string) (domain.AnalysisRun, bool, error)
+	GetLatestCompleted(ctx context.Context, userID, portfolioID string) (domain.AnalysisRun, bool, error)
 }
 
 // PerformanceReader computes a portfolio's performance series.
 type PerformanceReader interface {
-	Series(ctx context.Context, portfolioID, rng string) (Performance, error)
+	Series(ctx context.Context, userID, portfolioID, rng string) (Performance, error)
 }
 
 // AlertEventReader lists recent alert events.
 type AlertEventReader interface {
-	ListEventsByPortfolio(ctx context.Context, portfolioID string, limit int) ([]domain.AlertEvent, error)
+	ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
 }
 
 // ReportMailer emails a rendered report file (optional; may be nil).
@@ -84,40 +84,40 @@ func NewReportService(args ReportServiceArgs) *ReportService {
 	}
 }
 
-func (s *ReportService) CreateTemplate(ctx context.Context, t domain.ReportTemplate) (string, error) {
+func (s *ReportService) CreateTemplate(ctx context.Context, userID string, t domain.ReportTemplate) (string, error) {
 	if err := domain.ValidateReportTemplate(t); err != nil {
 		return "", err
 	}
-	return s.reports.CreateTemplate(ctx, t)
+	return s.reports.CreateTemplate(ctx, userID, t)
 }
 
-func (s *ReportService) GetTemplate(ctx context.Context, id string) (domain.ReportTemplate, error) {
-	return s.reports.GetTemplate(ctx, id)
+func (s *ReportService) GetTemplate(ctx context.Context, userID, id string) (domain.ReportTemplate, error) {
+	return s.reports.GetTemplate(ctx, userID, id)
 }
-func (s *ReportService) ListTemplates(ctx context.Context) ([]domain.ReportTemplate, error) {
-	return s.reports.ListTemplates(ctx)
+func (s *ReportService) ListTemplates(ctx context.Context, userID string) ([]domain.ReportTemplate, error) {
+	return s.reports.ListTemplates(ctx, userID)
 }
-func (s *ReportService) UpdateTemplate(ctx context.Context, id string, t domain.ReportTemplate) error {
+func (s *ReportService) UpdateTemplate(ctx context.Context, userID, id string, t domain.ReportTemplate) error {
 	t.ID = id
 	if err := domain.ValidateReportTemplate(t); err != nil {
 		return err
 	}
-	return s.reports.UpdateTemplate(ctx, t)
+	return s.reports.UpdateTemplate(ctx, userID, t)
 }
-func (s *ReportService) DeleteTemplate(ctx context.Context, id string) error {
-	return s.reports.DeleteTemplate(ctx, id)
+func (s *ReportService) DeleteTemplate(ctx context.Context, userID, id string) error {
+	return s.reports.DeleteTemplate(ctx, userID, id)
 }
-func (s *ReportService) ListRuns(ctx context.Context, templateID string, limit int) ([]domain.ReportRun, error) {
-	return s.reports.ListRunsByTemplate(ctx, templateID, limit)
+func (s *ReportService) ListRuns(ctx context.Context, userID, templateID string, limit int) ([]domain.ReportRun, error) {
+	return s.reports.ListRunsByTemplate(ctx, userID, templateID, limit)
 }
-func (s *ReportService) GetRun(ctx context.Context, id string) (domain.ReportRun, error) {
-	return s.reports.GetRun(ctx, id)
+func (s *ReportService) GetRun(ctx context.Context, userID, id string) (domain.ReportRun, error) {
+	return s.reports.GetRun(ctx, userID, id)
 }
 
 // Render builds the report data, renders the file, records the run, and (if the
 // template has recipients and a mailer is configured) emails the file. Returns runID.
-func (s *ReportService) Render(ctx context.Context, templateID, triggeredBy string) (string, error) {
-	tpl, err := s.reports.GetTemplate(ctx, templateID)
+func (s *ReportService) Render(ctx context.Context, userID, templateID, triggeredBy string) (string, error) {
+	tpl, err := s.reports.GetTemplate(ctx, userID, templateID)
 	if err != nil {
 		return "", err
 	}
@@ -126,12 +126,13 @@ func (s *ReportService) Render(ctx context.Context, templateID, triggeredBy stri
 		return "", fmt.Errorf("%w: no renderer for format %q", domain.ErrInvalidReport, tpl.OutputFormat)
 	}
 
+	// Ownership already verified via GetTemplate; report_run has no user_id of its own.
 	runID, err := s.reports.CreateRun(ctx, templateID, triggeredBy)
 	if err != nil {
 		return "", fmt.Errorf("report render: create run: %w", err)
 	}
 
-	data := s.buildData(ctx, tpl)
+	data := s.buildData(ctx, userID, tpl)
 
 	dir := filepath.Join(s.reportsDir, templateID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -157,22 +158,22 @@ func (s *ReportService) Render(ctx context.Context, templateID, triggeredBy stri
 	return runID, nil
 }
 
-func (s *ReportService) buildData(ctx context.Context, tpl domain.ReportTemplate) reportgen.ReportData {
+func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain.ReportTemplate) reportgen.ReportData {
 	data := reportgen.ReportData{
 		GeneratedAt: time.Now().UTC(),
 		Title:       tpl.Name,
 		Portfolios:  make([]reportgen.PortfolioSection, 0, len(tpl.PortfolioIDs)),
 	}
 	for _, pid := range tpl.PortfolioIDs {
-		portfolio, err := s.portfolios.Get(ctx, pid)
+		portfolio, err := s.portfolios.Get(ctx, userID, pid)
 		if err != nil {
-			continue // skip portfolios that no longer exist
+			continue // skip portfolios that no longer exist or aren't owned by this user
 		}
 		sec := reportgen.PortfolioSection{Name: portfolio.Name}
 
 		// holdings: prefer the latest completed run's analyzed holdings (have quotes);
 		// fall back to the portfolio's plain holdings.
-		latest, ok, _ := s.latestRun.GetLatestCompleted(ctx, pid)
+		latest, ok, _ := s.latestRun.GetLatestCompleted(ctx, userID, pid)
 		if ok {
 			sec.Holdings = latest.Holdings
 			sec.AISummaryMD = latest.Report
@@ -183,14 +184,14 @@ func (s *ReportService) buildData(ctx context.Context, tpl domain.ReportTemplate
 			}
 		}
 
-		if perf, err := s.perf.Series(ctx, pid, "all"); err == nil {
+		if perf, err := s.perf.Series(ctx, userID, pid, "all"); err == nil {
 			sec.CumulativeReturnPct = perf.CumulativeReturnPct
 			sec.MaxDrawdownPct = perf.MaxDrawdownPct
 			for _, p := range perf.Points {
 				sec.ValuePoints = append(sec.ValuePoints, reportgen.ValuePoint{T: p.T, Value: p.Value})
 			}
 		}
-		if events, err := s.alerts.ListEventsByPortfolio(ctx, pid, 10); err == nil {
+		if events, err := s.alerts.ListEventsByPortfolio(ctx, userID, pid, 10); err == nil {
 			sec.RecentEvents = events
 		}
 		data.Portfolios = append(data.Portfolios, sec)

@@ -11,8 +11,8 @@ import (
 
 // AnalysisRunRepo is the persistence port for analysis runs.
 type AnalysisRunRepo interface {
-	Create(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error)
-	CreateQuick(ctx context.Context, trigger domain.TriggeredBy) (string, error)
+	Create(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy) (string, error)
+	CreateQuick(ctx context.Context, userID string, trigger domain.TriggeredBy) (string, error)
 	Complete(ctx context.Context, id string, result domain.AnalysisRun) error
 	Fail(ctx context.Context, id string, message string) error
 }
@@ -35,7 +35,7 @@ type ConfigSource interface {
 
 // AlertEvaluator evaluates a portfolio's alert rules after a run. Optional (may be nil).
 type AlertEvaluator interface {
-	EvaluatePortfolio(ctx context.Context, portfolioID string) error
+	EvaluatePortfolio(ctx context.Context, userID, portfolioID string) error
 }
 
 type AnalysisOrchestratorArgs struct {
@@ -71,8 +71,8 @@ func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrato
 // run record, and caches the observed quotes. Returns the run id. On analysis failure
 // the run is marked failed and the error is returned. An optional progress callback
 // receives stage events while the analysis runs.
-func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID string, trigger domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error) {
-	portfolio, err := o.portfolios.Get(ctx, portfolioID)
+func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error) {
+	portfolio, err := o.portfolios.Get(ctx, userID, portfolioID)
 	if err != nil {
 		return "", err
 	}
@@ -89,7 +89,7 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID st
 		return "", fmt.Errorf("orchestrator: load source config: %w", err)
 	}
 
-	runID, err := o.runs.Create(ctx, portfolioID, trigger)
+	runID, err := o.runs.Create(ctx, userID, portfolioID, trigger)
 	if err != nil {
 		return "", fmt.Errorf("orchestrator: create run: %w", err)
 	}
@@ -137,7 +137,7 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID st
 
 	if o.alertEvaluator != nil {
 		// Alerts are best-effort; a failure here must not fail the analysis run.
-		_ = o.alertEvaluator.EvaluatePortfolio(ctx, portfolioID)
+		_ = o.alertEvaluator.EvaluatePortfolio(ctx, userID, portfolioID)
 	}
 
 	return runID, nil
@@ -147,11 +147,11 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID st
 // already merged by the caller) and persists it as a portfolio-less run. Returns
 // the run id. On failure the run is marked failed and the error is returned. An
 // optional progress callback receives stage events while the analysis runs.
-func (o *AnalysisOrchestrator) RunQuickAndPersist(ctx context.Context, command AnalyzePortfolioCommand, onProgress ...func(domain.AnalysisProgress)) (string, error) {
+func (o *AnalysisOrchestrator) RunQuickAndPersist(ctx context.Context, userID string, command AnalyzePortfolioCommand, onProgress ...func(domain.AnalysisProgress)) (string, error) {
 	if len(command.Holdings) == 0 {
 		return "", fmt.Errorf("%w: no holdings", domain.ErrInvalidHolding)
 	}
-	runID, err := o.runs.CreateQuick(ctx, domain.TriggeredByManual)
+	runID, err := o.runs.CreateQuick(ctx, userID, domain.TriggeredByManual)
 	if err != nil {
 		return "", fmt.Errorf("orchestrator: create quick run: %w", err)
 	}

@@ -13,11 +13,11 @@ import (
 var ErrPortfolioNotFound = errors.New("portfolio not found")
 
 type PortfolioRepo interface {
-	Create(ctx context.Context, p domain.Portfolio) (string, error)
-	Get(ctx context.Context, id string) (domain.Portfolio, error)
-	List(ctx context.Context) ([]domain.Portfolio, error)
-	Update(ctx context.Context, p domain.Portfolio) error
-	Delete(ctx context.Context, id string) error
+	Create(ctx context.Context, userID string, p domain.Portfolio) (string, error)
+	Get(ctx context.Context, userID, id string) (domain.Portfolio, error)
+	List(ctx context.Context, userID string) ([]domain.Portfolio, error)
+	Update(ctx context.Context, userID string, p domain.Portfolio) error
+	Delete(ctx context.Context, userID, id string) error
 }
 
 type PortfolioManagementService struct {
@@ -67,7 +67,7 @@ func validatePortfolioFinancials(cashAmount float64, riskProfile domain.RiskProf
 	return nil
 }
 
-func (s *PortfolioManagementService) Create(ctx context.Context, cmd CreatePortfolioCommand) (string, error) {
+func (s *PortfolioManagementService) Create(ctx context.Context, userID string, cmd CreatePortfolioCommand) (string, error) {
 	if err := domain.ValidatePortfolioName(cmd.Name); err != nil {
 		return "", err
 	}
@@ -79,7 +79,7 @@ func (s *PortfolioManagementService) Create(ctx context.Context, cmd CreatePortf
 		return "", err
 	}
 	holdings = fillMissingHoldingNames(ctx, s.names, holdings)
-	return s.repo.Create(ctx, domain.Portfolio{
+	return s.repo.Create(ctx, userID, domain.Portfolio{
 		Name:        cmd.Name,
 		Description: cmd.Description,
 		CashAmount:  cmd.CashAmount,
@@ -88,15 +88,15 @@ func (s *PortfolioManagementService) Create(ctx context.Context, cmd CreatePortf
 	})
 }
 
-func (s *PortfolioManagementService) Get(ctx context.Context, id string) (domain.Portfolio, error) {
-	return s.repo.Get(ctx, id)
+func (s *PortfolioManagementService) Get(ctx context.Context, userID, id string) (domain.Portfolio, error) {
+	return s.repo.Get(ctx, userID, id)
 }
 
-func (s *PortfolioManagementService) List(ctx context.Context) ([]domain.Portfolio, error) {
-	return s.repo.List(ctx)
+func (s *PortfolioManagementService) List(ctx context.Context, userID string) ([]domain.Portfolio, error) {
+	return s.repo.List(ctx, userID)
 }
 
-func (s *PortfolioManagementService) Update(ctx context.Context, id string, cmd UpdatePortfolioCommand) error {
+func (s *PortfolioManagementService) Update(ctx context.Context, userID, id string, cmd UpdatePortfolioCommand) error {
 	if err := domain.ValidatePortfolioName(cmd.Name); err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func (s *PortfolioManagementService) Update(ctx context.Context, id string, cmd 
 		return err
 	}
 	holdings = fillMissingHoldingNames(ctx, s.names, holdings)
-	return s.repo.Update(ctx, domain.Portfolio{
+	return s.repo.Update(ctx, userID, domain.Portfolio{
 		ID:          id,
 		Name:        cmd.Name,
 		Description: cmd.Description,
@@ -118,6 +118,6 @@ func (s *PortfolioManagementService) Update(ctx context.Context, id string, cmd 
 	})
 }
 
-func (s *PortfolioManagementService) Delete(ctx context.Context, id string) error {
-	return s.repo.Delete(ctx, id)
+func (s *PortfolioManagementService) Delete(ctx context.Context, userID, id string) error {
+	return s.repo.Delete(ctx, userID, id)
 }

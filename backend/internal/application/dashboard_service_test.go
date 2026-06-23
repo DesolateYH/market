@@ -11,14 +11,16 @@ import (
 
 type fakeDashPortfolios struct{ items []domain.Portfolio }
 
-func (f *fakeDashPortfolios) List(_ context.Context) ([]domain.Portfolio, error) { return f.items, nil }
+func (f *fakeDashPortfolios) List(_ context.Context, _ string) ([]domain.Portfolio, error) {
+	return f.items, nil
+}
 
 type fakeDashRuns struct {
 	summaries   []repository.RunSummary
 	portfolioID string // if non-empty, only return summaries for this portfolio
 }
 
-func (f *fakeDashRuns) ListByPortfolio(_ context.Context, portfolioID string, _ int) ([]repository.RunSummary, error) {
+func (f *fakeDashRuns) ListByPortfolio(_ context.Context, _ string, portfolioID string, _ int) ([]repository.RunSummary, error) {
 	if f.portfolioID != "" && portfolioID != f.portfolioID {
 		return nil, nil
 	}
@@ -30,8 +32,10 @@ type fakeDashNotifications struct {
 	latest []domain.Notification
 }
 
-func (f *fakeDashNotifications) UnreadCount(_ context.Context) (int, error) { return f.unread, nil }
-func (f *fakeDashNotifications) List(_ context.Context, _ bool, _ int) ([]domain.Notification, error) {
+func (f *fakeDashNotifications) UnreadCount(_ context.Context, _ string) (int, error) {
+	return f.unread, nil
+}
+func (f *fakeDashNotifications) List(_ context.Context, _ string, _ bool, _ int) ([]domain.Notification, error) {
 	return f.latest, nil
 }
 
@@ -40,18 +44,22 @@ type fakeDashAlerts struct {
 	events []domain.AlertEvent
 }
 
-func (f *fakeDashAlerts) ListRules(_ context.Context) ([]domain.AlertRule, error) { return f.rules, nil }
-func (f *fakeDashAlerts) ListEventsByPortfolio(_ context.Context, _ string, _ int) ([]domain.AlertEvent, error) {
+func (f *fakeDashAlerts) ListRules(_ context.Context, _ string) ([]domain.AlertRule, error) {
+	return f.rules, nil
+}
+func (f *fakeDashAlerts) ListEventsByPortfolio(_ context.Context, _ string, _ string, _ int) ([]domain.AlertEvent, error) {
 	return f.events, nil
 }
 
 type fakeDashSchedules struct{ jobs []domain.ScheduledJob }
 
-func (f *fakeDashSchedules) ListEnabled(_ context.Context) ([]domain.ScheduledJob, error) { return f.jobs, nil }
+func (f *fakeDashSchedules) ListEnabledByUser(_ context.Context, _ string) ([]domain.ScheduledJob, error) {
+	return f.jobs, nil
+}
 
 type fakeDashReports struct{ runs []domain.ReportRun }
 
-func (f *fakeDashReports) ListRecentRuns(_ context.Context, _ int) ([]domain.ReportRun, error) {
+func (f *fakeDashReports) ListRecentRuns(_ context.Context, _ string, _ int) ([]domain.ReportRun, error) {
 	return f.runs, nil
 }
 
@@ -78,7 +86,7 @@ func TestDashboard_GetOverview(t *testing.T) {
 		Reports:   &fakeDashReports{runs: []domain.ReportRun{{ID: "rr1", Status: domain.ReportRunCompleted}}},
 	})
 
-	ov, err := svc.GetOverview(context.Background())
+	ov, err := svc.GetOverview(context.Background(), testUserID)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}

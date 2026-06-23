@@ -46,6 +46,7 @@ func (s JobRunStatus) Valid() bool {
 // ScheduledJob is a cron-driven task definition.
 type ScheduledJob struct {
 	ID        string          `json:"id"`
+	UserID    string          `json:"user_id"`
 	Name      string          `json:"name"`
 	Kind      JobKind         `json:"kind"`
 	CronExpr  string          `json:"cron_expr"`

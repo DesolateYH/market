@@ -22,14 +22,14 @@ type fakeRunRepo struct {
 func newFakeRunRepo() *fakeRunRepo {
 	return &fakeRunRepo{completed: map[string]domain.AnalysisRun{}, failed: map[string]string{}, runs: map[string]domain.AnalysisRun{}}
 }
-func (f *fakeRunRepo) Create(_ context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error) {
+func (f *fakeRunRepo) Create(_ context.Context, _ string, portfolioID string, trigger domain.TriggeredBy) (string, error) {
 	f.counter++
 	id := "r" + string(rune('0'+f.counter))
 	f.created = append(f.created, id)
 	f.runs[id] = domain.AnalysisRun{ID: id, PortfolioID: portfolioID, TriggeredBy: trigger, Status: domain.RunStatusRunning}
 	return id, nil
 }
-func (f *fakeRunRepo) CreateQuick(_ context.Context, trigger domain.TriggeredBy) (string, error) {
+func (f *fakeRunRepo) CreateQuick(_ context.Context, _ string, trigger domain.TriggeredBy) (string, error) {
 	f.counter++
 	id := "r" + string(rune('0'+f.counter))
 	f.created = append(f.created, id)
@@ -88,7 +88,7 @@ func (f *fakeConfigSource) GetSourceConfig(_ context.Context) (domain.SourceConf
 func orchestratorWithPortfolio(t *testing.T, holdings []domain.Holding) (*AnalysisOrchestrator, *fakeRunRepo, *fakeMarketCache, *fakeAnalyzer, string) {
 	t.Helper()
 	pRepo := newFakePortfolioRepo()
-	pid, _ := pRepo.Create(context.Background(), domain.Portfolio{Name: "P", Holdings: holdings})
+	pid, _ := pRepo.Create(context.Background(), testUserID, domain.Portfolio{Name: "P", Holdings: holdings})
 	runRepo := newFakeRunRepo()
 	cache := &fakeMarketCache{}
 	analyzer := &fakeAnalyzer{result: domain.PortfolioAnalysis{
@@ -113,7 +113,7 @@ func TestOrchestrator_RunAndPersist_Success(t *testing.T) {
 	orch, runRepo, cache, analyzer, pid := orchestratorWithPortfolio(t, []domain.Holding{{Code: "AAPL", Amount: 100}})
 	ctx := context.Background()
 
-	runID, err := orch.RunAndPersist(ctx, pid, domain.TriggeredByManual)
+	runID, err := orch.RunAndPersist(ctx, testUserID, pid, domain.TriggeredByManual)
 	if err != nil {
 		t.Fatalf("RunAndPersist: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestOrchestrator_RunAndPersist_ForwardsProgressCallback(t *testing.T) {
 
 	var events []domain.AnalysisProgress
 	onProgress := func(p domain.AnalysisProgress) { events = append(events, p) }
-	if _, err := orch.RunAndPersist(context.Background(), pid, domain.TriggeredByManual, onProgress); err != nil {
+	if _, err := orch.RunAndPersist(context.Background(), testUserID, pid, domain.TriggeredByManual, onProgress); err != nil {
 		t.Fatalf("RunAndPersist: %v", err)
 	}
 	if analyzer.gotCmd.OnProgress == nil {
@@ -158,7 +158,7 @@ func TestOrchestrator_RunAndPersist_AnalyzerErrorMarksFailed(t *testing.T) {
 	analyzer.err = errors.New("openai down")
 	ctx := context.Background()
 
-	runID, err := orch.RunAndPersist(ctx, pid, domain.TriggeredByManual)
+	runID, err := orch.RunAndPersist(ctx, testUserID, pid, domain.TriggeredByManual)
 	if err == nil {
 		t.Fatal("expected error bubbled up")
 	}
@@ -192,7 +192,7 @@ func TestRunQuickAndPersist(t *testing.T) {
 	var events []domain.AnalysisProgress
 	onProgress := func(p domain.AnalysisProgress) { events = append(events, p) }
 
-	id, err := orch.RunQuickAndPersist(context.Background(), AnalyzePortfolioCommand{
+	id, err := orch.RunQuickAndPersist(context.Background(), testUserID, AnalyzePortfolioCommand{
 		Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}},
 	}, onProgress)
 	if err != nil {
@@ -228,7 +228,7 @@ func TestRunQuickAndPersist_EmptyHoldings(t *testing.T) {
 		MarketCache: &fakeMarketCache{},
 		Analyzer:    &fakeAnalyzer{},
 	})
-	if _, err := orch.RunQuickAndPersist(context.Background(), AnalyzePortfolioCommand{}); err == nil {
+	if _, err := orch.RunQuickAndPersist(context.Background(), testUserID, AnalyzePortfolioCommand{}); err == nil {
 		t.Fatal("expected error for command with no holdings")
 	}
 	if runs.quickCreated {
@@ -243,7 +243,7 @@ func TestRunQuickAndPersist_AnalyzerErrorMarksFailed(t *testing.T) {
 		MarketCache: &fakeMarketCache{},
 		Analyzer:    &fakeAnalyzer{err: errors.New("openai down")},
 	})
-	id, err := orch.RunQuickAndPersist(context.Background(), AnalyzePortfolioCommand{
+	id, err := orch.RunQuickAndPersist(context.Background(), testUserID, AnalyzePortfolioCommand{
 		Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}},
 	})
 	if err == nil {
@@ -259,7 +259,7 @@ func TestRunQuickAndPersist_AnalyzerErrorMarksFailed(t *testing.T) {
 
 func TestOrchestrator_RunAndPersist_UnknownPortfolio(t *testing.T) {
 	orch, runRepo, _, _, _ := orchestratorWithPortfolio(t, []domain.Holding{{Code: "AAPL", Amount: 100}})
-	if _, err := orch.RunAndPersist(context.Background(), "missing", domain.TriggeredByManual); err == nil {
+	if _, err := orch.RunAndPersist(context.Background(), testUserID, "missing", domain.TriggeredByManual); err == nil {
 		t.Fatal("expected error for unknown portfolio")
 	}
 	if len(runRepo.created) != 0 {
@@ -269,7 +269,7 @@ func TestOrchestrator_RunAndPersist_UnknownPortfolio(t *testing.T) {
 
 func TestOrchestrator_RunAndPersist_EmptyPortfolio(t *testing.T) {
 	orch, _, _, _, pid := orchestratorWithPortfolio(t, nil)
-	if _, err := orch.RunAndPersist(context.Background(), pid, domain.TriggeredByManual); err == nil {
+	if _, err := orch.RunAndPersist(context.Background(), testUserID, pid, domain.TriggeredByManual); err == nil {
 		t.Fatal("expected error for portfolio with no holdings")
 	}
 }

@@ -12,13 +12,15 @@ import (
 
 type fakePerfUC struct{ perf application.Performance }
 
-func (f fakePerfUC) Series(_ context.Context, _, _ string) (application.Performance, error) {
+func (f fakePerfUC) Series(_ context.Context, _, _, _ string) (application.Performance, error) {
 	return f.perf, nil
 }
 
 type fakeDashUC struct{ ov application.Overview }
 
-func (f fakeDashUC) GetOverview(_ context.Context) (application.Overview, error) { return f.ov, nil }
+func (f fakeDashUC) GetOverview(_ context.Context, _ string) (application.Overview, error) {
+	return f.ov, nil
+}
 
 func newPerfRouter(t *testing.T, perf application.Performance, ov application.Overview) http.Handler {
 	t.Helper()

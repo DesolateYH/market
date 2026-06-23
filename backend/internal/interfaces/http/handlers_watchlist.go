@@ -11,11 +11,11 @@ import (
 )
 
 type WatchlistUseCase interface {
-	Create(ctx context.Context, cmd application.WatchlistCommand) (string, error)
-	Get(ctx context.Context, id string) (domain.Watchlist, error)
-	List(ctx context.Context) ([]domain.Watchlist, error)
-	Update(ctx context.Context, id string, cmd application.WatchlistCommand) error
-	Delete(ctx context.Context, id string) error
+	Create(ctx context.Context, userID string, cmd application.WatchlistCommand) (string, error)
+	Get(ctx context.Context, userID, id string) (domain.Watchlist, error)
+	List(ctx context.Context, userID string) ([]domain.Watchlist, error)
+	Update(ctx context.Context, userID, id string, cmd application.WatchlistCommand) error
+	Delete(ctx context.Context, userID, id string) error
 }
 
 type WatchlistHandler struct {
@@ -45,7 +45,7 @@ func toDomainItems(in []watchlistItemPayload) []domain.WatchlistItem {
 }
 
 func (h WatchlistHandler) List(c *gin.Context) {
-	items, err := h.watchlists.List(c.Request.Context())
+	items, err := h.watchlists.List(c.Request.Context(), currentUserID(c))
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -59,7 +59,7 @@ func (h WatchlistHandler) Create(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	id, err := h.watchlists.Create(c.Request.Context(), application.WatchlistCommand{
+	id, err := h.watchlists.Create(c.Request.Context(), currentUserID(c), application.WatchlistCommand{
 		Name: req.Name, Items: toDomainItems(req.Items),
 	})
 	if err != nil {
@@ -70,7 +70,7 @@ func (h WatchlistHandler) Create(c *gin.Context) {
 }
 
 func (h WatchlistHandler) Get(c *gin.Context) {
-	w, err := h.watchlists.Get(c.Request.Context(), c.Param("id"))
+	w, err := h.watchlists.Get(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
 		writePortfolioError(c, err)
 		return
@@ -84,7 +84,7 @@ func (h WatchlistHandler) Update(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	err := h.watchlists.Update(c.Request.Context(), c.Param("id"), application.WatchlistCommand{
+	err := h.watchlists.Update(c.Request.Context(), currentUserID(c), c.Param("id"), application.WatchlistCommand{
 		Name: req.Name, Items: toDomainItems(req.Items),
 	})
 	if err != nil {
@@ -95,7 +95,7 @@ func (h WatchlistHandler) Update(c *gin.Context) {
 }
 
 func (h WatchlistHandler) Delete(c *gin.Context) {
-	if err := h.watchlists.Delete(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.watchlists.Delete(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		writePortfolioError(c, err)
 		return
 	}

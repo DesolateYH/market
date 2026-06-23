@@ -36,12 +36,12 @@ type RunSummary struct {
 }
 
 // Create inserts a new run in the "running" state and returns its id.
-func (r *AnalysisRunRepository) Create(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error) {
+func (r *AnalysisRunRepository) Create(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy) (string, error) {
 	id := uuid.NewString()
 	now := time.Now().Unix()
 	if _, err := r.db.ExecContext(ctx,
-		`INSERT INTO analysis_run (id, portfolio_id, triggered_by, status, started_at) VALUES (?, ?, ?, ?, ?)`,
-		id, portfolioID, string(trigger), string(domain.RunStatusRunning), now,
+		`INSERT INTO analysis_run (id, user_id, portfolio_id, triggered_by, status, started_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		id, userID, portfolioID, string(trigger), string(domain.RunStatusRunning), now,
 	); err != nil {
 		return "", fmt.Errorf("analysis run create: %w", err)
 	}
@@ -50,12 +50,12 @@ func (r *AnalysisRunRepository) Create(ctx context.Context, portfolioID string, 
 
 // CreateQuick inserts a portfolio-less run (quick analysis) in the "running"
 // state. portfolio_id is NULL, which SQLite exempts from FK enforcement.
-func (r *AnalysisRunRepository) CreateQuick(ctx context.Context, trigger domain.TriggeredBy) (string, error) {
+func (r *AnalysisRunRepository) CreateQuick(ctx context.Context, userID string, trigger domain.TriggeredBy) (string, error) {
 	id := uuid.NewString()
 	now := time.Now().Unix()
 	if _, err := r.db.ExecContext(ctx,
-		`INSERT INTO analysis_run (id, portfolio_id, triggered_by, status, started_at) VALUES (?, NULL, ?, ?, ?)`,
-		id, string(trigger), string(domain.RunStatusRunning), now,
+		`INSERT INTO analysis_run (id, user_id, portfolio_id, triggered_by, status, started_at) VALUES (?, ?, NULL, ?, ?, ?)`,
+		id, userID, string(trigger), string(domain.RunStatusRunning), now,
 	); err != nil {
 		return "", fmt.Errorf("analysis run create quick: %w", err)
 	}
@@ -123,13 +123,13 @@ type runRow struct {
 	ErrorMessage      string         `db:"error_message"`
 }
 
-func (r *AnalysisRunRepository) Get(ctx context.Context, id string) (domain.AnalysisRun, error) {
+func (r *AnalysisRunRepository) Get(ctx context.Context, userID, id string) (domain.AnalysisRun, error) {
 	var row runRow
 	err := r.db.GetContext(ctx, &row, `
 		SELECT id, portfolio_id, triggered_by, status, started_at, completed_at,
 		       source_config_json, holdings_json, summary_json, report_md,
 		       warnings_json, source_results_json, data_sources_json, error_message
-		FROM analysis_run WHERE id = ?`, id)
+		FROM analysis_run WHERE id = ? AND user_id = ?`, id, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.AnalysisRun{}, ErrNotFound
 	}
@@ -139,7 +139,7 @@ func (r *AnalysisRunRepository) Get(ctx context.Context, id string) (domain.Anal
 	return rowToRun(row), nil
 }
 
-func (r *AnalysisRunRepository) ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]RunSummary, error) {
+func (r *AnalysisRunRepository) ListByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]RunSummary, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -148,7 +148,7 @@ func (r *AnalysisRunRepository) ListByPortfolio(ctx context.Context, portfolioID
 		SELECT id, portfolio_id, triggered_by, status, started_at, completed_at,
 		       source_config_json, holdings_json, summary_json, report_md,
 		       warnings_json, source_results_json, data_sources_json, error_message
-		FROM analysis_run WHERE portfolio_id = ? ORDER BY started_at DESC LIMIT ?`, portfolioID, limit); err != nil {
+		FROM analysis_run WHERE portfolio_id = ? AND user_id = ? ORDER BY started_at DESC LIMIT ?`, portfolioID, userID, limit); err != nil {
 		return nil, fmt.Errorf("analysis run list: %w", err)
 	}
 	out := make([]RunSummary, 0, len(rows))
@@ -169,8 +169,8 @@ func (r *AnalysisRunRepository) ListByPortfolio(ctx context.Context, portfolioID
 	return out, nil
 }
 
-func (r *AnalysisRunRepository) Delete(ctx context.Context, id string) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM analysis_run WHERE id = ?`, id)
+func (r *AnalysisRunRepository) Delete(ctx context.Context, userID, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM analysis_run WHERE id = ? AND user_id = ?`, id, userID)
 	if err != nil {
 		return fmt.Errorf("analysis run delete: %w", err)
 	}
@@ -226,16 +226,16 @@ type HoldingsSnapshot struct {
 
 // GetLatestCompleted returns the most recent completed run for a portfolio.
 // ok=false when the portfolio has no completed run yet.
-func (r *AnalysisRunRepository) GetLatestCompleted(ctx context.Context, portfolioID string) (domain.AnalysisRun, bool, error) {
+func (r *AnalysisRunRepository) GetLatestCompleted(ctx context.Context, userID, portfolioID string) (domain.AnalysisRun, bool, error) {
 	var row runRow
 	err := r.db.GetContext(ctx, &row, `
 		SELECT id, portfolio_id, triggered_by, status, started_at, completed_at,
 		       source_config_json, holdings_json, summary_json, report_md,
 		       warnings_json, source_results_json, data_sources_json, error_message
 		FROM analysis_run
-		WHERE portfolio_id = ? AND status = ?
+		WHERE portfolio_id = ? AND user_id = ? AND status = ?
 		ORDER BY started_at DESC, rowid DESC LIMIT 1`,
-		portfolioID, string(domain.RunStatusCompleted))
+		portfolioID, userID, string(domain.RunStatusCompleted))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.AnalysisRun{}, false, nil
 	}
@@ -247,7 +247,7 @@ func (r *AnalysisRunRepository) GetLatestCompleted(ctx context.Context, portfoli
 
 // ListCompletedHoldings returns completed runs' holdings ordered by started_at ASC.
 // sinceUnix=0 means all history.
-func (r *AnalysisRunRepository) ListCompletedHoldings(ctx context.Context, portfolioID string, sinceUnix int64) ([]HoldingsSnapshot, error) {
+func (r *AnalysisRunRepository) ListCompletedHoldings(ctx context.Context, userID, portfolioID string, sinceUnix int64) ([]HoldingsSnapshot, error) {
 	type row struct {
 		StartedAt    int64  `db:"started_at"`
 		HoldingsJSON string `db:"holdings_json"`
@@ -255,9 +255,9 @@ func (r *AnalysisRunRepository) ListCompletedHoldings(ctx context.Context, portf
 	var rows []row
 	if err := r.db.SelectContext(ctx, &rows, `
 		SELECT started_at, holdings_json FROM analysis_run
-		WHERE portfolio_id = ? AND status = ? AND started_at >= ?
+		WHERE portfolio_id = ? AND user_id = ? AND status = ? AND started_at >= ?
 		ORDER BY started_at ASC`,
-		portfolioID, string(domain.RunStatusCompleted), sinceUnix); err != nil {
+		portfolioID, userID, string(domain.RunStatusCompleted), sinceUnix); err != nil {
 		return nil, fmt.Errorf("analysis run list completed holdings: %w", err)
 	}
 	out := make([]HoldingsSnapshot, 0, len(rows))

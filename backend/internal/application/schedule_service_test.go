@@ -28,21 +28,28 @@ func (f *fakeScheduleRepo) Create(_ context.Context, job domain.ScheduledJob) (s
 	f.store[id] = job
 	return id, nil
 }
-func (f *fakeScheduleRepo) Get(_ context.Context, id string) (domain.ScheduledJob, error) {
+func (f *fakeScheduleRepo) Get(_ context.Context, _ string, id string) (domain.ScheduledJob, error) {
 	j, ok := f.store[id]
 	if !ok {
 		return domain.ScheduledJob{}, ErrScheduleNotFound
 	}
 	return j, nil
 }
-func (f *fakeScheduleRepo) List(_ context.Context) ([]domain.ScheduledJob, error) {
+func (f *fakeScheduleRepo) GetForExecution(_ context.Context, id string) (domain.ScheduledJob, error) {
+	j, ok := f.store[id]
+	if !ok {
+		return domain.ScheduledJob{}, ErrScheduleNotFound
+	}
+	return j, nil
+}
+func (f *fakeScheduleRepo) List(_ context.Context, _ string) ([]domain.ScheduledJob, error) {
 	out := make([]domain.ScheduledJob, 0, len(f.store))
 	for _, j := range f.store {
 		out = append(out, j)
 	}
 	return out, nil
 }
-func (f *fakeScheduleRepo) ListEnabled(_ context.Context) ([]domain.ScheduledJob, error) {
+func (f *fakeScheduleRepo) LoadAllEnabled(_ context.Context) ([]domain.ScheduledJob, error) {
 	out := []domain.ScheduledJob{}
 	for _, j := range f.store {
 		if j.Enabled {
@@ -51,14 +58,14 @@ func (f *fakeScheduleRepo) ListEnabled(_ context.Context) ([]domain.ScheduledJob
 	}
 	return out, nil
 }
-func (f *fakeScheduleRepo) Update(_ context.Context, job domain.ScheduledJob) error {
+func (f *fakeScheduleRepo) Update(_ context.Context, _ string, job domain.ScheduledJob) error {
 	if _, ok := f.store[job.ID]; !ok {
 		return ErrScheduleNotFound
 	}
 	f.store[job.ID] = job
 	return nil
 }
-func (f *fakeScheduleRepo) SetEnabled(_ context.Context, id string, enabled bool) error {
+func (f *fakeScheduleRepo) SetEnabled(_ context.Context, _ string, id string, enabled bool) error {
 	j, ok := f.store[id]
 	if !ok {
 		return ErrScheduleNotFound
@@ -71,7 +78,7 @@ func (f *fakeScheduleRepo) MarkRan(_ context.Context, id string, _, _ int64) err
 	f.marked[id] = true
 	return nil
 }
-func (f *fakeScheduleRepo) Delete(_ context.Context, id string) error {
+func (f *fakeScheduleRepo) Delete(_ context.Context, _ string, id string) error {
 	if _, ok := f.store[id]; !ok {
 		return ErrScheduleNotFound
 	}
@@ -110,8 +117,8 @@ func (f *fakeCron) Schedule(id, expr string, _ func()) error {
 	f.scheduled[id] = expr
 	return nil
 }
-func (f *fakeCron) Unschedule(id string) { f.unscheduled = append(f.unscheduled, id) }
-func (f *fakeCron) Validate(_ string) error { return f.validateErr }
+func (f *fakeCron) Unschedule(id string)                { f.unscheduled = append(f.unscheduled, id) }
+func (f *fakeCron) Validate(_ string) error             { return f.validateErr }
 func (f *fakeCron) NextRun(_ string) (time.Time, error) { return time.Unix(1717203600, 0), nil }
 
 func newScheduleServiceForTest() (*ScheduleService, *fakeScheduleRepo, *fakeJobRunRepo, *fakeCron) {
@@ -127,21 +134,21 @@ func TestScheduleService_CreateValidatesAndSchedules(t *testing.T) {
 	ctx := context.Background()
 
 	// blank name rejected
-	if _, err := svc.Create(ctx, CreateScheduleCommand{Name: "", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *"}); err == nil {
+	if _, err := svc.Create(ctx, testUserID, CreateScheduleCommand{Name: "", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *"}); err == nil {
 		t.Fatal("expected blank-name error")
 	}
 	// bad kind rejected
-	if _, err := svc.Create(ctx, CreateScheduleCommand{Name: "x", Kind: "bogus", CronExpr: "* * * * *"}); err == nil {
+	if _, err := svc.Create(ctx, testUserID, CreateScheduleCommand{Name: "x", Kind: "bogus", CronExpr: "* * * * *"}); err == nil {
 		t.Fatal("expected bad-kind error")
 	}
 	// bad cron rejected
 	cronm.validateErr = errors.New("bad cron")
-	if _, err := svc.Create(ctx, CreateScheduleCommand{Name: "x", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "nope"}); err == nil {
+	if _, err := svc.Create(ctx, testUserID, CreateScheduleCommand{Name: "x", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "nope"}); err == nil {
 		t.Fatal("expected bad-cron error")
 	}
 	cronm.validateErr = nil
 
-	id, err := svc.Create(ctx, CreateScheduleCommand{
+	id, err := svc.Create(ctx, testUserID, CreateScheduleCommand{
 		Name: "daily", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "0 16 * * *",
 		Payload: json.RawMessage(`{"portfolio_id":"p1"}`), Enabled: true,
 	})
@@ -156,7 +163,7 @@ func TestScheduleService_CreateValidatesAndSchedules(t *testing.T) {
 
 func TestScheduleService_CreateDisabledDoesNotSchedule(t *testing.T) {
 	svc, _, _, cronm := newScheduleServiceForTest()
-	id, err := svc.Create(context.Background(), CreateScheduleCommand{
+	id, err := svc.Create(context.Background(), testUserID, CreateScheduleCommand{
 		Name: "off", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: false,
 	})
 	if err != nil {
@@ -170,15 +177,15 @@ func TestScheduleService_CreateDisabledDoesNotSchedule(t *testing.T) {
 func TestScheduleService_EnableDisableSyncsCron(t *testing.T) {
 	svc, _, _, cronm := newScheduleServiceForTest()
 	ctx := context.Background()
-	id, _ := svc.Create(ctx, CreateScheduleCommand{Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: false})
+	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: false})
 
-	if err := svc.Enable(ctx, id); err != nil {
+	if err := svc.Enable(ctx, testUserID, id); err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
 	if _, ok := cronm.scheduled[id]; !ok {
 		t.Fatal("enable should schedule the job")
 	}
-	if err := svc.Disable(ctx, id); err != nil {
+	if err := svc.Disable(ctx, testUserID, id); err != nil {
 		t.Fatalf("Disable: %v", err)
 	}
 	if len(cronm.unscheduled) == 0 || cronm.unscheduled[len(cronm.unscheduled)-1] != id {
@@ -189,8 +196,8 @@ func TestScheduleService_EnableDisableSyncsCron(t *testing.T) {
 func TestScheduleService_DeleteUnschedules(t *testing.T) {
 	svc, _, _, cronm := newScheduleServiceForTest()
 	ctx := context.Background()
-	id, _ := svc.Create(ctx, CreateScheduleCommand{Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: true})
-	if err := svc.Delete(ctx, id); err != nil {
+	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: true})
+	if err := svc.Delete(ctx, testUserID, id); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	found := false
@@ -207,7 +214,7 @@ func TestScheduleService_DeleteUnschedules(t *testing.T) {
 func TestScheduleService_ExecuteJobDispatchesHandler(t *testing.T) {
 	svc, _, runs, _ := newScheduleServiceForTest()
 	ctx := context.Background()
-	id, _ := svc.Create(ctx, CreateScheduleCommand{
+	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{
 		Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *",
 		Payload: json.RawMessage(`{"portfolio_id":"p1"}`), Enabled: true,
 	})
@@ -234,7 +241,7 @@ func TestScheduleService_ExecuteJobDispatchesHandler(t *testing.T) {
 func TestScheduleService_ExecuteJobHandlerErrorMarksFailed(t *testing.T) {
 	svc, _, runs, _ := newScheduleServiceForTest()
 	ctx := context.Background()
-	id, _ := svc.Create(ctx, CreateScheduleCommand{
+	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{
 		Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: true,
 	})
 	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) error {
@@ -251,7 +258,7 @@ func TestScheduleService_ExecuteJobHandlerErrorMarksFailed(t *testing.T) {
 func TestScheduleService_ExecuteJobNoHandlerMarksFailed(t *testing.T) {
 	svc, _, runs, _ := newScheduleServiceForTest()
 	ctx := context.Background()
-	id, _ := svc.Create(ctx, CreateScheduleCommand{
+	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{
 		Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: true,
 	})
 	// Intentionally register NO handler for the kind.
@@ -269,7 +276,7 @@ func TestScheduleService_ExecuteJobNoHandlerMarksFailed(t *testing.T) {
 func TestScheduleService_ExecuteJobSkipsDisabled(t *testing.T) {
 	svc, _, runs, _ := newScheduleServiceForTest()
 	ctx := context.Background()
-	id, _ := svc.Create(ctx, CreateScheduleCommand{Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: false})
+	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: false})
 	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) error { return nil })
 
 	svc.executeJob(ctx, id)
@@ -282,7 +289,7 @@ func TestScheduleService_ExecuteJobSkipsDisabled(t *testing.T) {
 func TestScheduleService_LoadAllSchedulesEnabled(t *testing.T) {
 	svc, _, _, cronm := newScheduleServiceForTest()
 	ctx := context.Background()
-	idOn, _ := svc.Create(ctx, CreateScheduleCommand{Name: "on", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: true})
+	idOn, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{Name: "on", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: true})
 	// Clear what Create scheduled, to prove LoadAll re-schedules.
 	cronm.scheduled = map[string]string{}
 

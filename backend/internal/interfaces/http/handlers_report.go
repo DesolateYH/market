@@ -14,14 +14,14 @@ import (
 )
 
 type ReportUseCase interface {
-	CreateTemplate(ctx context.Context, t domain.ReportTemplate) (string, error)
-	GetTemplate(ctx context.Context, id string) (domain.ReportTemplate, error)
-	ListTemplates(ctx context.Context) ([]domain.ReportTemplate, error)
-	UpdateTemplate(ctx context.Context, id string, t domain.ReportTemplate) error
-	DeleteTemplate(ctx context.Context, id string) error
-	Render(ctx context.Context, templateID, triggeredBy string) (string, error)
-	ListRuns(ctx context.Context, templateID string, limit int) ([]domain.ReportRun, error)
-	GetRun(ctx context.Context, id string) (domain.ReportRun, error)
+	CreateTemplate(ctx context.Context, userID string, t domain.ReportTemplate) (string, error)
+	GetTemplate(ctx context.Context, userID, id string) (domain.ReportTemplate, error)
+	ListTemplates(ctx context.Context, userID string) ([]domain.ReportTemplate, error)
+	UpdateTemplate(ctx context.Context, userID, id string, t domain.ReportTemplate) error
+	DeleteTemplate(ctx context.Context, userID, id string) error
+	Render(ctx context.Context, userID, templateID, triggeredBy string) (string, error)
+	ListRuns(ctx context.Context, userID, templateID string, limit int) ([]domain.ReportRun, error)
+	GetRun(ctx context.Context, userID, id string) (domain.ReportRun, error)
 }
 
 type ReportHandler struct {
@@ -46,7 +46,7 @@ func (p reportTemplatePayload) toDomain() domain.ReportTemplate {
 }
 
 func (h ReportHandler) ListTemplates(c *gin.Context) {
-	items, err := h.reports.ListTemplates(c.Request.Context())
+	items, err := h.reports.ListTemplates(c.Request.Context(), currentUserID(c))
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -60,7 +60,7 @@ func (h ReportHandler) CreateTemplate(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	id, err := h.reports.CreateTemplate(c.Request.Context(), req.toDomain())
+	id, err := h.reports.CreateTemplate(c.Request.Context(), currentUserID(c), req.toDomain())
 	if err != nil {
 		writeReportError(c, err)
 		return
@@ -69,7 +69,7 @@ func (h ReportHandler) CreateTemplate(c *gin.Context) {
 }
 
 func (h ReportHandler) GetTemplate(c *gin.Context) {
-	t, err := h.reports.GetTemplate(c.Request.Context(), c.Param("id"))
+	t, err := h.reports.GetTemplate(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
 		writeReportError(c, err)
 		return
@@ -83,7 +83,7 @@ func (h ReportHandler) UpdateTemplate(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	if err := h.reports.UpdateTemplate(c.Request.Context(), c.Param("id"), req.toDomain()); err != nil {
+	if err := h.reports.UpdateTemplate(c.Request.Context(), currentUserID(c), c.Param("id"), req.toDomain()); err != nil {
 		writeReportError(c, err)
 		return
 	}
@@ -91,7 +91,7 @@ func (h ReportHandler) UpdateTemplate(c *gin.Context) {
 }
 
 func (h ReportHandler) DeleteTemplate(c *gin.Context) {
-	if err := h.reports.DeleteTemplate(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.reports.DeleteTemplate(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		writeReportError(c, err)
 		return
 	}
@@ -99,7 +99,7 @@ func (h ReportHandler) DeleteTemplate(c *gin.Context) {
 }
 
 func (h ReportHandler) Render(c *gin.Context) {
-	runID, err := h.reports.Render(c.Request.Context(), c.Param("id"), "manual")
+	runID, err := h.reports.Render(c.Request.Context(), currentUserID(c), c.Param("id"), "manual")
 	if err != nil {
 		writeReportError(c, err)
 		return
@@ -109,7 +109,7 @@ func (h ReportHandler) Render(c *gin.Context) {
 
 func (h ReportHandler) ListRuns(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
-	runs, err := h.reports.ListRuns(c.Request.Context(), c.Query("template_id"), limit)
+	runs, err := h.reports.ListRuns(c.Request.Context(), currentUserID(c), c.Query("template_id"), limit)
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -118,7 +118,7 @@ func (h ReportHandler) ListRuns(c *gin.Context) {
 }
 
 func (h ReportHandler) GetRun(c *gin.Context) {
-	run, err := h.reports.GetRun(c.Request.Context(), c.Param("id"))
+	run, err := h.reports.GetRun(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
 		writeReportError(c, err)
 		return
@@ -127,7 +127,7 @@ func (h ReportHandler) GetRun(c *gin.Context) {
 }
 
 func (h ReportHandler) Download(c *gin.Context) {
-	run, err := h.reports.GetRun(c.Request.Context(), c.Param("id"))
+	run, err := h.reports.GetRun(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
 		writeReportError(c, err)
 		return

@@ -22,35 +22,35 @@ type fakeReportRepo struct {
 func newFakeReportRepo() *fakeReportRepo {
 	return &fakeReportRepo{templates: map[string]domain.ReportTemplate{}, runs: map[string]domain.ReportRun{}}
 }
-func (f *fakeReportRepo) CreateTemplate(_ context.Context, t domain.ReportTemplate) (string, error) {
+func (f *fakeReportRepo) CreateTemplate(_ context.Context, _ string, t domain.ReportTemplate) (string, error) {
 	f.counter++
 	id := "t" + string(rune('0'+f.counter))
 	t.ID = id
 	f.templates[id] = t
 	return id, nil
 }
-func (f *fakeReportRepo) GetTemplate(_ context.Context, id string) (domain.ReportTemplate, error) {
+func (f *fakeReportRepo) GetTemplate(_ context.Context, _ string, id string) (domain.ReportTemplate, error) {
 	t, ok := f.templates[id]
 	if !ok {
 		return domain.ReportTemplate{}, ErrReportNotFound
 	}
 	return t, nil
 }
-func (f *fakeReportRepo) ListTemplates(_ context.Context) ([]domain.ReportTemplate, error) {
+func (f *fakeReportRepo) ListTemplates(_ context.Context, _ string) ([]domain.ReportTemplate, error) {
 	out := []domain.ReportTemplate{}
 	for _, t := range f.templates {
 		out = append(out, t)
 	}
 	return out, nil
 }
-func (f *fakeReportRepo) UpdateTemplate(_ context.Context, t domain.ReportTemplate) error {
+func (f *fakeReportRepo) UpdateTemplate(_ context.Context, _ string, t domain.ReportTemplate) error {
 	if _, ok := f.templates[t.ID]; !ok {
 		return ErrReportNotFound
 	}
 	f.templates[t.ID] = t
 	return nil
 }
-func (f *fakeReportRepo) DeleteTemplate(_ context.Context, id string) error {
+func (f *fakeReportRepo) DeleteTemplate(_ context.Context, _ string, id string) error {
 	if _, ok := f.templates[id]; !ok {
 		return ErrReportNotFound
 	}
@@ -78,14 +78,14 @@ func (f *fakeReportRepo) FailRun(_ context.Context, id, msg string) error {
 	f.runs[id] = r
 	return nil
 }
-func (f *fakeReportRepo) GetRun(_ context.Context, id string) (domain.ReportRun, error) {
+func (f *fakeReportRepo) GetRun(_ context.Context, _ string, id string) (domain.ReportRun, error) {
 	r, ok := f.runs[id]
 	if !ok {
 		return domain.ReportRun{}, ErrReportNotFound
 	}
 	return r, nil
 }
-func (f *fakeReportRepo) ListRunsByTemplate(_ context.Context, tid string, _ int) ([]domain.ReportRun, error) {
+func (f *fakeReportRepo) ListRunsByTemplate(_ context.Context, _ string, tid string, _ int) ([]domain.ReportRun, error) {
 	out := []domain.ReportRun{}
 	for _, r := range f.runs {
 		if r.TemplateID == tid {
@@ -100,17 +100,19 @@ type fakeLatestRun struct {
 	ok  bool
 }
 
-func (f fakeLatestRun) GetLatestCompleted(_ context.Context, _ string) (domain.AnalysisRun, bool, error) {
+func (f fakeLatestRun) GetLatestCompleted(_ context.Context, _ string, _ string) (domain.AnalysisRun, bool, error) {
 	return f.run, f.ok, nil
 }
 
 type fakePerfReader struct{ perf Performance }
 
-func (f fakePerfReader) Series(_ context.Context, _, _ string) (Performance, error) { return f.perf, nil }
+func (f fakePerfReader) Series(_ context.Context, _, _, _ string) (Performance, error) {
+	return f.perf, nil
+}
 
 type fakeAlertEventReader struct{ events []domain.AlertEvent }
 
-func (f fakeAlertEventReader) ListEventsByPortfolio(_ context.Context, _ string, _ int) ([]domain.AlertEvent, error) {
+func (f fakeAlertEventReader) ListEventsByPortfolio(_ context.Context, _ string, _ string, _ int) ([]domain.AlertEvent, error) {
 	return f.events, nil
 }
 
@@ -134,10 +136,10 @@ func newReportServiceForTest(t *testing.T) (*ReportService, *fakeReportRepo, *fa
 func TestReportService_CreateValidates(t *testing.T) {
 	svc, _, _, _ := newReportServiceForTest(t)
 	ctx := context.Background()
-	if _, err := svc.CreateTemplate(ctx, domain.ReportTemplate{Name: "", OutputFormat: domain.ReportFormatXLSX, PortfolioIDs: []string{"p1"}}); err == nil {
+	if _, err := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{Name: "", OutputFormat: domain.ReportFormatXLSX, PortfolioIDs: []string{"p1"}}); err == nil {
 		t.Fatal("blank name should fail")
 	}
-	id, err := svc.CreateTemplate(ctx, domain.ReportTemplate{Name: "W", OutputFormat: domain.ReportFormatMarkdown, Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{"p1"}})
+	id, err := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{Name: "W", OutputFormat: domain.ReportFormatMarkdown, Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{"p1"}})
 	if err != nil || id == "" {
 		t.Fatalf("valid create failed: %v", err)
 	}
@@ -146,13 +148,13 @@ func TestReportService_CreateValidates(t *testing.T) {
 func TestReportService_RenderWritesFileAndCompletesRun(t *testing.T) {
 	svc, repo, pRepo, dir := newReportServiceForTest(t)
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "Growth", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
-	tid, _ := svc.CreateTemplate(ctx, domain.ReportTemplate{
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "Growth", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
 		Name: "W", OutputFormat: domain.ReportFormatMarkdown,
 		Sections: []string{"portfolio_overview", "ai_summary", "performance", "alerts"}, PortfolioIDs: []string{pid},
 	})
 
-	runID, err := svc.Render(ctx, tid, "manual")
+	runID, err := svc.Render(ctx, testUserID, tid, "manual")
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -180,10 +182,10 @@ func TestReportService_RenderWritesFileAndCompletesRun(t *testing.T) {
 func TestReportService_RenderUnknownFormatFails(t *testing.T) {
 	svc, repo, pRepo, _ := newReportServiceForTest(t)
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
 	// Inject a template with a format that has no registered renderer by tampering the repo directly.
 	repo.templates["tbad"] = domain.ReportTemplate{ID: "tbad", Name: "bad", OutputFormat: domain.ReportFormat("pdf"), PortfolioIDs: []string{pid}}
-	if _, err := svc.Render(ctx, "tbad", "manual"); err == nil {
+	if _, err := svc.Render(ctx, testUserID, "tbad", "manual"); err == nil {
 		t.Fatal("expected error for unknown format")
 	}
 	for _, run := range repo.runs {
@@ -216,10 +218,10 @@ func TestReportService_RenderErrorMarksRunFailed(t *testing.T) {
 		ReportsDir: dir,
 	})
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
-	tid, _ := svc.CreateTemplate(ctx, domain.ReportTemplate{Name: "T", OutputFormat: domain.ReportFormatMarkdown, Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{pid}})
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{Name: "T", OutputFormat: domain.ReportFormatMarkdown, Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{pid}})
 
-	runID, err := svc.Render(ctx, tid, "manual")
+	runID, err := svc.Render(ctx, testUserID, tid, "manual")
 	if err == nil {
 		t.Fatal("expected render error")
 	}

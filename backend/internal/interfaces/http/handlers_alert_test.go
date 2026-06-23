@@ -18,37 +18,39 @@ type fakeAlertUC struct {
 	testRes   application.TestResult
 }
 
-func (f *fakeAlertUC) CreateRule(_ context.Context, rule domain.AlertRule) (string, error) {
+func (f *fakeAlertUC) CreateRule(_ context.Context, _ string, rule domain.AlertRule) (string, error) {
 	f.created = rule
 	if f.createErr != nil {
 		return "", f.createErr
 	}
 	return "alert-1", nil
 }
-func (f *fakeAlertUC) GetRule(_ context.Context, _ string) (domain.AlertRule, error) {
+func (f *fakeAlertUC) GetRule(_ context.Context, _, _ string) (domain.AlertRule, error) {
 	return domain.AlertRule{ID: "a1", Name: "r"}, nil
 }
-func (f *fakeAlertUC) ListRules(_ context.Context, _ string) ([]domain.AlertRule, error) {
+func (f *fakeAlertUC) ListRules(_ context.Context, _, _ string) ([]domain.AlertRule, error) {
 	return []domain.AlertRule{{ID: "a1", Name: "r"}}, nil
 }
-func (f *fakeAlertUC) UpdateRule(_ context.Context, _ string, _ domain.AlertRule) error { return nil }
-func (f *fakeAlertUC) DeleteRule(_ context.Context, _ string) error                     { return nil }
-func (f *fakeAlertUC) TestRule(_ context.Context, _ string) (application.TestResult, error) {
+func (f *fakeAlertUC) UpdateRule(_ context.Context, _, _ string, _ domain.AlertRule) error {
+	return nil
+}
+func (f *fakeAlertUC) DeleteRule(_ context.Context, _, _ string) error { return nil }
+func (f *fakeAlertUC) TestRule(_ context.Context, _, _ string) (application.TestResult, error) {
 	return f.testRes, nil
 }
-func (f *fakeAlertUC) ListEvents(_ context.Context, _ string, _ int) ([]domain.AlertEvent, error) {
+func (f *fakeAlertUC) ListEvents(_ context.Context, _, _ string, _ int) ([]domain.AlertEvent, error) {
 	return []domain.AlertEvent{{ID: "e1", Message: "fired"}}, nil
 }
 
 type fakeNotificationUC struct{}
 
-func (fakeNotificationUC) List(_ context.Context, _ bool, _ int) ([]domain.Notification, error) {
+func (fakeNotificationUC) List(_ context.Context, _ string, _ bool, _ int) ([]domain.Notification, error) {
 	return []domain.Notification{{ID: "n1", Title: "t"}}, nil
 }
-func (fakeNotificationUC) UnreadCount(_ context.Context) (int, error)   { return 3, nil }
-func (fakeNotificationUC) MarkRead(_ context.Context, _ string) error   { return nil }
-func (fakeNotificationUC) MarkAllRead(_ context.Context) error          { return nil }
-func (fakeNotificationUC) Delete(_ context.Context, _ string) error     { return nil }
+func (fakeNotificationUC) UnreadCount(_ context.Context, _ string) (int, error) { return 3, nil }
+func (fakeNotificationUC) MarkRead(_ context.Context, _, _ string) error        { return nil }
+func (fakeNotificationUC) MarkAllRead(_ context.Context, _ string) error        { return nil }
+func (fakeNotificationUC) Delete(_ context.Context, _, _ string) error          { return nil }
 
 func newAlertRouter(t *testing.T, auc *fakeAlertUC) http.Handler {
 	t.Helper()
