@@ -6,23 +6,35 @@ import { toast } from 'sonner'
 import { HoldingsEditor } from '@/components/HoldingsEditor'
 import { ReportPanel } from '@/components/ReportPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
-import { SummaryCard } from '@/components/SummaryCard'
+import { useTaskCenter } from '@/components/task-center-context'
 import { getApiErrorMessage } from '@/lib/api'
-import { analyzePortfolioStream } from '@/lib/analyze-stream'
+import { getRun } from '@/lib/portfolio-api'
 import { fetchSettings, isAIConfigReady, type SettingsView } from '@/lib/settings-api'
 import { parseHoldingDrafts } from '@/lib/holdings'
-import type { AnalysisProgress, HoldingDraft, PortfolioAnalysis } from '@/types'
+import type { AnalysisProgress, HoldingDraft } from '@/types'
 
 export function QuickAnalyzePage() {
   const { data: settings } = useQuery<SettingsView>({ queryKey: ['settings'], queryFn: fetchSettings })
+  const { enqueueQuickAnalysis, getTask } = useTaskCenter()
 
   const [holdings, setHoldings] = useState<HoldingDraft[]>([{ code: '', amount: '' }])
-  const [isAnalyzing, setIsAnalyzing] = useState(false)
-  const [progress, setProgress] = useState<AnalysisProgress | null>(null)
-  const [analysis, setAnalysis] = useState<PortfolioAnalysis | null>(null)
+  const [taskId, setTaskId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   const aiConfigured = isAIConfigReady(settings?.ai_config)
+
+  const task = getTask(taskId)
+  const isAnalyzing = task?.status === 'queued' || task?.status === 'running'
+  const progress: AnalysisProgress | null = task && task.stage
+    ? {
+        stage: task.stage as AnalysisProgress['stage'],
+        message: task.stage_message ?? '',
+        current: task.current,
+        total: task.total,
+      }
+    : null
+  const runId = task?.status === 'succeeded' ? task.result_run_id ?? null : null
+  const { data: run } = useQuery({ queryKey: ['run', runId], queryFn: () => getRun(runId!), enabled: !!runId })
 
   const handleAnalyze = async () => {
     if (!aiConfigured) {
@@ -34,34 +46,25 @@ export function QuickAnalyzePage() {
       setError(parsed.error)
       return
     }
-    setIsAnalyzing(true)
-    setProgress(null)
     setError('')
-    setAnalysis(null)
     try {
-      const response = await analyzePortfolioStream(
-        {
-          holdings: parsed.holdings,
-          ai_config: {
-            base_url: settings!.ai_config.base_url,
-            api_key: '', // backend fills from settings
-            model_name: settings!.ai_config.model_name,
-            tushare_token: '',
-            provider: settings!.ai_config.provider,
-            acp_config: settings!.ai_config.acp_config,
-          },
-          source_config: settings!.source_config,
+      const id = await enqueueQuickAnalysis({
+        holdings: parsed.holdings,
+        ai_config: {
+          base_url: settings!.ai_config.base_url,
+          api_key: '', // backend fills from settings
+          model_name: settings!.ai_config.model_name,
+          tushare_token: '',
+          provider: settings!.ai_config.provider,
+          acp_config: settings!.ai_config.acp_config,
         },
-        setProgress,
-      )
-      setAnalysis(response)
-      toast.success('分析完成')
+        source_config: settings!.source_config,
+      })
+      setTaskId(id)
     } catch (err) {
       const message = getApiErrorMessage(err)
       setError(message)
       toast.error(message)
-    } finally {
-      setIsAnalyzing(false)
     }
   }
 
@@ -89,9 +92,8 @@ export function QuickAnalyzePage() {
           onAnalyze={handleAnalyze}
         />
         <div className="space-y-5">
-          {analysis ? <SummaryCard analysis={analysis} /> : null}
-          {analysis ? <SourceResultsPanel sourceResults={analysis.source_results} /> : null}
-          <ReportPanel report={analysis?.report ?? ''} isAnalyzing={isAnalyzing} progress={progress} />
+          {run ? <SourceResultsPanel sourceResults={run.source_results} /> : null}
+          <ReportPanel report={run?.report ?? ''} isAnalyzing={isAnalyzing} progress={progress} />
         </div>
       </div>
     </div>
