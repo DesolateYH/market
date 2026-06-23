@@ -22,7 +22,7 @@ func (f fakeDashUC) GetOverview(_ context.Context) (application.Overview, error)
 
 func newPerfRouter(t *testing.T, perf application.Performance, ov application.Overview) http.Handler {
 	t.Helper()
-	return NewRouter(RouterArgs{
+	return newTestRouter(RouterArgs{
 		PortfolioUseCase:   settingsTestPortfolioUseCase{},
 		SettingsUseCase:    &fakeSettings{},
 		PerformanceHandler: NewPerformanceHandler(fakePerfUC{perf: perf}),

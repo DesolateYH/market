@@ -72,7 +72,7 @@ func (f *fakeHistory) Delete(_ context.Context, _ string) error { return nil }
 
 func newPortfolioRouter(t *testing.T, mgmt *fakePortfolioMgmt, an *fakeAnalysisUC, hist *fakeHistory) http.Handler {
 	t.Helper()
-	return NewRouter(RouterArgs{
+	return newTestRouter(RouterArgs{
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  &fakeSettings{},
 		PortfolioHandler: NewPortfolioHandler(mgmt, an, hist),
