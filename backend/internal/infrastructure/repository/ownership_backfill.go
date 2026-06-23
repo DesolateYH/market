@@ -20,8 +20,8 @@ var ownedTables = []string{
 	"recommendation_run",
 }
 
-// BackfillOwnership 把所有"无主"（user_id='')业务行指派给 adminID。
-// 仅影响 user_id='' 的行，故幂等。
+// BackfillOwnership 把所有无主（user_id 为空字符串）的业务行指派给 adminID。
+// 仅影响 user_id 为空字符串的行，故幂等。
 //
 // 注意：app_setting 的作用域重分类（ai/smtp/ocr → __global__、source_config → adminID）
 // 推迟到 Plan 2，与 app_setting 复合主键重建一并进行。
