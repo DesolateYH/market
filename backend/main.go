@@ -53,6 +53,7 @@ func main() {
 	settingsService := application.NewSettingsService(settingsRepo)
 
 	marketProvider := marketdata.NewProvider(marketdata.ProviderArgs{Timeout: 10 * time.Second})
+	nameResolver := marketdata.NewNameResolver(10 * time.Second)
 	importService := application.NewPortfolioImportService(application.PortfolioImportServiceArgs{
 		Config:     settingsService,
 		OCR:        ocrinfra.NewTencentRecognizer(),
@@ -111,6 +112,7 @@ func main() {
 		AI:         ai.NewRecommendationStructurer(),
 		Validator:  marketdata.NewFundETFValidator(marketProvider),
 		Quotes:     marketProvider,
+		Names:      nameResolver,
 	})
 
 	dashboardService := application.NewDashboardService(application.DashboardServiceArgs{
@@ -133,7 +135,7 @@ func main() {
 		Performance:   performanceService,
 	})
 
-	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo)
+	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo, nameResolver)
 	watchlistService := application.NewWatchlistService(watchlistRepo)
 	orchestrator := application.NewAnalysisOrchestrator(application.AnalysisOrchestratorArgs{
 		Portfolios:     portfolioRepo,
