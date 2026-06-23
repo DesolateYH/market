@@ -52,7 +52,7 @@ func (f *fakePortfolioRepo) Delete(_ context.Context, id string) error {
 }
 
 func TestPortfolioManagement_CreateValidates(t *testing.T) {
-	svc := NewPortfolioManagementService(newFakePortfolioRepo())
+	svc := NewPortfolioManagementService(newFakePortfolioRepo(), nil)
 	ctx := context.Background()
 
 	if _, err := svc.Create(ctx, CreatePortfolioCommand{Name: "  "}); err == nil {
@@ -106,9 +106,38 @@ func TestPortfolioManagement_CreateValidates(t *testing.T) {
 	}
 }
 
+func TestPortfolioManagement_CreateFillsMissingNames(t *testing.T) {
+	repo := newFakePortfolioRepo()
+	resolver := fakeNameResolver{names: map[string]string{"600519": "贵州茅台"}}
+	svc := NewPortfolioManagementService(repo, resolver)
+	ctx := context.Background()
+
+	id, err := svc.Create(ctx, CreatePortfolioCommand{
+		Name:        "P",
+		RiskProfile: domain.RiskProfileBalanced,
+		Holdings: []domain.Holding{
+			{Code: "600519", Amount: 100},             // empty -> filled
+			{Code: "AAPL", Amount: 50, Name: "我的苹果"}, // kept
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	got, err := svc.Get(ctx, id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.Holdings[0].Name != "贵州茅台" {
+		t.Fatalf("expected filled name, got %q", got.Holdings[0].Name)
+	}
+	if got.Holdings[1].Name != "我的苹果" {
+		t.Fatalf("expected kept name, got %q", got.Holdings[1].Name)
+	}
+}
+
 func TestPortfolioManagement_UpdateAndDelete(t *testing.T) {
 	repo := newFakePortfolioRepo()
-	svc := NewPortfolioManagementService(repo)
+	svc := NewPortfolioManagementService(repo, nil)
 	ctx := context.Background()
 	id, _ := svc.Create(ctx, CreatePortfolioCommand{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
 

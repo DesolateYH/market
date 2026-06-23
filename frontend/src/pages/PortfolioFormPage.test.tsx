@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { PortfolioFormPage } from './PortfolioFormPage'
+import { PortfolioFormPage, PortfolioForm } from './PortfolioFormPage'
 
 vi.mock('@/components/PortfolioScreenshotImport', () => ({
   PortfolioScreenshotImport: () => <div data-testid="screenshot-import" />,
@@ -62,5 +62,52 @@ describe('PortfolioFormPage', () => {
         holding_gain: 100,
       }],
     }))
+  })
+})
+
+function renderNamedForm() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <PortfolioForm
+          portfolioId={undefined}
+          isEdit={false}
+          initial={{
+            name: 'My P',
+            description: '',
+            cash_amount: '0',
+            risk_profile: 'balanced',
+            holdings: [{ code: '600519', name: '贵州茅台', amount: '1000', cost_amount: '', yesterday_gain: '', holding_gain: '' }],
+          }}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('PortfolioForm Chinese name', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('clears the name when the code is edited', async () => {
+    const user = userEvent.setup()
+    renderNamedForm()
+    const nameInput = screen.getByPlaceholderText('中文名') as HTMLInputElement
+    expect(nameInput.value).toBe('贵州茅台')
+
+    await user.type(screen.getByPlaceholderText('代码'), '7') // edit code -> name should clear
+    expect((screen.getByPlaceholderText('中文名') as HTMLInputElement).value).toBe('')
+  })
+
+  it('submits the holding name to the API', async () => {
+    const user = userEvent.setup()
+    renderNamedForm()
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(createPortfolio).toHaveBeenCalled())
+    const arg = vi.mocked(createPortfolio).mock.calls[0][0]
+    expect(arg.holdings[0]).toMatchObject({ code: '600519', name: '贵州茅台', amount: 1000 })
   })
 })

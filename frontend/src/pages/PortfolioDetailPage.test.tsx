@@ -3,7 +3,7 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
-import { PortfolioDetailPage } from './PortfolioDetailPage'
+import { PortfolioDetailPage, HoldingsTab } from './PortfolioDetailPage'
 
 vi.mock('@/lib/portfolio-api', () => ({
   getPortfolio: vi.fn(),
@@ -59,5 +59,25 @@ describe('PortfolioDetailPage workbench', () => {
     renderAt('/portfolios/p1?tab=recommendations')
     await waitFor(() => expect(screen.getByRole('tab', { name: '调仓建议' })).toHaveAttribute('data-state', 'active'))
     expect(screen.getByText('调仓建议内容')).toBeInTheDocument()
+  })
+})
+
+describe('HoldingsTab', () => {
+  afterEach(() => cleanup())
+
+  it('renders a name column with a dash fallback for empty names', () => {
+    render(
+      <HoldingsTab
+        holdings={[
+          { code: '600519', name: '贵州茅台', amount: 1000 },
+          { code: 'AAPL', amount: 500 },
+        ]}
+      />,
+    )
+    expect(screen.getByText('名称')).toBeInTheDocument()
+    expect(screen.getByText('贵州茅台')).toBeInTheDocument()
+    expect(screen.getByText('600519')).toBeInTheDocument()
+    // empty name shows the em dash placeholder
+    expect(screen.getByText('—')).toBeInTheDocument()
   })
 })

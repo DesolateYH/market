@@ -1,0 +1,1 @@
+ALTER TABLE portfolio_holding ADD COLUMN name TEXT NOT NULL DEFAULT '';

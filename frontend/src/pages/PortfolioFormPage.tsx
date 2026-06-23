@@ -19,6 +19,7 @@ import {
 
 type HoldingDraft = {
   code: string
+  name: string
   amount: string
   cost_amount: string
   yesterday_gain: string
@@ -27,6 +28,7 @@ type HoldingDraft = {
 
 const emptyHoldingDraft = (): HoldingDraft => ({
   code: '',
+  name: '',
   amount: '',
   cost_amount: '',
   yesterday_gain: '',
@@ -37,6 +39,7 @@ function toHoldingDrafts(holdings: HoldingInput[]): HoldingDraft[] {
   return holdings.length
     ? holdings.map((h) => ({
         code: h.code,
+        name: h.name ?? '',
         amount: String(h.amount),
         cost_amount: h.cost_amount ? String(h.cost_amount) : '',
         yesterday_gain: h.yesterday_gain ? String(h.yesterday_gain) : '',
@@ -57,7 +60,7 @@ interface FormProps {
   }
 }
 
-function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
+export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -82,6 +85,7 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
         }
         parsed.push({
           code,
+          name: h.name.trim() || undefined,
           amount,
           cost_amount: Number(h.cost_amount || '0') || undefined,
           yesterday_gain: Number(h.yesterday_gain || '0') || undefined,
@@ -135,6 +139,7 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
       }
       return Array.from(merged.entries()).map(([code, amount]) => ({
         code,
+        name: '',
         amount: String(Number(amount.toFixed(2))),
         cost_amount: '',
         yesterday_gain: '',
@@ -190,11 +195,16 @@ function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
           <div className="space-y-2">
             <Label>持仓</Label>
             {holdings.map((h, idx) => (
-              <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1.1fr_1fr_1fr_1fr_1fr_auto]">
+              <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1.1fr_1.1fr_1fr_1fr_1fr_1fr_auto]">
                 <Input
                   placeholder="代码"
                   value={h.code}
-                  onChange={(e) => updateHolding(idx, { code: e.target.value })}
+                  onChange={(e) => updateHolding(idx, { code: e.target.value, name: '' })}
+                />
+                <Input
+                  placeholder="中文名"
+                  value={h.name}
+                  onChange={(e) => updateHolding(idx, { name: e.target.value })}
                 />
                 <Input
                   placeholder="金额"
