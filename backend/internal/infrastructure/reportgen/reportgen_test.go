@@ -75,6 +75,49 @@ func TestHTMLRenderer(t *testing.T) {
 	}
 }
 
+func TestHTMLRenderer_AISummaryMarkdownTable(t *testing.T) {
+	r := NewHTMLRenderer()
+	data := sampleData()
+	data.Portfolios[0].AISummaryMD = "## 概览\n\n| 代码 | 占比 |\n|---|---|\n| AAPL | 60% |\n"
+	out := filepath.Join(t.TempDir(), "r.html")
+	if err := r.Render(data, allSections, out); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	s := string(mustRead(t, out))
+	if !strings.Contains(s, "<table") {
+		t.Fatalf("expected AI summary markdown table to render as <table>, got:\n%s", s)
+	}
+	if !strings.Contains(s, "<td>AAPL</td>") {
+		t.Fatalf("expected table cell <td>AAPL</td>, got:\n%s", s)
+	}
+	if strings.Contains(s, "| 代码 | 占比 |") {
+		t.Fatalf("raw markdown table leaked into HTML:\n%s", s)
+	}
+}
+
+func TestHTMLRenderer_AISummaryEscapesRawHTML(t *testing.T) {
+	r := NewHTMLRenderer()
+	data := sampleData()
+	data.Portfolios[0].AISummaryMD = "正常文本\n\n<script>alert('x')</script>\n\n结束"
+	out := filepath.Join(t.TempDir(), "r.html")
+	if err := r.Render(data, allSections, out); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	s := string(mustRead(t, out))
+	if strings.Contains(s, "<script>") {
+		t.Fatalf("raw <script> must not pass through to HTML output:\n%s", s)
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return b
+}
+
 func TestXLSXRenderer(t *testing.T) {
 	r := NewXLSXRenderer()
 	if r.Format() != "xlsx" {

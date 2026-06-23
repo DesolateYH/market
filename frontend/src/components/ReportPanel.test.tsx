@@ -45,4 +45,12 @@ describe('ReportPanel', () => {
     render(<ReportPanel report="# 标题" isAnalyzing={false} />)
     expect(screen.getByText('标题')).toBeTruthy()
   })
+
+  it('renders a GFM pipe table as a real <table>, not raw markdown', () => {
+    const md = ['| 代码 | 名称 |', '|------|------|', '| 111 | 测试 |'].join('\n')
+    render(<ReportPanel report={md} isAnalyzing={false} />)
+    expect(screen.getByRole('table')).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: '代码' })).toBeTruthy()
+    expect(screen.getByRole('cell', { name: '111' })).toBeTruthy()
+  })
 })

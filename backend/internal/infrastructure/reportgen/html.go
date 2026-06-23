@@ -1,13 +1,31 @@
 package reportgen
 
 import (
+	"bytes"
 	"fmt"
 	"html"
 	"os"
 	"strings"
 
 	"market-backend/internal/domain"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
 )
+
+// mdToHTML converts AI-generated Markdown (including GFM tables) into HTML.
+// Raw HTML and unsafe URLs in the source are stripped (goldmark's safe default),
+// so untrusted model output cannot inject markup into the report.
+var mdToHTML = goldmark.New(goldmark.WithExtensions(extension.GFM))
+
+func renderMarkdownToHTML(md string) string {
+	var buf bytes.Buffer
+	if err := mdToHTML.Convert([]byte(md), &buf); err != nil {
+		// Never drop content: fall back to escaped preformatted text.
+		return fmt.Sprintf("<pre style=\"white-space:pre-wrap\">%s</pre>", html.EscapeString(md))
+	}
+	return buf.String()
+}
 
 type HTMLRenderer struct{}
 
@@ -37,8 +55,10 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 			fmt.Fprintf(&b, "<h3>绩效</h3><ul><li>累计收益率: %.2f%%</li><li>最大回撤: %.2f%%</li><li>观测点: %d</li></ul>", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
 		}
 		if hasSection(sections, domain.SectionAISummary) && p.AISummaryMD != "" {
-			// AI summary is markdown; render as preformatted text (escaped) to avoid HTML injection.
-			fmt.Fprintf(&b, "<h3>AI 分析摘要</h3><pre style=\"white-space:pre-wrap\">%s</pre>", html.EscapeString(p.AISummaryMD))
+			// AI summary is Markdown (may include GFM tables). Convert to safe HTML;
+			// goldmark strips raw HTML/unsafe URLs by default, preventing injection.
+			b.WriteString("<h3>AI 分析摘要</h3>")
+			b.WriteString(renderMarkdownToHTML(p.AISummaryMD))
 		}
 		if hasSection(sections, domain.SectionAlerts) {
 			b.WriteString("<h3>近期告警</h3>")
