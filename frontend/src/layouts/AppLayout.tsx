@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { BellRing, Briefcase, CalendarClock, Eye, FileText, LayoutDashboard, Menu, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { NotificationBell } from '@/components/NotificationBell'
+import { TaskCenter } from '@/components/TaskCenter'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Sheet, SheetContent, SheetClose, SheetTrigger } from '@/components/ui/sheet'
 
@@ -95,6 +96,7 @@ export function AppLayout() {
           </div>
         </main>
       </div>
+      <TaskCenter />
     </div>
   )
 }

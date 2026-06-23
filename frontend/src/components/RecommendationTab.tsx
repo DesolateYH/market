@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
+import { useTaskCenter } from '@/components/task-center-context'
 import {
   executeRecommendation,
-  generateRecommendation,
   getRecommendationRun,
   listRecommendations,
   type RecommendationAction,
@@ -23,21 +23,30 @@ const ACTION_LABEL: Record<RecommendationActionType, string> = {
 
 export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
+  const { enqueueRecommendation, getTask } = useTaskCenter()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [taskId, setTaskId] = useState<string | null>(null)
   const list = useQuery({ queryKey: ['recommendations', portfolioId], queryFn: () => listRecommendations(portfolioId) })
   const activeId = selectedId ?? list.data?.[0]?.id
   const detail = useQuery({ queryKey: ['recommendation-run', activeId], queryFn: () => getRecommendationRun(activeId!), enabled: !!activeId })
 
-  const generate = useMutation({
-    mutationFn: () => generateRecommendation(portfolioId),
-    onSuccess: (res) => {
-      toast.success('调仓建议已生成')
-      setSelectedId(res.id)
+  const generateTask = getTask(taskId)
+  const isGenerating = generateTask?.status === 'queued' || generateTask?.status === 'running'
+
+  useEffect(() => {
+    if (generateTask?.status === 'succeeded') {
       queryClient.invalidateQueries({ queryKey: ['recommendations', portfolioId] })
-      queryClient.invalidateQueries({ queryKey: ['recommendation-run', res.id] })
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '生成失败'),
-  })
+    }
+  }, [generateTask?.status, portfolioId, queryClient])
+
+  const onGenerate = async () => {
+    try {
+      const id = await enqueueRecommendation(portfolioId, '调仓建议')
+      setTaskId(id)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '生成失败')
+    }
+  }
 
   const execute = useMutation({
     mutationFn: (id: string) => executeRecommendation(id),
@@ -61,7 +70,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
         <div className="text-sm text-muted-foreground">
           {detail.data ? `总资产 ¥${detail.data.total_asset_amount.toLocaleString()} · 现金 ¥${detail.data.cash_amount.toLocaleString()} · ${detail.data.risk_profile}` : '暂无最新建议'}
         </div>
-        <Button onClick={() => generate.mutate()} disabled={generate.isPending}>{generate.isPending ? '生成中...' : '生成今日建议'}</Button>
+        <Button onClick={onGenerate} disabled={isGenerating}>{isGenerating ? '生成中...' : '生成今日建议'}</Button>
       </div>
 
       {list.data?.length === 0 ? (

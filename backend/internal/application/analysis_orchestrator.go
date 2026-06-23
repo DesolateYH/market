@@ -12,6 +12,7 @@ import (
 // AnalysisRunRepo is the persistence port for analysis runs.
 type AnalysisRunRepo interface {
 	Create(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error)
+	CreateQuick(ctx context.Context, trigger domain.TriggeredBy) (string, error)
 	Complete(ctx context.Context, id string, result domain.AnalysisRun) error
 	Fail(ctx context.Context, id string, message string) error
 }
@@ -139,5 +140,51 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, portfolioID st
 		_ = o.alertEvaluator.EvaluatePortfolio(ctx, portfolioID)
 	}
 
+	return runID, nil
+}
+
+// RunQuickAndPersist runs a one-off analysis from a fully-formed command (config
+// already merged by the caller) and persists it as a portfolio-less run. Returns
+// the run id. On failure the run is marked failed and the error is returned. An
+// optional progress callback receives stage events while the analysis runs.
+func (o *AnalysisOrchestrator) RunQuickAndPersist(ctx context.Context, command AnalyzePortfolioCommand, onProgress ...func(domain.AnalysisProgress)) (string, error) {
+	if len(command.Holdings) == 0 {
+		return "", fmt.Errorf("%w: no holdings", domain.ErrInvalidHolding)
+	}
+	runID, err := o.runs.CreateQuick(ctx, domain.TriggeredByManual)
+	if err != nil {
+		return "", fmt.Errorf("orchestrator: create quick run: %w", err)
+	}
+	if len(onProgress) > 0 {
+		command.OnProgress = onProgress[0]
+	}
+	analysis, err := o.analyzer.AnalyzePortfolio(ctx, command)
+	if err != nil {
+		if failErr := o.runs.Fail(ctx, runID, err.Error()); failErr != nil {
+			return runID, errors.Join(err, failErr)
+		}
+		return runID, err
+	}
+
+	observedAt := time.Now().Unix()
+	for _, h := range analysis.Holdings {
+		if h.Quote.Code == "" {
+			continue
+		}
+		_ = o.marketCache.Put(ctx, h.Quote, observedAt)
+	}
+
+	result := domain.AnalysisRun{
+		SourceConfig:  command.SourceConfig,
+		Holdings:      analysis.Holdings,
+		Summary:       analysis.Summary,
+		Report:        analysis.Report,
+		Warnings:      analysis.Warnings,
+		SourceResults: analysis.SourceResults,
+		DataSources:   analysis.DataSources,
+	}
+	if err := o.runs.Complete(ctx, runID, result); err != nil {
+		return runID, fmt.Errorf("orchestrator: complete quick run: %w", err)
+	}
 	return runID, nil
 }
