@@ -14,12 +14,12 @@ import (
 var ErrRecommendationConflict = errors.New("recommendation conflict")
 
 type RecommendationRepo interface {
-	Create(ctx context.Context, portfolioID string, trigger domain.TriggeredBy) (string, error)
+	Create(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy) (string, error)
 	Complete(ctx context.Context, id string, result domain.RecommendationRun) error
 	Fail(ctx context.Context, id string, message string) error
-	Get(ctx context.Context, id string) (domain.RecommendationRun, error)
-	ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]repository.RecommendationRunSummary, error)
-	MarkExecuted(ctx context.Context, id string, portfolio domain.Portfolio) error
+	Get(ctx context.Context, userID, id string) (domain.RecommendationRun, error)
+	ListByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]repository.RecommendationRunSummary, error)
+	MarkExecuted(ctx context.Context, userID, id string, portfolio domain.Portfolio) error
 }
 
 type RecommendationAI interface {
@@ -78,11 +78,11 @@ type GenerateRecommendationArgs struct {
 	TriggeredBy domain.TriggeredBy
 }
 
-func (s *RecommendationService) Generate(ctx context.Context, args GenerateRecommendationArgs) (string, error) {
+func (s *RecommendationService) Generate(ctx context.Context, userID string, args GenerateRecommendationArgs) (string, error) {
 	if args.TriggeredBy == "" {
 		args.TriggeredBy = domain.TriggeredByManual
 	}
-	portfolio, err := s.portfolios.Get(ctx, args.PortfolioID)
+	portfolio, err := s.portfolios.Get(ctx, userID, args.PortfolioID)
 	if err != nil {
 		return "", err
 	}
@@ -99,7 +99,7 @@ func (s *RecommendationService) Generate(ctx context.Context, args GenerateRecom
 	if err := aiConfig.Validate(); err != nil {
 		return "", err
 	}
-	runID, err := s.runs.Create(ctx, portfolio.ID, args.TriggeredBy)
+	runID, err := s.runs.Create(ctx, userID, portfolio.ID, args.TriggeredBy)
 	if err != nil {
 		return "", err
 	}
@@ -116,23 +116,23 @@ func (s *RecommendationService) Generate(ctx context.Context, args GenerateRecom
 	return runID, nil
 }
 
-func (s *RecommendationService) ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]repository.RecommendationRunSummary, error) {
-	return s.runs.ListByPortfolio(ctx, portfolioID, limit)
+func (s *RecommendationService) ListByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]repository.RecommendationRunSummary, error) {
+	return s.runs.ListByPortfolio(ctx, userID, portfolioID, limit)
 }
 
-func (s *RecommendationService) Get(ctx context.Context, id string) (domain.RecommendationRun, error) {
-	return s.runs.Get(ctx, id)
+func (s *RecommendationService) Get(ctx context.Context, userID, id string) (domain.RecommendationRun, error) {
+	return s.runs.Get(ctx, userID, id)
 }
 
-func (s *RecommendationService) Execute(ctx context.Context, id string) error {
-	run, err := s.runs.Get(ctx, id)
+func (s *RecommendationService) Execute(ctx context.Context, userID, id string) error {
+	run, err := s.runs.Get(ctx, userID, id)
 	if err != nil {
 		return err
 	}
 	if run.Status != domain.RecommendationRunCompleted || run.ExecutedAt != nil {
 		return ErrRecommendationConflict
 	}
-	portfolio, err := s.portfolios.Get(ctx, run.PortfolioID)
+	portfolio, err := s.portfolios.Get(ctx, userID, run.PortfolioID)
 	if err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func (s *RecommendationService) Execute(ctx context.Context, id string) error {
 		return err
 	}
 	updated.Holdings = fillMissingHoldingNames(ctx, s.names, updated.Holdings)
-	if err := s.runs.MarkExecuted(ctx, id, updated); err != nil {
+	if err := s.runs.MarkExecuted(ctx, userID, id, updated); err != nil {
 		if errors.Is(err, repository.ErrConflict) {
 			return ErrRecommendationConflict
 		}

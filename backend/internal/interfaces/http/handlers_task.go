@@ -31,6 +31,7 @@ func (h TaskHandler) EnqueuePortfolioAnalysis(c *gin.Context) {
 	id := h.registry.Enqueue(task.Spec{
 		Type:        task.TypePortfolioAnalysis,
 		Label:       label,
+		UserID:      currentUserID(c),
 		PortfolioID: c.Param("id"),
 	})
 	c.JSON(http.StatusAccepted, gin.H{"task_id": id})
@@ -46,6 +47,7 @@ func (h TaskHandler) EnqueueRecommendation(c *gin.Context) {
 	id := h.registry.Enqueue(task.Spec{
 		Type:        task.TypeRecommendation,
 		Label:       label,
+		UserID:      currentUserID(c),
 		PortfolioID: c.Param("id"),
 	})
 	c.JSON(http.StatusAccepted, gin.H{"task_id": id})
@@ -57,8 +59,9 @@ func (h TaskHandler) EnqueueQuickAnalysis(c *gin.Context) {
 		return
 	}
 	id := h.registry.Enqueue(task.Spec{
-		Type:  task.TypeQuickAnalysis,
-		Label: "快速分析",
+		Type:   task.TypeQuickAnalysis,
+		Label:  "快速分析",
+		UserID: currentUserID(c),
 		Quick: &task.QuickAnalysisSpec{
 			Holdings:     command.Holdings,
 			AIConfig:     command.AIConfig,

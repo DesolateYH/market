@@ -24,13 +24,14 @@ func newRunRepoForTest(t *testing.T) (*AnalysisRunRepository, *PortfolioReposito
 func TestAnalysisRunRepository_Lifecycle(t *testing.T) {
 	runRepo, pRepo := newRunRepoForTest(t)
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
 
-	runID, err := runRepo.Create(ctx, pid, domain.TriggeredByManual)
+	runID, err := runRepo.Create(ctx, userID, pid, domain.TriggeredByManual)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	running, err := runRepo.Get(ctx, runID)
+	running, err := runRepo.Get(ctx, userID, runID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -53,7 +54,7 @@ func TestAnalysisRunRepository_Lifecycle(t *testing.T) {
 	if err := runRepo.Complete(ctx, runID, result); err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
-	done, _ := runRepo.Get(ctx, runID)
+	done, _ := runRepo.Get(ctx, userID, runID)
 	if done.Status != domain.RunStatusCompleted {
 		t.Fatalf("expected completed, got %q", done.Status)
 	}
@@ -65,7 +66,7 @@ func TestAnalysisRunRepository_Lifecycle(t *testing.T) {
 	}
 
 	// List projection
-	summaries, err := runRepo.ListByPortfolio(ctx, pid, 10)
+	summaries, err := runRepo.ListByPortfolio(ctx, userID, pid, 10)
 	if err != nil {
 		t.Fatalf("ListByPortfolio: %v", err)
 	}
@@ -77,19 +78,19 @@ func TestAnalysisRunRepository_Lifecycle(t *testing.T) {
 	}
 
 	// Fail path on a second run
-	runID2, _ := runRepo.Create(ctx, pid, domain.TriggeredByScheduled)
+	runID2, _ := runRepo.Create(ctx, userID, pid, domain.TriggeredByScheduled)
 	if err := runRepo.Fail(ctx, runID2, "boom"); err != nil {
 		t.Fatalf("Fail: %v", err)
 	}
-	failed, _ := runRepo.Get(ctx, runID2)
+	failed, _ := runRepo.Get(ctx, userID, runID2)
 	if failed.Status != domain.RunStatusFailed || failed.ErrorMessage != "boom" {
 		t.Fatalf("fail not persisted: %+v", failed)
 	}
 
-	if err := runRepo.Delete(ctx, runID); err != nil {
+	if err := runRepo.Delete(ctx, userID, runID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
-	if _, err := runRepo.Get(ctx, runID); err != ErrNotFound {
+	if _, err := runRepo.Get(ctx, userID, runID); err != ErrNotFound {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
@@ -97,13 +98,14 @@ func TestAnalysisRunRepository_Lifecycle(t *testing.T) {
 func TestCreateQuickRunWithoutPortfolio(t *testing.T) {
 	runRepo, _ := newRunRepoForTest(t)
 	ctx := context.Background()
+	const userID = "u1"
 
-	id, err := runRepo.CreateQuick(ctx, domain.TriggeredByManual)
+	id, err := runRepo.CreateQuick(ctx, userID, domain.TriggeredByManual)
 	if err != nil {
 		t.Fatalf("CreateQuick: %v", err)
 	}
 
-	running, err := runRepo.Get(ctx, id)
+	running, err := runRepo.Get(ctx, userID, id)
 	if err != nil {
 		t.Fatalf("Get after CreateQuick: %v", err)
 	}
@@ -117,7 +119,7 @@ func TestCreateQuickRunWithoutPortfolio(t *testing.T) {
 	if err := runRepo.Complete(ctx, id, domain.AnalysisRun{Report: "hi"}); err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
-	run, err := runRepo.Get(ctx, id)
+	run, err := runRepo.Get(ctx, userID, id)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -132,21 +134,22 @@ func TestCreateQuickRunWithoutPortfolio(t *testing.T) {
 func TestAnalysisRunRepository_ListCompletedHoldings(t *testing.T) {
 	runRepo, pRepo := newRunRepoForTest(t)
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
 
 	// One running (excluded), two completed.
-	r1, _ := runRepo.Create(ctx, pid, domain.TriggeredByManual)
+	r1, _ := runRepo.Create(ctx, userID, pid, domain.TriggeredByManual)
 	_ = runRepo.Complete(ctx, r1, domain.AnalysisRun{
 		Holdings: []domain.AnalyzedHolding{{Code: "AAPL", Amount: 100, Quote: domain.AssetQuote{Code: "AAPL", Price: 100}}},
 	})
-	r2, _ := runRepo.Create(ctx, pid, domain.TriggeredByScheduled)
+	r2, _ := runRepo.Create(ctx, userID, pid, domain.TriggeredByScheduled)
 	_ = runRepo.Complete(ctx, r2, domain.AnalysisRun{
 		Holdings: []domain.AnalyzedHolding{{Code: "AAPL", Amount: 100, Quote: domain.AssetQuote{Code: "AAPL", Price: 110}}},
 	})
-	rRunning, _ := runRepo.Create(ctx, pid, domain.TriggeredByManual) // stays running
+	rRunning, _ := runRepo.Create(ctx, userID, pid, domain.TriggeredByManual) // stays running
 	_ = rRunning
 
-	snaps, err := runRepo.ListCompletedHoldings(ctx, pid, 0)
+	snaps, err := runRepo.ListCompletedHoldings(ctx, userID, pid, 0)
 	if err != nil {
 		t.Fatalf("ListCompletedHoldings: %v", err)
 	}
@@ -165,23 +168,72 @@ func TestAnalysisRunRepository_ListCompletedHoldings(t *testing.T) {
 func TestAnalysisRunRepository_GetLatestCompleted(t *testing.T) {
 	runRepo, pRepo := newRunRepoForTest(t)
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
 
-	if _, ok, err := runRepo.GetLatestCompleted(ctx, pid); err != nil || ok {
+	if _, ok, err := runRepo.GetLatestCompleted(ctx, userID, pid); err != nil || ok {
 		t.Fatalf("expected no completed run yet, ok=%v err=%v", ok, err)
 	}
 
-	r1, _ := runRepo.Create(ctx, pid, domain.TriggeredByManual)
+	r1, _ := runRepo.Create(ctx, userID, pid, domain.TriggeredByManual)
 	_ = runRepo.Complete(ctx, r1, domain.AnalysisRun{Report: "# first"})
-	r2, _ := runRepo.Create(ctx, pid, domain.TriggeredByManual)
+	r2, _ := runRepo.Create(ctx, userID, pid, domain.TriggeredByManual)
 	_ = runRepo.Complete(ctx, r2, domain.AnalysisRun{Report: "# second"})
-	_, _ = runRepo.Create(ctx, pid, domain.TriggeredByManual) // running, excluded
+	_, _ = runRepo.Create(ctx, userID, pid, domain.TriggeredByManual) // running, excluded
 
-	latest, ok, err := runRepo.GetLatestCompleted(ctx, pid)
+	latest, ok, err := runRepo.GetLatestCompleted(ctx, userID, pid)
 	if err != nil || !ok {
 		t.Fatalf("expected a completed run, ok=%v err=%v", ok, err)
 	}
 	if latest.Report != "# second" {
 		t.Fatalf("expected latest completed = second, got %q", latest.Report)
+	}
+}
+
+func TestAnalysisRunRepository_CrossUserIsolation(t *testing.T) {
+	runRepo, pRepo := newRunRepoForTest(t)
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, "userA", domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+
+	runID, err := runRepo.Create(ctx, "userA", pid, domain.TriggeredByManual)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := runRepo.Complete(ctx, runID, domain.AnalysisRun{Report: "# A"}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+
+	// userB cannot Get userA's run.
+	if _, err := runRepo.Get(ctx, "userB", runID); err != ErrNotFound {
+		t.Fatalf("Get as userB: expected ErrNotFound, got %v", err)
+	}
+	// userB cannot Delete it.
+	if err := runRepo.Delete(ctx, "userB", runID); err != ErrNotFound {
+		t.Fatalf("Delete as userB: expected ErrNotFound, got %v", err)
+	}
+	// userB sees no runs for the portfolio.
+	summaries, err := runRepo.ListByPortfolio(ctx, "userB", pid, 10)
+	if err != nil {
+		t.Fatalf("ListByPortfolio as userB: %v", err)
+	}
+	if len(summaries) != 0 {
+		t.Fatalf("expected empty summaries for userB, got %d", len(summaries))
+	}
+	// userB has no latest completed.
+	if _, ok, err := runRepo.GetLatestCompleted(ctx, "userB", pid); err != nil || ok {
+		t.Fatalf("GetLatestCompleted as userB: expected none, ok=%v err=%v", ok, err)
+	}
+	// userB has no completed holdings snapshots.
+	snaps, err := runRepo.ListCompletedHoldings(ctx, "userB", pid, 0)
+	if err != nil {
+		t.Fatalf("ListCompletedHoldings as userB: %v", err)
+	}
+	if len(snaps) != 0 {
+		t.Fatalf("expected empty snapshots for userB, got %d", len(snaps))
+	}
+
+	// userA still sees the run.
+	if _, err := runRepo.Get(ctx, "userA", runID); err != nil {
+		t.Fatalf("Get as userA: %v", err)
 	}
 }

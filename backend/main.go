@@ -167,18 +167,18 @@ func main() {
 	taskRegistry := task.New(task.Config{
 		Workers: 2,
 		Executors: task.Executors{
-			QuickAnalysis: func(ctx context.Context, spec task.QuickAnalysisSpec, onProgress func(domain.AnalysisProgress)) (string, error) {
-				return orchestrator.RunQuickAndPersist(ctx, application.AnalyzePortfolioCommand{
+			QuickAnalysis: func(ctx context.Context, userID string, spec task.QuickAnalysisSpec, onProgress func(domain.AnalysisProgress)) (string, error) {
+				return orchestrator.RunQuickAndPersist(ctx, userID, application.AnalyzePortfolioCommand{
 					Holdings:     spec.Holdings,
 					AIConfig:     spec.AIConfig,
 					SourceConfig: spec.SourceConfig,
 				}, onProgress)
 			},
-			PortfolioAnalysis: func(ctx context.Context, portfolioID string, onProgress func(domain.AnalysisProgress)) (string, error) {
-				return orchestrator.RunAndPersist(ctx, portfolioID, domain.TriggeredByManual, onProgress)
+			PortfolioAnalysis: func(ctx context.Context, userID, portfolioID string, onProgress func(domain.AnalysisProgress)) (string, error) {
+				return orchestrator.RunAndPersist(ctx, userID, portfolioID, domain.TriggeredByManual, onProgress)
 			},
-			Recommendation: func(ctx context.Context, portfolioID string) (string, error) {
-				return recommendationService.Generate(ctx, application.GenerateRecommendationArgs{
+			Recommendation: func(ctx context.Context, userID, portfolioID string) (string, error) {
+				return recommendationService.Generate(ctx, userID, application.GenerateRecommendationArgs{
 					PortfolioID: portfolioID,
 					TriggeredBy: domain.TriggeredByManual,
 				})
@@ -201,7 +201,7 @@ func main() {
 					"result_run_id": v.ResultRunID,
 					"portfolio_id":  v.PortfolioID,
 				})
-				_, _ = notificationService.Dispatch(context.Background(), domain.Notification{
+				_, _ = notificationService.Dispatch(context.Background(), v.UserID, domain.Notification{
 					Kind:     domain.NotificationKindSystem,
 					Severity: severity,
 					Title:    title,
@@ -225,7 +225,7 @@ func main() {
 		if p.PortfolioID == "" {
 			return fmt.Errorf("payload missing portfolio_id")
 		}
-		_, err := orchestrator.RunAndPersist(ctx, p.PortfolioID, domain.TriggeredByScheduled)
+		_, err := orchestrator.RunAndPersist(ctx, job.UserID, p.PortfolioID, domain.TriggeredByScheduled)
 		return err
 	})
 	scheduleService.RegisterHandler(domain.JobKindEvaluateAlerts, func(ctx context.Context, job domain.ScheduledJob) error {
@@ -236,7 +236,7 @@ func main() {
 		if p.PortfolioID == "" {
 			return fmt.Errorf("payload missing portfolio_id")
 		}
-		return alertService.RefreshAndEvaluate(ctx, p.PortfolioID)
+		return alertService.RefreshAndEvaluate(ctx, job.UserID, p.PortfolioID)
 	})
 	scheduleService.RegisterHandler(domain.JobKindGenerateReport, func(ctx context.Context, job domain.ScheduledJob) error {
 		var p domain.GenerateReportPayload
@@ -246,7 +246,7 @@ func main() {
 		if p.TemplateID == "" {
 			return fmt.Errorf("payload missing template_id")
 		}
-		_, err := reportService.Render(ctx, p.TemplateID, "scheduled")
+		_, err := reportService.Render(ctx, job.UserID, p.TemplateID, "scheduled")
 		return err
 	})
 	scheduleService.RegisterHandler(domain.JobKindGenerateRecommendation, func(ctx context.Context, job domain.ScheduledJob) error {
@@ -257,7 +257,7 @@ func main() {
 		if p.PortfolioID == "" {
 			return fmt.Errorf("payload missing portfolio_id")
 		}
-		_, err := recommendationService.Generate(ctx, application.GenerateRecommendationArgs{
+		_, err := recommendationService.Generate(ctx, job.UserID, application.GenerateRecommendationArgs{
 			PortfolioID: p.PortfolioID,
 			TriggeredBy: domain.TriggeredByScheduled,
 		})

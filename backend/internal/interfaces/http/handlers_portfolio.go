@@ -14,23 +14,23 @@ import (
 )
 
 type PortfolioManagementUseCase interface {
-	Create(ctx context.Context, cmd application.CreatePortfolioCommand) (string, error)
-	Get(ctx context.Context, id string) (domain.Portfolio, error)
-	List(ctx context.Context) ([]domain.Portfolio, error)
-	Update(ctx context.Context, id string, cmd application.UpdatePortfolioCommand) error
-	Delete(ctx context.Context, id string) error
+	Create(ctx context.Context, userID string, cmd application.CreatePortfolioCommand) (string, error)
+	Get(ctx context.Context, userID, id string) (domain.Portfolio, error)
+	List(ctx context.Context, userID string) ([]domain.Portfolio, error)
+	Update(ctx context.Context, userID, id string, cmd application.UpdatePortfolioCommand) error
+	Delete(ctx context.Context, userID, id string) error
 }
 
 // AnalysisUseCase triggers a persisted analysis run.
 type AnalysisUseCase interface {
-	RunAndPersist(ctx context.Context, portfolioID string, trigger domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error)
+	RunAndPersist(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error)
 }
 
 // AnalysisHistoryReader reads persisted runs.
 type AnalysisHistoryReader interface {
-	ListByPortfolio(ctx context.Context, portfolioID string, limit int) ([]repository.RunSummary, error)
-	Get(ctx context.Context, id string) (domain.AnalysisRun, error)
-	Delete(ctx context.Context, id string) error
+	ListByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]repository.RunSummary, error)
+	Get(ctx context.Context, userID, id string) (domain.AnalysisRun, error)
+	Delete(ctx context.Context, userID, id string) error
 }
 
 type PortfolioHandler struct {
@@ -85,7 +85,8 @@ type portfolioListItem struct {
 }
 
 func (h PortfolioHandler) List(c *gin.Context) {
-	items, err := h.portfolios.List(c.Request.Context())
+	uid := currentUserID(c)
+	items, err := h.portfolios.List(c.Request.Context(), uid)
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -108,7 +109,7 @@ func (h PortfolioHandler) Create(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	id, err := h.portfolios.Create(c.Request.Context(), application.CreatePortfolioCommand{
+	id, err := h.portfolios.Create(c.Request.Context(), currentUserID(c), application.CreatePortfolioCommand{
 		Name: req.Name, Description: req.Description, CashAmount: req.CashAmount,
 		RiskProfile: domain.RiskProfile(req.RiskProfile), Holdings: toDomainHoldings(req.Holdings),
 	})
@@ -120,7 +121,7 @@ func (h PortfolioHandler) Create(c *gin.Context) {
 }
 
 func (h PortfolioHandler) Get(c *gin.Context) {
-	p, err := h.portfolios.Get(c.Request.Context(), c.Param("id"))
+	p, err := h.portfolios.Get(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
 		writePortfolioError(c, err)
 		return
@@ -134,7 +135,7 @@ func (h PortfolioHandler) Update(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	err := h.portfolios.Update(c.Request.Context(), c.Param("id"), application.UpdatePortfolioCommand{
+	err := h.portfolios.Update(c.Request.Context(), currentUserID(c), c.Param("id"), application.UpdatePortfolioCommand{
 		Name: req.Name, Description: req.Description, CashAmount: req.CashAmount,
 		RiskProfile: domain.RiskProfile(req.RiskProfile), Holdings: toDomainHoldings(req.Holdings),
 	})
@@ -146,7 +147,7 @@ func (h PortfolioHandler) Update(c *gin.Context) {
 }
 
 func (h PortfolioHandler) Delete(c *gin.Context) {
-	if err := h.portfolios.Delete(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.portfolios.Delete(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		writePortfolioError(c, err)
 		return
 	}
@@ -154,7 +155,7 @@ func (h PortfolioHandler) Delete(c *gin.Context) {
 }
 
 func (h PortfolioHandler) Analyze(c *gin.Context) {
-	runID, err := h.analysis.RunAndPersist(c.Request.Context(), c.Param("id"), domain.TriggeredByManual)
+	runID, err := h.analysis.RunAndPersist(c.Request.Context(), currentUserID(c), c.Param("id"), domain.TriggeredByManual)
 	if err != nil {
 		writePortfolioError(c, err)
 		return
@@ -164,7 +165,7 @@ func (h PortfolioHandler) Analyze(c *gin.Context) {
 
 func (h PortfolioHandler) ListRuns(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
-	runs, err := h.history.ListByPortfolio(c.Request.Context(), c.Param("id"), limit)
+	runs, err := h.history.ListByPortfolio(c.Request.Context(), currentUserID(c), c.Param("id"), limit)
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -173,7 +174,7 @@ func (h PortfolioHandler) ListRuns(c *gin.Context) {
 }
 
 func (h PortfolioHandler) GetRun(c *gin.Context) {
-	run, err := h.history.Get(c.Request.Context(), c.Param("runId"))
+	run, err := h.history.Get(c.Request.Context(), currentUserID(c), c.Param("runId"))
 	if err != nil {
 		writePortfolioError(c, err)
 		return
@@ -182,7 +183,7 @@ func (h PortfolioHandler) GetRun(c *gin.Context) {
 }
 
 func (h PortfolioHandler) DeleteRun(c *gin.Context) {
-	if err := h.history.Delete(c.Request.Context(), c.Param("runId")); err != nil {
+	if err := h.history.Delete(c.Request.Context(), currentUserID(c), c.Param("runId")); err != nil {
 		writePortfolioError(c, err)
 		return
 	}

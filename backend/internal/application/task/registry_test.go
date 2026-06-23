@@ -36,24 +36,35 @@ func waitFor(t *testing.T, cond func() bool) {
 }
 
 func TestEnqueueRunsExecutorAndSucceeds(t *testing.T) {
+	var gotUserID string
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, id string, onProgress func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, userID, portfolioID string, onProgress func(domain.AnalysisProgress)) (string, error) {
+			gotUserID = userID
 			onProgress(domain.AnalysisProgress{Stage: domain.StageAI, Message: "ai"})
-			return "run-" + id, nil
+			return "run-" + portfolioID, nil
 		},
 	})
-	id := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p1", Label: "组合分析"})
+	id := r.Enqueue(Spec{Type: TypePortfolioAnalysis, UserID: "u-42", PortfolioID: "p1", Label: "组合分析"})
 
 	waitFor(t, func() bool { return r.get(id).Status == StatusSucceeded })
 	if got := r.get(id).ResultRun; got != "run-p1" {
 		t.Fatalf("ResultRun = %q, want run-p1", got)
+	}
+	// UserID from the Spec must be threaded through to the executor.
+	if gotUserID != "u-42" {
+		t.Fatalf("executor userID = %q, want u-42", gotUserID)
+	}
+	// And surfaced on the TaskView.
+	tk := r.get(id)
+	if got := tk.view().UserID; got != "u-42" {
+		t.Fatalf("TaskView.UserID = %q, want u-42", got)
 	}
 }
 
 func TestConcurrencyCapQueuesThirdTask(t *testing.T) {
 	release := make(chan struct{})
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
 			<-release
 			return "ok", nil
 		},
@@ -72,7 +83,7 @@ func TestConcurrencyCapQueuesThirdTask(t *testing.T) {
 func TestCancelRunningTask(t *testing.T) {
 	started := make(chan struct{})
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(ctx context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(ctx context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
 			close(started)
 			<-ctx.Done() // block until canceled
 			return "", ctx.Err()
@@ -87,7 +98,7 @@ func TestCancelRunningTask(t *testing.T) {
 func TestRetryFailedTask(t *testing.T) {
 	calls := 0
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
 			calls++
 			if calls == 1 {
 				return "", context.DeadlineExceeded
@@ -110,7 +121,7 @@ func TestRetryFailedTask(t *testing.T) {
 
 func TestClearFinishedRemovesAndPublishesRemoval(t *testing.T) {
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
 			return "ok", nil
 		},
 	})
@@ -138,7 +149,7 @@ func TestClearFinishedRemovesAndPublishesRemoval(t *testing.T) {
 func TestClearRunningTaskRejected(t *testing.T) {
 	release := make(chan struct{})
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
 			<-release
 			return "ok", nil
 		},

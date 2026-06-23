@@ -21,28 +21,28 @@ type fakeAlertRepo struct {
 func newFakeAlertRepo() *fakeAlertRepo {
 	return &fakeAlertRepo{rules: map[string]domain.AlertRule{}, triggered: map[string]int64{}}
 }
-func (f *fakeAlertRepo) CreateRule(_ context.Context, r domain.AlertRule) (string, error) {
+func (f *fakeAlertRepo) CreateRule(_ context.Context, _ string, r domain.AlertRule) (string, error) {
 	f.counter++
 	id := "a" + string(rune('0'+f.counter))
 	r.ID = id
 	f.rules[id] = r
 	return id, nil
 }
-func (f *fakeAlertRepo) GetRule(_ context.Context, id string) (domain.AlertRule, error) {
+func (f *fakeAlertRepo) GetRule(_ context.Context, _ string, id string) (domain.AlertRule, error) {
 	r, ok := f.rules[id]
 	if !ok {
 		return domain.AlertRule{}, ErrAlertNotFound
 	}
 	return r, nil
 }
-func (f *fakeAlertRepo) ListRules(_ context.Context) ([]domain.AlertRule, error) {
+func (f *fakeAlertRepo) ListRules(_ context.Context, _ string) ([]domain.AlertRule, error) {
 	out := []domain.AlertRule{}
 	for _, r := range f.rules {
 		out = append(out, r)
 	}
 	return out, nil
 }
-func (f *fakeAlertRepo) ListRulesByPortfolio(_ context.Context, pid string) ([]domain.AlertRule, error) {
+func (f *fakeAlertRepo) ListRulesByPortfolio(_ context.Context, _ string, pid string) ([]domain.AlertRule, error) {
 	out := []domain.AlertRule{}
 	for _, r := range f.rules {
 		if r.PortfolioID == pid {
@@ -51,7 +51,7 @@ func (f *fakeAlertRepo) ListRulesByPortfolio(_ context.Context, pid string) ([]d
 	}
 	return out, nil
 }
-func (f *fakeAlertRepo) ListEnabledByPortfolio(_ context.Context, pid string) ([]domain.AlertRule, error) {
+func (f *fakeAlertRepo) ListEnabledByPortfolio(_ context.Context, _ string, pid string) ([]domain.AlertRule, error) {
 	out := []domain.AlertRule{}
 	for _, r := range f.rules {
 		if r.PortfolioID == pid && r.Enabled {
@@ -60,14 +60,14 @@ func (f *fakeAlertRepo) ListEnabledByPortfolio(_ context.Context, pid string) ([
 	}
 	return out, nil
 }
-func (f *fakeAlertRepo) UpdateRule(_ context.Context, r domain.AlertRule) error {
+func (f *fakeAlertRepo) UpdateRule(_ context.Context, _ string, r domain.AlertRule) error {
 	if _, ok := f.rules[r.ID]; !ok {
 		return ErrAlertNotFound
 	}
 	f.rules[r.ID] = r
 	return nil
 }
-func (f *fakeAlertRepo) MarkTriggered(_ context.Context, id string, firedAt int64) error {
+func (f *fakeAlertRepo) MarkTriggered(_ context.Context, _ string, id string, firedAt int64) error {
 	f.triggered[id] = firedAt
 	r := f.rules[id]
 	t := time.Unix(firedAt, 0).UTC()
@@ -75,18 +75,18 @@ func (f *fakeAlertRepo) MarkTriggered(_ context.Context, id string, firedAt int6
 	f.rules[id] = r
 	return nil
 }
-func (f *fakeAlertRepo) DeleteRule(_ context.Context, id string) error {
+func (f *fakeAlertRepo) DeleteRule(_ context.Context, _ string, id string) error {
 	if _, ok := f.rules[id]; !ok {
 		return ErrAlertNotFound
 	}
 	delete(f.rules, id)
 	return nil
 }
-func (f *fakeAlertRepo) CreateEvent(_ context.Context, ev domain.AlertEvent) error {
+func (f *fakeAlertRepo) CreateEvent(_ context.Context, _ string, ev domain.AlertEvent) error {
 	f.events = append(f.events, ev)
 	return nil
 }
-func (f *fakeAlertRepo) ListEventsByPortfolio(_ context.Context, pid string, _ int) ([]domain.AlertEvent, error) {
+func (f *fakeAlertRepo) ListEventsByPortfolio(_ context.Context, _ string, pid string, _ int) ([]domain.AlertEvent, error) {
 	out := []domain.AlertEvent{}
 	for _, ev := range f.events {
 		if ev.PortfolioID == pid {
@@ -108,7 +108,7 @@ type fakeDispatcher struct {
 	dispatched []domain.Notification
 }
 
-func (f *fakeDispatcher) Dispatch(_ context.Context, n domain.Notification, _ []string) (string, error) {
+func (f *fakeDispatcher) Dispatch(_ context.Context, _ string, n domain.Notification, _ []string) (string, error) {
 	f.dispatched = append(f.dispatched, n)
 	return "n1", nil
 }
@@ -130,15 +130,15 @@ func newAlertServiceForTest() (*AlertService, *fakeAlertRepo, *fakePriceSource, 
 func TestAlertService_CreateValidates(t *testing.T) {
 	svc, _, _, _, pRepo := newAlertServiceForTest()
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
 
-	if _, err := svc.CreateRule(ctx, domain.AlertRule{PortfolioID: pid, Name: "", Metric: domain.MetricHoldingPriceAbs, Comparator: domain.ComparatorLT, Code: "AAPL"}); err == nil {
+	if _, err := svc.CreateRule(ctx, testUserID, domain.AlertRule{PortfolioID: pid, Name: "", Metric: domain.MetricHoldingPriceAbs, Comparator: domain.ComparatorLT, Code: "AAPL"}); err == nil {
 		t.Fatal("blank name should fail")
 	}
-	if _, err := svc.CreateRule(ctx, domain.AlertRule{PortfolioID: pid, Name: "r", Metric: domain.MetricHoldingPriceAbs, Comparator: domain.ComparatorLT, Code: ""}); err == nil {
+	if _, err := svc.CreateRule(ctx, testUserID, domain.AlertRule{PortfolioID: pid, Name: "r", Metric: domain.MetricHoldingPriceAbs, Comparator: domain.ComparatorLT, Code: ""}); err == nil {
 		t.Fatal("holding metric without code should fail")
 	}
-	id, err := svc.CreateRule(ctx, domain.AlertRule{PortfolioID: pid, Name: "r", Metric: domain.MetricHoldingPriceAbs, Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true})
+	id, err := svc.CreateRule(ctx, testUserID, domain.AlertRule{PortfolioID: pid, Name: "r", Metric: domain.MetricHoldingPriceAbs, Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true})
 	if err != nil {
 		t.Fatalf("valid create: %v", err)
 	}
@@ -150,15 +150,15 @@ func TestAlertService_CreateValidates(t *testing.T) {
 func TestAlertService_EvaluateFiresAndRespectsCooldown(t *testing.T) {
 	svc, alerts, prices, disp, pRepo := newAlertServiceForTest()
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
-	rid, _ := svc.CreateRule(ctx, domain.AlertRule{
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	rid, _ := svc.CreateRule(ctx, testUserID, domain.AlertRule{
 		PortfolioID: pid, Name: "drop", Metric: domain.MetricHoldingPriceAbs,
 		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL",
 		Channels: []string{"inapp"}, CooldownMinutes: 60, Enabled: true,
 	})
 	prices.recent["AAPL"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 148}, {ObservedAt: 1000, Price: 160}}
 
-	if err := svc.EvaluatePortfolio(ctx, pid); err != nil {
+	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("EvaluatePortfolio: %v", err)
 	}
 	if len(alerts.events) != 1 {
@@ -172,7 +172,7 @@ func TestAlertService_EvaluateFiresAndRespectsCooldown(t *testing.T) {
 	}
 
 	// Second immediate evaluation is suppressed by cooldown.
-	if err := svc.EvaluatePortfolio(ctx, pid); err != nil {
+	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("second eval: %v", err)
 	}
 	if len(alerts.events) != 1 {
@@ -183,14 +183,14 @@ func TestAlertService_EvaluateFiresAndRespectsCooldown(t *testing.T) {
 func TestAlertService_NoTriggerNoNotification(t *testing.T) {
 	svc, alerts, prices, disp, pRepo := newAlertServiceForTest()
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
-	_, _ = svc.CreateRule(ctx, domain.AlertRule{
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	_, _ = svc.CreateRule(ctx, testUserID, domain.AlertRule{
 		PortfolioID: pid, Name: "drop", Metric: domain.MetricHoldingPriceAbs,
 		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Channels: []string{"inapp"}, Enabled: true,
 	})
 	prices.recent["AAPL"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 200}}
 
-	if err := svc.EvaluatePortfolio(ctx, pid); err != nil {
+	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("EvaluatePortfolio: %v", err)
 	}
 	if len(alerts.events) != 0 || len(disp.dispatched) != 0 {
@@ -201,14 +201,14 @@ func TestAlertService_NoTriggerNoNotification(t *testing.T) {
 func TestAlertService_TestRuleDryRun(t *testing.T) {
 	svc, alerts, prices, disp, pRepo := newAlertServiceForTest()
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
-	rid, _ := svc.CreateRule(ctx, domain.AlertRule{
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	rid, _ := svc.CreateRule(ctx, testUserID, domain.AlertRule{
 		PortfolioID: pid, Name: "drop", Metric: domain.MetricHoldingPriceAbs,
 		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
 	})
 	prices.recent["AAPL"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 148}}
 
-	res, err := svc.TestRule(ctx, rid)
+	res, err := svc.TestRule(ctx, testUserID, rid)
 	if err != nil {
 		t.Fatalf("TestRule: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestAlertService_TestRuleDryRun(t *testing.T) {
 
 type fakePerformancePort struct{ dd float64 }
 
-func (f fakePerformancePort) MaxDrawdownPct(_ context.Context, _ string) (float64, error) {
+func (f fakePerformancePort) MaxDrawdownPct(_ context.Context, _ string, _ string) (float64, error) {
 	return f.dd, nil
 }
 
@@ -237,12 +237,12 @@ func TestAlertService_DrawdownMetricFires(t *testing.T) {
 		Performance: fakePerformancePort{dd: 15.0}, // 15% drawdown
 	})
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
-	_, _ = svc.CreateRule(ctx, domain.AlertRule{
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	_, _ = svc.CreateRule(ctx, testUserID, domain.AlertRule{
 		PortfolioID: pid, Name: "dd", Metric: domain.MetricPortfolioDrawdownPct,
 		Comparator: domain.ComparatorGT, Threshold: 10, Channels: []string{"inapp"}, CooldownMinutes: 60, Enabled: true,
 	})
-	if err := svc.EvaluatePortfolio(ctx, pid); err != nil {
+	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("EvaluatePortfolio: %v", err)
 	}
 	if len(alerts.events) != 1 || len(disp.dispatched) != 1 {
@@ -253,8 +253,8 @@ func TestAlertService_DrawdownMetricFires(t *testing.T) {
 func TestAlertService_PortfolioMetricFires(t *testing.T) {
 	svc, alerts, prices, disp, pRepo := newAlertServiceForTest()
 	ctx := context.Background()
-	pid, _ := pRepo.Create(ctx, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}, {Code: "MSFT", Amount: 300}}})
-	_, _ = svc.CreateRule(ctx, domain.AlertRule{
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}, {Code: "MSFT", Amount: 300}}})
+	_, _ = svc.CreateRule(ctx, testUserID, domain.AlertRule{
 		PortfolioID: pid, Name: "port", Metric: domain.MetricPortfolioPricePct,
 		Comparator: domain.ComparatorLT, Threshold: -0.5, Channels: []string{"inapp"}, CooldownMinutes: 60, Enabled: true,
 	})
@@ -262,7 +262,7 @@ func TestAlertService_PortfolioMetricFires(t *testing.T) {
 	prices.recent["AAPL"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 90}, {ObservedAt: 1000, Price: 100}}
 	prices.recent["MSFT"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 102}, {ObservedAt: 1000, Price: 100}}
 
-	if err := svc.EvaluatePortfolio(ctx, pid); err != nil {
+	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("EvaluatePortfolio: %v", err)
 	}
 	if len(alerts.events) != 1 || len(disp.dispatched) != 1 {

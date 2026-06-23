@@ -20,33 +20,33 @@ func newFakeRecommendationUseCase() *fakeRecommendationUseCase {
 	return &fakeRecommendationUseCase{}
 }
 
-func (f *fakeRecommendationUseCase) Generate(_ context.Context, args application.GenerateRecommendationArgs) (string, error) {
+func (f *fakeRecommendationUseCase) Generate(_ context.Context, _ string, args application.GenerateRecommendationArgs) (string, error) {
 	if args.PortfolioID != "p1" {
 		return "", application.ErrPortfolioNotFound
 	}
 	return "r1", nil
 }
 
-func (f *fakeRecommendationUseCase) ListByPortfolio(_ context.Context, portfolioID string, _ int) ([]repository.RecommendationRunSummary, error) {
+func (f *fakeRecommendationUseCase) ListByPortfolio(_ context.Context, _ string, portfolioID string, _ int) ([]repository.RecommendationRunSummary, error) {
 	return []repository.RecommendationRunSummary{{
 		ID: "r1", PortfolioID: portfolioID, Status: domain.RecommendationRunCompleted, ActionsCount: 2,
 	}}, nil
 }
 
-func (f *fakeRecommendationUseCase) Get(_ context.Context, id string) (domain.RecommendationRun, error) {
+func (f *fakeRecommendationUseCase) Get(_ context.Context, _ string, id string) (domain.RecommendationRun, error) {
 	return domain.RecommendationRun{
 		ID: id, PortfolioID: "p1", Status: domain.RecommendationRunCompleted,
 		Actions: []domain.RecommendationAction{{Type: domain.RecommendationActionBuy, Code: "510300", Amount: 100, Executable: true}},
 	}, nil
 }
 
-func (f *fakeRecommendationUseCase) Execute(_ context.Context, _ string) error {
+func (f *fakeRecommendationUseCase) Execute(_ context.Context, _ string, _ string) error {
 	return f.executeErr
 }
 
 func TestRecommendationHandlerGenerateListGetExecute(t *testing.T) {
 	useCase := newFakeRecommendationUseCase()
-	router := NewRouter(RouterArgs{
+	router := newTestRouter(RouterArgs{
 		RecommendationHandler: NewRecommendationHandler(useCase),
 		AllowedOrigins:        []string{"http://localhost:5173"},
 	})
@@ -87,7 +87,7 @@ func TestRecommendationHandlerGenerateListGetExecute(t *testing.T) {
 func TestRecommendationHandlerExecuteConflict(t *testing.T) {
 	useCase := newFakeRecommendationUseCase()
 	useCase.executeErr = application.ErrRecommendationConflict
-	router := NewRouter(RouterArgs{RecommendationHandler: NewRecommendationHandler(useCase), AllowedOrigins: []string{"http://localhost:5173"}})
+	router := newTestRouter(RouterArgs{RecommendationHandler: NewRecommendationHandler(useCase), AllowedOrigins: []string{"http://localhost:5173"}})
 	req := httptest.NewRequest(http.MethodPost, "/api/recommendation-runs/r1/execute", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)

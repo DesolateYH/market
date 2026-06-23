@@ -22,25 +22,25 @@ type fakeScheduleUC struct {
 	deleted   string
 }
 
-func (f *fakeScheduleUC) Create(_ context.Context, cmd application.CreateScheduleCommand) (string, error) {
+func (f *fakeScheduleUC) Create(_ context.Context, _ string, cmd application.CreateScheduleCommand) (string, error) {
 	f.created = cmd
 	if f.createErr != nil {
 		return "", f.createErr
 	}
 	return "sched-1", nil
 }
-func (f *fakeScheduleUC) Get(_ context.Context, _ string) (domain.ScheduledJob, error) {
+func (f *fakeScheduleUC) Get(_ context.Context, _, _ string) (domain.ScheduledJob, error) {
 	return f.getResult, f.getErr
 }
-func (f *fakeScheduleUC) List(_ context.Context) ([]domain.ScheduledJob, error) {
+func (f *fakeScheduleUC) List(_ context.Context, _ string) ([]domain.ScheduledJob, error) {
 	return []domain.ScheduledJob{{ID: "s1", Name: "daily", Kind: domain.JobKindRunPortfolioAnalysis}}, nil
 }
-func (f *fakeScheduleUC) Update(_ context.Context, _ string, _ application.UpdateScheduleCommand) error {
+func (f *fakeScheduleUC) Update(_ context.Context, _, _ string, _ application.UpdateScheduleCommand) error {
 	return nil
 }
-func (f *fakeScheduleUC) Enable(_ context.Context, id string) error  { f.enabled = id; return nil }
-func (f *fakeScheduleUC) Disable(_ context.Context, id string) error { f.disabled = id; return nil }
-func (f *fakeScheduleUC) Delete(_ context.Context, id string) error  { f.deleted = id; return nil }
+func (f *fakeScheduleUC) Enable(_ context.Context, _, id string) error  { f.enabled = id; return nil }
+func (f *fakeScheduleUC) Disable(_ context.Context, _, id string) error { f.disabled = id; return nil }
+func (f *fakeScheduleUC) Delete(_ context.Context, _, id string) error  { f.deleted = id; return nil }
 
 type fakeJobRunReader struct {
 	runs []domain.JobRun
@@ -52,7 +52,7 @@ func (f *fakeJobRunReader) ListByJob(_ context.Context, _ string, _ int) ([]doma
 
 func newScheduleRouter(t *testing.T, uc *fakeScheduleUC, jr *fakeJobRunReader) http.Handler {
 	t.Helper()
-	return NewRouter(RouterArgs{
+	return newTestRouter(RouterArgs{
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  &fakeSettings{},
 		ScheduleHandler:  NewScheduleHandler(uc, jr),

@@ -16,16 +16,16 @@ import (
 var ErrAlertNotFound = errors.New("alert not found")
 
 type AlertRepo interface {
-	CreateRule(ctx context.Context, r domain.AlertRule) (string, error)
-	GetRule(ctx context.Context, id string) (domain.AlertRule, error)
-	ListRules(ctx context.Context) ([]domain.AlertRule, error)
-	ListRulesByPortfolio(ctx context.Context, portfolioID string) ([]domain.AlertRule, error)
-	ListEnabledByPortfolio(ctx context.Context, portfolioID string) ([]domain.AlertRule, error)
-	UpdateRule(ctx context.Context, r domain.AlertRule) error
-	MarkTriggered(ctx context.Context, id string, firedAt int64) error
-	DeleteRule(ctx context.Context, id string) error
-	CreateEvent(ctx context.Context, ev domain.AlertEvent) error
-	ListEventsByPortfolio(ctx context.Context, portfolioID string, limit int) ([]domain.AlertEvent, error)
+	CreateRule(ctx context.Context, userID string, r domain.AlertRule) (string, error)
+	GetRule(ctx context.Context, userID, id string) (domain.AlertRule, error)
+	ListRules(ctx context.Context, userID string) ([]domain.AlertRule, error)
+	ListRulesByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.AlertRule, error)
+	ListEnabledByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.AlertRule, error)
+	UpdateRule(ctx context.Context, userID string, r domain.AlertRule) error
+	MarkTriggered(ctx context.Context, userID, id string, firedAt int64) error
+	DeleteRule(ctx context.Context, userID, id string) error
+	CreateEvent(ctx context.Context, userID string, ev domain.AlertEvent) error
+	ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
 }
 
 // PriceSource reads recent observations from the market cache.
@@ -35,7 +35,7 @@ type PriceSource interface {
 
 // Dispatcher archives + fans out a notification (NotificationService satisfies it).
 type Dispatcher interface {
-	Dispatch(ctx context.Context, n domain.Notification, channels []string) (string, error)
+	Dispatch(ctx context.Context, userID string, n domain.Notification, channels []string) (string, error)
 }
 
 // QuoteFetcher fetches a live quote (marketdata.Provider satisfies it).
@@ -50,7 +50,7 @@ type MarketCacheWriter interface {
 
 // PerformancePort computes portfolio drawdown for drawdown-metric alerts (optional).
 type PerformancePort interface {
-	MaxDrawdownPct(ctx context.Context, portfolioID string) (float64, error)
+	MaxDrawdownPct(ctx context.Context, userID, portfolioID string) (float64, error)
 }
 
 type AlertServiceArgs struct {
@@ -99,7 +99,7 @@ func defaultSeverity(s domain.AlertSeverity) domain.AlertSeverity {
 	return s
 }
 
-func (s *AlertService) CreateRule(ctx context.Context, rule domain.AlertRule) (string, error) {
+func (s *AlertService) CreateRule(ctx context.Context, userID string, rule domain.AlertRule) (string, error) {
 	if err := domain.ValidateAlertRule(rule); err != nil {
 		return "", err
 	}
@@ -108,21 +108,21 @@ func (s *AlertService) CreateRule(ctx context.Context, rule domain.AlertRule) (s
 	if rule.CooldownMinutes <= 0 {
 		rule.CooldownMinutes = 60
 	}
-	return s.alerts.CreateRule(ctx, rule)
+	return s.alerts.CreateRule(ctx, userID, rule)
 }
 
-func (s *AlertService) GetRule(ctx context.Context, id string) (domain.AlertRule, error) {
-	return s.alerts.GetRule(ctx, id)
+func (s *AlertService) GetRule(ctx context.Context, userID, id string) (domain.AlertRule, error) {
+	return s.alerts.GetRule(ctx, userID, id)
 }
 
-func (s *AlertService) ListRules(ctx context.Context, portfolioID string) ([]domain.AlertRule, error) {
+func (s *AlertService) ListRules(ctx context.Context, userID, portfolioID string) ([]domain.AlertRule, error) {
 	if portfolioID != "" {
-		return s.alerts.ListRulesByPortfolio(ctx, portfolioID)
+		return s.alerts.ListRulesByPortfolio(ctx, userID, portfolioID)
 	}
-	return s.alerts.ListRules(ctx)
+	return s.alerts.ListRules(ctx, userID)
 }
 
-func (s *AlertService) UpdateRule(ctx context.Context, id string, rule domain.AlertRule) error {
+func (s *AlertService) UpdateRule(ctx context.Context, userID, id string, rule domain.AlertRule) error {
 	rule.ID = id
 	if err := domain.ValidateAlertRule(rule); err != nil {
 		return err
@@ -132,15 +132,15 @@ func (s *AlertService) UpdateRule(ctx context.Context, id string, rule domain.Al
 	if rule.CooldownMinutes <= 0 {
 		rule.CooldownMinutes = 60
 	}
-	return s.alerts.UpdateRule(ctx, rule)
+	return s.alerts.UpdateRule(ctx, userID, rule)
 }
 
-func (s *AlertService) DeleteRule(ctx context.Context, id string) error {
-	return s.alerts.DeleteRule(ctx, id)
+func (s *AlertService) DeleteRule(ctx context.Context, userID, id string) error {
+	return s.alerts.DeleteRule(ctx, userID, id)
 }
 
-func (s *AlertService) ListEvents(ctx context.Context, portfolioID string, limit int) ([]domain.AlertEvent, error) {
-	return s.alerts.ListEventsByPortfolio(ctx, portfolioID, limit)
+func (s *AlertService) ListEvents(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error) {
+	return s.alerts.ListEventsByPortfolio(ctx, userID, portfolioID, limit)
 }
 
 // TestResult is the dry-run outcome for the UI "试跑" button.
@@ -150,12 +150,12 @@ type TestResult struct {
 	Message       string  `json:"message"`
 }
 
-func (s *AlertService) TestRule(ctx context.Context, id string) (TestResult, error) {
-	rule, err := s.alerts.GetRule(ctx, id)
+func (s *AlertService) TestRule(ctx context.Context, userID, id string) (TestResult, error) {
+	rule, err := s.alerts.GetRule(ctx, userID, id)
 	if err != nil {
 		return TestResult{}, err
 	}
-	res, err := s.evaluateRule(ctx, rule)
+	res, err := s.evaluateRule(ctx, userID, rule)
 	if err != nil {
 		return TestResult{}, err
 	}
@@ -164,32 +164,32 @@ func (s *AlertService) TestRule(ctx context.Context, id string) (TestResult, err
 
 // EvaluatePortfolio evaluates all enabled rules for a portfolio against cached
 // prices, firing (with cooldown) any that trigger. Best-effort per rule.
-func (s *AlertService) EvaluatePortfolio(ctx context.Context, portfolioID string) error {
-	rules, err := s.alerts.ListEnabledByPortfolio(ctx, portfolioID)
+func (s *AlertService) EvaluatePortfolio(ctx context.Context, userID, portfolioID string) error {
+	rules, err := s.alerts.ListEnabledByPortfolio(ctx, userID, portfolioID)
 	if err != nil {
 		return fmt.Errorf("alert eval: list rules: %w", err)
 	}
 	now := time.Now()
 	for _, rule := range rules {
-		res, err := s.evaluateRule(ctx, rule)
+		res, err := s.evaluateRule(ctx, userID, rule)
 		if err != nil || !res.Triggered {
 			continue
 		}
 		if inCooldown(rule, now) {
 			continue
 		}
-		s.fire(ctx, rule, res, now)
+		s.fire(ctx, userID, rule, res, now)
 	}
 	return nil
 }
 
 // RefreshAndEvaluate fetches fresh quotes for the portfolio's holdings, writes
 // them to the cache, then evaluates. Used by the standalone evaluate_alerts job.
-func (s *AlertService) RefreshAndEvaluate(ctx context.Context, portfolioID string) error {
+func (s *AlertService) RefreshAndEvaluate(ctx context.Context, userID, portfolioID string) error {
 	if s.quotes == nil || s.cacheWriter == nil {
 		return fmt.Errorf("alert refresh: quote fetcher/cache not configured")
 	}
-	portfolio, err := s.portfolios.Get(ctx, portfolioID)
+	portfolio, err := s.portfolios.Get(ctx, userID, portfolioID)
 	if err != nil {
 		return err
 	}
@@ -207,15 +207,15 @@ func (s *AlertService) RefreshAndEvaluate(ctx context.Context, portfolioID strin
 		}
 		_ = s.cacheWriter.Put(ctx, quote, observedAt)
 	}
-	return s.EvaluatePortfolio(ctx, portfolioID)
+	return s.EvaluatePortfolio(ctx, userID, portfolioID)
 }
 
-func (s *AlertService) evaluateRule(ctx context.Context, rule domain.AlertRule) (alerteval.Result, error) {
+func (s *AlertService) evaluateRule(ctx context.Context, userID string, rule domain.AlertRule) (alerteval.Result, error) {
 	if rule.Metric == domain.MetricPortfolioDrawdownPct {
 		if s.performance == nil {
 			return alerteval.Result{Message: "回撤评估未启用"}, nil
 		}
-		dd, err := s.performance.MaxDrawdownPct(ctx, rule.PortfolioID)
+		dd, err := s.performance.MaxDrawdownPct(ctx, userID, rule.PortfolioID)
 		if err != nil {
 			return alerteval.Result{}, fmt.Errorf("alert eval: drawdown for %s: %w", rule.PortfolioID, err)
 		}
@@ -227,7 +227,7 @@ func (s *AlertService) evaluateRule(ctx context.Context, rule domain.AlertRule) 
 		}, nil
 	}
 
-	holdings, codes, err := s.codesFor(ctx, rule)
+	holdings, codes, err := s.codesFor(ctx, userID, rule)
 	if err != nil {
 		return alerteval.Result{}, fmt.Errorf("alert eval: codes for rule %s: %w", rule.ID, err)
 	}
@@ -254,12 +254,12 @@ func comparatorWordForRule(c domain.Comparator) string {
 }
 
 // codesFor returns the holdings (for weighting) and the set of codes a rule needs.
-func (s *AlertService) codesFor(ctx context.Context, rule domain.AlertRule) ([]domain.Holding, []string, error) {
+func (s *AlertService) codesFor(ctx context.Context, userID string, rule domain.AlertRule) ([]domain.Holding, []string, error) {
 	if rule.Metric.RequiresCode() {
 		return nil, []string{rule.Code}, nil
 	}
 	// portfolio-scope: need all the portfolio's holdings
-	portfolio, err := s.portfolios.Get(ctx, rule.PortfolioID)
+	portfolio, err := s.portfolios.Get(ctx, userID, rule.PortfolioID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -277,19 +277,19 @@ func inCooldown(rule domain.AlertRule, now time.Time) bool {
 	return now.Sub(*rule.LastTriggeredAt) < time.Duration(rule.CooldownMinutes)*time.Minute
 }
 
-func (s *AlertService) fire(ctx context.Context, rule domain.AlertRule, res alerteval.Result, now time.Time) {
+func (s *AlertService) fire(ctx context.Context, userID string, rule domain.AlertRule, res alerteval.Result, now time.Time) {
 	// Persist the cooldown FIRST. If this write fails, skip firing this cycle
 	// rather than risk a duplicate-notification storm on the next evaluation.
-	if err := s.alerts.MarkTriggered(ctx, rule.ID, now.Unix()); err != nil {
+	if err := s.alerts.MarkTriggered(ctx, userID, rule.ID, now.Unix()); err != nil {
 		return
 	}
 	severity := defaultSeverity(rule.Severity)
-	_ = s.alerts.CreateEvent(ctx, domain.AlertEvent{
+	_ = s.alerts.CreateEvent(ctx, userID, domain.AlertEvent{
 		RuleID: rule.ID, PortfolioID: rule.PortfolioID, Severity: severity,
 		Message: res.Message, ObservedValue: res.Observed, Threshold: rule.Threshold,
 	})
 	payload, _ := json.Marshal(map[string]string{"rule_id": rule.ID, "portfolio_id": rule.PortfolioID})
-	_, _ = s.notifications.Dispatch(ctx, domain.Notification{
+	_, _ = s.notifications.Dispatch(ctx, userID, domain.Notification{
 		Kind: domain.NotificationKindAlert, Severity: severity,
 		Title: fmt.Sprintf("告警：%s", rule.Name), BodyMD: res.Message, Payload: payload,
 	}, defaultChannels(rule.Channels))

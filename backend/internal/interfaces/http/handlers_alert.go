@@ -13,13 +13,13 @@ import (
 )
 
 type AlertUseCase interface {
-	CreateRule(ctx context.Context, rule domain.AlertRule) (string, error)
-	GetRule(ctx context.Context, id string) (domain.AlertRule, error)
-	ListRules(ctx context.Context, portfolioID string) ([]domain.AlertRule, error)
-	UpdateRule(ctx context.Context, id string, rule domain.AlertRule) error
-	DeleteRule(ctx context.Context, id string) error
-	TestRule(ctx context.Context, id string) (application.TestResult, error)
-	ListEvents(ctx context.Context, portfolioID string, limit int) ([]domain.AlertEvent, error)
+	CreateRule(ctx context.Context, userID string, rule domain.AlertRule) (string, error)
+	GetRule(ctx context.Context, userID, id string) (domain.AlertRule, error)
+	ListRules(ctx context.Context, userID, portfolioID string) ([]domain.AlertRule, error)
+	UpdateRule(ctx context.Context, userID, id string, rule domain.AlertRule) error
+	DeleteRule(ctx context.Context, userID, id string) error
+	TestRule(ctx context.Context, userID, id string) (application.TestResult, error)
+	ListEvents(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
 }
 
 type AlertHandler struct {
@@ -51,7 +51,7 @@ func (p alertPayload) toDomain() domain.AlertRule {
 }
 
 func (h AlertHandler) List(c *gin.Context) {
-	rules, err := h.alerts.ListRules(c.Request.Context(), c.Query("portfolio_id"))
+	rules, err := h.alerts.ListRules(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"))
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -65,7 +65,7 @@ func (h AlertHandler) Create(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	id, err := h.alerts.CreateRule(c.Request.Context(), req.toDomain())
+	id, err := h.alerts.CreateRule(c.Request.Context(), currentUserID(c), req.toDomain())
 	if err != nil {
 		writeAlertError(c, err)
 		return
@@ -74,7 +74,7 @@ func (h AlertHandler) Create(c *gin.Context) {
 }
 
 func (h AlertHandler) Get(c *gin.Context) {
-	rule, err := h.alerts.GetRule(c.Request.Context(), c.Param("id"))
+	rule, err := h.alerts.GetRule(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
 		writeAlertError(c, err)
 		return
@@ -88,7 +88,7 @@ func (h AlertHandler) Update(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	if err := h.alerts.UpdateRule(c.Request.Context(), c.Param("id"), req.toDomain()); err != nil {
+	if err := h.alerts.UpdateRule(c.Request.Context(), currentUserID(c), c.Param("id"), req.toDomain()); err != nil {
 		writeAlertError(c, err)
 		return
 	}
@@ -96,7 +96,7 @@ func (h AlertHandler) Update(c *gin.Context) {
 }
 
 func (h AlertHandler) Delete(c *gin.Context) {
-	if err := h.alerts.DeleteRule(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.alerts.DeleteRule(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
 		writeAlertError(c, err)
 		return
 	}
@@ -104,7 +104,7 @@ func (h AlertHandler) Delete(c *gin.Context) {
 }
 
 func (h AlertHandler) Test(c *gin.Context) {
-	res, err := h.alerts.TestRule(c.Request.Context(), c.Param("id"))
+	res, err := h.alerts.TestRule(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
 		writeAlertError(c, err)
 		return
@@ -114,7 +114,7 @@ func (h AlertHandler) Test(c *gin.Context) {
 
 func (h AlertHandler) ListEvents(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
-	events, err := h.alerts.ListEvents(c.Request.Context(), c.Query("portfolio_id"), limit)
+	events, err := h.alerts.ListEvents(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"), limit)
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return

@@ -159,11 +159,11 @@ func (r *Registry) run(id string) {
 func (r *Registry) exec(ctx context.Context, spec Spec, onProgress func(domain.AnalysisProgress)) (string, error) {
 	switch spec.Type {
 	case TypeQuickAnalysis:
-		return r.ex.QuickAnalysis(ctx, *spec.Quick, onProgress)
+		return r.ex.QuickAnalysis(ctx, spec.UserID, *spec.Quick, onProgress)
 	case TypePortfolioAnalysis:
-		return r.ex.PortfolioAnalysis(ctx, spec.PortfolioID, onProgress)
+		return r.ex.PortfolioAnalysis(ctx, spec.UserID, spec.PortfolioID, onProgress)
 	case TypeRecommendation:
-		return r.ex.Recommendation(ctx, spec.PortfolioID)
+		return r.ex.Recommendation(ctx, spec.UserID, spec.PortfolioID)
 	default:
 		return "", nil
 	}

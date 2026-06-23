@@ -16,7 +16,7 @@ type fakePerfSource struct {
 	snaps []repository.HoldingsSnapshot
 }
 
-func (f *fakePerfSource) ListCompletedHoldings(_ context.Context, _ string, _ int64) ([]repository.HoldingsSnapshot, error) {
+func (f *fakePerfSource) ListCompletedHoldings(_ context.Context, _ string, _ string, _ int64) ([]repository.HoldingsSnapshot, error) {
 	return f.snaps, nil
 }
 
@@ -35,7 +35,7 @@ func TestPerformance_Series(t *testing.T) {
 	}}
 	svc := NewPerformanceService(src)
 
-	perf, err := svc.Series(context.Background(), "p1", "all")
+	perf, err := svc.Series(context.Background(), testUserID, "p1", "all")
 	if err != nil {
 		t.Fatalf("Series: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestPerformance_Series(t *testing.T) {
 
 func TestPerformance_EmptyHistory(t *testing.T) {
 	svc := NewPerformanceService(&fakePerfSource{})
-	perf, err := svc.Series(context.Background(), "p1", "all")
+	perf, err := svc.Series(context.Background(), testUserID, "p1", "all")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestPerformance_MultiHoldingWeighted(t *testing.T) {
 		}},
 	}}
 	svc := NewPerformanceService(src)
-	perf, _ := svc.Series(context.Background(), "p1", "all")
+	perf, _ := svc.Series(context.Background(), testUserID, "p1", "all")
 	if !approxEq(perf.Points[0].Value, 400) || !approxEq(perf.Points[1].Value, 420) {
 		t.Fatalf("weighted values wrong: %+v", perf.Points)
 	}
@@ -103,7 +103,7 @@ func TestPerformance_MaxDrawdownPct(t *testing.T) {
 		snap(3000, "AAPL", 100, 90),  // trough 90 -> dd (120-90)/120 = 25%
 	}}
 	svc := NewPerformanceService(src)
-	dd, err := svc.MaxDrawdownPct(context.Background(), "p1")
+	dd, err := svc.MaxDrawdownPct(context.Background(), testUserID, "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
