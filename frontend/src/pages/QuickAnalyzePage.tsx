@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -17,7 +17,10 @@ export function QuickAnalyzePage() {
   const { data: settings } = useQuery<SettingsView>({ queryKey: ['settings'], queryFn: fetchSettings })
   const { enqueueQuickAnalysis, getTask } = useTaskCenter()
 
-  const [holdings, setHoldings] = useState<HoldingDraft[]>([{ code: '', amount: '' }])
+  const [searchParams] = useSearchParams()
+  const [holdings, setHoldings] = useState<HoldingDraft[]>(() => [
+    { code: searchParams.get('code') ?? '', amount: '' },
+  ])
   const [taskId, setTaskId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
