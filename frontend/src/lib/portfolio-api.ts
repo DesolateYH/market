@@ -10,6 +10,7 @@ export type RiskProfile = 'conservative' | 'balanced' | 'aggressive'
 
 export type HoldingInput = {
   code: string
+  name?: string
   amount: number
   cost_amount?: number
   yesterday_gain?: number
