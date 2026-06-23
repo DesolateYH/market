@@ -22,6 +22,10 @@ func NewRecommendationRepository(conn *sqlx.DB) *RecommendationRepository {
 	return &RecommendationRepository{db: conn}
 }
 
+// recommendationRunColumns lists the columns mapped into recommendationRunRow.
+// Explicit (not SELECT *) so added table columns like user_id don't break sqlx scans.
+const recommendationRunColumns = `recommendation_run_id, portfolio_id, triggered_by, status, risk_profile, cash_amount, total_asset_amount, report_md, warnings_json, created_at, completed_at, executed_at, error_message`
+
 type RecommendationRunSummary struct {
 	ID               string                         `json:"id"`
 	PortfolioID      string                         `json:"portfolio_id"`
@@ -95,7 +99,7 @@ func (r *RecommendationRepository) Fail(ctx context.Context, id string, message 
 
 func (r *RecommendationRepository) Get(ctx context.Context, id string) (domain.RecommendationRun, error) {
 	var row recommendationRunRow
-	err := r.db.GetContext(ctx, &row, `SELECT * FROM recommendation_run WHERE recommendation_run_id = ?`, id)
+	err := r.db.GetContext(ctx, &row, `SELECT `+recommendationRunColumns+` FROM recommendation_run WHERE recommendation_run_id = ?`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.RecommendationRun{}, ErrNotFound
 	}
@@ -122,7 +126,7 @@ func (r *RecommendationRepository) ListByPortfolio(ctx context.Context, portfoli
 	}
 	var rows []recommendationRunRow
 	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT * FROM recommendation_run WHERE portfolio_id = ? ORDER BY created_at DESC LIMIT ?`, portfolioID, limit); err != nil {
+		`SELECT `+recommendationRunColumns+` FROM recommendation_run WHERE portfolio_id = ? ORDER BY created_at DESC LIMIT ?`, portfolioID, limit); err != nil {
 		return nil, fmt.Errorf("recommendation run list: %w", err)
 	}
 	out := make([]RecommendationRunSummary, 0, len(rows))
