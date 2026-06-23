@@ -213,6 +213,13 @@ func (s *ScheduleService) executeJob(ctx context.Context, jobID string) {
 		_ = s.jobRuns.Finish(ctx, runID, domain.JobRunStatusFailed, fmt.Sprintf("no handler for kind %q", job.Kind))
 		return
 	}
+	// Defense-in-depth: a job must have an owner so its handler runs as that user.
+	// All creation paths set it, but the column default is empty — fail loudly
+	// rather than silently execute as the empty user.
+	if job.UserID == "" {
+		_ = s.jobRuns.Finish(ctx, runID, domain.JobRunStatusFailed, "job missing owner (user_id)")
+		return
+	}
 
 	status := domain.JobRunStatusCompleted
 	log := "ok"
