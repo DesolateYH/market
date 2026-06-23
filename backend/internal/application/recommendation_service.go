@@ -42,6 +42,7 @@ type RecommendationServiceArgs struct {
 	Validator  FundETFValidator
 	Quotes     RecommendationQuoteProvider
 	Now        func() time.Time
+	Names      HoldingNameResolver
 }
 
 type RecommendationService struct {
@@ -52,6 +53,7 @@ type RecommendationService struct {
 	validator  FundETFValidator
 	quotes     RecommendationQuoteProvider
 	now        func() time.Time
+	names      HoldingNameResolver
 }
 
 func NewRecommendationService(args RecommendationServiceArgs) *RecommendationService {
@@ -67,6 +69,7 @@ func NewRecommendationService(args RecommendationServiceArgs) *RecommendationSer
 		validator:  args.Validator,
 		quotes:     args.Quotes,
 		now:        now,
+		names:      args.Names,
 	}
 }
 
@@ -137,6 +140,7 @@ func (s *RecommendationService) Execute(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	updated.Holdings = fillMissingHoldingNames(ctx, s.names, updated.Holdings)
 	if err := s.runs.MarkExecuted(ctx, id, updated); err != nil {
 		if errors.Is(err, repository.ErrConflict) {
 			return ErrRecommendationConflict
@@ -266,7 +270,7 @@ func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.Rec
 				return domain.Portfolio{}, ErrRecommendationConflict
 			}
 			if holding.Code == "" {
-				holding = domain.Holding{Code: code}
+				holding = domain.Holding{Code: code, Name: action.Name}
 				order = append(order, code)
 			}
 			holding.Amount = domainAmountRound(holding.Amount + action.Amount)

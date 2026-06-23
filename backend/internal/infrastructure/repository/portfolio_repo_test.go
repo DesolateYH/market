@@ -114,3 +114,33 @@ func TestPortfolioRepository_GetMissing(t *testing.T) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
+
+func TestPortfolioRepository_HoldingNameRoundTrip(t *testing.T) {
+	repo := newPortfolioRepoForTest(t)
+	ctx := context.Background()
+
+	id, err := repo.Create(ctx, domain.Portfolio{
+		Name:        "Named",
+		RiskProfile: domain.RiskProfileBalanced,
+		Holdings: []domain.Holding{
+			{Code: "600519", Amount: 1000, Name: "贵州茅台"},
+			{Code: "AAPL", Amount: 500}, // no name
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	got, err := repo.Get(ctx, id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if len(got.Holdings) != 2 {
+		t.Fatalf("expected 2 holdings, got %d", len(got.Holdings))
+	}
+	if got.Holdings[0].Name != "贵州茅台" {
+		t.Fatalf("name not persisted: %+v", got.Holdings[0])
+	}
+	if got.Holdings[1].Name != "" {
+		t.Fatalf("expected empty name for AAPL, got %q", got.Holdings[1].Name)
+	}
+}

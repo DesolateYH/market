@@ -21,11 +21,12 @@ type PortfolioRepo interface {
 }
 
 type PortfolioManagementService struct {
-	repo PortfolioRepo
+	repo  PortfolioRepo
+	names HoldingNameResolver
 }
 
-func NewPortfolioManagementService(repo PortfolioRepo) *PortfolioManagementService {
-	return &PortfolioManagementService{repo: repo}
+func NewPortfolioManagementService(repo PortfolioRepo, names HoldingNameResolver) *PortfolioManagementService {
+	return &PortfolioManagementService{repo: repo, names: names}
 }
 
 type CreatePortfolioCommand struct {
@@ -77,6 +78,7 @@ func (s *PortfolioManagementService) Create(ctx context.Context, cmd CreatePortf
 	if err != nil {
 		return "", err
 	}
+	holdings = fillMissingHoldingNames(ctx, s.names, holdings)
 	return s.repo.Create(ctx, domain.Portfolio{
 		Name:        cmd.Name,
 		Description: cmd.Description,
@@ -105,6 +107,7 @@ func (s *PortfolioManagementService) Update(ctx context.Context, id string, cmd 
 	if err != nil {
 		return err
 	}
+	holdings = fillMissingHoldingNames(ctx, s.names, holdings)
 	return s.repo.Update(ctx, domain.Portfolio{
 		ID:          id,
 		Name:        cmd.Name,

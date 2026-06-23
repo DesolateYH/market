@@ -15,6 +15,7 @@ var (
 
 type Holding struct {
 	Code          string  `json:"code"`
+	Name          string  `json:"name,omitempty"`
 	Amount        float64 `json:"amount"`
 	CostAmount    float64 `json:"cost_amount,omitempty"`
 	YesterdayGain float64 `json:"yesterday_gain,omitempty"`
@@ -42,6 +43,7 @@ func NormalizeHolding(holding Holding) (Holding, error) {
 	if !isFiniteAmount(holding.HoldingGain) {
 		return Holding{}, fmt.Errorf("%w: holding_gain must be finite", ErrInvalidHolding)
 	}
+	holding.Name = strings.TrimSpace(holding.Name)
 	holding.Code = normalizedCode
 	return holding, nil
 }

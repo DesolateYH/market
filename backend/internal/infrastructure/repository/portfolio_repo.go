@@ -48,8 +48,8 @@ func (r *PortfolioRepository) Create(ctx context.Context, p domain.Portfolio) (s
 func insertHoldings(ctx context.Context, tx *sqlx.Tx, portfolioID string, holdings []domain.Holding) error {
 	for i, h := range holdings {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO portfolio_holding (portfolio_id, code, amount, cost_amount, yesterday_gain, holding_gain, position) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			portfolioID, h.Code, h.Amount, h.CostAmount, h.YesterdayGain, h.HoldingGain, i,
+			`INSERT INTO portfolio_holding (portfolio_id, code, name, amount, cost_amount, yesterday_gain, holding_gain, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			portfolioID, h.Code, h.Name, h.Amount, h.CostAmount, h.YesterdayGain, h.HoldingGain, i,
 		); err != nil {
 			return fmt.Errorf("portfolio holdings insert: %w", err)
 		}
@@ -87,6 +87,7 @@ func (r *PortfolioRepository) Get(ctx context.Context, id string) (domain.Portfo
 func (r *PortfolioRepository) holdingsFor(ctx context.Context, portfolioID string) ([]domain.Holding, error) {
 	type hRow struct {
 		Code          string  `db:"code"`
+		Name          string  `db:"name"`
 		Amount        float64 `db:"amount"`
 		CostAmount    float64 `db:"cost_amount"`
 		YesterdayGain float64 `db:"yesterday_gain"`
@@ -94,13 +95,14 @@ func (r *PortfolioRepository) holdingsFor(ctx context.Context, portfolioID strin
 	}
 	var rows []hRow
 	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT code, amount, cost_amount, yesterday_gain, holding_gain FROM portfolio_holding WHERE portfolio_id = ? ORDER BY position`, portfolioID); err != nil {
+		`SELECT code, name, amount, cost_amount, yesterday_gain, holding_gain FROM portfolio_holding WHERE portfolio_id = ? ORDER BY position`, portfolioID); err != nil {
 		return nil, fmt.Errorf("portfolio holdings: %w", err)
 	}
 	out := make([]domain.Holding, 0, len(rows))
 	for _, h := range rows {
 		out = append(out, domain.Holding{
 			Code:          h.Code,
+			Name:          h.Name,
 			Amount:        h.Amount,
 			CostAmount:    h.CostAmount,
 			YesterdayGain: h.YesterdayGain,
