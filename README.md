@@ -49,6 +49,7 @@ npm run dev
 
 - `PORT`：后端端口，默认 `8000`
 - `ALLOWED_ORIGINS`：CORS 白名单，默认 `http://localhost:5173,http://127.0.0.1:5173`
+- `ADMIN_USERNAME` / `ADMIN_PASSWORD`：首次启动创建管理员账号（仅当用户表为空时生效）。`ADMIN_PASSWORD` 留空则随机生成并在日志打印一次，请尽快登录后修改。
 
 前端环境变量：
 

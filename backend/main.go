@@ -49,6 +49,24 @@ func main() {
 		log.Fatalf("db migrate: %v", err)
 	}
 
+	authBootstrapCtx := context.Background()
+	userRepo := repository.NewUserRepository(conn)
+	sessionRepo := repository.NewSessionRepository(conn)
+	authService := application.NewAuthService(application.AuthServiceArgs{
+		Users:    userRepo,
+		Sessions: sessionRepo,
+	})
+	adminID, err := authService.EnsureAdmin(authBootstrapCtx, application.AdminBootstrap{
+		Username: envOrDefault("ADMIN_USERNAME", "admin"),
+		Password: os.Getenv("ADMIN_PASSWORD"),
+	})
+	if err != nil {
+		log.Fatalf("ensure admin: %v", err)
+	}
+	if err := repository.BackfillOwnership(authBootstrapCtx, conn, adminID); err != nil {
+		log.Fatalf("ownership backfill: %v", err)
+	}
+
 	settingsRepo := repository.NewSettingsRepository(conn)
 	settingsService := application.NewSettingsService(settingsRepo)
 
@@ -264,6 +282,8 @@ func main() {
 		ReportHandler:          httpapi.NewReportHandler(reportService),
 		PortfolioImportHandler: httpapi.NewPortfolioImportHandler(importService),
 		TaskHandler:            httpapi.NewTaskHandler(taskRegistry, settingsService),
+		Auth:                   authService,
+		AuthHandler:            httpapi.NewAuthHandler(authService),
 		AllowedOrigins:         allowedOrigins,
 	})
 
