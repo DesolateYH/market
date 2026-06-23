@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -64,6 +65,10 @@ func newToken() (string, error) {
 		return "", fmt.Errorf("auth: token rand: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func bootstrapLog(format string, args ...any) {
+	log.Printf("[bootstrap] "+format, args...)
 }
 
 func (s *AuthService) issueSession(ctx context.Context, userID string) (string, error) {
@@ -196,4 +201,48 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, oldPassword, n
 		return fmt.Errorf("auth: hash password: %w", err)
 	}
 	return s.users.UpdatePassword(ctx, userID, string(hash))
+}
+
+// AdminBootstrap 配置预置管理员的初始凭据。
+type AdminBootstrap struct {
+	Username string
+	Password string
+}
+
+// EnsureAdmin 幂等地保证固定 ID 的管理员存在，返回其 ID。
+// Password 为空时随机生成并在日志打印一次（提示尽快修改）。
+func (s *AuthService) EnsureAdmin(ctx context.Context, cfg AdminBootstrap) (string, error) {
+	if _, found, err := s.users.GetByID(ctx, BootstrapAdminID); err != nil {
+		return "", err
+	} else if found {
+		return BootstrapAdminID, nil
+	}
+
+	username := domain.NormalizeUsername(cfg.Username)
+	if username == "" {
+		username = "admin"
+	}
+	password := cfg.Password
+	if password == "" {
+		raw, err := newToken()
+		if err != nil {
+			return "", err
+		}
+		password = raw[:16]
+		bootstrapLog("generated admin password: %s (set ADMIN_PASSWORD to override; please change after first login)", password)
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", fmt.Errorf("auth: hash admin password: %w", err)
+	}
+	admin := domain.User{
+		ID:           BootstrapAdminID,
+		Username:     username,
+		PasswordHash: string(hash),
+		Role:         domain.RoleAdmin,
+	}
+	if err := s.users.Create(ctx, admin); err != nil {
+		return "", err
+	}
+	return BootstrapAdminID, nil
 }
