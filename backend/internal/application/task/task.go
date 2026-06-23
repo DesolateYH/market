@@ -35,6 +35,7 @@ type QuickAnalysisSpec struct {
 type Spec struct {
 	Type        Type
 	Label       string
+	UserID      string             // owning user; the worker executes as this user
 	PortfolioID string             // portfolio_analysis / recommendation
 	Quick       *QuickAnalysisSpec // quick_analysis only
 }
@@ -60,6 +61,7 @@ type TaskView struct {
 	ID           string `json:"id"`
 	Type         Type   `json:"type"`
 	Label        string `json:"label"`
+	UserID       string `json:"user_id,omitempty"`
 	PortfolioID  string `json:"portfolio_id,omitempty"`
 	Status       Status `json:"status"`
 	Stage        string `json:"stage,omitempty"`
@@ -76,7 +78,7 @@ type TaskView struct {
 
 func (t *Task) view() TaskView {
 	v := TaskView{
-		ID: t.ID, Type: t.Spec.Type, Label: t.Spec.Label, PortfolioID: t.Spec.PortfolioID,
+		ID: t.ID, Type: t.Spec.Type, Label: t.Spec.Label, UserID: t.Spec.UserID, PortfolioID: t.Spec.PortfolioID,
 		Status: t.Status, ResultRunID: t.ResultRun, Error: t.Err,
 		CreatedAt: t.CreatedAt, StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
 		CanRetry: t.Status == StatusFailed || t.Status == StatusCanceled,
@@ -103,9 +105,9 @@ type Event struct {
 // Executors are injected closures that run each task type. The package never
 // imports concrete services. onProgress is nil-safe.
 type Executors struct {
-	QuickAnalysis     func(ctx context.Context, spec QuickAnalysisSpec, onProgress func(domain.AnalysisProgress)) (runID string, err error)
-	PortfolioAnalysis func(ctx context.Context, portfolioID string, onProgress func(domain.AnalysisProgress)) (runID string, err error)
-	Recommendation    func(ctx context.Context, portfolioID string) (runID string, err error)
+	QuickAnalysis     func(ctx context.Context, userID string, spec QuickAnalysisSpec, onProgress func(domain.AnalysisProgress)) (runID string, err error)
+	PortfolioAnalysis func(ctx context.Context, userID, portfolioID string, onProgress func(domain.AnalysisProgress)) (runID string, err error)
+	Recommendation    func(ctx context.Context, userID, portfolioID string) (runID string, err error)
 	// OnTerminal is called once per task when it reaches a terminal state.
 	OnTerminal func(view TaskView)
 }

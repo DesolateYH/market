@@ -41,7 +41,7 @@ func (f *fakeSettings) GetAIConfig(_ context.Context) (domain.AIConfig, error) {
 
 func newRouterWithSettings(t *testing.T, fake *fakeSettings) http.Handler {
 	t.Helper()
-	return NewRouter(RouterArgs{
+	return newTestRouter(RouterArgs{
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  fake,
 		AllowedOrigins:   []string{"*"},
@@ -169,7 +169,7 @@ func (e *erroringSettings) UpdateAIConfig(_ context.Context, _ application.AICon
 
 func TestPutSettingsMapsStorageErrorTo500(t *testing.T) {
 	fake := &erroringSettings{err: errors.New("disk full")}
-	r := NewRouter(RouterArgs{
+	r := newTestRouter(RouterArgs{
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  fake,
 		AllowedOrigins:   []string{"*"},

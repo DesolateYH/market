@@ -22,16 +22,16 @@ func NewReportRepository(conn *sqlx.DB) *ReportRepository {
 	return &ReportRepository{db: conn}
 }
 
-func (r *ReportRepository) CreateTemplate(ctx context.Context, t domain.ReportTemplate) (string, error) {
+func (r *ReportRepository) CreateTemplate(ctx context.Context, userID string, t domain.ReportTemplate) (string, error) {
 	id := uuid.NewString()
 	now := time.Now().Unix()
 	sections, _ := json.Marshal(orEmptySlice(t.Sections))
 	pids, _ := json.Marshal(orEmptySlice(t.PortfolioIDs))
 	emails, _ := json.Marshal(orEmptySlice(t.EmailRecipients))
 	if _, err := r.db.ExecContext(ctx, `
-		INSERT INTO report_template (id, name, output_format, sections_json, portfolio_ids_json, email_recipients_json, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, t.Name, string(t.OutputFormat), string(sections), string(pids), string(emails), now, now,
+		INSERT INTO report_template (id, user_id, name, output_format, sections_json, portfolio_ids_json, email_recipients_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, userID, t.Name, string(t.OutputFormat), string(sections), string(pids), string(emails), now, now,
 	); err != nil {
 		return "", fmt.Errorf("report template create: %w", err)
 	}
@@ -51,9 +51,9 @@ type templateRow struct {
 
 const templateCols = `id, name, output_format, sections_json, portfolio_ids_json, email_recipients_json, created_at, updated_at`
 
-func (r *ReportRepository) GetTemplate(ctx context.Context, id string) (domain.ReportTemplate, error) {
+func (r *ReportRepository) GetTemplate(ctx context.Context, userID, id string) (domain.ReportTemplate, error) {
 	var row templateRow
-	err := r.db.GetContext(ctx, &row, `SELECT `+templateCols+` FROM report_template WHERE id = ?`, id)
+	err := r.db.GetContext(ctx, &row, `SELECT `+templateCols+` FROM report_template WHERE id = ? AND user_id = ?`, id, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ReportTemplate{}, ErrNotFound
 	}
@@ -63,9 +63,9 @@ func (r *ReportRepository) GetTemplate(ctx context.Context, id string) (domain.R
 	return rowToTemplate(row), nil
 }
 
-func (r *ReportRepository) ListTemplates(ctx context.Context) ([]domain.ReportTemplate, error) {
+func (r *ReportRepository) ListTemplates(ctx context.Context, userID string) ([]domain.ReportTemplate, error) {
 	var rows []templateRow
-	if err := r.db.SelectContext(ctx, &rows, `SELECT `+templateCols+` FROM report_template ORDER BY created_at DESC`); err != nil {
+	if err := r.db.SelectContext(ctx, &rows, `SELECT `+templateCols+` FROM report_template WHERE user_id = ? ORDER BY created_at DESC`, userID); err != nil {
 		return nil, fmt.Errorf("report template list: %w", err)
 	}
 	out := make([]domain.ReportTemplate, 0, len(rows))
@@ -75,15 +75,15 @@ func (r *ReportRepository) ListTemplates(ctx context.Context) ([]domain.ReportTe
 	return out, nil
 }
 
-func (r *ReportRepository) UpdateTemplate(ctx context.Context, t domain.ReportTemplate) error {
+func (r *ReportRepository) UpdateTemplate(ctx context.Context, userID string, t domain.ReportTemplate) error {
 	now := time.Now().Unix()
 	sections, _ := json.Marshal(orEmptySlice(t.Sections))
 	pids, _ := json.Marshal(orEmptySlice(t.PortfolioIDs))
 	emails, _ := json.Marshal(orEmptySlice(t.EmailRecipients))
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE report_template SET name = ?, output_format = ?, sections_json = ?, portfolio_ids_json = ?, email_recipients_json = ?, updated_at = ?
-		WHERE id = ?`,
-		t.Name, string(t.OutputFormat), string(sections), string(pids), string(emails), now, t.ID)
+		WHERE id = ? AND user_id = ?`,
+		t.Name, string(t.OutputFormat), string(sections), string(pids), string(emails), now, t.ID, userID)
 	if err != nil {
 		return fmt.Errorf("report template update: %w", err)
 	}
@@ -93,8 +93,8 @@ func (r *ReportRepository) UpdateTemplate(ctx context.Context, t domain.ReportTe
 	return nil
 }
 
-func (r *ReportRepository) DeleteTemplate(ctx context.Context, id string) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM report_template WHERE id = ?`, id)
+func (r *ReportRepository) DeleteTemplate(ctx context.Context, userID, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM report_template WHERE id = ? AND user_id = ?`, id, userID)
 	if err != nil {
 		return fmt.Errorf("report template delete: %w", err)
 	}
@@ -104,6 +104,9 @@ func (r *ReportRepository) DeleteTemplate(ctx context.Context, id string) error 
 	return nil
 }
 
+// CreateRun records a run for a template. report_run has no user_id of its own
+// (it is a child of report_template); ownership is enforced via the template,
+// so callers must verify template ownership before creating a run.
 func (r *ReportRepository) CreateRun(ctx context.Context, templateID, triggeredBy string) (string, error) {
 	id := uuid.NewString()
 	if _, err := r.db.ExecContext(ctx,
@@ -155,9 +158,16 @@ type reportRunRow struct {
 
 const reportRunCols = `id, template_id, triggered_by, status, generated_at, completed_at, file_path, output_format, error_message`
 
-func (r *ReportRepository) GetRun(ctx context.Context, id string) (domain.ReportRun, error) {
+// reportRunColsQ qualifies the run columns for queries that JOIN report_template
+// (whose columns overlap names like id/name) so the scan target stays unambiguous.
+const reportRunColsQ = `rr.id, rr.template_id, rr.triggered_by, rr.status, rr.generated_at, rr.completed_at, rr.file_path, rr.output_format, rr.error_message`
+
+// report_run has no user_id; ownership is enforced by joining to the owned
+// report_template parent and filtering on its user_id.
+func (r *ReportRepository) GetRun(ctx context.Context, userID, id string) (domain.ReportRun, error) {
 	var row reportRunRow
-	err := r.db.GetContext(ctx, &row, `SELECT `+reportRunCols+` FROM report_run WHERE id = ?`, id)
+	err := r.db.GetContext(ctx, &row,
+		`SELECT `+reportRunColsQ+` FROM report_run rr JOIN report_template rt ON rt.id = rr.template_id WHERE rr.id = ? AND rt.user_id = ?`, id, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ReportRun{}, ErrNotFound
 	}
@@ -167,18 +177,20 @@ func (r *ReportRepository) GetRun(ctx context.Context, id string) (domain.Report
 	return rowToReportRun(row), nil
 }
 
-func (r *ReportRepository) ListRunsByTemplate(ctx context.Context, templateID string, limit int) ([]domain.ReportRun, error) {
+func (r *ReportRepository) ListRunsByTemplate(ctx context.Context, userID, templateID string, limit int) ([]domain.ReportRun, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	return r.queryRuns(ctx, `SELECT `+reportRunCols+` FROM report_run WHERE template_id = ? ORDER BY generated_at DESC, rowid DESC LIMIT ?`, templateID, limit)
+	return r.queryRuns(ctx,
+		`SELECT `+reportRunColsQ+` FROM report_run rr JOIN report_template rt ON rt.id = rr.template_id WHERE rr.template_id = ? AND rt.user_id = ? ORDER BY rr.generated_at DESC, rr.rowid DESC LIMIT ?`, templateID, userID, limit)
 }
 
-func (r *ReportRepository) ListRecentRuns(ctx context.Context, limit int) ([]domain.ReportRun, error) {
+func (r *ReportRepository) ListRecentRuns(ctx context.Context, userID string, limit int) ([]domain.ReportRun, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	return r.queryRuns(ctx, `SELECT `+reportRunCols+` FROM report_run ORDER BY generated_at DESC, rowid DESC LIMIT ?`, limit)
+	return r.queryRuns(ctx,
+		`SELECT `+reportRunColsQ+` FROM report_run rr JOIN report_template rt ON rt.id = rr.template_id WHERE rt.user_id = ? ORDER BY rr.generated_at DESC, rr.rowid DESC LIMIT ?`, userID, limit)
 }
 
 func (r *ReportRepository) queryRuns(ctx context.Context, sqlStr string, args ...any) ([]domain.ReportRun, error) {

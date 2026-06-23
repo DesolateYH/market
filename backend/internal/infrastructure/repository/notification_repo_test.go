@@ -24,17 +24,18 @@ func newNotificationRepoForTest(t *testing.T) *NotificationRepository {
 func TestNotificationRepository_Lifecycle(t *testing.T) {
 	repo := newNotificationRepoForTest(t)
 	ctx := context.Background()
+	const userID = "u1"
 
-	id1, err := repo.Create(ctx, domain.Notification{
+	id1, err := repo.Create(ctx, userID, domain.Notification{
 		Kind: domain.NotificationKindAlert, Severity: domain.SeverityWarning,
 		Title: "AAPL alert", BodyMD: "price dropped",
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	_, _ = repo.Create(ctx, domain.Notification{Kind: domain.NotificationKindSystem, Severity: domain.SeverityInfo, Title: "hi", BodyMD: "x"})
+	_, _ = repo.Create(ctx, userID, domain.Notification{Kind: domain.NotificationKindSystem, Severity: domain.SeverityInfo, Title: "hi", BodyMD: "x"})
 
-	all, _ := repo.List(ctx, false, 50)
+	all, _ := repo.List(ctx, userID, false, 50)
 	if len(all) != 2 {
 		t.Fatalf("expected 2 notifications, got %d", len(all))
 	}
@@ -43,36 +44,74 @@ func TestNotificationRepository_Lifecycle(t *testing.T) {
 		t.Fatal("expected newest-first ordering")
 	}
 
-	n, _ := repo.UnreadCount(ctx)
+	n, _ := repo.UnreadCount(ctx, userID)
 	if n != 2 {
 		t.Fatalf("expected 2 unread, got %d", n)
 	}
 
-	if err := repo.MarkRead(ctx, id1); err != nil {
+	if err := repo.MarkRead(ctx, userID, id1); err != nil {
 		t.Fatalf("MarkRead: %v", err)
 	}
-	n, _ = repo.UnreadCount(ctx)
+	n, _ = repo.UnreadCount(ctx, userID)
 	if n != 1 {
 		t.Fatalf("expected 1 unread after mark, got %d", n)
 	}
-	unread, _ := repo.List(ctx, true, 50)
+	unread, _ := repo.List(ctx, userID, true, 50)
 	if len(unread) != 1 {
 		t.Fatalf("expected 1 unread in filtered list, got %d", len(unread))
 	}
 
-	if err := repo.MarkAllRead(ctx); err != nil {
+	if err := repo.MarkAllRead(ctx, userID); err != nil {
 		t.Fatalf("MarkAllRead: %v", err)
 	}
-	n, _ = repo.UnreadCount(ctx)
+	n, _ = repo.UnreadCount(ctx, userID)
 	if n != 0 {
 		t.Fatalf("expected 0 unread after mark-all, got %d", n)
 	}
 
-	if err := repo.Delete(ctx, id1); err != nil {
+	if err := repo.Delete(ctx, userID, id1); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
-	all, _ = repo.List(ctx, false, 50)
+	all, _ = repo.List(ctx, userID, false, 50)
 	if len(all) != 1 {
 		t.Fatalf("expected 1 after delete, got %d", len(all))
+	}
+}
+
+func TestNotificationRepository_CrossUserIsolation(t *testing.T) {
+	repo := newNotificationRepoForTest(t)
+	ctx := context.Background()
+
+	id, err := repo.Create(ctx, "userA", domain.Notification{
+		Kind: domain.NotificationKindAlert, Severity: domain.SeverityWarning,
+		Title: "A's alert", BodyMD: "private",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// userB sees nothing.
+	listB, err := repo.List(ctx, "userB", false, 50)
+	if err != nil {
+		t.Fatalf("List as userB: %v", err)
+	}
+	if len(listB) != 0 {
+		t.Fatalf("expected empty list for userB, got %d", len(listB))
+	}
+	if n, _ := repo.UnreadCount(ctx, "userB"); n != 0 {
+		t.Fatalf("expected 0 unread for userB, got %d", n)
+	}
+
+	// userB cannot MarkRead or Delete userA's notification.
+	if err := repo.MarkRead(ctx, "userB", id); err != ErrNotFound {
+		t.Fatalf("MarkRead as userB: expected ErrNotFound, got %v", err)
+	}
+	if err := repo.Delete(ctx, "userB", id); err != ErrNotFound {
+		t.Fatalf("Delete as userB: expected ErrNotFound, got %v", err)
+	}
+
+	// userA's notification survives untouched and is still unread.
+	if n, _ := repo.UnreadCount(ctx, "userA"); n != 1 {
+		t.Fatalf("expected userA unread=1, got %d", n)
 	}
 }

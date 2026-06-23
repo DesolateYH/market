@@ -29,7 +29,7 @@ func newTaskTestRouter(reg *task.Registry) *gin.Engine {
 
 func TestEnqueuePortfolioAnalysisReturnsTaskID(t *testing.T) {
 	reg := task.New(task.Config{Workers: 1, Executors: task.Executors{
-		PortfolioAnalysis: func(_ context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
 			return "run1", nil
 		},
 	}})
@@ -57,7 +57,7 @@ func TestEnqueuePortfolioAnalysisReturnsTaskID(t *testing.T) {
 func TestTaskStreamEmitsSnapshotAndTaskEvents(t *testing.T) {
 	release := make(chan struct{})
 	reg := task.New(task.Config{Workers: 1, Executors: task.Executors{
-		PortfolioAnalysis: func(_ context.Context, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
 			<-release
 			return "run1", nil
 		},

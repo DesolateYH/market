@@ -58,21 +58,20 @@ func NewRouter(args RouterArgs) *gin.Engine {
 
 	api := router.Group("/api")
 	{
-		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
-		api.Use(requestSizeLimit(1 << 20))
-
-		// 公开：注册 / 登录
+		// 公开（无需登录）
+		api.GET("/health", handler.Health)
 		api.POST("/auth/register", requireJSONContentType(), args.AuthHandler.Register)
 		api.POST("/auth/login", requireJSONContentType(), args.AuthHandler.Login)
 
-		// 需登录：me / 登出 / 改密
-		authed := api.Group("")
-		authed.Use(RequireAuth(args.Auth))
-		authed.GET("/auth/me", args.AuthHandler.Me)
-		authed.POST("/auth/logout", args.AuthHandler.Logout)
-		authed.POST("/auth/change-password", requireJSONContentType(), args.AuthHandler.ChangePassword)
+		// 以下所有路由都需要登录
+		api.Use(RequireAuth(args.Auth))
 
-		api.GET("/health", handler.Health)
+		api.GET("/auth/me", args.AuthHandler.Me)
+		api.POST("/auth/logout", args.AuthHandler.Logout)
+		api.POST("/auth/change-password", requireJSONContentType(), args.AuthHandler.ChangePassword)
+
+		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
+		api.Use(requestSizeLimit(1 << 20))
 		api.GET("/assets/quote", handler.GetQuote)
 		api.GET("/fund/info", handler.GetQuote)
 		api.POST("/portfolio/analyze", requireJSONContentType(), handler.AnalyzePortfolio)

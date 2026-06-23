@@ -48,14 +48,37 @@ func (fakePortfolioUseCase) AnalyzePortfolio(_ context.Context, command applicat
 	}, nil
 }
 
+const routerTestToken = "rt-token"
+
+// routerTestAuth is a minimal AuthUseCase for the external router tests.
+type routerTestAuth struct{}
+
+func (routerTestAuth) Register(_ context.Context, _, _ string) (domain.User, string, error) {
+	return domain.User{ID: "u", Username: "u", Role: domain.RoleUser}, routerTestToken, nil
+}
+func (routerTestAuth) Login(_ context.Context, _, _ string) (domain.User, string, error) {
+	return domain.User{ID: "u", Username: "u", Role: domain.RoleUser}, routerTestToken, nil
+}
+func (routerTestAuth) Authenticate(_ context.Context, token string) (domain.User, error) {
+	if token != routerTestToken {
+		return domain.User{}, domain.ErrSessionNotFound
+	}
+	return domain.User{ID: "u", Username: "u", Role: domain.RoleUser}, nil
+}
+func (routerTestAuth) Logout(_ context.Context, _ string) error               { return nil }
+func (routerTestAuth) ChangePassword(_ context.Context, _, _, _ string) error { return nil }
+
 func TestRouterReturnsUnifiedValidationErrors(t *testing.T) {
 	router := httpapi.NewRouter(httpapi.RouterArgs{
 		PortfolioUseCase: fakePortfolioUseCase{},
+		Auth:             routerTestAuth{},
+		AuthHandler:      httpapi.NewAuthHandler(routerTestAuth{}),
 		AllowedOrigins:   []string{"http://localhost:5173"},
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/portfolio/analyze", bytes.NewBufferString(`{"holdings":[]}`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+routerTestToken)
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)
@@ -76,6 +99,8 @@ func TestRouterReturnsUnifiedValidationErrors(t *testing.T) {
 func TestRouterAcceptsSourceConfigOnAnalyze(t *testing.T) {
 	router := httpapi.NewRouter(httpapi.RouterArgs{
 		PortfolioUseCase: fakePortfolioUseCase{},
+		Auth:             routerTestAuth{},
+		AuthHandler:      httpapi.NewAuthHandler(routerTestAuth{}),
 		AllowedOrigins:   []string{"http://localhost:5173"},
 	})
 
@@ -89,6 +114,7 @@ func TestRouterAcceptsSourceConfigOnAnalyze(t *testing.T) {
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/portfolio/analyze", bytes.NewBuffer(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+routerTestToken)
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)
@@ -111,10 +137,13 @@ func TestRouterAcceptsSourceConfigOnAnalyze(t *testing.T) {
 func TestRouterExposesQuoteEndpoint(t *testing.T) {
 	router := httpapi.NewRouter(httpapi.RouterArgs{
 		PortfolioUseCase: fakePortfolioUseCase{},
+		Auth:             routerTestAuth{},
+		AuthHandler:      httpapi.NewAuthHandler(routerTestAuth{}),
 		AllowedOrigins:   []string{"http://localhost:5173"},
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/assets/quote?code=aapl", nil)
+	req.Header.Set("Authorization", "Bearer "+routerTestToken)
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)
@@ -138,6 +167,8 @@ func TestRouterExposesQuoteEndpoint(t *testing.T) {
 func TestRouterAllowsConfiguredLoopbackOrigin(t *testing.T) {
 	router := httpapi.NewRouter(httpapi.RouterArgs{
 		PortfolioUseCase: fakePortfolioUseCase{},
+		Auth:             routerTestAuth{},
+		AuthHandler:      httpapi.NewAuthHandler(routerTestAuth{}),
 		AllowedOrigins:   []string{"http://localhost:5173", "http://127.0.0.1:5173"},
 	})
 
@@ -154,5 +185,22 @@ func TestRouterAllowsConfiguredLoopbackOrigin(t *testing.T) {
 	}
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://127.0.0.1:5173" {
 		t.Fatalf("unexpected Access-Control-Allow-Origin: %q", got)
+	}
+}
+
+func TestSecureRouteRejectsNoToken(t *testing.T) {
+	router := httpapi.NewRouter(httpapi.RouterArgs{
+		PortfolioUseCase: fakePortfolioUseCase{},
+		Auth:             routerTestAuth{},
+		AuthHandler:      httpapi.NewAuthHandler(routerTestAuth{}),
+		AllowedOrigins:   []string{"http://localhost:5173"},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/assets/quote?code=aapl", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got %d", rec.Code)
 	}
 }

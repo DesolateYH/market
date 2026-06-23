@@ -10,7 +10,7 @@ import (
 
 // PerformanceSnapshotSource yields a portfolio's completed-run holdings over time.
 type PerformanceSnapshotSource interface {
-	ListCompletedHoldings(ctx context.Context, portfolioID string, sinceUnix int64) ([]repository.HoldingsSnapshot, error)
+	ListCompletedHoldings(ctx context.Context, userID, portfolioID string, sinceUnix int64) ([]repository.HoldingsSnapshot, error)
 }
 
 type PerformanceService struct {
@@ -52,9 +52,9 @@ func rangeToSince(rng string, now time.Time) int64 {
 	}
 }
 
-func (s *PerformanceService) Series(ctx context.Context, portfolioID, rng string) (Performance, error) {
+func (s *PerformanceService) Series(ctx context.Context, userID, portfolioID, rng string) (Performance, error) {
 	since := rangeToSince(rng, time.Now())
-	snaps, err := s.src.ListCompletedHoldings(ctx, portfolioID, since)
+	snaps, err := s.src.ListCompletedHoldings(ctx, userID, portfolioID, since)
 	if err != nil {
 		return Performance{}, err
 	}
@@ -62,8 +62,8 @@ func (s *PerformanceService) Series(ctx context.Context, portfolioID, rng string
 }
 
 // MaxDrawdownPct computes drawdown over ALL completed history (used by alerts).
-func (s *PerformanceService) MaxDrawdownPct(ctx context.Context, portfolioID string) (float64, error) {
-	snaps, err := s.src.ListCompletedHoldings(ctx, portfolioID, 0)
+func (s *PerformanceService) MaxDrawdownPct(ctx context.Context, userID, portfolioID string) (float64, error) {
+	snaps, err := s.src.ListCompletedHoldings(ctx, userID, portfolioID, 0)
 	if err != nil {
 		return 0, err
 	}

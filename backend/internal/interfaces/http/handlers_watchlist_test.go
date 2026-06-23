@@ -16,24 +16,24 @@ type fakeWatchlistUC struct {
 	created domain.Watchlist
 }
 
-func (f *fakeWatchlistUC) Create(_ context.Context, cmd application.WatchlistCommand) (string, error) {
+func (f *fakeWatchlistUC) Create(_ context.Context, _ string, cmd application.WatchlistCommand) (string, error) {
 	f.created = domain.Watchlist{Name: cmd.Name, Items: cmd.Items}
 	return "w-id", nil
 }
-func (f *fakeWatchlistUC) Get(_ context.Context, _ string) (domain.Watchlist, error) {
+func (f *fakeWatchlistUC) Get(_ context.Context, _, _ string) (domain.Watchlist, error) {
 	return domain.Watchlist{ID: "w1", Name: "W"}, nil
 }
-func (f *fakeWatchlistUC) List(_ context.Context) ([]domain.Watchlist, error) {
+func (f *fakeWatchlistUC) List(_ context.Context, _ string) ([]domain.Watchlist, error) {
 	return []domain.Watchlist{{ID: "w1", Name: "W"}}, nil
 }
-func (f *fakeWatchlistUC) Update(_ context.Context, _ string, _ application.WatchlistCommand) error {
+func (f *fakeWatchlistUC) Update(_ context.Context, _, _ string, _ application.WatchlistCommand) error {
 	return nil
 }
-func (f *fakeWatchlistUC) Delete(_ context.Context, _ string) error { return nil }
+func (f *fakeWatchlistUC) Delete(_ context.Context, _, _ string) error { return nil }
 
 func TestCreateWatchlist(t *testing.T) {
 	wuc := &fakeWatchlistUC{}
-	r := NewRouter(RouterArgs{
+	r := newTestRouter(RouterArgs{
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  &fakeSettings{},
 		PortfolioHandler: NewPortfolioHandler(&fakePortfolioMgmt{}, &fakeAnalysisUC{}, &fakeHistory{}),

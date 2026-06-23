@@ -15,35 +15,35 @@ type fakePortfolioRepo struct {
 func newFakePortfolioRepo() *fakePortfolioRepo {
 	return &fakePortfolioRepo{store: map[string]domain.Portfolio{}}
 }
-func (f *fakePortfolioRepo) Create(_ context.Context, p domain.Portfolio) (string, error) {
+func (f *fakePortfolioRepo) Create(_ context.Context, _ string, p domain.Portfolio) (string, error) {
 	f.counter++
 	id := "p" + string(rune('0'+f.counter))
 	p.ID = id
 	f.store[id] = p
 	return id, nil
 }
-func (f *fakePortfolioRepo) Get(_ context.Context, id string) (domain.Portfolio, error) {
+func (f *fakePortfolioRepo) Get(_ context.Context, _ string, id string) (domain.Portfolio, error) {
 	p, ok := f.store[id]
 	if !ok {
 		return domain.Portfolio{}, ErrPortfolioNotFound
 	}
 	return p, nil
 }
-func (f *fakePortfolioRepo) List(_ context.Context) ([]domain.Portfolio, error) {
+func (f *fakePortfolioRepo) List(_ context.Context, _ string) ([]domain.Portfolio, error) {
 	out := make([]domain.Portfolio, 0, len(f.store))
 	for _, p := range f.store {
 		out = append(out, p)
 	}
 	return out, nil
 }
-func (f *fakePortfolioRepo) Update(_ context.Context, p domain.Portfolio) error {
+func (f *fakePortfolioRepo) Update(_ context.Context, _ string, p domain.Portfolio) error {
 	if _, ok := f.store[p.ID]; !ok {
 		return ErrPortfolioNotFound
 	}
 	f.store[p.ID] = p
 	return nil
 }
-func (f *fakePortfolioRepo) Delete(_ context.Context, id string) error {
+func (f *fakePortfolioRepo) Delete(_ context.Context, _ string, id string) error {
 	if _, ok := f.store[id]; !ok {
 		return ErrPortfolioNotFound
 	}
@@ -51,33 +51,35 @@ func (f *fakePortfolioRepo) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+const testUserID = "u1"
+
 func TestPortfolioManagement_CreateValidates(t *testing.T) {
 	svc := NewPortfolioManagementService(newFakePortfolioRepo(), nil)
 	ctx := context.Background()
 
-	if _, err := svc.Create(ctx, CreatePortfolioCommand{Name: "  "}); err == nil {
+	if _, err := svc.Create(ctx, testUserID, CreatePortfolioCommand{Name: "  "}); err == nil {
 		t.Fatal("expected error for blank name")
 	}
-	if _, err := svc.Create(ctx, CreatePortfolioCommand{
+	if _, err := svc.Create(ctx, testUserID, CreatePortfolioCommand{
 		Name:     "P",
 		Holdings: []domain.Holding{{Code: "", Amount: 10}},
 	}); err == nil {
 		t.Fatal("expected error for invalid holding code")
 	}
-	if _, err := svc.Create(ctx, CreatePortfolioCommand{
+	if _, err := svc.Create(ctx, testUserID, CreatePortfolioCommand{
 		Name:     "P",
 		Holdings: []domain.Holding{{Code: "AAPL", Amount: -5}},
 	}); err == nil {
 		t.Fatal("expected error for non-positive amount")
 	}
-	if _, err := svc.Create(ctx, CreatePortfolioCommand{
+	if _, err := svc.Create(ctx, testUserID, CreatePortfolioCommand{
 		Name:        "P",
 		CashAmount:  -1,
 		RiskProfile: domain.RiskProfileBalanced,
 	}); err == nil {
 		t.Fatal("expected error for negative cash")
 	}
-	if _, err := svc.Create(ctx, CreatePortfolioCommand{
+	if _, err := svc.Create(ctx, testUserID, CreatePortfolioCommand{
 		Name:        "P",
 		CashAmount:  1,
 		RiskProfile: domain.RiskProfile("wild"),
@@ -85,7 +87,7 @@ func TestPortfolioManagement_CreateValidates(t *testing.T) {
 		t.Fatal("expected error for invalid risk profile")
 	}
 
-	id, err := svc.Create(ctx, CreatePortfolioCommand{
+	id, err := svc.Create(ctx, testUserID, CreatePortfolioCommand{
 		Name:        "Good",
 		CashAmount:  200,
 		RiskProfile: domain.RiskProfileAggressive,
@@ -94,7 +96,7 @@ func TestPortfolioManagement_CreateValidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create valid: %v", err)
 	}
-	got, _ := svc.Get(ctx, id)
+	got, _ := svc.Get(ctx, testUserID, id)
 	if got.Holdings[0].Code != "AAPL" {
 		t.Fatalf("expected normalized code AAPL, got %q", got.Holdings[0].Code)
 	}
@@ -112,18 +114,18 @@ func TestPortfolioManagement_CreateFillsMissingNames(t *testing.T) {
 	svc := NewPortfolioManagementService(repo, resolver)
 	ctx := context.Background()
 
-	id, err := svc.Create(ctx, CreatePortfolioCommand{
+	id, err := svc.Create(ctx, testUserID, CreatePortfolioCommand{
 		Name:        "P",
 		RiskProfile: domain.RiskProfileBalanced,
 		Holdings: []domain.Holding{
-			{Code: "600519", Amount: 100},             // empty -> filled
+			{Code: "600519", Amount: 100},            // empty -> filled
 			{Code: "AAPL", Amount: 50, Name: "我的苹果"}, // kept
 		},
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	got, err := svc.Get(ctx, id)
+	got, err := svc.Get(ctx, testUserID, id)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -139,21 +141,21 @@ func TestPortfolioManagement_UpdateAndDelete(t *testing.T) {
 	repo := newFakePortfolioRepo()
 	svc := NewPortfolioManagementService(repo, nil)
 	ctx := context.Background()
-	id, _ := svc.Create(ctx, CreatePortfolioCommand{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+	id, _ := svc.Create(ctx, testUserID, CreatePortfolioCommand{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
 
-	err := svc.Update(ctx, id, UpdatePortfolioCommand{Name: "P2", Holdings: []domain.Holding{{Code: "MSFT", Amount: 2}}})
+	err := svc.Update(ctx, testUserID, id, UpdatePortfolioCommand{Name: "P2", Holdings: []domain.Holding{{Code: "MSFT", Amount: 2}}})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	got, _ := svc.Get(ctx, id)
+	got, _ := svc.Get(ctx, testUserID, id)
 	if got.Name != "P2" || got.Holdings[0].Code != "MSFT" {
 		t.Fatalf("update wrong: %+v", got)
 	}
 
-	if err := svc.Delete(ctx, id); err != nil {
+	if err := svc.Delete(ctx, testUserID, id); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
-	if _, err := svc.Get(ctx, id); err != ErrPortfolioNotFound {
+	if _, err := svc.Get(ctx, testUserID, id); err != ErrPortfolioNotFound {
 		t.Fatalf("expected ErrPortfolioNotFound, got %v", err)
 	}
 }

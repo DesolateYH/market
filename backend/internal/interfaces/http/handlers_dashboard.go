@@ -10,7 +10,7 @@ import (
 )
 
 type DashboardUseCase interface {
-	GetOverview(ctx context.Context) (application.Overview, error)
+	GetOverview(ctx context.Context, userID string) (application.Overview, error)
 }
 
 type DashboardHandler struct {
@@ -20,7 +20,7 @@ type DashboardHandler struct {
 func NewDashboardHandler(d DashboardUseCase) DashboardHandler { return DashboardHandler{dashboard: d} }
 
 func (h DashboardHandler) Overview(c *gin.Context) {
-	ov, err := h.dashboard.GetOverview(c.Request.Context())
+	ov, err := h.dashboard.GetOverview(c.Request.Context(), currentUserID(c))
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
