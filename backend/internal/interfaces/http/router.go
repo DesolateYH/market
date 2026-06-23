@@ -32,6 +32,8 @@ type RouterArgs struct {
 	ReportHandler          ReportHandler
 	PortfolioImportHandler PortfolioImportHandler
 	TaskHandler            TaskHandler
+	Auth                   AuthUseCase
+	AuthHandler            AuthHandler
 	AllowedOrigins         []string
 }
 
@@ -42,7 +44,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 	router.Use(cors.New(cors.Config{
 		AllowOrigins:     args.AllowedOrigins,
 		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "X-Request-ID"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "X-Request-ID", "Authorization"},
 		ExposeHeaders:    []string{"X-Request-ID"},
 		AllowCredentials: false,
 		MaxAge:           12 * time.Hour,
@@ -58,6 +60,17 @@ func NewRouter(args RouterArgs) *gin.Engine {
 	{
 		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
 		api.Use(requestSizeLimit(1 << 20))
+
+		// 公开：注册 / 登录
+		api.POST("/auth/register", requireJSONContentType(), args.AuthHandler.Register)
+		api.POST("/auth/login", requireJSONContentType(), args.AuthHandler.Login)
+
+		// 需登录：me / 登出 / 改密
+		authed := api.Group("")
+		authed.Use(RequireAuth(args.Auth))
+		authed.GET("/auth/me", args.AuthHandler.Me)
+		authed.POST("/auth/logout", args.AuthHandler.Logout)
+		authed.POST("/auth/change-password", requireJSONContentType(), args.AuthHandler.ChangePassword)
 
 		api.GET("/health", handler.Health)
 		api.GET("/assets/quote", handler.GetQuote)
