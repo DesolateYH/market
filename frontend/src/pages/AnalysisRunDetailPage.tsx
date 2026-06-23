@@ -23,7 +23,7 @@ export function AnalysisRunDetailPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-foreground">运行详情</h1>
         <Button asChild variant="outline">
-          <Link to={`/portfolios/${id}/history`}>返回历史</Link>
+          <Link to={id ? `/portfolios/${id}/history` : '/quick-analyze'}>返回</Link>
         </Button>
       </div>
 

@@ -37,6 +37,7 @@ export const router = createBrowserRouter([
       { path: 'portfolios/:id/history', element: <RedirectToTab tab="history" /> },
       { path: 'portfolios/:id/performance', element: <PerformancePage /> },
       { path: 'portfolios/:id/runs/:runId', element: <AnalysisRunDetailPage /> },
+      { path: 'runs/:runId', element: <AnalysisRunDetailPage /> },
       { path: 'watchlists', element: <WatchlistsPage /> },
       { path: 'schedules', element: <SchedulesPage /> },
       { path: 'schedules/new', element: <ScheduleFormPage /> },

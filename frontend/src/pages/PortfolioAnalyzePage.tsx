@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ReportPanel } from '@/components/ReportPanel'
-import { analyzePortfolioByIdStream } from '@/lib/analyze-stream'
+import { useTaskCenter } from '@/components/task-center-context'
 import { getPortfolio, getRun } from '@/lib/portfolio-api'
 import { fetchSettings, isAIConfigReady } from '@/lib/settings-api'
 import { getApiErrorMessage } from '@/lib/api'
@@ -43,28 +43,38 @@ function RunResult({ runId }: { runId: string }) {
 export function PortfolioAnalyzePage() {
   const { id } = useParams()
   const queryClient = useQueryClient()
-  const [runId, setRunId] = useState<string | null>(null)
-  const [progress, setProgress] = useState<AnalysisProgress | null>(null)
+  const { enqueuePortfolioAnalysis, getTask } = useTaskCenter()
+  const [taskId, setTaskId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   const { data: portfolio } = useQuery({ queryKey: ['portfolio', id], queryFn: () => getPortfolio(id!), enabled: !!id })
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
   const aiConfigured = isAIConfigReady(settings?.ai_config)
 
-  const analyze = useMutation({
-    mutationFn: () => analyzePortfolioByIdStream(id!, setProgress),
-    onMutate: () => setProgress(null),
-    onSuccess: (res) => {
-      toast.success('分析完成')
-      setRunId(res.run_id)
+  const task = getTask(taskId)
+  const isAnalyzing = task?.status === 'queued' || task?.status === 'running'
+  const progress: AnalysisProgress | null = task && task.stage
+    ? {
+        stage: task.stage as AnalysisProgress['stage'],
+        message: task.stage_message ?? '',
+        current: task.current,
+        total: task.total,
+      }
+    : null
+  const runId = task?.status === 'succeeded' ? task.result_run_id ?? null : null
+
+  const onAnalyze = async () => {
+    setError('')
+    try {
+      const newTaskId = await enqueuePortfolioAnalysis(id!, '组合分析 · ' + (portfolio?.name ?? ''))
+      setTaskId(newTaskId)
       queryClient.invalidateQueries({ queryKey: ['runs', id] })
-    },
-    onError: (err) => {
+    } catch (err) {
       const message = getApiErrorMessage(err)
       setError(message)
       toast.error(message)
-    },
-  })
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -87,15 +97,15 @@ export function PortfolioAnalyzePage() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">分析结果会自动存档到该组合的历史记录。</p>
-          <Button onClick={() => { setError(''); analyze.mutate() }} disabled={analyze.isPending || !aiConfigured}>
-            {analyze.isPending ? '分析中…' : '开始分析'}
+          <Button onClick={onAnalyze} disabled={isAnalyzing || !aiConfigured}>
+            {isAnalyzing ? '分析中…' : '开始分析'}
           </Button>
           {error && <p className="text-sm text-destructive">{error}</p>}
         </CardContent>
       </Card>
 
-      {analyze.isPending && <ReportPanel report="" isAnalyzing progress={progress} />}
-      {!analyze.isPending && runId && <RunResult runId={runId} />}
+      {isAnalyzing && <ReportPanel report="" isAnalyzing progress={progress} />}
+      {!isAnalyzing && runId && <RunResult runId={runId} />}
     </div>
   )
 }

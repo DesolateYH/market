@@ -111,3 +111,24 @@ export type SourceResult = {
   fetched_at: string
   error?: string
 }
+
+export type TaskType = 'quick_analysis' | 'portfolio_analysis' | 'recommendation'
+export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled'
+
+export type Task = {
+  id: string
+  type: TaskType
+  label: string
+  portfolio_id?: string
+  status: TaskStatus
+  stage?: string
+  stage_message?: string
+  current?: number
+  total?: number
+  result_run_id?: string
+  error?: string
+  created_at: number
+  started_at?: number
+  finished_at?: number
+  can_retry: boolean
+}

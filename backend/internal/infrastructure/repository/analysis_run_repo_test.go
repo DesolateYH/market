@@ -94,6 +94,41 @@ func TestAnalysisRunRepository_Lifecycle(t *testing.T) {
 	}
 }
 
+func TestCreateQuickRunWithoutPortfolio(t *testing.T) {
+	runRepo, _ := newRunRepoForTest(t)
+	ctx := context.Background()
+
+	id, err := runRepo.CreateQuick(ctx, domain.TriggeredByManual)
+	if err != nil {
+		t.Fatalf("CreateQuick: %v", err)
+	}
+
+	running, err := runRepo.Get(ctx, id)
+	if err != nil {
+		t.Fatalf("Get after CreateQuick: %v", err)
+	}
+	if running.Status != domain.RunStatusRunning {
+		t.Fatalf("expected running, got %q", running.Status)
+	}
+	if running.PortfolioID != "" {
+		t.Fatalf("PortfolioID = %q, want empty", running.PortfolioID)
+	}
+
+	if err := runRepo.Complete(ctx, id, domain.AnalysisRun{Report: "hi"}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	run, err := runRepo.Get(ctx, id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if run.PortfolioID != "" {
+		t.Fatalf("PortfolioID = %q, want empty", run.PortfolioID)
+	}
+	if run.Report != "hi" {
+		t.Fatalf("Report = %q", run.Report)
+	}
+}
+
 func TestAnalysisRunRepository_ListCompletedHoldings(t *testing.T) {
 	runRepo, pRepo := newRunRepoForTest(t)
 	ctx := context.Background()

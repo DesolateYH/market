@@ -31,6 +31,7 @@ type RouterArgs struct {
 	DashboardHandler       DashboardHandler
 	ReportHandler          ReportHandler
 	PortfolioImportHandler PortfolioImportHandler
+	TaskHandler            TaskHandler
 	AllowedOrigins         []string
 }
 
@@ -62,7 +63,6 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/assets/quote", handler.GetQuote)
 		api.GET("/fund/info", handler.GetQuote)
 		api.POST("/portfolio/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
-		api.POST("/portfolio/analyze/stream", requireJSONContentType(), handler.AnalyzePortfolioStream)
 		api.POST("/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
 		api.GET("/settings", settings.Get)
 		api.PUT("/settings", requireJSONContentType(), settings.Put)
@@ -73,7 +73,6 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.PUT("/portfolios/:id", requireJSONContentType(), args.PortfolioHandler.Update)
 		api.DELETE("/portfolios/:id", args.PortfolioHandler.Delete)
 		api.POST("/portfolios/:id/analyze", args.PortfolioHandler.Analyze)
-		api.POST("/portfolios/:id/analyze/stream", args.PortfolioHandler.AnalyzeStream)
 		api.POST("/portfolios/:id/recommendations", args.RecommendationHandler.Generate)
 		api.GET("/portfolios/:id/recommendations", args.RecommendationHandler.ListByPortfolio)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
@@ -123,6 +122,16 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/report-runs", args.ReportHandler.ListRuns)
 		api.GET("/report-runs/:id", args.ReportHandler.GetRun)
 		api.GET("/report-runs/:id/download", args.ReportHandler.Download)
+
+		api.POST("/portfolio/analyze/async", requireJSONContentType(), args.TaskHandler.EnqueueQuickAnalysis)
+		api.POST("/portfolios/:id/analyze/async", args.TaskHandler.EnqueuePortfolioAnalysis)
+		api.POST("/portfolios/:id/recommendations/async", args.TaskHandler.EnqueueRecommendation)
+		api.GET("/tasks", args.TaskHandler.List)
+		api.GET("/tasks/stream", args.TaskHandler.Stream)
+		api.POST("/tasks/clear-finished", args.TaskHandler.ClearFinished)
+		api.POST("/tasks/:id/cancel", args.TaskHandler.Cancel)
+		api.POST("/tasks/:id/retry", args.TaskHandler.Retry)
+		api.DELETE("/tasks/:id", args.TaskHandler.Clear)
 	}
 
 	return router

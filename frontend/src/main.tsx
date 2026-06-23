@@ -7,13 +7,16 @@ import './index.css'
 import { queryClient } from '@/lib/query-client'
 import { router } from '@/router'
 import { ThemeProvider } from '@/components/theme-provider'
+import { TaskCenterProvider } from '@/components/task-center-provider'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-        <Toaster richColors closeButton position="top-right" />
+        <TaskCenterProvider>
+          <RouterProvider router={router} />
+          <Toaster richColors closeButton position="top-right" />
+        </TaskCenterProvider>
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>,

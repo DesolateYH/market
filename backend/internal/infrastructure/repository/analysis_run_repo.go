@@ -48,6 +48,20 @@ func (r *AnalysisRunRepository) Create(ctx context.Context, portfolioID string, 
 	return id, nil
 }
 
+// CreateQuick inserts a portfolio-less run (quick analysis) in the "running"
+// state. portfolio_id is NULL, which SQLite exempts from FK enforcement.
+func (r *AnalysisRunRepository) CreateQuick(ctx context.Context, trigger domain.TriggeredBy) (string, error) {
+	id := uuid.NewString()
+	now := time.Now().Unix()
+	if _, err := r.db.ExecContext(ctx,
+		`INSERT INTO analysis_run (id, portfolio_id, triggered_by, status, started_at) VALUES (?, NULL, ?, ?, ?)`,
+		id, string(trigger), string(domain.RunStatusRunning), now,
+	); err != nil {
+		return "", fmt.Errorf("analysis run create quick: %w", err)
+	}
+	return id, nil
+}
+
 // Complete fills in the result columns and marks the run completed.
 func (r *AnalysisRunRepository) Complete(ctx context.Context, id string, result domain.AnalysisRun) error {
 	holdings, _ := json.Marshal(result.Holdings)
@@ -93,20 +107,20 @@ func (r *AnalysisRunRepository) Fail(ctx context.Context, id string, message str
 }
 
 type runRow struct {
-	ID                string        `db:"id"`
-	PortfolioID       string        `db:"portfolio_id"`
-	TriggeredBy       string        `db:"triggered_by"`
-	Status            string        `db:"status"`
-	StartedAt         int64         `db:"started_at"`
-	CompletedAt       sql.NullInt64 `db:"completed_at"`
-	SourceConfigJSON  string        `db:"source_config_json"`
-	HoldingsJSON      string        `db:"holdings_json"`
-	SummaryJSON       string        `db:"summary_json"`
-	ReportMD          string        `db:"report_md"`
-	WarningsJSON      string        `db:"warnings_json"`
-	SourceResultsJSON string        `db:"source_results_json"`
-	DataSourcesJSON   string        `db:"data_sources_json"`
-	ErrorMessage      string        `db:"error_message"`
+	ID                string         `db:"id"`
+	PortfolioID       sql.NullString `db:"portfolio_id"`
+	TriggeredBy       string         `db:"triggered_by"`
+	Status            string         `db:"status"`
+	StartedAt         int64          `db:"started_at"`
+	CompletedAt       sql.NullInt64  `db:"completed_at"`
+	SourceConfigJSON  string         `db:"source_config_json"`
+	HoldingsJSON      string         `db:"holdings_json"`
+	SummaryJSON       string         `db:"summary_json"`
+	ReportMD          string         `db:"report_md"`
+	WarningsJSON      string         `db:"warnings_json"`
+	SourceResultsJSON string         `db:"source_results_json"`
+	DataSourcesJSON   string         `db:"data_sources_json"`
+	ErrorMessage      string         `db:"error_message"`
 }
 
 func (r *AnalysisRunRepository) Get(ctx context.Context, id string) (domain.AnalysisRun, error) {
@@ -170,7 +184,7 @@ func (r *AnalysisRunRepository) Delete(ctx context.Context, id string) error {
 func rowToRun(row runRow) domain.AnalysisRun {
 	run := domain.AnalysisRun{
 		ID:           row.ID,
-		PortfolioID:  row.PortfolioID,
+		PortfolioID:  row.PortfolioID.String,
 		TriggeredBy:  domain.TriggeredBy(row.TriggeredBy),
 		Status:       domain.AnalysisRunStatus(row.Status),
 		StartedAt:    time.Unix(row.StartedAt, 0).UTC(),

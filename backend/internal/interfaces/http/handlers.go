@@ -47,7 +47,7 @@ type holdingRequest struct {
 
 // bindAnalyzeCommand parses the analyze request and merges stored AI settings.
 // On failure it writes the error response and returns ok=false.
-func (h Handler) bindAnalyzeCommand(c *gin.Context) (application.AnalyzePortfolioCommand, bool) {
+func bindAnalyzeCommand(c *gin.Context, settings SettingsUseCase) (application.AnalyzePortfolioCommand, bool) {
 	var req analyzePortfolioRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
@@ -69,8 +69,8 @@ func (h Handler) bindAnalyzeCommand(c *gin.Context) (application.AnalyzePortfoli
 	}
 
 	aiConfig := req.AIConfig
-	if (aiConfig.APIKey == "" || aiConfig.BaseURL == "") && h.settingsUseCase != nil {
-		if stored, err := h.settingsUseCase.GetAIConfig(c.Request.Context()); err == nil {
+	if (aiConfig.APIKey == "" || aiConfig.BaseURL == "") && settings != nil {
+		if stored, err := settings.GetAIConfig(c.Request.Context()); err == nil {
 			if aiConfig.APIKey == "" {
 				aiConfig.APIKey = stored.APIKey
 			}
@@ -94,7 +94,7 @@ func (h Handler) bindAnalyzeCommand(c *gin.Context) (application.AnalyzePortfoli
 }
 
 func (h Handler) AnalyzePortfolio(c *gin.Context) {
-	command, ok := h.bindAnalyzeCommand(c)
+	command, ok := bindAnalyzeCommand(c, h.settingsUseCase)
 	if !ok {
 		return
 	}
