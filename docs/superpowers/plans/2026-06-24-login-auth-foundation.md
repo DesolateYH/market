@@ -2038,6 +2038,18 @@ git commit -m "feat(auth): wire auth routes, admin bootstrap, ownership backfill
 
 ---
 
+## 执行记录与偏差（2026-06-24 实施时记录）
+
+实施中发现的偏差与修正（均不改变 spec 最终态，仅调整 Plan 1/2 的相位边界）：
+
+1. **`app_setting` 复合主键重建推迟到 Plan 2。** 原计划在迁移 009 重建 `app_setting` 为 `(user_id, key)`，但此时 `settings_repo` 仍用 `ON CONFLICT(key)` 且未作用域化，会产生 schema 与仓储不一致的中间态。故迁移 009 仅建 `app_user`/`session` + 9 张表归属列；`app_setting` 重建 + 作用域化 + 设置回填整体移到 Plan 2，与"设置服务作用域化"一并完成。
+2. **`BackfillOwnership` 仅回填 9 张业务表**（移除了 `app_setting` 重分类与 `globalSettingScope`/`globalSettingKeys` 常量）。这些常量将在 Plan 2 引入。
+3. **`recommendation_repo` 的 `SELECT *` 改为显式列**（新增 `recommendationRunColumns` 常量）。新增的 `user_id` 列会让 sqlx 扫描 `SELECT *` 报"missing destination"；这是为保持既有读取绿色的最小修正，未涉及 `userID` 逻辑。
+4. **`auth_service_test` 的注册哈希断言改为校验存储侧**：返回的 `user` 故意清空 `PasswordHash`（不向上层泄漏），因此改为断言 fake store 中存储的哈希非明文非空。
+5. **迁移测试**（`migrator_009_test.go`）移除了对 `app_setting.user_id` 列的断言（已推迟）。
+
+全部 8 个任务完成，`go build ./...`、`go vet ./...`、`go test ./...` 全绿；并通过手工冒烟验证 register/login/me(401)/duplicate(409)/bad-login(401)。
+
 ## 执行交接
 
-**Plan 1（认证基座）计划已就绪。** Plan 2（后端 `userID` 贯穿 + 强制鉴权 + 设置拆分）与 Plan 3（前端）将在 Plan 1 落地后、依据其最终落地的签名再编写。
+**Plan 1（认证基座）已实现并合入分支 `feat/login-multi-user`。** Plan 2 需在原范围基础上**额外**承接上面偏差 1/2 留下的 `app_setting` 重建 + 作用域化 + 设置回填。Plan 2（后端 `userID` 贯穿 + 现有路由强制鉴权 + 设置拆分）与 Plan 3（前端）将依据 Plan 1 已落地的签名编写。
