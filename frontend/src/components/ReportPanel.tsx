@@ -1,5 +1,6 @@
 import { Check, Loader2 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 
 import type { AnalysisProgress, AnalysisStage } from '@/types'
 
@@ -79,7 +80,7 @@ export function ReportPanel({ report, isAnalyzing, progress }: ReportPanelProps)
         )
       ) : (
         <div className="markdown mt-4">
-          <ReactMarkdown>{report}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{report}</ReactMarkdown>
         </div>
       )}
     </section>
