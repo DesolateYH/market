@@ -1,5 +1,8 @@
 import { createBrowserRouter } from 'react-router-dom'
 import { AppLayout } from '@/layouts/AppLayout'
+import { RequireAuth } from '@/components/RequireAuth'
+import { setUnauthorizedHandler } from '@/lib/http'
+import { LoginPage } from '@/pages/LoginPage'
 import { RedirectToTab } from '@/components/RedirectToTab'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { PerformancePage } from '@/pages/PerformancePage'
@@ -23,9 +26,14 @@ import { ReportFormPage } from '@/pages/ReportFormPage'
 import { ReportRunsPage } from '@/pages/ReportRunsPage'
 
 export const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
   {
     path: '/',
-    element: <AppLayout />,
+    element: (
+      <RequireAuth>
+        <AppLayout />
+      </RequireAuth>
+    ),
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'quick-analyze', element: <QuickAnalyzePage /> },
@@ -56,3 +64,10 @@ export const router = createBrowserRouter([
     ],
   },
 ])
+
+// 任意请求收到 401（会话过期/失效）时跳转登录页；登录接口的 401 已在拦截器里排除。
+setUnauthorizedHandler(() => {
+  if (!window.location.pathname.startsWith('/login')) {
+    router.navigate('/login', { replace: true })
+  }
+})

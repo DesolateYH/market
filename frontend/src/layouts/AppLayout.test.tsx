@@ -5,7 +5,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { ThemeProvider } from '@/components/theme-provider'
 import { TaskCenterContext, type TaskCenterValue } from '@/components/task-center-context'
+import { AuthContext, type AuthContextValue } from '@/components/auth-context'
 import { AppLayout } from './AppLayout'
+
+const authStub: AuthContextValue = {
+  user: { id: 'u1', username: 'tester', role: 'user' },
+  status: 'authenticated',
+  login: vi.fn(),
+  logout: vi.fn(),
+}
 
 const taskCenterStub: TaskCenterValue = {
   tasks: [],
@@ -24,15 +32,17 @@ function renderLayout() {
   return render(
     <ThemeProvider>
       <QueryClientProvider client={qc}>
-        <TaskCenterContext.Provider value={taskCenterStub}>
-          <MemoryRouter initialEntries={['/']}>
-            <Routes>
-              <Route path="/" element={<AppLayout />}>
-                <Route index element={<div>home-content</div>} />
-              </Route>
-            </Routes>
-          </MemoryRouter>
-        </TaskCenterContext.Provider>
+        <AuthContext.Provider value={authStub}>
+          <TaskCenterContext.Provider value={taskCenterStub}>
+            <MemoryRouter initialEntries={['/']}>
+              <Routes>
+                <Route path="/" element={<AppLayout />}>
+                  <Route index element={<div>home-content</div>} />
+                </Route>
+              </Routes>
+            </MemoryRouter>
+          </TaskCenterContext.Provider>
+        </AuthContext.Provider>
       </QueryClientProvider>
     </ThemeProvider>,
   )

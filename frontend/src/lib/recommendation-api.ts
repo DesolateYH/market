@@ -1,10 +1,7 @@
-import axios from 'axios'
 import type { RiskProfile } from './portfolio-api'
+import { createClient } from './http'
 
-const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
-  timeout: 120_000,
-})
+const client = createClient(120_000)
 
 export type RecommendationRunStatus = 'running' | 'completed' | 'failed' | 'executed'
 export type RecommendationActionType = 'buy' | 'sell' | 'hold' | 'watch'
