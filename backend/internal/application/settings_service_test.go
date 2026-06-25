@@ -266,6 +266,36 @@ func TestSettingsService_UpdateAIConfigPersistsACPConfigAndMasksSecrets(t *testi
 	}
 }
 
+func TestUpdateAIConfigPersistsACPModelAndThoughtLevel(t *testing.T) {
+	svc := NewSettingsService(newFakeRepo())
+	ctx := context.Background()
+
+	agent := "codex_cli"
+	model := "gpt-5-codex"
+	thought := "high"
+	if err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+		Provider: strPtr("acp"),
+		ACPConfig: &ACPConfigUpdate{
+			Agent:        &agent,
+			Model:        &model,
+			ThoughtLevel: &thought,
+		},
+	}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	view, err := svc.View(ctx)
+	if err != nil {
+		t.Fatalf("view: %v", err)
+	}
+	if view.AIConfig.ACPConfig.Model != "gpt-5-codex" {
+		t.Fatalf("model not persisted: %q", view.AIConfig.ACPConfig.Model)
+	}
+	if view.AIConfig.ACPConfig.ThoughtLevel != "high" {
+		t.Fatalf("thought_level not persisted: %q", view.AIConfig.ACPConfig.ThoughtLevel)
+	}
+}
+
 func TestSettingsService_ACPPartialUpdatePreservesCustomArgs(t *testing.T) {
 	svc := NewSettingsService(newFakeRepo())
 	ctx := context.Background()
