@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { fetchSettings, updateSettings, type SettingsView } from '@/lib/settings-api'
+import { fetchSettings, updateSettings, probeACPOptions, type SettingsView, type ACPProbedOption } from '@/lib/settings-api'
 
 const formSchema = z.object({
   provider: z.enum(['openai_compatible', 'acp']),
@@ -22,6 +22,8 @@ const formSchema = z.object({
   acp_cwd: z.string(),
   acp_timeout_seconds: z.coerce.number().int().min(1).max(3600),
   acp_auto_approve: z.boolean(),
+  acp_model: z.string(),
+  acp_thought_level: z.string(),
 }).superRefine((values, ctx) => {
   if (values.provider === 'openai_compatible') {
     const parsedBaseURL = z.string().url().safeParse(values.base_url)
@@ -87,6 +89,8 @@ export function SettingsPage() {
           acp_cwd: data.ai_config.acp_config?.cwd ?? '',
           acp_timeout_seconds: data.ai_config.acp_config?.timeout_seconds || 120,
           acp_auto_approve: data.ai_config.acp_config?.auto_approve ?? false,
+          acp_model: data.ai_config.acp_config?.model ?? '',
+          acp_thought_level: data.ai_config.acp_config?.thought_level ?? '',
         }
       : undefined,
   })
@@ -146,9 +150,13 @@ export function SettingsPage() {
                         cwd: values.acp_cwd,
                         timeout_seconds: values.acp_timeout_seconds,
                         auto_approve: values.acp_auto_approve,
+                        model: values.acp_model,
+                        thought_level: values.acp_thought_level,
                       }
                     : {
                         agent: values.acp_agent,
+                        model: values.acp_model,
+                        thought_level: values.acp_thought_level,
                       },
               },
             },
@@ -187,6 +195,26 @@ export function SettingsPage() {
 
   const provider = useWatch({ control: form.control, name: 'provider' })
   const acpAgent = useWatch({ control: form.control, name: 'acp_agent' })
+  const acpCommand = useWatch({ control: form.control, name: 'acp_command' })
+  const acpArgs = useWatch({ control: form.control, name: 'acp_args' })
+  const acpCwd = useWatch({ control: form.control, name: 'acp_cwd' })
+
+  const probeMutation = useMutation({
+    mutationFn: () =>
+      probeACPOptions({
+        agent: acpAgent || 'codex_cli',
+        command: acpAgent === 'custom' ? acpCommand : '',
+        args:
+          acpAgent === 'custom'
+            ? (acpArgs ?? '').split('\n').map((a) => a.trim()).filter(Boolean)
+            : [],
+        cwd: acpAgent === 'custom' ? acpCwd : '',
+      }),
+  })
+
+  const probedOptions: ACPProbedOption[] = probeMutation.data ?? []
+  const modelOption = probedOptions.find((o) => o.category === 'model')
+  const thoughtOption = probedOptions.find((o) => o.category === 'thought_level')
 
   if (isLoading) return <Skeleton className="h-32 w-full" />
   if (isError) return <p className="text-sm text-destructive">加载失败: {String(error)}</p>
@@ -283,6 +311,60 @@ export function SettingsPage() {
                   </select>
                   {form.formState.errors.acp_agent && (
                     <p className="text-xs text-destructive">{form.formState.errors.acp_agent.message}</p>
+                  )}
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Button
+                    type="button"
+                    onClick={() => probeMutation.mutate()}
+                    disabled={probeMutation.isPending}
+                  >
+                    {probeMutation.isPending ? '探测中…' : '探测可选项'}
+                  </Button>
+                  {probeMutation.isError && (
+                    <p className="text-xs text-destructive">探测失败，可在下方手动输入模型与思考程度</p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="acp_model">Model</Label>
+                  {modelOption ? (
+                    <select
+                      id="acp_model"
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      {...form.register('acp_model')}
+                    >
+                      <option value="">默认（不指定）</option>
+                      {(modelOption.values ?? []).map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input id="acp_model" placeholder="留空 = agent 默认" {...form.register('acp_model')} />
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="acp_thought_level">Thought Level</Label>
+                  {thoughtOption ? (
+                    <select
+                      id="acp_thought_level"
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      {...form.register('acp_thought_level')}
+                    >
+                      <option value="">默认（不指定）</option>
+                      {(thoughtOption.values ?? []).map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      id="acp_thought_level"
+                      placeholder="留空 = agent 默认"
+                      {...form.register('acp_thought_level')}
+                    />
                   )}
                 </div>
                 {isCustomACP && (
