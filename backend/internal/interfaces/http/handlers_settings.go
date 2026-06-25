@@ -19,8 +19,13 @@ type SettingsUseCase interface {
 	GetAIConfig(ctx context.Context) (domain.AIConfig, error)
 }
 
+type ACPProber interface {
+	ProbeOptions(ctx context.Context, config domain.AIConfig) ([]domain.ACPProbedOption, error)
+}
+
 type SettingsHandler struct {
 	useCase SettingsUseCase
+	prober  ACPProber
 }
 
 func (h SettingsHandler) Get(c *gin.Context) {
@@ -78,4 +83,44 @@ func writeSettingsError(c *gin.Context, err error) {
 		return
 	}
 	writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+}
+
+type probeACPRequest struct {
+	Agent   string   `json:"agent"`
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+	Cwd     string   `json:"cwd"`
+}
+
+type probeACPResponse struct {
+	Options []domain.ACPProbedOption `json:"options"`
+}
+
+func (h SettingsHandler) ProbeACP(c *gin.Context) {
+	var req probeACPRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	cfg := domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:   domain.AIACPAgent(req.Agent),
+			Command: req.Command,
+			Args:    req.Args,
+			Cwd:     req.Cwd,
+		},
+	}
+	opts, err := h.prober.ProbeOptions(c.Request.Context(), cfg)
+	if err != nil {
+		writeError(c, http.StatusBadGateway, "ACP_PROBE_FAILED", err.Error())
+		return
+	}
+	filtered := make([]domain.ACPProbedOption, 0, len(opts))
+	for _, o := range opts {
+		if o.Category == "model" || o.Category == "thought_level" {
+			filtered = append(filtered, o)
+		}
+	}
+	c.JSON(http.StatusOK, probeACPResponse{Options: filtered})
 }
