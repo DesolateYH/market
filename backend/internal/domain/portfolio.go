@@ -83,6 +83,22 @@ type ACPConfig struct {
 	Cwd            string     `json:"cwd"`
 	TimeoutSeconds int        `json:"timeout_seconds"`
 	AutoApprove    bool       `json:"auto_approve"`
+	Model          string     `json:"model"`         // 选中的 model value id，空 = agent 默认
+	ThoughtLevel   string     `json:"thought_level"` // 选中的 thought_level value id，空 = agent 默认
+}
+
+// ACPProbedOption 是探测 ACP agent 时发现的一个 select 型会话配置项。
+type ACPProbedOption struct {
+	ID           string           `json:"id"`
+	Category     string           `json:"category"` // "model" | "thought_level" | "mode" | ""
+	Name         string           `json:"name"`
+	CurrentValue string           `json:"current_value"`
+	Values       []ACPProbedValue `json:"values"`
+}
+
+type ACPProbedValue struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 func (c ACPConfig) CommandLine() (string, []string) {
