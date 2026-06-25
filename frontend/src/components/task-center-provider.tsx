@@ -12,7 +12,9 @@ import {
   fetchTasks,
   retryTask,
 } from '@/lib/task-api'
+import { withAccessToken } from '@/lib/auth-token'
 import { TaskCenterContext } from './task-center-context'
+import { useAuthToken } from './auth-context'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
@@ -43,8 +45,14 @@ const TERMINAL = new Set(['succeeded', 'failed', 'canceled'])
 
 export function TaskCenterProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, {})
+  const token = useAuthToken()
 
   useEffect(() => {
+    // 未登录时不连任务流，避免持续 401 重连；登录/登出会触发重新建连或断开。
+    if (!token) {
+      dispatch({ type: 'snapshot', tasks: [] })
+      return
+    }
     let closed = false
     const loadSnapshot = () => {
       fetchTasks()
@@ -55,7 +63,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
     }
     loadSnapshot()
 
-    const es = new EventSource(`${API_BASE}/tasks/stream`)
+    const es = new EventSource(withAccessToken(`${API_BASE}/tasks/stream`))
     es.addEventListener('snapshot', (e) => {
       dispatch({ type: 'snapshot', tasks: JSON.parse((e as MessageEvent).data).tasks ?? [] })
     })
@@ -77,7 +85,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       closed = true
       es.close()
     }
-  }, [])
+  }, [token])
 
   const tasks = useMemo(
     () => Object.values(state).sort((a, b) => b.created_at - a.created_at),
