@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strings"
@@ -160,6 +161,60 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 	return &acpSession{conn: conn, id: session.SessionId, options: session.ConfigOptions, cleanup: cleanup}, client, nil
 }
 
+func applyACPConfigOptions(ctx context.Context, sess *acpSession, config domain.AIConfig) {
+	applyOne := func(category, value string) {
+		if value == "" {
+			return
+		}
+		for _, opt := range sess.options {
+			if opt.Select == nil || opt.Select.Category == nil {
+				continue
+			}
+			if string(*opt.Select.Category) != category {
+				continue
+			}
+			if !selectHasValue(opt.Select.Options, value) {
+				log.Printf("acp: option %s has no value %q; using agent default", category, value)
+				return
+			}
+			if _, err := sess.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{
+				ValueId: &acp.SetSessionConfigOptionValueId{
+					ConfigId:  opt.Select.Id,
+					SessionId: sess.id,
+					Value:     acp.SessionConfigValueId(value),
+				},
+			}); err != nil {
+				log.Printf("acp: set %s=%q failed: %v", category, value, err)
+			}
+			return
+		}
+	}
+	applyOne(string(acp.SessionConfigOptionCategoryModel), config.ACPConfig.Model)
+	applyOne(string(acp.SessionConfigOptionCategoryThoughtLevel), config.ACPConfig.ThoughtLevel)
+}
+
+func selectHasValue(opts acp.SessionConfigSelectOptions, value string) bool {
+	contains := func(list []acp.SessionConfigSelectOption) bool {
+		for _, o := range list {
+			if string(o.Value) == value {
+				return true
+			}
+		}
+		return false
+	}
+	if opts.Ungrouped != nil && contains([]acp.SessionConfigSelectOption(*opts.Ungrouped)) {
+		return true
+	}
+	if opts.Grouped != nil {
+		for _, g := range []acp.SessionConfigSelectGroup(*opts.Grouped) {
+			if contains(g.Options) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (a ACPAnalyzer) AnalyzePortfolio(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) (string, error) {
 	systemPrompt, userPrompt, err := BuildPortfolioAnalysisMessages(analysis)
 	if err != nil {
@@ -180,6 +235,8 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 		return "", err
 	}
 	defer sess.cleanup()
+
+	applyACPConfigOptions(runCtx, sess, config)
 
 	prompt := systemPrompt + "\n\n" + userPrompt
 	if _, err := sess.conn.Prompt(runCtx, acp.PromptRequest{
