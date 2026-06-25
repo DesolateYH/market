@@ -215,6 +215,62 @@ func selectHasValue(opts acp.SessionConfigSelectOptions, value string) bool {
 	return false
 }
 
+// ProbeOptions 临时建一个 session，读取 agent 声明的所有 select 型配置项后立即拆除会话。
+func (a ACPAnalyzer) ProbeOptions(ctx context.Context, config domain.AIConfig) ([]domain.ACPProbedOption, error) {
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
+	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
+	defer cancel()
+
+	sess, _, err := startACPSession(runCtx, config)
+	if err != nil {
+		return nil, err
+	}
+	defer sess.cleanup()
+	return mapProbedOptions(sess.options), nil
+}
+
+func mapProbedOptions(options []acp.SessionConfigOption) []domain.ACPProbedOption {
+	out := make([]domain.ACPProbedOption, 0, len(options))
+	for _, opt := range options {
+		if opt.Select == nil {
+			continue
+		}
+		sel := opt.Select
+		category := ""
+		if sel.Category != nil {
+			category = string(*sel.Category)
+		}
+		out = append(out, domain.ACPProbedOption{
+			ID:           string(sel.Id),
+			Category:     category,
+			Name:         sel.Name,
+			CurrentValue: string(sel.CurrentValue),
+			Values:       flattenSelectValues(sel.Options),
+		})
+	}
+	return out
+}
+
+func flattenSelectValues(opts acp.SessionConfigSelectOptions) []domain.ACPProbedValue {
+	var out []domain.ACPProbedValue
+	add := func(list []acp.SessionConfigSelectOption) {
+		for _, o := range list {
+			out = append(out, domain.ACPProbedValue{ID: string(o.Value), Name: o.Name})
+		}
+	}
+	if opts.Ungrouped != nil {
+		add([]acp.SessionConfigSelectOption(*opts.Ungrouped))
+	}
+	if opts.Grouped != nil {
+		for _, g := range []acp.SessionConfigSelectGroup(*opts.Grouped) {
+			add(g.Options)
+		}
+	}
+	return out
+}
+
 func (a ACPAnalyzer) AnalyzePortfolio(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) (string, error) {
 	systemPrompt, userPrompt, err := BuildPortfolioAnalysisMessages(analysis)
 	if err != nil {
