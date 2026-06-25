@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -105,5 +106,32 @@ func TestAIConfigValidateACPAllowsClaudeCodePreset(t *testing.T) {
 	}
 	if len(args) != 2 || args[1] != "@zed-industries/claude-code-acp@0.16.2" {
 		t.Fatalf("unexpected args: %+v", args)
+	}
+}
+
+func TestACPConfigModelThoughtLevelRoundTrip(t *testing.T) {
+	cfg := domain.ACPConfig{
+		Agent:        domain.AIACPAgentCodex,
+		Model:        "gpt-5-codex",
+		ThoughtLevel: "high",
+	}
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var got domain.ACPConfig
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got.Model != "gpt-5-codex" || got.ThoughtLevel != "high" {
+		t.Fatalf("round trip lost fields: %+v", got)
+	}
+	// 旧配置（无新字段）反序列化应得到空串，不报错
+	var legacy domain.ACPConfig
+	if err := json.Unmarshal([]byte(`{"agent":"codex_cli"}`), &legacy); err != nil {
+		t.Fatalf("legacy unmarshal: %v", err)
+	}
+	if legacy.Model != "" || legacy.ThoughtLevel != "" {
+		t.Fatalf("legacy should default empty, got %+v", legacy)
 	}
 }
