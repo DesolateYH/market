@@ -12,6 +12,8 @@ export type ACPConfigView = {
   cwd: string
   timeout_seconds: number
   auto_approve: boolean
+  model: string
+  thought_level: string
 }
 
 export type AIConfigView = {
@@ -65,6 +67,8 @@ export type AIConfigUpdate = Partial<{
     cwd: string
     timeout_seconds: number
     auto_approve: boolean
+    model: string
+    thought_level: string
   }>
 }>
 
@@ -108,4 +112,24 @@ export async function fetchSettings(): Promise<SettingsView> {
 
 export async function updateSettings(payload: SettingsUpdate): Promise<void> {
   await client.put('/settings', payload)
+}
+
+export type ACPProbedValue = { id: string; name: string }
+export type ACPProbedOption = {
+  id: string
+  category: string
+  name: string
+  current_value: string
+  values: ACPProbedValue[]
+}
+export type ACPProbeRequest = {
+  agent: ACPAgent
+  command?: string
+  args?: string[]
+  cwd?: string
+}
+
+export async function probeACPOptions(req: ACPProbeRequest): Promise<ACPProbedOption[]> {
+  const res = await client.post<{ options: ACPProbedOption[] }>('/settings/acp/probe', req)
+  return res.data.options ?? []
 }
