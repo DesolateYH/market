@@ -266,15 +266,15 @@ func TestSettingsService_UpdateAIConfigPersistsACPConfigAndMasksSecrets(t *testi
 	}
 }
 
-func TestUpdateAIConfigPersistsACPModelAndThoughtLevel(t *testing.T) {
+func TestSettingsService_ACPConfigPersistsModelAndThoughtLevel(t *testing.T) {
 	svc := NewSettingsService(newFakeRepo())
 	ctx := context.Background()
 
-	agent := "codex_cli"
+	agent := string(domain.AIACPAgentCodex)
 	model := "gpt-5-codex"
 	thought := "high"
 	if err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
-		Provider: strPtr("acp"),
+		Provider: strPtr(string(domain.AIProviderACP)),
 		ACPConfig: &ACPConfigUpdate{
 			Agent:        &agent,
 			Model:        &model,
