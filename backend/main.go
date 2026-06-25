@@ -271,6 +271,7 @@ func main() {
 	router := httpapi.NewRouter(httpapi.RouterArgs{
 		PortfolioUseCase:       portfolioService,
 		SettingsUseCase:        settingsService,
+		ACPProber:              ai.NewCachingProber(ai.NewACPAnalyzer(), 600),
 		PortfolioHandler:       httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
 		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService),
 		WatchlistHandler:       httpapi.NewWatchlistHandler(watchlistService),

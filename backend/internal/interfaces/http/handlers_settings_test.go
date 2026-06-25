@@ -7,10 +7,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
+
+	"github.com/gin-gonic/gin"
 )
 
 type fakeSettings struct {
@@ -183,5 +186,59 @@ func TestPutSettingsMapsStorageErrorTo500(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500 for storage error, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+type stubProber struct {
+	opts []domain.ACPProbedOption
+	err  error
+}
+
+func (s stubProber) ProbeOptions(ctx context.Context, config domain.AIConfig) ([]domain.ACPProbedOption, error) {
+	return s.opts, s.err
+}
+
+func TestProbeACPReturnsFilteredOptions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := SettingsHandler{prober: stubProber{opts: []domain.ACPProbedOption{
+		{ID: "model", Category: "model", Name: "Model", CurrentValue: "gpt-5", Values: []domain.ACPProbedValue{{ID: "gpt-5", Name: "GPT-5"}}},
+		{ID: "reasoning", Category: "thought_level", Name: "Reasoning"},
+		{ID: "approval", Category: "mode", Name: "Approval"},
+	}}}
+	r := gin.New()
+	r.POST("/settings/acp/probe", h.ProbeACP)
+
+	req := httptest.NewRequest(http.MethodPost, "/settings/acp/probe", strings.NewReader(`{"agent":"codex_cli"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Options []domain.ACPProbedOption `json:"options"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Options) != 2 {
+		t.Fatalf("expected 2 filtered options (model+thought_level), got %d", len(resp.Options))
+	}
+}
+
+func TestProbeACPMapsProberErrorTo502(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := SettingsHandler{prober: stubProber{err: errors.New("npx not found")}}
+	r := gin.New()
+	r.POST("/settings/acp/probe", h.ProbeACP)
+
+	req := httptest.NewRequest(http.MethodPost, "/settings/acp/probe", strings.NewReader(`{"agent":"codex_cli"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502, got %d", w.Code)
 	}
 }
