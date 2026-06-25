@@ -100,6 +100,66 @@ func (c *acpAnalysisClient) Report() string {
 	return strings.Join(c.chunks, "")
 }
 
+type acpSession struct {
+	conn    *acp.ClientSideConnection
+	id      acp.SessionId
+	options []acp.SessionConfigOption
+	cleanup func()
+}
+
+// startACPSession 启动 agent 子进程、完成 Initialize + NewSession，返回会话句柄。
+// 调用方负责在用完后调用 sess.cleanup()。传入的 ctx 应已带超时。
+func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, *acpAnalysisClient, error) {
+	command, args := config.ACPConfig.CommandLine()
+	cmd := exec.CommandContext(ctx, command, args...)
+	if config.ACPConfig.Cwd != "" {
+		cmd.Dir = config.ACPConfig.Cwd
+	}
+	cmd.Stderr = os.Stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, nil, fmt.Errorf("acp stdin pipe: %w", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, fmt.Errorf("acp stdout pipe: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, nil, fmt.Errorf("start acp agent %q: %w", command, err)
+	}
+	cleanup := func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		_ = cmd.Wait()
+	}
+
+	client := &acpAnalysisClient{autoApprove: config.ACPConfig.AutoApprove}
+	conn := acp.NewClientSideConnection(client, stdin, stdout)
+	if _, err := conn.Initialize(ctx, acp.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersionNumber,
+		ClientCapabilities: acp.ClientCapabilities{
+			Fs: acp.FileSystemCapabilities{
+				ReadTextFile:  true,
+				WriteTextFile: true,
+			},
+		},
+	}); err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("acp initialize: %w", err)
+	}
+
+	session, err := conn.NewSession(ctx, acp.NewSessionRequest{
+		Cwd:        config.ACPConfig.Cwd,
+		McpServers: []acp.McpServer{},
+	})
+	if err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("acp new session: %w", err)
+	}
+	return &acpSession{conn: conn, id: session.SessionId, options: session.ConfigOptions, cleanup: cleanup}, client, nil
+}
+
 func (a ACPAnalyzer) AnalyzePortfolio(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) (string, error) {
 	systemPrompt, userPrompt, err := BuildPortfolioAnalysisMessages(analysis)
 	if err != nil {
@@ -112,58 +172,18 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 	if err := config.Validate(); err != nil {
 		return "", err
 	}
-	command, args := config.ACPConfig.CommandLine()
 	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
 	defer cancel()
 
-	cmd := exec.CommandContext(runCtx, command, args...)
-	if config.ACPConfig.Cwd != "" {
-		cmd.Dir = config.ACPConfig.Cwd
-	}
-	cmd.Stderr = os.Stderr
-	stdin, err := cmd.StdinPipe()
+	sess, client, err := startACPSession(runCtx, config)
 	if err != nil {
-		return "", fmt.Errorf("acp stdin pipe: %w", err)
+		return "", err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", fmt.Errorf("acp stdout pipe: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("start acp agent %q: %w", command, err)
-	}
-	defer func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-	}()
-
-	client := &acpAnalysisClient{autoApprove: config.ACPConfig.AutoApprove}
-	conn := acp.NewClientSideConnection(client, stdin, stdout)
-	if _, err := conn.Initialize(runCtx, acp.InitializeRequest{
-		ProtocolVersion: acp.ProtocolVersionNumber,
-		ClientCapabilities: acp.ClientCapabilities{
-			Fs: acp.FileSystemCapabilities{
-				ReadTextFile:  true,
-				WriteTextFile: true,
-			},
-		},
-	}); err != nil {
-		return "", fmt.Errorf("acp initialize: %w", err)
-	}
-
-	session, err := conn.NewSession(runCtx, acp.NewSessionRequest{
-		Cwd:        config.ACPConfig.Cwd,
-		McpServers: []acp.McpServer{},
-	})
-	if err != nil {
-		return "", fmt.Errorf("acp new session: %w", err)
-	}
+	defer sess.cleanup()
 
 	prompt := systemPrompt + "\n\n" + userPrompt
-	if _, err := conn.Prompt(runCtx, acp.PromptRequest{
-		SessionId: session.SessionId,
+	if _, err := sess.conn.Prompt(runCtx, acp.PromptRequest{
+		SessionId: sess.id,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(prompt)},
 	}); err != nil {
 		return "", fmt.Errorf("acp prompt: %w", err)
