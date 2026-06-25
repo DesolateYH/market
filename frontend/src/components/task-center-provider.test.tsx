@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, act, cleanup } from '@testing-library/react'
+import { setToken } from '@/lib/auth-token'
 import { TaskCenterProvider } from './task-center-provider'
 import { useTaskCenter } from './task-center-context'
 
@@ -29,9 +30,15 @@ function Probe() {
   return <div data-testid="count">{tasks.length}</div>
 }
 
+beforeEach(() => {
+  // 任务流需要登录态，否则 provider 不会建立 EventSource。
+  setToken('test-token')
+})
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  setToken(null)
 })
 
 describe('TaskCenterProvider', () => {

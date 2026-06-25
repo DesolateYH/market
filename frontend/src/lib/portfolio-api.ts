@@ -1,10 +1,7 @@
-import axios from 'axios'
 import type { PortfolioAnalysis } from '@/types'
+import { createClient } from './http'
 
-const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
-  timeout: 120_000,
-})
+const client = createClient(120_000)
 
 export type RiskProfile = 'conservative' | 'balanced' | 'aggressive'
 

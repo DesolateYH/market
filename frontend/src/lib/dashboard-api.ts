@@ -1,9 +1,6 @@
-import axios from 'axios'
+import { createClient } from './http'
 
-const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
-  timeout: 30_000,
-})
+const client = createClient(30_000)
 
 export type DashNotification = { id: string; title: string; severity: string; created_at: string }
 export type DashAlertEvent = { id: string; message: string; severity: string; fired_at: string }
