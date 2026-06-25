@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { BellRing, Briefcase, CalendarClock, Eye, FileText, LayoutDashboard, Menu, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
+import { BellRing, Briefcase, CalendarClock, Eye, FileText, LayoutDashboard, LogOut, Menu, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useAuth } from '@/components/auth-context'
 import { NotificationBell } from '@/components/NotificationBell'
 import { TaskCenter } from '@/components/TaskCenter'
 import { ThemeToggle } from '@/components/ThemeToggle'
@@ -51,6 +52,28 @@ function Brand() {
   )
 }
 
+function UserMenu({ compact }: { compact?: boolean }) {
+  const { user, logout } = useAuth()
+  return (
+    <div className="flex items-center gap-1.5">
+      {!compact && user ? (
+        <span className="max-w-[8rem] truncate text-sm text-muted-foreground" title={user.username}>
+          {user.username}
+        </span>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => void logout()}
+        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        aria-label="退出登录"
+        title="退出登录"
+      >
+        <LogOut className="h-4 w-4" />
+      </button>
+    </div>
+  )
+}
+
 export function AppLayout() {
   const [open, setOpen] = useState(false)
   return (
@@ -82,12 +105,14 @@ export function AppLayout() {
           <div className="flex items-center gap-1">
             <ThemeToggle />
             <NotificationBell />
+            <UserMenu compact />
           </div>
         </header>
 
         {/* Desktop top-right utility bar */}
-        <div className="hidden items-center justify-end gap-1 px-8 pt-4 md:flex">
+        <div className="hidden items-center justify-end gap-2 px-8 pt-4 md:flex">
           <ThemeToggle />
+          <UserMenu />
         </div>
 
         <main className="flex-1 px-4 py-6 md:px-8 md:pt-4">

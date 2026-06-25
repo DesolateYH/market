@@ -1,9 +1,28 @@
 import type { AnalyzeRequest, Task } from '../types'
+import { getToken } from './auth-token'
+import { notifyUnauthorized } from './http'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
-async function postJSON<T>(path: string, body?: unknown): Promise<T> {
+// 给裸 fetch 带上 Bearer token；axios 拦截器只覆盖 axios 实例，这里要手动处理。
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) }
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+  return headers
+}
+
+async function authedFetch(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: authHeaders(init?.headers as Record<string, string> | undefined),
+  })
+  if (res.status === 401) notifyUnauthorized()
+  return res
+}
+
+async function postJSON<T>(path: string, body?: unknown): Promise<T> {
+  const res = await authedFetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? '{}' : JSON.stringify(body),
@@ -33,7 +52,7 @@ export async function enqueueQuickAnalysis(request: AnalyzeRequest): Promise<str
 }
 
 export async function fetchTasks(): Promise<Task[]> {
-  const res = await fetch(`${API_BASE}/tasks`)
+  const res = await authedFetch('/tasks')
   if (!res.ok) throw new Error(`请求失败 (${res.status})`)
   const data = await res.json()
   return (data.tasks ?? []) as Task[]
@@ -49,7 +68,7 @@ export async function retryTask(id: string): Promise<string> {
 }
 
 export async function clearTask(id: string): Promise<void> {
-  await fetch(`${API_BASE}/tasks/${id}`, { method: 'DELETE' })
+  await authedFetch(`/tasks/${id}`, { method: 'DELETE' })
 }
 
 export async function clearFinishedTasks(): Promise<void> {

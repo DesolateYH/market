@@ -1,9 +1,6 @@
-import axios from 'axios'
+import { createClient } from './http'
 
-const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
-  timeout: 30_000,
-})
+const client = createClient(30_000)
 
 export type JobKind = 'run_portfolio_analysis' | 'evaluate_alerts' | 'generate_report' | 'generate_recommendation'
 

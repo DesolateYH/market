@@ -1,5 +1,5 @@
-import axios from 'axios'
 import type { SourceConfig } from '@/types'
+import { createClient } from './http'
 
 export type AIProvider = 'openai_compatible' | 'acp'
 export type ACPAgent = 'codex_cli' | 'claude_code_cli' | 'custom' | ''
@@ -99,10 +99,7 @@ export function isAIConfigReady(aiConfig: AIConfigView | undefined): boolean {
   return aiConfig.api_key_set
 }
 
-const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
-  timeout: 15_000,
-})
+const client = createClient(15_000)
 
 export async function fetchSettings(): Promise<SettingsView> {
   const res = await client.get<SettingsView>('/settings')

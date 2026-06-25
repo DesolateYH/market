@@ -1,9 +1,7 @@
-import axios from 'axios'
+import { withAccessToken } from './auth-token'
+import { createClient } from './http'
 
-const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
-  timeout: 60_000,
-})
+const client = createClient(60_000)
 
 export type ReportFormat = 'markdown' | 'html' | 'xlsx'
 export type ReportSection = 'portfolio_overview' | 'ai_summary' | 'performance' | 'alerts'
@@ -55,7 +53,8 @@ export const SECTION_LABELS: Record<ReportSection, string> = {
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? '/api'
 // Direct browser download URL (served as a file attachment by the backend).
 export function downloadUrl(runId: string): string {
-  return `${apiBase}/report-runs/${runId}/download`
+  // <a> 直链下载无法设请求头，token 走 access_token 查询参数。
+  return withAccessToken(`${apiBase}/report-runs/${runId}/download`)
 }
 
 export async function listTemplates(): Promise<ReportTemplate[]> {

@@ -1,6 +1,7 @@
 import axios from 'axios'
 
 import type { AnalyzeRequest, PortfolioAnalysis } from '../types'
+import { createClient } from './http'
 
 type ApiErrorBody = {
   code?: string
@@ -8,10 +9,7 @@ type ApiErrorBody = {
   error?: string
 }
 
-const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
-  timeout: 120_000,
-})
+const apiClient = createClient(120_000)
 
 export async function analyzePortfolio(request: AnalyzeRequest): Promise<PortfolioAnalysis> {
   const response = await apiClient.post<PortfolioAnalysis>('/portfolio/analyze', request)
