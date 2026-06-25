@@ -1,13 +1,15 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@/components/theme-provider'
 import { SettingsPage } from './SettingsPage'
 
+const probeACPOptions = vi.fn()
 vi.mock('@/lib/settings-api', () => ({
   fetchSettings: vi.fn(),
   updateSettings: vi.fn(),
+  probeACPOptions: (...args: unknown[]) => probeACPOptions(...args),
 }))
 
 import { fetchSettings, updateSettings } from '@/lib/settings-api'
@@ -27,6 +29,7 @@ describe('SettingsPage', () => {
   afterEach(() => cleanup())
 
   beforeEach(() => {
+    probeACPOptions.mockReset()
     vi.mocked(fetchSettings).mockResolvedValue({
       ai_config: {
         provider: 'openai_compatible',
@@ -43,6 +46,8 @@ describe('SettingsPage', () => {
           cwd: '',
           timeout_seconds: 120,
           auto_approve: false,
+          model: '',
+          thought_level: '',
         },
       },
       source_config: { market_quotes_enabled: true, information_sources: [] },
@@ -110,5 +115,58 @@ describe('SettingsPage', () => {
     expect(screen.getByLabelText('ACP Args')).toBeInTheDocument()
     expect(screen.getByLabelText('ACP CWD')).toBeInTheDocument()
     expect(screen.getByLabelText('Timeout Seconds')).toBeInTheDocument()
+  })
+})
+
+describe('SettingsPage ACP probe', () => {
+  afterEach(() => cleanup())
+
+  beforeEach(() => {
+    probeACPOptions.mockReset()
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ai_config: {
+        provider: 'acp',
+        base_url: '',
+        api_key: '',
+        api_key_set: false,
+        model_name: '',
+        tushare_token: '',
+        tushare_token_set: false,
+        acp_config: {
+          agent: 'codex_cli',
+          command: '',
+          args: [],
+          cwd: '',
+          timeout_seconds: 120,
+          auto_approve: false,
+          model: '',
+          thought_level: '',
+        },
+      },
+      source_config: { market_quotes_enabled: true, information_sources: [] },
+    })
+  })
+
+  it('renders model options after clicking probe', async () => {
+    probeACPOptions.mockResolvedValue([
+      {
+        id: 'model',
+        category: 'model',
+        name: 'Model',
+        current_value: 'gpt-5',
+        values: [{ id: 'gpt-5', name: 'GPT-5' }, { id: 'o3', name: 'O3' }],
+      },
+    ])
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ThemeProvider>
+          <SettingsPage />
+        </ThemeProvider>
+      </QueryClientProvider>,
+    )
+    const probeBtn = await screen.findByRole('button', { name: /探测可选项/ })
+    fireEvent.click(probeBtn)
+    await waitFor(() => expect(probeACPOptions).toHaveBeenCalledWith({ agent: 'codex_cli', command: '', args: [], cwd: '' }))
+    expect(await screen.findByRole('option', { name: 'O3' })).toBeInTheDocument()
   })
 })
