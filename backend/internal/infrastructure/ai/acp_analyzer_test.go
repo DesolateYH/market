@@ -163,8 +163,19 @@ func TestWithProbeFallbackClaudeFillsMissingCategories(t *testing.T) {
 	if model.CurrentValue != "default" || len(model.Values) != 3 || model.Values[0].ID != "default" {
 		t.Fatalf("unexpected fallback model option: %+v", model)
 	}
-	if _, ok := byCat["thought_level"]; !ok {
+	thought, ok := byCat["thought_level"]
+	if !ok {
 		t.Fatal("expected hardcoded thought_level option for claude")
+	}
+	// Claude's effort parameter has five levels: low/medium/high/xhigh/max, default high.
+	if thought.CurrentValue != "high" || len(thought.Values) != 5 {
+		t.Fatalf("unexpected fallback thought_level option: %+v", thought)
+	}
+	wantEffort := []string{"low", "medium", "high", "xhigh", "max"}
+	for i, want := range wantEffort {
+		if thought.Values[i].ID != want {
+			t.Fatalf("effort level %d = %q, want %q", i, thought.Values[i].ID, want)
+		}
 	}
 }
 
