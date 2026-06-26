@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"market-backend/internal/application"
 	"market-backend/internal/domain"
 
 	"github.com/gin-gonic/gin"
@@ -12,9 +13,9 @@ import (
 
 // AuthUseCase 是 HTTP 层依赖的认证用例（由 application.AuthService 实现）。
 type AuthUseCase interface {
-	Login(ctx context.Context, passphrase string) (domain.User, string, error)
+	Login(ctx context.Context, passphrase string, meta application.LoginContext) (domain.User, string, error)
 	Authenticate(ctx context.Context, token string) (domain.User, error)
-	Logout(ctx context.Context, token string) error
+	Logout(ctx context.Context, token string, meta application.LoginContext) error
 	ChangePassphrase(ctx context.Context, userID, oldPassphrase, newPassphrase string) error
 }
 

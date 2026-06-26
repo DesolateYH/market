@@ -13,10 +13,9 @@ import (
 
 type SettingsUseCase interface {
 	View(ctx context.Context) (application.SettingsView, error)
-	UpdateAIConfig(ctx context.Context, patch application.AIConfigUpdate) error
 	UpdateSourceConfig(ctx context.Context, cfg domain.SourceConfig) error
 	UpdateOCRConfig(ctx context.Context, patch application.OCRConfigUpdate) error
-	GetAIConfig(ctx context.Context) (domain.AIConfig, error)
+	GetAIConfig(ctx context.Context, userID string) (domain.AIConfig, error)
 }
 
 type ACPProber interface {
@@ -38,7 +37,6 @@ func (h SettingsHandler) Get(c *gin.Context) {
 }
 
 type updateSettingsRequest struct {
-	AIConfig     *application.AIConfigUpdate  `json:"ai_config,omitempty"`
 	SourceConfig *domain.SourceConfig         `json:"source_config,omitempty"`
 	OCRConfig    *application.OCRConfigUpdate `json:"ocr_config,omitempty"`
 }
@@ -50,12 +48,6 @@ func (h SettingsHandler) Put(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	if req.AIConfig != nil {
-		if err := h.useCase.UpdateAIConfig(ctx, *req.AIConfig); err != nil {
-			writeSettingsError(c, err)
-			return
-		}
-	}
 	if req.SourceConfig != nil {
 		if err := h.useCase.UpdateSourceConfig(ctx, *req.SourceConfig); err != nil {
 			writeSettingsError(c, err)

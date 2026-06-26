@@ -57,7 +57,8 @@ func main() {
 		Sessions: sessionRepo,
 	})
 	settingsRepo := repository.NewSettingsRepository(conn)
-	settingsService := application.NewSettingsService(settingsRepo)
+	userAIRepo := repository.NewUserAIConfigRepository(conn)
+	settingsService := application.NewSettingsService(settingsRepo, userAIRepo)
 
 	accountService := application.NewAccountService(userRepo)
 	adminID, err := application.EnsurePassphraseAdmin(authBootstrapCtx, userRepo, settingsRepo, "admin12345")
