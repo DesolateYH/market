@@ -31,12 +31,16 @@ func TestMigration009CreatesUserAndOwnership(t *testing.T) {
 		t.Fatalf("Migrate: %v", err)
 	}
 
-	// app_user / session 表存在且字段齐全
+	// app_user / session 表存在且字段齐全。
+	// 注意：migration 010 把 username 重建为 name（口令登录改造）。
 	userCols := tableColumns(t, conn, "app_user")
-	for _, c := range []string{"id", "username", "password_hash", "role", "created_at", "updated_at"} {
+	for _, c := range []string{"id", "name", "password_hash", "role", "created_at", "updated_at"} {
 		if !userCols[c] {
 			t.Fatalf("app_user missing column %q", c)
 		}
+	}
+	if userCols["username"] {
+		t.Fatalf("app_user should no longer have username column after migration 010")
 	}
 	sessionCols := tableColumns(t, conn, "session")
 	for _, c := range []string{"id", "token_hash", "user_id", "created_at", "expires_at", "last_seen_at"} {

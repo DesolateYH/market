@@ -2,7 +2,6 @@ package domain
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -24,8 +23,8 @@ func (r Role) Normalized() Role {
 
 type User struct {
 	ID           string
-	Username     string
-	PasswordHash string
+	Name         string
+	PasswordHash string // 口令的 bcrypt 哈希
 	Role         Role
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
@@ -41,33 +40,29 @@ type Session struct {
 }
 
 var (
-	ErrInvalidUsername    = errors.New("invalid username")
-	ErrInvalidPassword    = errors.New("invalid password")
-	ErrUsernameTaken      = errors.New("username already taken")
+	ErrInvalidName        = errors.New("invalid name")
+	ErrInvalidPassphrase  = errors.New("invalid passphrase")
+	ErrPassphraseTaken    = errors.New("passphrase already taken")
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrSessionExpired     = errors.New("session expired")
 	ErrSessionNotFound    = errors.New("session not found")
 	ErrUserNotFound       = errors.New("user not found")
+	ErrLastAdmin          = errors.New("cannot remove the last admin")
 )
 
-var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,32}$`)
-
-// NormalizeUsername 去空白并小写，用于大小写不敏感唯一。
-func NormalizeUsername(raw string) string {
-	return strings.ToLower(strings.TrimSpace(raw))
-}
-
-func ValidateUsername(raw string) error {
-	if !usernamePattern.MatchString(strings.TrimSpace(raw)) {
-		return ErrInvalidUsername
+// ValidateName 要求去空白后非空且不超过 64 个字符。
+func ValidateName(raw string) error {
+	n := strings.TrimSpace(raw)
+	if n == "" || len([]rune(n)) > 64 {
+		return ErrInvalidName
 	}
 	return nil
 }
 
-// ValidatePassword 要求 8..72 字节（72 为 bcrypt 输入上限）。
-func ValidatePassword(pw string) error {
-	if len(pw) < 8 || len(pw) > 72 {
-		return ErrInvalidPassword
+// ValidatePassphrase 要求 6..72 字节（72 为 bcrypt 输入上限）。
+func ValidatePassphrase(p string) error {
+	if len(p) < 6 || len(p) > 72 {
+		return ErrInvalidPassphrase
 	}
 	return nil
 }
