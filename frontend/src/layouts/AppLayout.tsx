@@ -57,8 +57,8 @@ function UserMenu({ compact }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-1.5">
       {!compact && user ? (
-        <span className="max-w-[8rem] truncate text-sm text-muted-foreground" title={user.username}>
-          {user.username}
+        <span className="max-w-[8rem] truncate text-sm text-muted-foreground" title={user.name}>
+          {user.name}
         </span>
       ) : null}
       <button

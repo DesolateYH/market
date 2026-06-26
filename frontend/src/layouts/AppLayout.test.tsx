@@ -9,7 +9,7 @@ import { AuthContext, type AuthContextValue } from '@/components/auth-context'
 import { AppLayout } from './AppLayout'
 
 const authStub: AuthContextValue = {
-  user: { id: 'u1', username: 'tester', role: 'user' },
+  user: { id: 'u1', name: 'tester', role: 'user' },
   status: 'authenticated',
   login: vi.fn(),
   logout: vi.fn(),

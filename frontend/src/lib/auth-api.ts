@@ -2,19 +2,19 @@ import { createClient } from './http'
 
 export type AuthUser = {
   id: string
-  username: string
+  name: string
   role: string
 }
 
 type AuthResponse = {
-  user: AuthUser
+  account: AuthUser
   token: string
 }
 
 const client = createClient(15_000)
 
-export async function login(username: string, password: string): Promise<AuthResponse> {
-  return (await client.post<AuthResponse>('/auth/login', { username, password })).data
+export async function login(passphrase: string): Promise<AuthResponse> {
+  return (await client.post<AuthResponse>('/auth/login', { passphrase })).data
 }
 
 export async function fetchMe(): Promise<AuthUser> {
@@ -23,4 +23,11 @@ export async function fetchMe(): Promise<AuthUser> {
 
 export async function logout(): Promise<void> {
   await client.post('/auth/logout')
+}
+
+export async function changePassphrase(oldPassphrase: string, newPassphrase: string): Promise<void> {
+  await client.post('/auth/change-passphrase', {
+    old_passphrase: oldPassphrase,
+    new_passphrase: newPassphrase,
+  })
 }
