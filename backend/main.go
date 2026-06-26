@@ -286,6 +286,7 @@ func main() {
 		AuthHandler:            httpapi.NewAuthHandler(authService),
 		Accounts:               accountService,
 		AccountHandler:         httpapi.NewAccountHandler(accountService),
+		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService),
 		AllowedOrigins:         allowedOrigins,
 	})
 
