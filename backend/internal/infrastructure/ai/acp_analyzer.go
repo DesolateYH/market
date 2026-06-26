@@ -246,6 +246,12 @@ func (a ACPAnalyzer) ProbeOptions(ctx context.Context, config domain.AIConfig) (
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
+	// claude-code-acp 的 session/new 从不返回 configOptions（见 withProbeFallback 注释），
+	// 探测必然降级到写死的候选。所以对 claude-code 直接返回固定 enum，省掉一次需要登录态 +
+	// 出网代理的 ACP 会话（在服务器上探测很慢且易失败）。
+	if config.ACPConfig.Agent == domain.AIACPAgentClaudeCode {
+		return claudeCodeFallbackOptions(), nil
+	}
 	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
 	defer cancel()
 
