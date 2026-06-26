@@ -1,0 +1,49 @@
+name: market
+
+services:
+  backend:
+    build:
+      context: ../backend
+    image: market-backend:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PORT=8000
+      - DB_PATH=/data/app.db
+      - REPORTS_DIR=/data/reports
+      - GIN_MODE=release
+    volumes:
+      - market-data:/data
+    expose:
+      - "8000"
+
+  web:
+    build:
+      context: ../frontend
+    image: market-web:latest
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - certbot-etc:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+
+  # Renews the certificate every 12h. Initial issuance is done by
+  # init-letsencrypt.sh (run once after the domain's A record is live).
+  certbot:
+    image: certbot/certbot:latest
+    restart: unless-stopped
+    volumes:
+      - certbot-etc:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    entrypoint: /bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done'
+
+volumes:
+  market-data:
+  certbot-etc:
+  certbot-www:
