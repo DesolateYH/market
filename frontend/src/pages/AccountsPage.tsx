@@ -1,0 +1,140 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  listAccounts,
+  createAccount,
+  updateAccount,
+  deleteAccount,
+} from '@/lib/accounts-api'
+import { getApiErrorMessage } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+
+export function AccountsPage() {
+  const queryClient = useQueryClient()
+  const { data: accounts } = useQuery({ queryKey: ['accounts'], queryFn: listAccounts })
+
+  const [name, setName] = useState('')
+  const [role, setRole] = useState('user')
+  const [passphrase, setPassphrase] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const create = useMutation({
+    mutationFn: () => createAccount({ name, role, passphrase }),
+    onSuccess: () => {
+      setName('')
+      setPassphrase('')
+      setRole('user')
+      setError(null)
+      queryClient.invalidateQueries({ queryKey: ['accounts'] })
+    },
+    onError: (err) => setError(getApiErrorMessage(err)),
+  })
+
+  const reset = useMutation({
+    mutationFn: ({ id, next }: { id: string; next: string }) =>
+      updateAccount(id, { passphrase: next }),
+    onSuccess: () => window.alert('口令已重置'),
+    onError: (err) => setError(getApiErrorMessage(err)),
+  })
+
+  const del = useMutation({
+    mutationFn: (id: string) => deleteAccount(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+    onError: (err) => setError(getApiErrorMessage(err)),
+  })
+
+  function handleDelete(id: string) {
+    if (!window.confirm('确定删除该账号？名下数据将一并删除。')) return
+    del.mutate(id)
+  }
+
+  function handleResetPassphrase(id: string) {
+    const next = window.prompt('输入新口令（至少 6 位）')
+    if (!next) return
+    reset.mutate({ id, next })
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <h1 className="text-lg font-semibold">账号管理</h1>
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">新建账号</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form
+            className="flex flex-col gap-4 sm:flex-row sm:items-end"
+            onSubmit={(e) => {
+              e.preventDefault()
+              create.mutate()
+            }}
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="acc-name">名字</Label>
+              <Input id="acc-name" value={name} onChange={(e) => setName(e.target.value)} required />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="acc-role">角色</Label>
+              <select
+                id="acc-role"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="user">普通用户</option>
+                <option value="admin">管理员</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="acc-passphrase">口令</Label>
+              <Input
+                id="acc-passphrase"
+                type="password"
+                autoComplete="new-password"
+                value={passphrase}
+                onChange={(e) => setPassphrase(e.target.value)}
+                required
+              />
+            </div>
+            <Button type="submit" disabled={create.isPending}>
+              创建账号
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">已有账号</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ul className="flex flex-col divide-y divide-border">
+            {(accounts ?? []).map((a) => (
+              <li key={a.id} className="flex items-center justify-between gap-2 py-2">
+                <span className="text-sm">
+                  {a.name}
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {a.role === 'admin' ? '管理员' : '普通用户'}
+                  </span>
+                </span>
+                <span className="flex gap-2">
+                  <Button type="button" variant="outline" onClick={() => handleResetPassphrase(a.id)}>
+                    重置口令
+                  </Button>
+                  <Button type="button" variant="destructive" onClick={() => handleDelete(a.id)}>
+                    删除
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
