@@ -118,7 +118,75 @@ func newAuthServiceForTest() (*AuthService, *fakeUserStore, *fakeSessionStore) {
 	return NewAuthService(AuthServiceArgs{Users: us, Sessions: ss}), us, ss
 }
 
+type fakeEventSink struct {
+	events []domain.LoginEvent
+	err    error
+}
+
+func (f *fakeEventSink) Append(_ context.Context, e domain.LoginEvent) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.events = append(f.events, e)
+	return nil
+}
+
+func newAuthServiceWithSink() (*AuthService, *fakeUserStore, *fakeEventSink) {
+	us := newFakeUserStore()
+	ss := newFakeSessionStore()
+	sink := &fakeEventSink{}
+	svc := NewAuthService(AuthServiceArgs{Users: us, Sessions: ss, Events: sink})
+	return svc, us, sink
+}
+
+var errSinkBoom = errors.New("sink boom")
+
 // --- 测试 ---
+
+func TestAuthService_RecordsLoginEvents(t *testing.T) {
+	svc, us, sink := newAuthServiceWithSink()
+	ctx := context.Background()
+	us.seed(t, "u-1", "alice", "correct-horse", domain.RoleUser)
+
+	// 成功
+	_, token, err := svc.Login(ctx, "correct-horse", LoginContext{IP: "1.1.1.1", UserAgent: "ua"})
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	// 失败
+	if _, _, err := svc.Login(ctx, "wrong", LoginContext{IP: "2.2.2.2"}); err == nil {
+		t.Fatal("expected login failure")
+	}
+	// 登出
+	if err := svc.Logout(ctx, token, LoginContext{IP: "1.1.1.1"}); err != nil {
+		t.Fatalf("logout: %v", err)
+	}
+
+	if len(sink.events) != 3 {
+		t.Fatalf("got %d events, want 3", len(sink.events))
+	}
+	if sink.events[0].EventType != domain.LoginSuccess || sink.events[0].UserID != "u-1" || sink.events[0].IP != "1.1.1.1" {
+		t.Fatalf("success event wrong: %+v", sink.events[0])
+	}
+	if sink.events[1].EventType != domain.LoginFailure || sink.events[1].UserID != "" {
+		t.Fatalf("failure event wrong: %+v", sink.events[1])
+	}
+	if sink.events[2].EventType != domain.Logout || sink.events[2].UserID != "u-1" {
+		t.Fatalf("logout event wrong: %+v", sink.events[2])
+	}
+}
+
+func TestAuthService_EventSinkFailureDoesNotBlockLogin(t *testing.T) {
+	us := newFakeUserStore()
+	ss := newFakeSessionStore()
+	sink := &fakeEventSink{err: errSinkBoom}
+	svc := NewAuthService(AuthServiceArgs{Users: us, Sessions: ss, Events: sink})
+	us.seed(t, "u-1", "alice", "correct-horse", domain.RoleUser)
+
+	if _, _, err := svc.Login(context.Background(), "correct-horse", LoginContext{}); err != nil {
+		t.Fatalf("login must succeed despite sink failure, got %v", err)
+	}
+}
 
 func TestAuthService_LoginByPassphrase(t *testing.T) {
 	svc, us, _ := newAuthServiceForTest()
@@ -127,7 +195,7 @@ func TestAuthService_LoginByPassphrase(t *testing.T) {
 	us.seed(t, "user1", "老王", "user-secret", domain.RoleUser)
 
 	// 命中 admin
-	u, token, err := svc.Login(ctx, "admin12345")
+	u, token, err := svc.Login(ctx, "admin12345", LoginContext{})
 	if err != nil {
 		t.Fatalf("Login admin: %v", err)
 	}
@@ -138,12 +206,12 @@ func TestAuthService_LoginByPassphrase(t *testing.T) {
 		t.Fatalf("token empty or hash leaked: token=%q hash=%q", token, u.PasswordHash)
 	}
 	// 命中 user
-	u2, _, err := svc.Login(ctx, "user-secret")
+	u2, _, err := svc.Login(ctx, "user-secret", LoginContext{})
 	if err != nil || u2.ID != "user1" {
 		t.Fatalf("Login user: %+v err=%v", u2, err)
 	}
 	// 错误口令
-	if _, _, err := svc.Login(ctx, "nope-nope"); !errors.Is(err, domain.ErrInvalidCredentials) {
+	if _, _, err := svc.Login(ctx, "nope-nope", LoginContext{}); !errors.Is(err, domain.ErrInvalidCredentials) {
 		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
 	}
 }
@@ -168,8 +236,8 @@ func TestAuthService_LogoutAndChangePassphrase(t *testing.T) {
 	us.seed(t, "u1", "甲", "old-secret", domain.RoleUser)
 	us.seed(t, "u2", "乙", "other-secret", domain.RoleUser)
 
-	_, token, _ := svc.Login(ctx, "old-secret")
-	if err := svc.Logout(ctx, token); err != nil {
+	_, token, _ := svc.Login(ctx, "old-secret", LoginContext{})
+	if err := svc.Logout(ctx, token, LoginContext{}); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
 	if _, err := svc.Authenticate(ctx, token); !errors.Is(err, domain.ErrSessionNotFound) {
@@ -179,7 +247,7 @@ func TestAuthService_LogoutAndChangePassphrase(t *testing.T) {
 	if err := svc.ChangePassphrase(ctx, "u1", "old-secret", "new-secret"); err != nil {
 		t.Fatalf("ChangePassphrase: %v", err)
 	}
-	if _, _, err := svc.Login(ctx, "new-secret"); err != nil {
+	if _, _, err := svc.Login(ctx, "new-secret", LoginContext{}); err != nil {
 		t.Fatalf("login with new passphrase: %v", err)
 	}
 	// 旧口令错误

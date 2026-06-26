@@ -39,7 +39,7 @@ func TestEnsurePassphraseAdmin_EmptyDBCreatesAdmin(t *testing.T) {
 	}
 
 	svc := NewAuthService(AuthServiceArgs{Users: us, Sessions: newFakeSessionStore()})
-	if _, _, err := svc.Login(ctx, "admin12345"); err != nil {
+	if _, _, err := svc.Login(ctx, "admin12345", LoginContext{}); err != nil {
 		t.Fatalf("admin should log in with default passphrase: %v", err)
 	}
 }
@@ -59,7 +59,7 @@ func TestEnsurePassphraseAdmin_LegacyAdminResetOnce(t *testing.T) {
 		t.Fatalf("legacy admin name should be backfilled")
 	}
 	svc := NewAuthService(AuthServiceArgs{Users: us, Sessions: newFakeSessionStore()})
-	if _, _, err := svc.Login(ctx, "admin12345"); err != nil {
+	if _, _, err := svc.Login(ctx, "admin12345", LoginContext{}); err != nil {
 		t.Fatalf("legacy admin should log in with admin12345: %v", err)
 	}
 
@@ -68,10 +68,10 @@ func TestEnsurePassphraseAdmin_LegacyAdminResetOnce(t *testing.T) {
 	if _, err := EnsurePassphraseAdmin(ctx, us, flags, "admin12345"); err != nil {
 		t.Fatalf("second EnsurePassphraseAdmin: %v", err)
 	}
-	if _, _, err := svc.Login(ctx, "admin12345"); err == nil {
+	if _, _, err := svc.Login(ctx, "admin12345", LoginContext{}); err == nil {
 		t.Fatalf("admin12345 should no longer work after admin changed it")
 	}
-	if _, _, err := svc.Login(ctx, "my-own-pw"); err != nil {
+	if _, _, err := svc.Login(ctx, "my-own-pw", LoginContext{}); err != nil {
 		t.Fatalf("admin's own passphrase should work: %v", err)
 	}
 }
