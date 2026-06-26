@@ -29,7 +29,7 @@ type PortfolioAnalyzer interface {
 
 // ConfigSource provides the stored AI + source configuration (SettingsService satisfies this).
 type ConfigSource interface {
-	GetAIConfig(ctx context.Context) (domain.AIConfig, error)
+	GetAIConfig(ctx context.Context, userID string) (domain.AIConfig, error)
 	GetSourceConfig(ctx context.Context) (domain.SourceConfig, error)
 }
 
@@ -80,7 +80,7 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, userID, portfo
 		return "", fmt.Errorf("%w: portfolio has no holdings", domain.ErrInvalidPortfolio)
 	}
 
-	aiConfig, err := o.config.GetAIConfig(ctx)
+	aiConfig, err := o.config.GetAIConfig(ctx, userID)
 	if err != nil {
 		return "", fmt.Errorf("orchestrator: load ai config: %w", err)
 	}

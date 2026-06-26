@@ -1,4 +1,5 @@
 import { createClient } from './http'
+import type { AIConfigView, AIConfigUpdate } from './settings-api'
 
 export type Account = {
   id: string
@@ -34,4 +35,12 @@ export async function updateAccount(id: string, body: UpdateAccountBody): Promis
 
 export async function deleteAccount(id: string): Promise<void> {
   await client.delete(`/accounts/${id}`)
+}
+
+export async function getAccountAIConfig(id: string): Promise<AIConfigView> {
+  return (await client.get<AIConfigView>(`/accounts/${id}/ai-config`)).data
+}
+
+export async function updateAccountAIConfig(id: string, body: AIConfigUpdate): Promise<void> {
+  await client.put(`/accounts/${id}/ai-config`, body)
 }

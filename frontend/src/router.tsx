@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router-dom'
 import { AppLayout } from '@/layouts/AppLayout'
 import { RequireAuth } from '@/components/RequireAuth'
+import { RequireAdmin } from '@/components/RequireAdmin'
 import { setUnauthorizedHandler } from '@/lib/http'
 import { LoginPage } from '@/pages/LoginPage'
 import { RedirectToTab } from '@/components/RedirectToTab'
@@ -62,9 +63,9 @@ export const router = createBrowserRouter([
       { path: 'reports/new', element: <ReportFormPage /> },
       { path: 'reports/:id/edit', element: <ReportFormPage /> },
       { path: 'report-runs', element: <ReportRunsPage /> },
-      { path: 'settings', element: <SettingsPage /> },
-      { path: 'accounts', element: <AccountsPage /> },
-      { path: 'login-events', element: <LoginEventsPage /> },
+      { path: 'settings', element: <RequireAdmin><SettingsPage /></RequireAdmin> },
+      { path: 'accounts', element: <RequireAdmin><AccountsPage /></RequireAdmin> },
+      { path: 'login-events', element: <RequireAdmin><LoginEventsPage /></RequireAdmin> },
     ],
   },
 ])

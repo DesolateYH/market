@@ -95,8 +95,10 @@ export type AnalysisProgress = {
 
 export type AnalyzeRequest = {
   holdings: HoldingInput[]
-  ai_config: AIConfig
-  source_config: SourceConfig
+  // AI + source config are resolved server-side (per-user AI, global source);
+  // callers may omit them.
+  ai_config?: AIConfig
+  source_config?: SourceConfig
 }
 
 export type SourceResult = {
