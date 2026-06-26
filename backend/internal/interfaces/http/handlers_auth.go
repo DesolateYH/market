@@ -17,60 +17,45 @@ func NewAuthHandler(useCase AuthUseCase) AuthHandler {
 	return AuthHandler{useCase: useCase}
 }
 
-type userResponse struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-	Role     string `json:"role"`
+type accountResponse struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Role string `json:"role"`
 }
 
-func toUserResponse(u domain.User) userResponse {
-	return userResponse{ID: u.ID, Username: u.Username, Role: string(u.Role.Normalized())}
+func toAccountResponse(u domain.User) accountResponse {
+	return accountResponse{ID: u.ID, Name: u.Name, Role: string(u.Role.Normalized())}
 }
 
 type authResponse struct {
-	User  userResponse `json:"user"`
-	Token string       `json:"token"`
+	Account accountResponse `json:"account"`
+	Token   string          `json:"token"`
 }
 
-type credentialsRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-
-func (h AuthHandler) Register(c *gin.Context) {
-	var req credentialsRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
-		return
-	}
-	user, token, err := h.useCase.Register(c.Request.Context(), req.Username, req.Password)
-	if err != nil {
-		writeAuthError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, authResponse{User: toUserResponse(user), Token: token})
+type loginRequest struct {
+	Passphrase string `json:"passphrase"`
 }
 
 func (h AuthHandler) Login(c *gin.Context) {
-	var req credentialsRequest
+	var req loginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	user, token, err := h.useCase.Login(c.Request.Context(), req.Username, req.Password)
+	user, token, err := h.useCase.Login(c.Request.Context(), req.Passphrase)
 	if err != nil {
 		writeAuthError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, authResponse{User: toUserResponse(user), Token: token})
+	c.JSON(http.StatusOK, authResponse{Account: toAccountResponse(user), Token: token})
 }
 
 // Me 直接用中间件写入 context 的身份，避免再查库。
 func (h AuthHandler) Me(c *gin.Context) {
-	c.JSON(http.StatusOK, userResponse{
-		ID:       currentUserID(c),
-		Username: currentUsername(c),
-		Role:     currentRole(c),
+	c.JSON(http.StatusOK, accountResponse{
+		ID:   currentUserID(c),
+		Name: currentName(c),
+		Role: currentRole(c),
 	})
 }
 
@@ -82,18 +67,18 @@ func (h AuthHandler) Logout(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-type changePasswordRequest struct {
-	OldPassword string `json:"old_password"`
-	NewPassword string `json:"new_password"`
+type changePassphraseRequest struct {
+	OldPassphrase string `json:"old_passphrase"`
+	NewPassphrase string `json:"new_passphrase"`
 }
 
-func (h AuthHandler) ChangePassword(c *gin.Context) {
-	var req changePasswordRequest
+func (h AuthHandler) ChangePassphrase(c *gin.Context) {
+	var req changePassphraseRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	if err := h.useCase.ChangePassword(c.Request.Context(), currentUserID(c), req.OldPassword, req.NewPassword); err != nil {
+	if err := h.useCase.ChangePassphrase(c.Request.Context(), currentUserID(c), req.OldPassphrase, req.NewPassphrase); err != nil {
 		writeAuthError(c, err)
 		return
 	}
@@ -102,12 +87,16 @@ func (h AuthHandler) ChangePassword(c *gin.Context) {
 
 func writeAuthError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, domain.ErrInvalidUsername), errors.Is(err, domain.ErrInvalidPassword):
+	case errors.Is(err, domain.ErrInvalidName), errors.Is(err, domain.ErrInvalidPassphrase):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
-	case errors.Is(err, domain.ErrUsernameTaken):
-		writeError(c, http.StatusConflict, "CONFLICT", err.Error())
+	case errors.Is(err, domain.ErrPassphraseTaken):
+		writeError(c, http.StatusConflict, "CONFLICT", "口令已被占用")
+	case errors.Is(err, domain.ErrLastAdmin):
+		writeError(c, http.StatusConflict, "CONFLICT", "不能删除或降级最后一个管理员")
+	case errors.Is(err, domain.ErrUserNotFound):
+		writeError(c, http.StatusNotFound, "NOT_FOUND", "账号不存在")
 	case errors.Is(err, domain.ErrInvalidCredentials):
-		writeError(c, http.StatusUnauthorized, "UNAUTHORIZED", "用户名或密码错误")
+		writeError(c, http.StatusUnauthorized, "UNAUTHORIZED", "口令错误")
 	default:
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 	}

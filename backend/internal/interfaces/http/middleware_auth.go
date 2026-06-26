@@ -12,17 +12,16 @@ import (
 
 // AuthUseCase 是 HTTP 层依赖的认证用例（由 application.AuthService 实现）。
 type AuthUseCase interface {
-	Register(ctx context.Context, username, password string) (domain.User, string, error)
-	Login(ctx context.Context, username, password string) (domain.User, string, error)
+	Login(ctx context.Context, passphrase string) (domain.User, string, error)
 	Authenticate(ctx context.Context, token string) (domain.User, error)
 	Logout(ctx context.Context, token string) error
-	ChangePassword(ctx context.Context, userID, oldPassword, newPassword string) error
+	ChangePassphrase(ctx context.Context, userID, oldPassphrase, newPassphrase string) error
 }
 
 const (
 	ctxUserID   = "auth.userID"
 	ctxUserRole = "auth.role"
-	ctxUsername = "auth.username"
+	ctxName     = "auth.name"
 )
 
 // bearerToken 优先从 Authorization 头取 token；为支持 SSE（EventSource 无法设头），
@@ -52,7 +51,7 @@ func RequireAuth(auth AuthUseCase) gin.HandlerFunc {
 		}
 		c.Set(ctxUserID, user.ID)
 		c.Set(ctxUserRole, string(user.Role))
-		c.Set(ctxUsername, user.Username)
+		c.Set(ctxName, user.Name)
 		c.Next()
 	}
 }
@@ -69,6 +68,6 @@ func RequireAdmin() gin.HandlerFunc {
 	}
 }
 
-func currentUserID(c *gin.Context) string   { return c.GetString(ctxUserID) }
-func currentUsername(c *gin.Context) string { return c.GetString(ctxUsername) }
-func currentRole(c *gin.Context) string     { return c.GetString(ctxUserRole) }
+func currentUserID(c *gin.Context) string { return c.GetString(ctxUserID) }
+func currentName(c *gin.Context) string   { return c.GetString(ctxName) }
+func currentRole(c *gin.Context) string   { return c.GetString(ctxUserRole) }
