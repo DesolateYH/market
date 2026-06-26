@@ -29,7 +29,10 @@ staging_flag=""
 [ "$STAGING" = "1" ] && staging_flag="--staging"
 
 echo ">>> Requesting certificate for $DOMAIN…"
-docker compose run --rm certbot certonly --webroot -w /var/www/certbot \
+# --entrypoint certbot is required: the compose service's entrypoint is the
+# 12h renew loop, so a plain `run certbot certonly …` would run that loop
+# (and sleep) instead of issuing the cert.
+docker compose run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot \
   $staging_flag --email "$EMAIL" --agree-tos --no-eff-email -d "$DOMAIN"
 
 echo ">>> Writing HTTPS nginx config…"
