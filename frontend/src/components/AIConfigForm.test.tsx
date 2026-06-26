@@ -1,0 +1,85 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { AIConfigView } from '@/lib/settings-api'
+
+const probeACPOptions = vi.fn()
+vi.mock('@/lib/settings-api', () => ({
+  probeACPOptions: (...args: unknown[]) => probeACPOptions(...args),
+}))
+
+import { AIConfigForm } from './AIConfigForm'
+
+const openaiInitial: AIConfigView = {
+  provider: 'openai_compatible',
+  base_url: 'https://api.openai.com/v1',
+  api_key: '',
+  api_key_set: true,
+  model_name: 'gpt-4o-mini',
+  tushare_token: '',
+  tushare_token_set: false,
+  acp_config: { agent: '', command: '', args: [], cwd: '', timeout_seconds: 120, auto_approve: false, model: '', thought_level: '' },
+}
+
+const acpInitial: AIConfigView = { ...openaiInitial, provider: 'acp', acp_config: { ...openaiInitial.acp_config, agent: 'codex_cli' } }
+
+function renderForm(initial: AIConfigView, onSave = vi.fn().mockResolvedValue(undefined)) {
+  render(<AIConfigForm initial={initial} onSave={onSave} saving={false} saved={false} saveError={false} />)
+  return onSave
+}
+
+describe('AIConfigForm', () => {
+  afterEach(() => cleanup())
+  beforeEach(() => probeACPOptions.mockReset())
+
+  it('renders openai fields with masked key marker', async () => {
+    renderForm(openaiInitial)
+    await waitFor(() => expect(screen.getByLabelText(/API Base URL/i)).toHaveValue('https://api.openai.com/v1'))
+    expect(screen.getByLabelText(/Model Name/i)).toHaveValue('gpt-4o-mini')
+    expect(screen.getByText(/\(已配置\)/)).toBeInTheDocument()
+  })
+
+  it('submits ACP config for Codex CLI', async () => {
+    const user = userEvent.setup()
+    const onSave = renderForm(openaiInitial)
+    await user.selectOptions(screen.getByLabelText('AI Provider'), 'acp')
+    await user.selectOptions(screen.getByLabelText('ACP Agent'), 'codex_cli')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'acp',
+          acp_config: expect.objectContaining({ agent: 'codex_cli' }),
+        }),
+      ),
+    )
+  })
+
+  it('shows custom ACP fields only for custom agent', async () => {
+    const user = userEvent.setup()
+    renderForm(openaiInitial)
+    await user.selectOptions(screen.getByLabelText('AI Provider'), 'acp')
+    expect(screen.queryByLabelText('ACP Command')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('ACP Agent'), 'custom')
+    expect(screen.getByLabelText('ACP Command')).toBeInTheDocument()
+    expect(screen.getByLabelText('Timeout Seconds')).toBeInTheDocument()
+  })
+
+  it('auto-probes on mount for an ACP agent and renders options', async () => {
+    probeACPOptions.mockResolvedValue([
+      { id: 'model', category: 'model', name: 'Model', current_value: 'gpt-5', values: [{ id: 'gpt-5', name: 'GPT-5' }, { id: 'o3', name: 'O3' }] },
+    ])
+    renderForm(acpInitial)
+    await waitFor(() => expect(probeACPOptions).toHaveBeenCalledWith({ agent: 'codex_cli', command: '', args: [], cwd: '' }))
+    expect(await screen.findByRole('option', { name: 'O3' })).toBeInTheDocument()
+  })
+
+  it('re-probes when 重新探测 is clicked', async () => {
+    probeACPOptions.mockResolvedValue([])
+    renderForm(acpInitial)
+    const btn = await screen.findByRole('button', { name: '重新探测' })
+    await waitFor(() => expect(probeACPOptions).toHaveBeenCalledTimes(1))
+    fireEvent.click(btn)
+    await waitFor(() => expect(probeACPOptions).toHaveBeenCalledTimes(2))
+  })
+})
