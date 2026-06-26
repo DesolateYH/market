@@ -108,6 +108,24 @@ type acpSession struct {
 	cleanup func()
 }
 
+// envWithout returns env with any "KEY=..." entries for the given keys removed.
+func envWithout(env []string, keys ...string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		drop := false
+		for _, k := range keys {
+			if strings.HasPrefix(kv, k+"=") {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 // startACPSession 启动 agent 子进程、完成 Initialize + NewSession，返回会话句柄。
 // 调用方负责在用完后调用 sess.cleanup()。传入的 ctx 应已带超时。
 func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, *acpAnalysisClient, error) {
@@ -116,6 +134,10 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 	if config.ACPConfig.Cwd != "" {
 		cmd.Dir = config.ACPConfig.Cwd
 	}
+	// Strip CLAUDECODE: claude-code-acp refuses to launch when it detects it's
+	// nested inside a Claude Code session. This headless ACP call is not an
+	// interactive nested session, so the child must not inherit that marker.
+	cmd.Env = envWithout(os.Environ(), "CLAUDECODE")
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
