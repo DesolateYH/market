@@ -48,7 +48,6 @@ export type OCRConfigView = {
 }
 
 export type SettingsView = {
-  ai_config: AIConfigView
   source_config: SourceConfig
   smtp_config?: SMTPConfigView
   ocr_config?: OCRConfigView
@@ -73,7 +72,6 @@ export type AIConfigUpdate = Partial<{
 }>
 
 export type SettingsUpdate = {
-  ai_config?: AIConfigUpdate
   source_config?: SourceConfig
   smtp_config?: Partial<{
     host: string

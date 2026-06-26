@@ -9,11 +9,9 @@ vi.mock('@/lib/watchlist-api', () => ({
   deleteWatchlist: vi.fn(),
 }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn() }))
-vi.mock('@/lib/settings-api', () => ({ fetchSettings: vi.fn() }))
 
 import { listWatchlists } from '@/lib/watchlist-api'
 import { getQuote } from '@/lib/quote-api'
-import { fetchSettings } from '@/lib/settings-api'
 import { WatchlistsPage } from './WatchlistsPage'
 
 function AnalyzeStub() {
@@ -38,10 +36,6 @@ function renderPage() {
 
 describe('WatchlistsPage', () => {
   beforeEach(() => {
-    vi.mocked(fetchSettings).mockResolvedValue({
-      ai_config: { provider: 'openai_compatible', base_url: '', api_key: '', model_name: '', tushare_token: '' },
-      source_config: { market_quotes_enabled: true, information_sources: [] },
-    } as never)
     vi.mocked(listWatchlists).mockResolvedValue([
       { id: 'w1', name: '科技股', items: [{ code: '600519', note: '' }, { code: 'NVDA', note: '' }], created_at: '', updated_at: '' },
     ])
@@ -62,10 +56,9 @@ describe('WatchlistsPage', () => {
     expect(screen.getByText('$120.50')).toBeInTheDocument()
   })
 
-  it('shows a token hint linking to /settings for A-share rows when no token', async () => {
+  it('shows a token hint for A-share rows when no token', async () => {
     renderPage()
-    await waitFor(() => expect(screen.getByRole('link', { name: /需配置 token/ })).toBeInTheDocument())
-    expect(screen.getByRole('link', { name: /需配置 token/ })).toHaveAttribute('href', '/settings')
+    await waitFor(() => expect(screen.getByText(/需配置 token/)).toBeInTheDocument())
   })
 
   it('navigates to quick-analyze with the code when a row is clicked', async () => {
