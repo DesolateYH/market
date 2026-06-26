@@ -25,7 +25,7 @@ func newSessionRepoForTest(t *testing.T) (*SessionRepository, *UserRepository) {
 func TestSessionRepository_CreateGetDelete(t *testing.T) {
 	sessions, users := newSessionRepoForTest(t)
 	ctx := context.Background()
-	if err := users.Create(ctx, domain.User{ID: "u1", Username: "alice", PasswordHash: "h", Role: domain.RoleUser}); err != nil {
+	if err := users.Create(ctx, domain.User{ID: "u1", Name: "alice", PasswordHash: "h", Role: domain.RoleUser}); err != nil {
 		t.Fatalf("user create: %v", err)
 	}
 
@@ -57,7 +57,7 @@ func TestSessionRepository_CreateGetDelete(t *testing.T) {
 func TestSessionRepository_TouchAndDeleteExpired(t *testing.T) {
 	sessions, users := newSessionRepoForTest(t)
 	ctx := context.Background()
-	_ = users.Create(ctx, domain.User{ID: "u1", Username: "alice", PasswordHash: "h", Role: domain.RoleUser})
+	_ = users.Create(ctx, domain.User{ID: "u1", Name: "alice", PasswordHash: "h", Role: domain.RoleUser})
 
 	past := time.Now().Add(-2 * time.Hour)
 	_ = sessions.Create(ctx, domain.Session{ID: "expired", TokenHash: "old", UserID: "u1", CreatedAt: past, ExpiresAt: past.Add(time.Hour), LastSeenAt: past})
