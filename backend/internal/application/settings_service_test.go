@@ -30,17 +30,29 @@ func (f *fakeSettingsRepo) GetAll(_ context.Context) (map[string]json.RawMessage
 	return out, nil
 }
 
+type fakeUserAIRepo struct {
+	m map[string]json.RawMessage
+}
+
+func newFakeUserAIRepo() *fakeUserAIRepo { return &fakeUserAIRepo{m: map[string]json.RawMessage{}} }
+
+func (f *fakeUserAIRepo) Get(_ context.Context, userID string) (json.RawMessage, bool, error) {
+	v, ok := f.m[userID]
+	return v, ok, nil
+}
+func (f *fakeUserAIRepo) Set(_ context.Context, userID string, v json.RawMessage) error {
+	f.m[userID] = v
+	return nil
+}
+
+// newSvc builds a SettingsService backed by in-memory fakes.
+func newSvc() *SettingsService { return NewSettingsService(newFakeRepo(), newFakeUserAIRepo()) }
+
 func TestSettingsService_ViewReturnsDefaultsWhenEmpty(t *testing.T) {
-	svc := NewSettingsService(newFakeRepo())
+	svc := newSvc()
 	view, err := svc.View(context.Background())
 	if err != nil {
 		t.Fatal(err)
-	}
-	if view.AIConfig.BaseURL == "" {
-		t.Fatal("expected default base_url")
-	}
-	if view.AIConfig.APIKeySet {
-		t.Fatal("expected api_key not set when unconfigured")
 	}
 	if !view.SourceConfig.MarketQuotesEnabled {
 		t.Fatal("expected market_quotes_enabled=true by default")
@@ -56,12 +68,51 @@ func TestSettingsService_ViewReturnsDefaultsWhenEmpty(t *testing.T) {
 	}
 }
 
+func TestSettingsService_PerUserAIConfig(t *testing.T) {
+	ctx := context.Background()
+	svc := newSvc()
+
+	// no row → code default
+	cfg, err := svc.GetAIConfig(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider != domain.AIProviderOpenAICompatible {
+		t.Fatalf("expected default provider, got %q", cfg.Provider)
+	}
+
+	// update for u1 only
+	if err := svc.UpdateAIConfig(ctx, "u1", AIConfigUpdate{APIKey: strPtr("sk-secret"), ModelName: strPtr("gpt-4o")}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = svc.GetAIConfig(ctx, "u1")
+	if cfg.APIKey != "sk-secret" || cfg.ModelName != "gpt-4o" {
+		t.Fatalf("u1 config not applied: %+v", cfg)
+	}
+	// u2 unaffected
+	cfg2, _ := svc.GetAIConfig(ctx, "u2")
+	if cfg2.APIKey != "" {
+		t.Fatal("u2 must not see u1 secret")
+	}
+
+	// masked view
+	view, err := svc.AIConfigViewFor(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.APIKey != "" || !view.APIKeySet {
+		t.Fatalf("view must mask key but report set: %+v", view)
+	}
+	if view.ModelName != "gpt-4o" {
+		t.Fatalf("non-secret should be visible, got %q", view.ModelName)
+	}
+}
+
 func TestSettingsService_UpdateAIConfigPersistsAndMasksOnRead(t *testing.T) {
-	repo := newFakeRepo()
-	svc := NewSettingsService(repo)
+	svc := newSvc()
 	ctx := context.Background()
 
-	err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+	err := svc.UpdateAIConfig(ctx, "u1", AIConfigUpdate{
 		BaseURL:      strPtr("https://api.example.com/v1"),
 		APIKey:       strPtr("secret-key"),
 		ModelName:    strPtr("gpt-4o-mini"),
@@ -71,7 +122,7 @@ func TestSettingsService_UpdateAIConfigPersistsAndMasksOnRead(t *testing.T) {
 		t.Fatalf("UpdateAIConfig: %v", err)
 	}
 
-	cfg, err := svc.GetAIConfig(ctx)
+	cfg, err := svc.GetAIConfig(ctx, "u1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,20 +130,20 @@ func TestSettingsService_UpdateAIConfigPersistsAndMasksOnRead(t *testing.T) {
 		t.Fatalf("expected raw secrets in GetAIConfig, got %+v", cfg)
 	}
 
-	view, _ := svc.View(ctx)
-	if view.AIConfig.APIKey != "" || view.AIConfig.TushareToken != "" {
-		t.Fatalf("expected masked secrets in View, got %+v", view.AIConfig)
+	view, _ := svc.AIConfigViewFor(ctx, "u1")
+	if view.APIKey != "" || view.TushareToken != "" {
+		t.Fatalf("expected masked secrets in view, got %+v", view)
 	}
-	if !view.AIConfig.APIKeySet || !view.AIConfig.TushareTokenSet {
-		t.Fatalf("expected *Set flags true, got %+v", view.AIConfig)
+	if !view.APIKeySet || !view.TushareTokenSet {
+		t.Fatalf("expected *Set flags true, got %+v", view)
 	}
-	if view.AIConfig.BaseURL != "https://api.example.com/v1" {
-		t.Fatalf("non-secret should be visible, got %q", view.AIConfig.BaseURL)
+	if view.BaseURL != "https://api.example.com/v1" {
+		t.Fatalf("non-secret should be visible, got %q", view.BaseURL)
 	}
 }
 
 func TestSettingsService_UpdateOCRConfigPersistsAndMasksSecrets(t *testing.T) {
-	svc := NewSettingsService(newFakeRepo())
+	svc := newSvc()
 	ctx := context.Background()
 
 	if err := svc.UpdateOCRConfig(ctx, OCRConfigUpdate{
@@ -136,23 +187,22 @@ func TestSettingsService_UpdateOCRConfigPersistsAndMasksSecrets(t *testing.T) {
 }
 
 func TestSettingsService_PartialUpdatePreservesUnsetSecrets(t *testing.T) {
-	repo := newFakeRepo()
-	svc := NewSettingsService(repo)
+	svc := newSvc()
 	ctx := context.Background()
 
-	_ = svc.UpdateAIConfig(ctx, AIConfigUpdate{
+	_ = svc.UpdateAIConfig(ctx, "u1", AIConfigUpdate{
 		BaseURL: strPtr("https://api.example.com/v1"),
 		APIKey:  strPtr("original-key"),
 	})
 
-	err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+	err := svc.UpdateAIConfig(ctx, "u1", AIConfigUpdate{
 		ModelName: strPtr("gpt-4o-mini"),
 	})
 	if err != nil {
 		t.Fatalf("partial update: %v", err)
 	}
 
-	cfg, _ := svc.GetAIConfig(ctx)
+	cfg, _ := svc.GetAIConfig(ctx, "u1")
 	if cfg.APIKey != "original-key" {
 		t.Fatalf("expected api_key preserved, got %q", cfg.APIKey)
 	}
@@ -162,8 +212,7 @@ func TestSettingsService_PartialUpdatePreservesUnsetSecrets(t *testing.T) {
 }
 
 func TestSettingsService_UpdateSourceConfigReplaces(t *testing.T) {
-	repo := newFakeRepo()
-	svc := NewSettingsService(repo)
+	svc := newSvc()
 	ctx := context.Background()
 
 	err := svc.UpdateSourceConfig(ctx, domain.SourceConfig{
@@ -190,7 +239,7 @@ func TestSettingsService_UpdateSourceConfigReplaces(t *testing.T) {
 func strPtr(s string) *string { return &s }
 
 func TestSettingsService_SMTPConfigPartialUpdateAndMask(t *testing.T) {
-	svc := NewSettingsService(newFakeRepo())
+	svc := newSvc()
 	ctx := context.Background()
 
 	if err := svc.UpdateSMTPConfig(ctx, SMTPConfigUpdate{
@@ -228,10 +277,10 @@ func intPtr(i int) *int    { return &i }
 func boolPtr(b bool) *bool { return &b }
 
 func TestSettingsService_UpdateAIConfigPersistsACPConfigAndMasksSecrets(t *testing.T) {
-	svc := NewSettingsService(newFakeRepo())
+	svc := newSvc()
 	ctx := context.Background()
 
-	err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+	err := svc.UpdateAIConfig(ctx, "u1", AIConfigUpdate{
 		Provider: strPtr(string(domain.AIProviderACP)),
 		ACPConfig: &ACPConfigUpdate{
 			Agent:          strPtr(string(domain.AIACPAgentCodex)),
@@ -243,7 +292,7 @@ func TestSettingsService_UpdateAIConfigPersistsACPConfigAndMasksSecrets(t *testi
 		t.Fatalf("UpdateAIConfig: %v", err)
 	}
 
-	cfg, err := svc.GetAIConfig(ctx)
+	cfg, err := svc.GetAIConfig(ctx, "u1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,26 +303,26 @@ func TestSettingsService_UpdateAIConfigPersistsACPConfigAndMasksSecrets(t *testi
 		t.Fatalf("expected timeout 90, got %d", cfg.ACPConfig.TimeoutSeconds)
 	}
 
-	view, err := svc.View(ctx)
+	view, err := svc.AIConfigViewFor(ctx, "u1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.AIConfig.Provider != string(domain.AIProviderACP) {
-		t.Fatalf("unexpected view provider: %+v", view.AIConfig)
+	if view.Provider != string(domain.AIProviderACP) {
+		t.Fatalf("unexpected view provider: %+v", view)
 	}
-	if view.AIConfig.ACPConfig.Agent != string(domain.AIACPAgentCodex) {
-		t.Fatalf("unexpected view acp config: %+v", view.AIConfig.ACPConfig)
+	if view.ACPConfig.Agent != string(domain.AIACPAgentCodex) {
+		t.Fatalf("unexpected view acp config: %+v", view.ACPConfig)
 	}
 }
 
 func TestSettingsService_ACPConfigPersistsModelAndThoughtLevel(t *testing.T) {
-	svc := NewSettingsService(newFakeRepo())
+	svc := newSvc()
 	ctx := context.Background()
 
 	agent := string(domain.AIACPAgentCodex)
 	model := "gpt-5-codex"
 	thought := "high"
-	if err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+	if err := svc.UpdateAIConfig(ctx, "u1", AIConfigUpdate{
 		Provider: strPtr(string(domain.AIProviderACP)),
 		ACPConfig: &ACPConfigUpdate{
 			Agent:        &agent,
@@ -284,23 +333,23 @@ func TestSettingsService_ACPConfigPersistsModelAndThoughtLevel(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	view, err := svc.View(ctx)
+	view, err := svc.AIConfigViewFor(ctx, "u1")
 	if err != nil {
 		t.Fatalf("view: %v", err)
 	}
-	if view.AIConfig.ACPConfig.Model != "gpt-5-codex" {
-		t.Fatalf("model not persisted: %q", view.AIConfig.ACPConfig.Model)
+	if view.ACPConfig.Model != "gpt-5-codex" {
+		t.Fatalf("model not persisted: %q", view.ACPConfig.Model)
 	}
-	if view.AIConfig.ACPConfig.ThoughtLevel != "high" {
-		t.Fatalf("thought_level not persisted: %q", view.AIConfig.ACPConfig.ThoughtLevel)
+	if view.ACPConfig.ThoughtLevel != "high" {
+		t.Fatalf("thought_level not persisted: %q", view.ACPConfig.ThoughtLevel)
 	}
 }
 
 func TestSettingsService_ACPPartialUpdatePreservesCustomArgs(t *testing.T) {
-	svc := NewSettingsService(newFakeRepo())
+	svc := newSvc()
 	ctx := context.Background()
 
-	err := svc.UpdateAIConfig(ctx, AIConfigUpdate{
+	err := svc.UpdateAIConfig(ctx, "u1", AIConfigUpdate{
 		Provider: strPtr(string(domain.AIProviderACP)),
 		ACPConfig: &ACPConfigUpdate{
 			Agent:   strPtr(string(domain.AIACPAgentCustom)),
@@ -311,14 +360,14 @@ func TestSettingsService_ACPPartialUpdatePreservesCustomArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = svc.UpdateAIConfig(ctx, AIConfigUpdate{
+	err = svc.UpdateAIConfig(ctx, "u1", AIConfigUpdate{
 		ACPConfig: &ACPConfigUpdate{TimeoutSeconds: intPtr(30)},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	cfg, _ := svc.GetAIConfig(ctx)
+	cfg, _ := svc.GetAIConfig(ctx, "u1")
 	if cfg.ACPConfig.Command != "my-acp-agent" {
 		t.Fatalf("expected command preserved, got %+v", cfg.ACPConfig)
 	}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -9,12 +9,12 @@ import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { useTaskCenter } from '@/components/task-center-context'
 import { getApiErrorMessage } from '@/lib/api'
 import { getRun } from '@/lib/portfolio-api'
-import { fetchSettings, isAIConfigReady, type SettingsView } from '@/lib/settings-api'
+import { getMyAIModel } from '@/lib/me-api'
 import { parseHoldingDrafts } from '@/lib/holdings'
 import type { AnalysisProgress, HoldingDraft } from '@/types'
 
 export function QuickAnalyzePage() {
-  const { data: settings } = useQuery<SettingsView>({ queryKey: ['settings'], queryFn: fetchSettings })
+  const { data: aiModel } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
   const { enqueueQuickAnalysis, getTask } = useTaskCenter()
 
   const [searchParams] = useSearchParams()
@@ -24,7 +24,7 @@ export function QuickAnalyzePage() {
   const [taskId, setTaskId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
-  const aiConfigured = isAIConfigReady(settings?.ai_config)
+  const aiConfigured = aiModel?.ready ?? false
 
   const task = getTask(taskId)
   const isAnalyzing = task?.status === 'queued' || task?.status === 'running'
@@ -41,7 +41,7 @@ export function QuickAnalyzePage() {
 
   const handleAnalyze = async () => {
     if (!aiConfigured) {
-      setError('请先在 /settings 配置 AI')
+      setError('尚未配置 AI，请联系管理员')
       return
     }
     const parsed = parseHoldingDrafts(holdings)
@@ -51,18 +51,9 @@ export function QuickAnalyzePage() {
     }
     setError('')
     try {
-      const id = await enqueueQuickAnalysis({
-        holdings: parsed.holdings,
-        ai_config: {
-          base_url: settings!.ai_config.base_url,
-          api_key: '', // backend fills from settings
-          model_name: settings!.ai_config.model_name,
-          tushare_token: '',
-          provider: settings!.ai_config.provider,
-          acp_config: settings!.ai_config.acp_config,
-        },
-        source_config: settings!.source_config,
-      })
+      // AI + source config are resolved server-side from the user's per-user
+      // config and the global source config.
+      const id = await enqueueQuickAnalysis({ holdings: parsed.holdings })
       setTaskId(id)
     } catch (err) {
       const message = getApiErrorMessage(err)
@@ -82,7 +73,7 @@ export function QuickAnalyzePage() {
 
       {!aiConfigured && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-          尚未配置 AI。请前往 <Link to="/settings" className="font-medium underline">/settings</Link>。
+          尚未配置 AI，请联系管理员在账号管理中为你配置。
         </div>
       )}
 

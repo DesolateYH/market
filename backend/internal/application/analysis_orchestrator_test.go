@@ -78,7 +78,7 @@ type fakeConfigSource struct {
 	src domain.SourceConfig
 }
 
-func (f *fakeConfigSource) GetAIConfig(_ context.Context) (domain.AIConfig, error) {
+func (f *fakeConfigSource) GetAIConfig(_ context.Context, _ string) (domain.AIConfig, error) {
 	return f.ai, nil
 }
 func (f *fakeConfigSource) GetSourceConfig(_ context.Context) (domain.SourceConfig, error) {

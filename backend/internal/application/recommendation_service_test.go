@@ -86,7 +86,7 @@ func (f *fakeRecommendationRepo) MarkExecuted(_ context.Context, _ string, id st
 
 type fakeRecommendationConfig struct{ ai domain.AIConfig }
 
-func (f fakeRecommendationConfig) GetAIConfig(_ context.Context) (domain.AIConfig, error) {
+func (f fakeRecommendationConfig) GetAIConfig(_ context.Context, _ string) (domain.AIConfig, error) {
 	return f.ai, nil
 }
 func (f fakeRecommendationConfig) GetSourceConfig(_ context.Context) (domain.SourceConfig, error) {

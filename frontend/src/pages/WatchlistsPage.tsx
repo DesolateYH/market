@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,7 +10,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Delta } from '@/components/Delta'
 import { getQuote } from '@/lib/quote-api'
 import { looksLikeAShare, toQuoteDisplay } from '@/lib/quote-display'
-import { fetchSettings } from '@/lib/settings-api'
 import {
   createWatchlist,
   deleteWatchlist,
@@ -41,13 +40,7 @@ function QuoteRow({
       <>
         <span className="min-w-0 truncate text-sm">{code}</span>
         {!hasToken && looksLikeAShare(code) ? (
-          <Link
-            to="/settings"
-            onClick={(e) => e.stopPropagation()}
-            className="text-xs text-muted-foreground underline"
-          >
-            需配置 token
-          </Link>
+          <span className="text-xs text-muted-foreground">需配置 token（联系管理员）</span>
         ) : (
           <span className="text-xs text-muted-foreground">获取失败</span>
         )}
@@ -70,8 +63,9 @@ export function WatchlistsPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { data, isLoading } = useQuery({ queryKey: ['watchlists'], queryFn: listWatchlists })
-  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
-  const token = settings?.ai_config.tushare_token ?? ''
+  // TuShare token is a server-side secret (never sent to the client); A-share
+  // quotes that need it are resolved by the backend from the user's config.
+  const token = ''
 
   const codes = useMemo(
     () => Array.from(new Set((data ?? []).flatMap((wl) => wl.items.map((it) => it.code)))),

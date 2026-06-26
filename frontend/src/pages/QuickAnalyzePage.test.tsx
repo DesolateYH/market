@@ -6,12 +6,8 @@ import { MemoryRouter } from 'react-router-dom'
 vi.mock('@/components/task-center-context', () => ({
   useTaskCenter: () => ({ enqueueQuickAnalysis: vi.fn(), getTask: () => undefined }),
 }))
-vi.mock('@/lib/settings-api', () => ({
-  fetchSettings: vi.fn().mockResolvedValue({
-    ai_config: { provider: 'openai_compatible', base_url: 'http://x', api_key: 'k', model_name: 'm', tushare_token: '' },
-    source_config: { market_quotes_enabled: true, information_sources: [] },
-  }),
-  isAIConfigReady: () => true,
+vi.mock('@/lib/me-api', () => ({
+  getMyAIModel: vi.fn().mockResolvedValue({ provider: 'openai_compatible', model_label: 'm', ready: true }),
 }))
 
 import { QuickAnalyzePage } from './QuickAnalyzePage'
