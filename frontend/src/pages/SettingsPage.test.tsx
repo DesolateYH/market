@@ -147,7 +147,7 @@ describe('SettingsPage ACP probe', () => {
     })
   })
 
-  it('renders model options after clicking probe', async () => {
+  it('auto-probes on mount and renders model options', async () => {
     probeACPOptions.mockResolvedValue([
       {
         id: 'model',
@@ -164,9 +164,23 @@ describe('SettingsPage ACP probe', () => {
         </ThemeProvider>
       </QueryClientProvider>,
     )
-    const probeBtn = await screen.findByRole('button', { name: /探测可选项/ })
-    fireEvent.click(probeBtn)
+    // No click needed — landing on an ACP agent auto-triggers the probe.
     await waitFor(() => expect(probeACPOptions).toHaveBeenCalledWith({ agent: 'codex_cli', command: '', args: [], cwd: '' }))
     expect(await screen.findByRole('option', { name: 'O3' })).toBeInTheDocument()
+  })
+
+  it('re-probes when 重新探测 is clicked', async () => {
+    probeACPOptions.mockResolvedValue([])
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ThemeProvider>
+          <SettingsPage />
+        </ThemeProvider>
+      </QueryClientProvider>,
+    )
+    const reprobeBtn = await screen.findByRole('button', { name: '重新探测' })
+    await waitFor(() => expect(probeACPOptions).toHaveBeenCalledTimes(1)) // auto-probe on mount
+    fireEvent.click(reprobeBtn)
+    await waitFor(() => expect(probeACPOptions).toHaveBeenCalledTimes(2))
   })
 })
