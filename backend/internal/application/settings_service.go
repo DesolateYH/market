@@ -52,6 +52,8 @@ type ACPConfigUpdate struct {
 	Cwd            *string   `json:"cwd,omitempty"`
 	TimeoutSeconds *int      `json:"timeout_seconds,omitempty"`
 	AutoApprove    *bool     `json:"auto_approve,omitempty"`
+	Model          *string   `json:"model,omitempty"`
+	ThoughtLevel   *string   `json:"thought_level,omitempty"`
 }
 
 // AIConfigView is the read-side projection with secrets masked.
@@ -73,6 +75,8 @@ type ACPConfigView struct {
 	Cwd            string   `json:"cwd"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
 	AutoApprove    bool     `json:"auto_approve"`
+	Model          string   `json:"model"`
+	ThoughtLevel   string   `json:"thought_level"`
 }
 
 type OCRConfigUpdate struct {
@@ -169,6 +173,12 @@ func applyACPConfigPatch(current domain.ACPConfig, patch ACPConfigUpdate) domain
 	}
 	if patch.AutoApprove != nil {
 		current.AutoApprove = *patch.AutoApprove
+	}
+	if patch.Model != nil {
+		current.Model = *patch.Model
+	}
+	if patch.ThoughtLevel != nil {
+		current.ThoughtLevel = *patch.ThoughtLevel
 	}
 	return current
 }
@@ -380,6 +390,8 @@ func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 				Cwd:            ai.ACPConfig.Cwd,
 				TimeoutSeconds: ai.ACPConfig.TimeoutSeconds,
 				AutoApprove:    ai.ACPConfig.AutoApprove,
+				Model:          ai.ACPConfig.Model,
+				ThoughtLevel:   ai.ACPConfig.ThoughtLevel,
 			},
 		},
 		SourceConfig: src,

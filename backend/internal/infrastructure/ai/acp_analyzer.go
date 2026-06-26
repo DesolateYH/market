@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strings"
@@ -100,6 +101,176 @@ func (c *acpAnalysisClient) Report() string {
 	return strings.Join(c.chunks, "")
 }
 
+type acpSession struct {
+	conn    *acp.ClientSideConnection
+	id      acp.SessionId
+	options []acp.SessionConfigOption
+	cleanup func()
+}
+
+// startACPSession 启动 agent 子进程、完成 Initialize + NewSession，返回会话句柄。
+// 调用方负责在用完后调用 sess.cleanup()。传入的 ctx 应已带超时。
+func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, *acpAnalysisClient, error) {
+	command, args := config.ACPConfig.CommandLine()
+	cmd := exec.CommandContext(ctx, command, args...)
+	if config.ACPConfig.Cwd != "" {
+		cmd.Dir = config.ACPConfig.Cwd
+	}
+	cmd.Stderr = os.Stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, nil, fmt.Errorf("acp stdin pipe: %w", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, fmt.Errorf("acp stdout pipe: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, nil, fmt.Errorf("start acp agent %q: %w", command, err)
+	}
+	cleanup := func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		_ = cmd.Wait()
+	}
+
+	client := &acpAnalysisClient{autoApprove: config.ACPConfig.AutoApprove}
+	conn := acp.NewClientSideConnection(client, stdin, stdout)
+	if _, err := conn.Initialize(ctx, acp.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersionNumber,
+		ClientCapabilities: acp.ClientCapabilities{
+			Fs: acp.FileSystemCapabilities{
+				ReadTextFile:  true,
+				WriteTextFile: true,
+			},
+		},
+	}); err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("acp initialize: %w", err)
+	}
+
+	session, err := conn.NewSession(ctx, acp.NewSessionRequest{
+		Cwd:        config.ACPConfig.Cwd,
+		McpServers: []acp.McpServer{},
+	})
+	if err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("acp new session: %w", err)
+	}
+	return &acpSession{conn: conn, id: session.SessionId, options: session.ConfigOptions, cleanup: cleanup}, client, nil
+}
+
+func applyACPConfigOptions(ctx context.Context, sess *acpSession, config domain.AIConfig) {
+	applyOne := func(category, value string) {
+		if value == "" {
+			return
+		}
+		for _, opt := range sess.options {
+			if opt.Select == nil || opt.Select.Category == nil {
+				continue
+			}
+			if string(*opt.Select.Category) != category {
+				continue
+			}
+			if !selectHasValue(opt.Select.Options, value) {
+				log.Printf("acp: option %s has no value %q; using agent default", category, value)
+				return
+			}
+			if _, err := sess.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{
+				ValueId: &acp.SetSessionConfigOptionValueId{
+					ConfigId:  opt.Select.Id,
+					SessionId: sess.id,
+					Value:     acp.SessionConfigValueId(value),
+				},
+			}); err != nil {
+				log.Printf("acp: set %s=%q failed: %v", category, value, err)
+			}
+			return
+		}
+	}
+	applyOne(string(acp.SessionConfigOptionCategoryModel), config.ACPConfig.Model)
+	applyOne(string(acp.SessionConfigOptionCategoryThoughtLevel), config.ACPConfig.ThoughtLevel)
+}
+
+func selectHasValue(opts acp.SessionConfigSelectOptions, value string) bool {
+	contains := func(list []acp.SessionConfigSelectOption) bool {
+		for _, o := range list {
+			if string(o.Value) == value {
+				return true
+			}
+		}
+		return false
+	}
+	if opts.Ungrouped != nil && contains([]acp.SessionConfigSelectOption(*opts.Ungrouped)) {
+		return true
+	}
+	if opts.Grouped != nil {
+		for _, g := range []acp.SessionConfigSelectGroup(*opts.Grouped) {
+			if contains(g.Options) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ProbeOptions 临时建一个 session，读取 agent 声明的所有 select 型配置项后立即拆除会话。
+func (a ACPAnalyzer) ProbeOptions(ctx context.Context, config domain.AIConfig) ([]domain.ACPProbedOption, error) {
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
+	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
+	defer cancel()
+
+	sess, _, err := startACPSession(runCtx, config)
+	if err != nil {
+		return nil, err
+	}
+	defer sess.cleanup()
+	return mapProbedOptions(sess.options), nil
+}
+
+func mapProbedOptions(options []acp.SessionConfigOption) []domain.ACPProbedOption {
+	out := make([]domain.ACPProbedOption, 0, len(options))
+	for _, opt := range options {
+		if opt.Select == nil {
+			continue
+		}
+		sel := opt.Select
+		category := ""
+		if sel.Category != nil {
+			category = string(*sel.Category)
+		}
+		out = append(out, domain.ACPProbedOption{
+			ID:           string(sel.Id),
+			Category:     category,
+			Name:         sel.Name,
+			CurrentValue: string(sel.CurrentValue),
+			Values:       flattenSelectValues(sel.Options),
+		})
+	}
+	return out
+}
+
+func flattenSelectValues(opts acp.SessionConfigSelectOptions) []domain.ACPProbedValue {
+	var out []domain.ACPProbedValue
+	add := func(list []acp.SessionConfigSelectOption) {
+		for _, o := range list {
+			out = append(out, domain.ACPProbedValue{ID: string(o.Value), Name: o.Name})
+		}
+	}
+	if opts.Ungrouped != nil {
+		add([]acp.SessionConfigSelectOption(*opts.Ungrouped))
+	}
+	if opts.Grouped != nil {
+		for _, g := range []acp.SessionConfigSelectGroup(*opts.Grouped) {
+			add(g.Options)
+		}
+	}
+	return out
+}
+
 func (a ACPAnalyzer) AnalyzePortfolio(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) (string, error) {
 	systemPrompt, userPrompt, err := BuildPortfolioAnalysisMessages(analysis)
 	if err != nil {
@@ -112,58 +283,20 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 	if err := config.Validate(); err != nil {
 		return "", err
 	}
-	command, args := config.ACPConfig.CommandLine()
 	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
 	defer cancel()
 
-	cmd := exec.CommandContext(runCtx, command, args...)
-	if config.ACPConfig.Cwd != "" {
-		cmd.Dir = config.ACPConfig.Cwd
-	}
-	cmd.Stderr = os.Stderr
-	stdin, err := cmd.StdinPipe()
+	sess, client, err := startACPSession(runCtx, config)
 	if err != nil {
-		return "", fmt.Errorf("acp stdin pipe: %w", err)
+		return "", err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", fmt.Errorf("acp stdout pipe: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("start acp agent %q: %w", command, err)
-	}
-	defer func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-	}()
+	defer sess.cleanup()
 
-	client := &acpAnalysisClient{autoApprove: config.ACPConfig.AutoApprove}
-	conn := acp.NewClientSideConnection(client, stdin, stdout)
-	if _, err := conn.Initialize(runCtx, acp.InitializeRequest{
-		ProtocolVersion: acp.ProtocolVersionNumber,
-		ClientCapabilities: acp.ClientCapabilities{
-			Fs: acp.FileSystemCapabilities{
-				ReadTextFile:  true,
-				WriteTextFile: true,
-			},
-		},
-	}); err != nil {
-		return "", fmt.Errorf("acp initialize: %w", err)
-	}
-
-	session, err := conn.NewSession(runCtx, acp.NewSessionRequest{
-		Cwd:        config.ACPConfig.Cwd,
-		McpServers: []acp.McpServer{},
-	})
-	if err != nil {
-		return "", fmt.Errorf("acp new session: %w", err)
-	}
+	applyACPConfigOptions(runCtx, sess, config)
 
 	prompt := systemPrompt + "\n\n" + userPrompt
-	if _, err := conn.Prompt(runCtx, acp.PromptRequest{
-		SessionId: session.SessionId,
+	if _, err := sess.conn.Prompt(runCtx, acp.PromptRequest{
+		SessionId: sess.id,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(prompt)},
 	}); err != nil {
 		return "", fmt.Errorf("acp prompt: %w", err)
