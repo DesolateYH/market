@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # --- build stage ---------------------------------------------------------
-FROM node:20-bookworm AS build
+# Use the slim base (same as the backend runtime image) — it has npm and is
+# enough for `npm ci` + vite/esbuild, while avoiding a large base-image pull.
+FROM node:20-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
