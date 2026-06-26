@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"market-backend/internal/application"
 	"market-backend/internal/domain"
 )
 
@@ -39,7 +40,7 @@ func newTestAuth(userID, role string) *testAuth {
 
 const testToken = "test-token"
 
-func (a *testAuth) Login(_ context.Context, _ string) (domain.User, string, error) {
+func (a *testAuth) Login(_ context.Context, _ string, _ application.LoginContext) (domain.User, string, error) {
 	return a.user, testToken, nil
 }
 func (a *testAuth) Authenticate(_ context.Context, token string) (domain.User, error) {
@@ -48,5 +49,5 @@ func (a *testAuth) Authenticate(_ context.Context, token string) (domain.User, e
 	}
 	return a.user, nil
 }
-func (a *testAuth) Logout(_ context.Context, _ string) error                 { return nil }
-func (a *testAuth) ChangePassphrase(_ context.Context, _, _, _ string) error { return nil }
+func (a *testAuth) Logout(_ context.Context, _ string, _ application.LoginContext) error { return nil }
+func (a *testAuth) ChangePassphrase(_ context.Context, _, _, _ string) error             { return nil }

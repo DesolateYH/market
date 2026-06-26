@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,18 +41,49 @@ type SessionStore interface {
 	Delete(ctx context.Context, tokenHash string) error
 }
 
+// LoginContext 携带 HTTP 层提取的请求元数据，供审计记录使用。
+type LoginContext struct {
+	IP        string
+	UserAgent string
+}
+
+// LoginEventSink 旁路接收登录审计事件（由 repository.LoginEventRepository 实现）。
+type LoginEventSink interface {
+	Append(ctx context.Context, e domain.LoginEvent) error
+}
+
 type AuthService struct {
 	users    UserStore
 	sessions SessionStore
+	events   LoginEventSink
 }
 
 type AuthServiceArgs struct {
 	Users    UserStore
 	Sessions SessionStore
+	Events   LoginEventSink // 可选；nil 表示不记录
 }
 
 func NewAuthService(args AuthServiceArgs) *AuthService {
-	return &AuthService{users: args.Users, sessions: args.Sessions}
+	return &AuthService{users: args.Users, sessions: args.Sessions, events: args.Events}
+}
+
+// recordEvent 旁路写入登录审计事件；写入失败仅记日志、不阻断主流程。
+func (s *AuthService) recordEvent(ctx context.Context, userID string, t domain.LoginEventType, meta LoginContext) {
+	if s.events == nil {
+		return
+	}
+	e := domain.LoginEvent{
+		ID:        uuid.NewString(),
+		UserID:    userID,
+		EventType: t,
+		IP:        meta.IP,
+		UserAgent: meta.UserAgent,
+		CreatedAt: time.Now(),
+	}
+	if err := s.events.Append(ctx, e); err != nil {
+		log.Printf("auth: record login event %s: %v", t, err)
+	}
 }
 
 // HashToken 返回会话 token 原文的 sha-256 十六进制串（库里只存这个）。
@@ -102,7 +134,7 @@ func (s *AuthService) issueSession(ctx context.Context, userID string) (string, 
 }
 
 // Login 遍历账号比对口令，命中则签发会话。口令即身份。
-func (s *AuthService) Login(ctx context.Context, passphrase string) (domain.User, string, error) {
+func (s *AuthService) Login(ctx context.Context, passphrase string, meta LoginContext) (domain.User, string, error) {
 	accounts, err := s.users.ListAll(ctx)
 	if err != nil {
 		return domain.User{}, "", err
@@ -113,10 +145,12 @@ func (s *AuthService) Login(ctx context.Context, passphrase string) (domain.User
 			if err != nil {
 				return domain.User{}, "", err
 			}
+			s.recordEvent(ctx, a.ID, domain.LoginSuccess, meta)
 			a.PasswordHash = ""
 			return a, token, nil
 		}
 	}
+	s.recordEvent(ctx, "", domain.LoginFailure, meta)
 	return domain.User{}, "", domain.ErrInvalidCredentials
 }
 
@@ -153,8 +187,12 @@ func (s *AuthService) Authenticate(ctx context.Context, rawToken string) (domain
 	return user, nil
 }
 
-func (s *AuthService) Logout(ctx context.Context, rawToken string) error {
-	return s.sessions.Delete(ctx, HashToken(rawToken))
+func (s *AuthService) Logout(ctx context.Context, rawToken string, meta LoginContext) error {
+	hash := HashToken(rawToken)
+	if sess, found, err := s.sessions.GetByTokenHash(ctx, hash); err == nil && found {
+		s.recordEvent(ctx, sess.UserID, domain.Logout, meta)
+	}
+	return s.sessions.Delete(ctx, hash)
 }
 
 // ChangePassphrase 校验旧口令后设新口令；新口令需通过校验且全局唯一。

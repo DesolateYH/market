@@ -3,11 +3,25 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 
+	"market-backend/internal/application"
 	"market-backend/internal/domain"
 
 	"github.com/gin-gonic/gin"
 )
+
+// clientMeta 从请求提取审计元数据：IP 优先取 X-Forwarded-For 首段（部署在 nginx 之后），否则退回 ClientIP。
+func clientMeta(c *gin.Context) application.LoginContext {
+	ip := ""
+	if xff := c.GetHeader("X-Forwarded-For"); xff != "" {
+		ip = strings.TrimSpace(strings.Split(xff, ",")[0])
+	}
+	if ip == "" {
+		ip = c.ClientIP()
+	}
+	return application.LoginContext{IP: ip, UserAgent: c.Request.UserAgent()}
+}
 
 type AuthHandler struct {
 	useCase AuthUseCase
@@ -42,7 +56,7 @@ func (h AuthHandler) Login(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	user, token, err := h.useCase.Login(c.Request.Context(), req.Passphrase)
+	user, token, err := h.useCase.Login(c.Request.Context(), req.Passphrase, clientMeta(c))
 	if err != nil {
 		writeAuthError(c, err)
 		return
@@ -60,7 +74,7 @@ func (h AuthHandler) Me(c *gin.Context) {
 }
 
 func (h AuthHandler) Logout(c *gin.Context) {
-	if err := h.useCase.Logout(c.Request.Context(), bearerToken(c)); err != nil {
+	if err := h.useCase.Logout(c.Request.Context(), bearerToken(c), clientMeta(c)); err != nil {
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
