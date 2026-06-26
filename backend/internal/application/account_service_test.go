@@ -85,7 +85,7 @@ func TestAccountService_UpdateNameRolePassphrase(t *testing.T) {
 		t.Fatalf("reset passphrase: %v", err)
 	}
 	svcAuth := NewAuthService(AuthServiceArgs{Users: us, Sessions: newFakeSessionStore()})
-	if _, _, err := svcAuth.Login(ctx, "brand-new"); err != nil {
+	if _, _, err := svcAuth.Login(ctx, "brand-new", LoginContext{}); err != nil {
 		t.Fatalf("login with reset passphrase: %v", err)
 	}
 	// 非法名字

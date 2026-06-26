@@ -37,6 +37,7 @@ type RouterArgs struct {
 	AuthHandler            AuthHandler
 	Accounts               AccountUseCase
 	AccountHandler         AccountHandler
+	LoginEventHandler      LoginEventHandler
 	AllowedOrigins         []string
 }
 
@@ -79,6 +80,11 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		accounts.POST("", requireJSONContentType(), args.AccountHandler.Create)
 		accounts.PATCH("/:id", requireJSONContentType(), args.AccountHandler.Update)
 		accounts.DELETE("/:id", args.AccountHandler.Delete)
+
+		// 访问记录（仅管理员）
+		loginEvents := api.Group("/login-events")
+		loginEvents.Use(RequireAdmin())
+		loginEvents.GET("", args.LoginEventHandler.List)
 
 		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
 		api.Use(requestSizeLimit(1 << 20))

@@ -21,6 +21,13 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/*
+# Bake the ACP agents into the image at the exact versions CommandLine() pins, so
+# `npx -y <pkg>@<ver>` resolves the pre-installed global instantly (no runtime
+# registry fetch, no per-call npx cache that can corrupt and break launches).
+RUN npm install -g \
+    @zed-industries/claude-code-acp@0.16.2 \
+    @zed-industries/codex-acp@0.16.0 \
+    && npm cache clean --force
 COPY --from=build /out/market-backend /app/market-backend
 ENV PORT=8000 \
     DB_PATH=/data/app.db \
