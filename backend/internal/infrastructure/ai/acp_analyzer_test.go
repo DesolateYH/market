@@ -202,6 +202,40 @@ func TestWithProbeFallbackSkipsNonClaudeAgents(t *testing.T) {
 	}
 }
 
+func TestACPAnalyzerProbeOptionsClaudeShortCircuits(t *testing.T) {
+	// claude-code must return the fixed enum without launching a session. We give
+	// it a tiny timeout and a bogus command: if it tried to probe it would error
+	// or hang; instead it returns the hardcoded options instantly.
+	analyzer := NewACPAnalyzer()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	opts, err := analyzer.ProbeOptions(ctx, domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:          domain.AIACPAgentClaudeCode,
+			Command:        "/nonexistent/should-not-run",
+			TimeoutSeconds: 1,
+		},
+	})
+	if err != nil {
+		t.Fatalf("ProbeOptions: %v", err)
+	}
+	want := claudeCodeFallbackOptions()
+	if len(opts) != len(want) {
+		t.Fatalf("expected %d fixed options, got %d: %+v", len(want), len(opts), opts)
+	}
+	byCat := map[string]domain.ACPProbedOption{}
+	for _, o := range opts {
+		byCat[o.Category] = o
+	}
+	if m, ok := byCat["model"]; !ok || m.CurrentValue != "default" || len(m.Values) != 3 {
+		t.Fatalf("unexpected model option: %+v", byCat["model"])
+	}
+	if _, ok := byCat["thought_level"]; !ok {
+		t.Fatalf("missing thought_level option: %+v", opts)
+	}
+}
+
 func TestACPAnalyzerAnalyzePortfolioWithFakeAgent(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fake agent uses sh")
