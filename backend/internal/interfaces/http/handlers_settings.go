@@ -27,6 +27,24 @@ type SettingsHandler struct {
 	prober  ACPProber
 }
 
+type myAIModelResponse struct {
+	Provider   string `json:"provider"`
+	ModelLabel string `json:"model_label"`
+}
+
+// MyAIModel returns the current user's effective model label (read-only badge).
+func (h SettingsHandler) MyAIModel(c *gin.Context) {
+	cfg, err := h.useCase.GetAIConfig(c.Request.Context(), currentUserID(c))
+	if err != nil {
+		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, myAIModelResponse{
+		Provider:   string(cfg.NormalizedProvider()),
+		ModelLabel: cfg.ModelLabel(),
+	})
+}
+
 func (h SettingsHandler) Get(c *gin.Context) {
 	view, err := h.useCase.View(c.Request.Context())
 	if err != nil {

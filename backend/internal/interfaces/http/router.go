@@ -70,6 +70,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.Use(RequireAuth(args.Auth))
 
 		api.GET("/auth/me", args.AuthHandler.Me)
+		api.GET("/me/ai-model", settings.MyAIModel)
 		api.POST("/auth/logout", args.AuthHandler.Logout)
 		api.POST("/auth/change-passphrase", requireJSONContentType(), args.AuthHandler.ChangePassphrase)
 

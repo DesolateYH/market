@@ -196,3 +196,29 @@ func TestProbeACPMapsProberErrorTo502(t *testing.T) {
 		t.Fatalf("expected 502, got %d", w.Code)
 	}
 }
+
+func TestMyAIModelReturnsLabelForRegularUser(t *testing.T) {
+	fake := &fakeSettings{aiConfig: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, ModelName: "gpt-4o-mini"}}
+	auth := newTestAuth("u-user", "user")
+	r := authInject(NewRouter(RouterArgs{
+		PortfolioUseCase: settingsTestPortfolioUseCase{},
+		SettingsUseCase:  fake,
+		Auth:             auth,
+		AuthHandler:      NewAuthHandler(auth),
+		AllowedOrigins:   []string{"*"},
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/me/ai-model", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp myAIModelResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Provider != "openai_compatible" || resp.ModelLabel != "gpt-4o-mini" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+}
