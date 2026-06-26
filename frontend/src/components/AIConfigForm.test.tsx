@@ -30,7 +30,10 @@ function renderForm(initial: AIConfigView, onSave = vi.fn().mockResolvedValue(un
 
 describe('AIConfigForm', () => {
   afterEach(() => cleanup())
-  beforeEach(() => probeACPOptions.mockReset())
+  beforeEach(() => {
+    probeACPOptions.mockReset()
+    probeACPOptions.mockResolvedValue([])
+  })
 
   it('renders openai fields with masked key marker', async () => {
     renderForm(openaiInitial)

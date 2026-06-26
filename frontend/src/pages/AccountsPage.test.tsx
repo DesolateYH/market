@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AccountsPage } from './AccountsPage'
 import * as api from '@/lib/accounts-api'
@@ -17,6 +17,7 @@ function renderPage() {
 
 describe('AccountsPage', () => {
   beforeEach(() => vi.clearAllMocks())
+  afterEach(() => cleanup())
 
   it('lists accounts and creates a new one', async () => {
     vi.mocked(api.listAccounts).mockResolvedValue([
@@ -37,7 +38,7 @@ describe('AccountsPage', () => {
   })
 
   it('opens the AI config drawer for an account', async () => {
-    vi.mocked(api.listAccounts).mockResolvedValue([{ id: 'a1', name: '管理员', role: 'admin' }])
+    vi.mocked(api.listAccounts).mockResolvedValue([{ id: 'a1', name: '小李', role: 'user' }])
     vi.mocked(api.getAccountAIConfig).mockResolvedValue({
       provider: 'openai_compatible',
       base_url: 'https://api.openai.com/v1',
@@ -50,7 +51,7 @@ describe('AccountsPage', () => {
     })
 
     renderPage()
-    await waitFor(() => expect(screen.getByText('管理员')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '配置' }))
 
     await waitFor(() => expect(api.getAccountAIConfig).toHaveBeenCalledWith('a1'))
