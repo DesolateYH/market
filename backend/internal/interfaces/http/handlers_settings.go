@@ -16,6 +16,7 @@ type SettingsUseCase interface {
 	UpdateSourceConfig(ctx context.Context, cfg domain.SourceConfig) error
 	UpdateOCRConfig(ctx context.Context, patch application.OCRConfigUpdate) error
 	GetAIConfig(ctx context.Context, userID string) (domain.AIConfig, error)
+	GetSourceConfig(ctx context.Context) (domain.SourceConfig, error)
 }
 
 type ACPProber interface {
@@ -30,9 +31,11 @@ type SettingsHandler struct {
 type myAIModelResponse struct {
 	Provider   string `json:"provider"`
 	ModelLabel string `json:"model_label"`
+	Ready      bool   `json:"ready"`
 }
 
-// MyAIModel returns the current user's effective model label (read-only badge).
+// MyAIModel returns the current user's effective model label + readiness, for the
+// read-only badge and the analyze-page gating (regular users can't read /settings).
 func (h SettingsHandler) MyAIModel(c *gin.Context) {
 	cfg, err := h.useCase.GetAIConfig(c.Request.Context(), currentUserID(c))
 	if err != nil {
@@ -42,6 +45,7 @@ func (h SettingsHandler) MyAIModel(c *gin.Context) {
 	c.JSON(http.StatusOK, myAIModelResponse{
 		Provider:   string(cfg.NormalizedProvider()),
 		ModelLabel: cfg.ModelLabel(),
+		Ready:      cfg.Validate() == nil,
 	})
 }
 

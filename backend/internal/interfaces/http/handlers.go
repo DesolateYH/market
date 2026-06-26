@@ -36,7 +36,7 @@ func (h Handler) GetQuote(c *gin.Context) {
 
 type analyzePortfolioRequest struct {
 	Holdings     []holdingRequest    `json:"holdings" binding:"required"`
-	AIConfig     domain.AIConfig     `json:"ai_config" binding:"required"`
+	AIConfig     domain.AIConfig     `json:"ai_config"`
 	SourceConfig domain.SourceConfig `json:"source_config"`
 }
 
@@ -68,9 +68,17 @@ func bindAnalyzeCommand(c *gin.Context, settings SettingsUseCase, userID string)
 		holdings = append(holdings, holding)
 	}
 
+	// AI config + source config are per-user / global and managed server-side. The
+	// client may send partial fields (legacy callers); anything left empty is
+	// filled from the caller's stored config so regular users — who can no longer
+	// read /settings — still get a fully-resolved config.
 	aiConfig := req.AIConfig
-	if (aiConfig.APIKey == "" || aiConfig.BaseURL == "") && settings != nil {
+	sourceConfig := req.SourceConfig
+	if settings != nil {
 		if stored, err := settings.GetAIConfig(c.Request.Context(), userID); err == nil {
+			if aiConfig.Provider == "" {
+				aiConfig.Provider = stored.Provider
+			}
 			if aiConfig.APIKey == "" {
 				aiConfig.APIKey = stored.APIKey
 			}
@@ -83,13 +91,20 @@ func bindAnalyzeCommand(c *gin.Context, settings SettingsUseCase, userID string)
 			if aiConfig.TushareToken == "" {
 				aiConfig.TushareToken = stored.TushareToken
 			}
+			if aiConfig.ACPConfig.Agent == "" {
+				aiConfig.ACPConfig = stored.ACPConfig
+			}
+		}
+		// Source config is global/admin-managed; always resolve it server-side.
+		if src, err := settings.GetSourceConfig(c.Request.Context()); err == nil {
+			sourceConfig = src
 		}
 	}
 
 	return application.AnalyzePortfolioCommand{
 		Holdings:     holdings,
 		AIConfig:     aiConfig,
-		SourceConfig: req.SourceConfig,
+		SourceConfig: sourceConfig,
 	}, true
 }
 

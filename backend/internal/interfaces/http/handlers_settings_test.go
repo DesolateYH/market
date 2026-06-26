@@ -37,6 +37,9 @@ func (f *fakeSettings) UpdateOCRConfig(_ context.Context, patch application.OCRC
 func (f *fakeSettings) GetAIConfig(_ context.Context, _ string) (domain.AIConfig, error) {
 	return f.aiConfig, nil
 }
+func (f *fakeSettings) GetSourceConfig(_ context.Context) (domain.SourceConfig, error) {
+	return f.view.SourceConfig, nil
+}
 
 func newRouterWithSettings(t *testing.T, fake *fakeSettings) http.Handler {
 	t.Helper()
