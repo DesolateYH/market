@@ -287,8 +287,8 @@ func withProbeFallback(agent domain.AIACPAgent, probed []domain.ACPProbedOption)
 // claudeCodeFallbackOptions 是 claude-code-acp 探测不到时写死的 model / thought_level 候选。
 // model 的 value id 用 claude-code-acp 实测接受的别名（default/sonnet/haiku，default 即 Opus 档），
 // 显示名按 2026-06 最新阵容标注（Opus 4.8 / Sonnet 4.6 / Haiku 4.5；Fable 5 因出口管制暂停且
-// acp 未列出，不放入）。thought_level claude 本身没有，沿用 codex 的 low/medium/high 量级；
-// Opus 4.8 的 effort 默认 high，故默认值取 high。
+// acp 未列出，不放入）。thought_level 用 Claude 官方 effort 参数的完整五档
+// low/medium/high/xhigh/max，默认 high（Opus 4.8 各端 effort 默认即 high）。
 func claudeCodeFallbackOptions() []domain.ACPProbedOption {
 	return []domain.ACPProbedOption{
 		{
@@ -310,7 +310,9 @@ func claudeCodeFallbackOptions() []domain.ACPProbedOption {
 			Values: []domain.ACPProbedValue{
 				{ID: "low", Name: "Low"},
 				{ID: "medium", Name: "Medium"},
-				{ID: "high", Name: "High"},
+				{ID: "high", Name: "High (默认)"},
+				{ID: "xhigh", Name: "Extra High"},
+				{ID: "max", Name: "Max"},
 			},
 		},
 	}
