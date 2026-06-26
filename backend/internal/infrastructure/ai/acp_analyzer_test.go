@@ -195,3 +195,53 @@ while read line; do :; done
 		t.Fatalf("unexpected report: %q", report)
 	}
 }
+
+// claude-code-acp refuses to launch when CLAUDECODE is set (nested-session guard).
+// startACPSession must strip CLAUDECODE from the child env so a backend started
+// inside a Claude Code session can still spawn the agent.
+func TestACPSessionStripsClaudecodeFromChildEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fake agent uses sh")
+	}
+	dir := t.TempDir()
+	agentPath := filepath.Join(dir, "fake-acp-agent.sh")
+	envFile := filepath.Join(dir, "env.txt")
+	// The fake agent records the CLAUDECODE it sees, then speaks a minimal session.
+	script := `#!/bin/sh
+printf 'CLAUDECODE=[%s]\n' "$CLAUDECODE" > ` + envFile + `
+read line
+printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
+read line
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test"}}\n'
+read line
+printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
+printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
+while read line; do :; done
+`
+	if err := os.WriteFile(agentPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDECODE", "1") // simulate running inside a Claude Code session
+
+	analyzer := NewACPAnalyzer()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := analyzer.GenerateText(ctx, "sys", "user", domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:          domain.AIACPAgentCustom,
+			Command:        agentPath,
+			TimeoutSeconds: 3,
+		},
+	}); err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+
+	got, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatalf("agent did not record env: %v", err)
+	}
+	if !strings.Contains(string(got), "CLAUDECODE=[]") {
+		t.Fatalf("CLAUDECODE not stripped from child env: %q", string(got))
+	}
+}
