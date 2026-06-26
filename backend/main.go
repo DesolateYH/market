@@ -52,9 +52,11 @@ func main() {
 	authBootstrapCtx := context.Background()
 	userRepo := repository.NewUserRepository(conn)
 	sessionRepo := repository.NewSessionRepository(conn)
+	loginEventRepo := repository.NewLoginEventRepository(conn)
 	authService := application.NewAuthService(application.AuthServiceArgs{
 		Users:    userRepo,
 		Sessions: sessionRepo,
+		Events:   loginEventRepo,
 	})
 	settingsRepo := repository.NewSettingsRepository(conn)
 	settingsService := application.NewSettingsService(settingsRepo)
@@ -285,6 +287,7 @@ func main() {
 		AuthHandler:            httpapi.NewAuthHandler(authService),
 		Accounts:               accountService,
 		AccountHandler:         httpapi.NewAccountHandler(accountService),
+		LoginEventHandler:      httpapi.NewLoginEventHandler(loginEventRepo),
 		AllowedOrigins:         allowedOrigins,
 	})
 
