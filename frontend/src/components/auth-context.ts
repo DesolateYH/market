@@ -7,7 +7,7 @@ export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated'
 export type AuthContextValue = {
   user: AuthUser | null
   status: AuthStatus
-  login: (username: string, password: string) => Promise<void>
+  login: (passphrase: string) => Promise<void>
   logout: () => Promise<void>
 }
 

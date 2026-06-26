@@ -7,38 +7,38 @@ import (
 	"time"
 
 	"market-backend/internal/domain"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // --- 内存假 store ---
 
 type fakeUserStore struct {
-	byID       map[string]domain.User
-	byUsername map[string]domain.User
+	byID map[string]domain.User
+	seq  int
 }
 
 func newFakeUserStore() *fakeUserStore {
-	return &fakeUserStore{byID: map[string]domain.User{}, byUsername: map[string]domain.User{}}
+	return &fakeUserStore{byID: map[string]domain.User{}}
 }
 
 func (f *fakeUserStore) Create(_ context.Context, u domain.User) error {
-	key := domain.NormalizeUsername(u.Username)
-	if _, ok := f.byUsername[key]; ok {
-		return domain.ErrUsernameTaken
-	}
-	u.Username = key
-	u.CreatedAt = time.Now()
+	f.seq++
+	u.CreatedAt = time.Unix(int64(f.seq), 0)
 	u.UpdatedAt = u.CreatedAt
 	f.byID[u.ID] = u
-	f.byUsername[key] = u
 	return nil
 }
 func (f *fakeUserStore) GetByID(_ context.Context, id string) (domain.User, bool, error) {
 	u, ok := f.byID[id]
 	return u, ok, nil
 }
-func (f *fakeUserStore) GetByUsername(_ context.Context, username string) (domain.User, bool, error) {
-	u, ok := f.byUsername[domain.NormalizeUsername(username)]
-	return u, ok, nil
+func (f *fakeUserStore) ListAll(_ context.Context) ([]domain.User, error) {
+	out := make([]domain.User, 0, len(f.byID))
+	for _, u := range f.byID {
+		out = append(out, u)
+	}
+	return out, nil
 }
 func (f *fakeUserStore) UpdatePassword(_ context.Context, id, hash string) error {
 	u, ok := f.byID[id]
@@ -47,10 +47,36 @@ func (f *fakeUserStore) UpdatePassword(_ context.Context, id, hash string) error
 	}
 	u.PasswordHash = hash
 	f.byID[id] = u
-	f.byUsername[u.Username] = u
+	return nil
+}
+func (f *fakeUserStore) UpdateProfile(_ context.Context, id, name string, role domain.Role) error {
+	u, ok := f.byID[id]
+	if !ok {
+		return domain.ErrUserNotFound
+	}
+	u.Name = name
+	u.Role = role.Normalized()
+	f.byID[id] = u
+	return nil
+}
+func (f *fakeUserStore) Delete(_ context.Context, id string) error {
+	if _, ok := f.byID[id]; !ok {
+		return domain.ErrUserNotFound
+	}
+	delete(f.byID, id)
 	return nil
 }
 func (f *fakeUserStore) CountAll(_ context.Context) (int, error) { return len(f.byID), nil }
+
+// 测试辅助：直接塞一个带哈希口令的账号。
+func (f *fakeUserStore) seed(t *testing.T, id, name, passphrase string, role domain.Role) {
+	t.Helper()
+	h, err := bcrypt.GenerateFromPassword([]byte(passphrase), bcrypt.MinCost)
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	_ = f.Create(context.Background(), domain.User{ID: id, Name: name, PasswordHash: string(h), Role: role})
+}
 
 type fakeSessionStore struct {
 	byHash map[string]domain.Session
@@ -94,95 +120,55 @@ func newAuthServiceForTest() (*AuthService, *fakeUserStore, *fakeSessionStore) {
 
 // --- 测试 ---
 
-func TestAuthService_RegisterThenLogin(t *testing.T) {
+func TestAuthService_LoginByPassphrase(t *testing.T) {
 	svc, us, _ := newAuthServiceForTest()
 	ctx := context.Background()
+	us.seed(t, "admin1", "管理员", "admin12345", domain.RoleAdmin)
+	us.seed(t, "user1", "老王", "user-secret", domain.RoleUser)
 
-	user, token, err := svc.Register(ctx, "Alice", "password123")
+	// 命中 admin
+	u, token, err := svc.Login(ctx, "admin12345")
 	if err != nil {
-		t.Fatalf("Register: %v", err)
+		t.Fatalf("Login admin: %v", err)
 	}
-	if user.Username != "alice" || user.Role != domain.RoleUser {
-		t.Fatalf("unexpected user: %+v", user)
+	if u.ID != "admin1" || u.Role != domain.RoleAdmin {
+		t.Fatalf("wrong account matched: %+v", u)
 	}
-	if token == "" {
-		t.Fatal("expected non-empty token")
+	if token == "" || u.PasswordHash != "" {
+		t.Fatalf("token empty or hash leaked: token=%q hash=%q", token, u.PasswordHash)
 	}
-	// 返回的 user 不应泄漏哈希；校验存储侧确实做了哈希（非明文、非空）。
-	if user.PasswordHash != "" {
-		t.Fatalf("returned user must not leak password hash, got %q", user.PasswordHash)
+	// 命中 user
+	u2, _, err := svc.Login(ctx, "user-secret")
+	if err != nil || u2.ID != "user1" {
+		t.Fatalf("Login user: %+v err=%v", u2, err)
 	}
-	stored, _, _ := us.GetByID(ctx, user.ID)
-	if stored.PasswordHash == "" || stored.PasswordHash == "password123" {
-		t.Fatalf("stored password should be hashed, got %q", stored.PasswordHash)
-	}
-
-	authed, err := svc.Authenticate(ctx, token)
-	if err != nil {
-		t.Fatalf("Authenticate after register: %v", err)
-	}
-	if authed.ID != user.ID {
-		t.Fatalf("authenticate mismatch: %+v", authed)
-	}
-
-	_, token2, err := svc.Login(ctx, "alice", "password123")
-	if err != nil {
-		t.Fatalf("Login: %v", err)
-	}
-	if token2 == "" || token2 == token {
-		t.Fatalf("expected a fresh token on login")
-	}
-}
-
-func TestAuthService_RegisterValidation(t *testing.T) {
-	svc, _, _ := newAuthServiceForTest()
-	ctx := context.Background()
-	if _, _, err := svc.Register(ctx, "ab", "password123"); !errors.Is(err, domain.ErrInvalidUsername) {
-		t.Fatalf("expected ErrInvalidUsername, got %v", err)
-	}
-	if _, _, err := svc.Register(ctx, "alice", "short"); !errors.Is(err, domain.ErrInvalidPassword) {
-		t.Fatalf("expected ErrInvalidPassword, got %v", err)
-	}
-	_, _, _ = svc.Register(ctx, "alice", "password123")
-	if _, _, err := svc.Register(ctx, "ALICE", "password123"); !errors.Is(err, domain.ErrUsernameTaken) {
-		t.Fatalf("expected ErrUsernameTaken, got %v", err)
-	}
-}
-
-func TestAuthService_LoginWrongPassword(t *testing.T) {
-	svc, _, _ := newAuthServiceForTest()
-	ctx := context.Background()
-	_, _, _ = svc.Register(ctx, "alice", "password123")
-	if _, _, err := svc.Login(ctx, "alice", "wrongpass"); !errors.Is(err, domain.ErrInvalidCredentials) {
-		t.Fatalf("expected ErrInvalidCredentials for bad password, got %v", err)
-	}
-	if _, _, err := svc.Login(ctx, "ghost", "password123"); !errors.Is(err, domain.ErrInvalidCredentials) {
-		t.Fatalf("expected ErrInvalidCredentials for unknown user, got %v", err)
+	// 错误口令
+	if _, _, err := svc.Login(ctx, "nope-nope"); !errors.Is(err, domain.ErrInvalidCredentials) {
+		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
 	}
 }
 
 func TestAuthService_AuthenticateExpired(t *testing.T) {
 	svc, us, ss := newAuthServiceForTest()
 	ctx := context.Background()
-	_ = us.Create(ctx, domain.User{ID: "u1", Username: "alice", PasswordHash: "h", Role: domain.RoleUser})
-	// 直接塞一个过期会话；token 原文是 "rawtoken"
+	us.seed(t, "u1", "甲", "secret-xx", domain.RoleUser)
 	raw := "rawtoken"
 	_ = ss.Create(ctx, domain.Session{
 		ID: "s1", TokenHash: HashToken(raw), UserID: "u1",
-		CreatedAt:  time.Now().Add(-48 * time.Hour),
-		ExpiresAt:  time.Now().Add(-time.Hour),
-		LastSeenAt: time.Now().Add(-48 * time.Hour),
+		CreatedAt: time.Now().Add(-48 * time.Hour), ExpiresAt: time.Now().Add(-time.Hour), LastSeenAt: time.Now().Add(-48 * time.Hour),
 	})
 	if _, err := svc.Authenticate(ctx, raw); !errors.Is(err, domain.ErrSessionExpired) {
 		t.Fatalf("expected ErrSessionExpired, got %v", err)
 	}
 }
 
-func TestAuthService_LogoutAndChangePassword(t *testing.T) {
-	svc, _, _ := newAuthServiceForTest()
+func TestAuthService_LogoutAndChangePassphrase(t *testing.T) {
+	svc, us, _ := newAuthServiceForTest()
 	ctx := context.Background()
-	user, token, _ := svc.Register(ctx, "alice", "password123")
+	us.seed(t, "u1", "甲", "old-secret", domain.RoleUser)
+	us.seed(t, "u2", "乙", "other-secret", domain.RoleUser)
 
+	_, token, _ := svc.Login(ctx, "old-secret")
 	if err := svc.Logout(ctx, token); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
@@ -190,13 +176,22 @@ func TestAuthService_LogoutAndChangePassword(t *testing.T) {
 		t.Fatalf("expected ErrSessionNotFound after logout, got %v", err)
 	}
 
-	if err := svc.ChangePassword(ctx, user.ID, "password123", "newpassword1"); err != nil {
-		t.Fatalf("ChangePassword: %v", err)
+	if err := svc.ChangePassphrase(ctx, "u1", "old-secret", "new-secret"); err != nil {
+		t.Fatalf("ChangePassphrase: %v", err)
 	}
-	if _, _, err := svc.Login(ctx, "alice", "newpassword1"); err != nil {
-		t.Fatalf("login with new password: %v", err)
+	if _, _, err := svc.Login(ctx, "new-secret"); err != nil {
+		t.Fatalf("login with new passphrase: %v", err)
 	}
-	if err := svc.ChangePassword(ctx, user.ID, "wrongold", "anotherone1"); !errors.Is(err, domain.ErrInvalidCredentials) {
-		t.Fatalf("expected ErrInvalidCredentials for wrong old password, got %v", err)
+	// 旧口令错误
+	if err := svc.ChangePassphrase(ctx, "u1", "wrong-old", "another-secret"); !errors.Is(err, domain.ErrInvalidCredentials) {
+		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+	}
+	// 新口令太短
+	if err := svc.ChangePassphrase(ctx, "u1", "new-secret", "123"); !errors.Is(err, domain.ErrInvalidPassphrase) {
+		t.Fatalf("expected ErrInvalidPassphrase, got %v", err)
+	}
+	// 新口令撞了 u2 的口令
+	if err := svc.ChangePassphrase(ctx, "u1", "new-secret", "other-secret"); !errors.Is(err, domain.ErrPassphraseTaken) {
+		t.Fatalf("expected ErrPassphraseTaken, got %v", err)
 	}
 }

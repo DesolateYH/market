@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { BellRing, Briefcase, CalendarClock, Eye, FileText, LayoutDashboard, LogOut, Menu, Settings as SettingsIcon, TrendingUp } from 'lucide-react'
+import { BellRing, Briefcase, CalendarClock, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Settings as SettingsIcon, TrendingUp, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth-context'
+import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
 import { NotificationBell } from '@/components/NotificationBell'
 import { TaskCenter } from '@/components/TaskCenter'
 import { ThemeToggle } from '@/components/ThemeToggle'
@@ -20,9 +21,14 @@ const navItems = [
 ]
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
+  const { user } = useAuth()
+  const items = [
+    ...navItems,
+    ...(user?.role === 'admin' ? [{ to: '/accounts', label: '账号管理', icon: Users }] : []),
+  ]
   return (
     <nav className="flex flex-col gap-1">
-      {navItems.map((item) => (
+      {items.map((item) => (
         <NavLink
           key={item.to}
           to={item.to}
@@ -54,13 +60,23 @@ function Brand() {
 
 function UserMenu({ compact }: { compact?: boolean }) {
   const { user, logout } = useAuth()
+  const [pwOpen, setPwOpen] = useState(false)
   return (
     <div className="flex items-center gap-1.5">
       {!compact && user ? (
-        <span className="max-w-[8rem] truncate text-sm text-muted-foreground" title={user.username}>
-          {user.username}
+        <span className="max-w-[8rem] truncate text-sm text-muted-foreground" title={user.name}>
+          {user.name}
         </span>
       ) : null}
+      <button
+        type="button"
+        onClick={() => setPwOpen(true)}
+        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        aria-label="修改口令"
+        title="修改口令"
+      >
+        <KeyRound className="h-4 w-4" />
+      </button>
       <button
         type="button"
         onClick={() => void logout()}
@@ -70,6 +86,7 @@ function UserMenu({ compact }: { compact?: boolean }) {
       >
         <LogOut className="h-4 w-4" />
       </button>
+      <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
     </div>
   )
 }
