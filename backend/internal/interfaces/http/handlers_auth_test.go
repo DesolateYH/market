@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"market-backend/internal/application"
 	"market-backend/internal/domain"
 )
 
@@ -15,6 +17,7 @@ import (
 type fakeAuth struct {
 	byPassphrase map[string]domain.User
 	tokens       map[string]domain.User
+	lastMeta     application.LoginContext
 }
 
 func newFakeAuth() *fakeAuth {
@@ -22,7 +25,8 @@ func newFakeAuth() *fakeAuth {
 	f.byPassphrase["admin12345"] = domain.User{ID: "a1", Name: "管理员", Role: domain.RoleAdmin}
 	return f
 }
-func (f *fakeAuth) Login(_ context.Context, passphrase string) (domain.User, string, error) {
+func (f *fakeAuth) Login(_ context.Context, passphrase string, meta application.LoginContext) (domain.User, string, error) {
+	f.lastMeta = meta
 	u, ok := f.byPassphrase[passphrase]
 	if !ok {
 		return domain.User{}, "", domain.ErrInvalidCredentials
@@ -38,7 +42,11 @@ func (f *fakeAuth) Authenticate(_ context.Context, token string) (domain.User, e
 	}
 	return u, nil
 }
-func (f *fakeAuth) Logout(_ context.Context, token string) error             { delete(f.tokens, token); return nil }
+func (f *fakeAuth) Logout(_ context.Context, token string, meta application.LoginContext) error {
+	f.lastMeta = meta
+	delete(f.tokens, token)
+	return nil
+}
 func (f *fakeAuth) ChangePassphrase(_ context.Context, _, _, _ string) error { return nil }
 
 func newRouterWithAuth(t *testing.T, auth AuthUseCase) http.Handler {
@@ -81,6 +89,28 @@ func TestAuthLoginByPassphrase(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if resp.Token == "" || resp.Account.Name != "管理员" || resp.Account.Role != "admin" {
 		t.Fatalf("unexpected login response: %s", rec.Body.String())
+	}
+}
+
+func TestAuthLoginCapturesForwardedIP(t *testing.T) {
+	auth := newFakeAuth()
+	r := newRouterWithAuth(t, auth)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"passphrase":"admin12345"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", "9.9.9.9, 10.0.0.1")
+	req.Header.Set("User-Agent", "test-agent")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if auth.lastMeta.IP != "9.9.9.9" {
+		t.Fatalf("captured IP = %q, want 9.9.9.9", auth.lastMeta.IP)
+	}
+	if auth.lastMeta.UserAgent != "test-agent" {
+		t.Fatalf("captured UA = %q, want test-agent", auth.lastMeta.UserAgent)
 	}
 }
 
