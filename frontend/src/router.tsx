@@ -25,6 +25,7 @@ import { ReportsPage } from '@/pages/ReportsPage'
 import { ReportFormPage } from '@/pages/ReportFormPage'
 import { ReportRunsPage } from '@/pages/ReportRunsPage'
 import { AccountsPage } from '@/pages/AccountsPage'
+import { LoginEventsPage } from '@/pages/LoginEventsPage'
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -63,6 +64,7 @@ export const router = createBrowserRouter([
       { path: 'report-runs', element: <ReportRunsPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'accounts', element: <AccountsPage /> },
+      { path: 'login-events', element: <LoginEventsPage /> },
     ],
   },
 ])

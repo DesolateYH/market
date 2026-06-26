@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { BellRing, Briefcase, CalendarClock, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Settings as SettingsIcon, TrendingUp, Users } from 'lucide-react'
+import { Activity, BellRing, Briefcase, CalendarClock, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Settings as SettingsIcon, TrendingUp, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth-context'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
@@ -24,7 +24,12 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuth()
   const items = [
     ...navItems,
-    ...(user?.role === 'admin' ? [{ to: '/accounts', label: '账号管理', icon: Users }] : []),
+    ...(user?.role === 'admin'
+      ? [
+          { to: '/accounts', label: '账号管理', icon: Users },
+          { to: '/login-events', label: '访问记录', icon: Activity },
+        ]
+      : []),
   ]
   return (
     <nav className="flex flex-col gap-1">
