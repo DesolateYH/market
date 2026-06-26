@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -216,6 +217,28 @@ export function SettingsPage() {
   const modelOption = probedOptions.find((o) => o.category === 'model')
   const thoughtOption = probedOptions.find((o) => o.category === 'thought_level')
 
+  // Auto-probe whenever the ACP agent changes (also fires once on mount for an
+  // ACP provider). Switching to a different agent clears the previous model /
+  // thought_level selection, since their value ids won't exist for the new agent;
+  // the initial mount keeps whatever was saved.
+  const prevAgentRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (provider !== 'acp' || !acpAgent) return
+    // A custom agent can't be probed until its command is filled in.
+    if (acpAgent === 'custom' && !acpCommand.trim()) {
+      prevAgentRef.current = acpAgent
+      return
+    }
+    const prev = prevAgentRef.current
+    prevAgentRef.current = acpAgent
+    if (prev !== undefined && prev !== acpAgent) {
+      form.setValue('acp_model', '')
+      form.setValue('acp_thought_level', '')
+    }
+    probeMutation.mutate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, acpAgent])
+
   if (isLoading) return <Skeleton className="h-32 w-full" />
   if (isError) return <p className="text-sm text-destructive">加载失败: {String(error)}</p>
 
@@ -313,18 +336,6 @@ export function SettingsPage() {
                     <p className="text-xs text-destructive">{form.formState.errors.acp_agent.message}</p>
                   )}
                 </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Button
-                    type="button"
-                    onClick={() => probeMutation.mutate()}
-                    disabled={probeMutation.isPending}
-                  >
-                    {probeMutation.isPending ? '探测中…' : '探测可选项'}
-                  </Button>
-                  {probeMutation.isError && (
-                    <p className="text-xs text-destructive">探测失败，可在下方手动输入模型与思考程度</p>
-                  )}
-                </div>
                 <div className="space-y-2">
                   <Label htmlFor="acp_model">Model</Label>
                   {modelOption ? (
@@ -400,12 +411,25 @@ export function SettingsPage() {
                 )}
               </>
             )}
-            <div className="md:col-span-2 flex items-center gap-3">
+            <div className="md:col-span-2 flex flex-wrap items-center gap-3">
               <Button type="submit" disabled={mutation.isPending}>
                 {mutation.isPending ? '保存中…' : '保存'}
               </Button>
+              {isACPProvider && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => probeMutation.mutate()}
+                  disabled={probeMutation.isPending}
+                >
+                  {probeMutation.isPending ? '探测中…' : '重新探测'}
+                </Button>
+              )}
               {mutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
               {mutation.isError && <span className="text-sm text-destructive">保存失败</span>}
+              {isACPProvider && probeMutation.isError && (
+                <span className="text-xs text-destructive">探测失败，可在下方手动输入模型与思考程度</span>
+              )}
             </div>
           </form>
         </CardContent>
