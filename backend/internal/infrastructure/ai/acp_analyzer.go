@@ -254,7 +254,66 @@ func (a ACPAnalyzer) ProbeOptions(ctx context.Context, config domain.AIConfig) (
 		return nil, err
 	}
 	defer sess.cleanup()
-	return mapProbedOptions(sess.options), nil
+	return withProbeFallback(config.ACPConfig.Agent, mapProbedOptions(sess.options)), nil
+}
+
+// withProbeFallback 为探测不到 model/thought_level 的 agent 补上写死的候选项。
+//
+// claude-code-acp@0.16.x 的 session/new 不返回 ACP 的 configOptions：model 列在顶层
+// models.availableModels（对应 session/set_model），且根本没有 thought_level/effort 概念。
+// acp-go-sdk v0.13.5 的 NewSessionResponse 解析不到这块，导致探测结果为空、前端降级成文本框。
+// 这里按实测可选项写死，保证前端仍能展示下拉框。仅补缺失的 category，未来 SDK 支持后探测到的
+// 真实选项优先。
+func withProbeFallback(agent domain.AIACPAgent, probed []domain.ACPProbedOption) []domain.ACPProbedOption {
+	if agent != domain.AIACPAgentClaudeCode {
+		return probed
+	}
+	hasCategory := func(cat string) bool {
+		for _, o := range probed {
+			if o.Category == cat {
+				return true
+			}
+		}
+		return false
+	}
+	for _, fb := range claudeCodeFallbackOptions() {
+		if !hasCategory(fb.Category) {
+			probed = append(probed, fb)
+		}
+	}
+	return probed
+}
+
+// claudeCodeFallbackOptions 是 claude-code-acp 探测不到时写死的 model / thought_level 候选。
+// model 的 value id 用 claude-code-acp 实测接受的别名（default/sonnet/haiku，default 即 Opus 档），
+// 显示名按 2026-06 最新阵容标注（Opus 4.8 / Sonnet 4.6 / Haiku 4.5；Fable 5 因出口管制暂停且
+// acp 未列出，不放入）。thought_level claude 本身没有，沿用 codex 的 low/medium/high 量级；
+// Opus 4.8 的 effort 默认 high，故默认值取 high。
+func claudeCodeFallbackOptions() []domain.ACPProbedOption {
+	return []domain.ACPProbedOption{
+		{
+			ID:           "model",
+			Category:     string(acp.SessionConfigOptionCategoryModel),
+			Name:         "Model",
+			CurrentValue: "default",
+			Values: []domain.ACPProbedValue{
+				{ID: "default", Name: "Default (Opus 4.8)"},
+				{ID: "sonnet", Name: "Sonnet 4.6"},
+				{ID: "haiku", Name: "Haiku 4.5"},
+			},
+		},
+		{
+			ID:           "thought_level",
+			Category:     string(acp.SessionConfigOptionCategoryThoughtLevel),
+			Name:         "Thought Level",
+			CurrentValue: "high",
+			Values: []domain.ACPProbedValue{
+				{ID: "low", Name: "Low"},
+				{ID: "medium", Name: "Medium"},
+				{ID: "high", Name: "High"},
+			},
+		},
+	}
 }
 
 func mapProbedOptions(options []acp.SessionConfigOption) []domain.ACPProbedOption {
