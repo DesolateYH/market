@@ -17,8 +17,7 @@ export function LoginPage() {
   const location = useLocation()
   const from = (location.state as LocationState | null)?.from?.pathname ?? '/'
 
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
+  const [passphrase, setPassphrase] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -32,7 +31,7 @@ export function LoginPage() {
     setError(null)
     setSubmitting(true)
     try {
-      await login(username.trim(), password)
+      await login(passphrase)
       navigate(from, { replace: true })
     } catch (err) {
       setError(getApiErrorMessage(err))
@@ -54,24 +53,14 @@ export function LoginPage() {
         <CardContent>
           <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="username">用户名</Label>
+              <Label htmlFor="passphrase">口令</Label>
               <Input
-                id="username"
-                autoComplete="username"
-                autoFocus
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="password">密码</Label>
-              <Input
-                id="password"
+                id="passphrase"
                 type="password"
                 autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                autoFocus
+                value={passphrase}
+                onChange={(e) => setPassphrase(e.target.value)}
                 required
               />
             </div>

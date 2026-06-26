@@ -60,6 +60,8 @@ describe('settings-api', () => {
         cwd: '',
         timeout_seconds: 120,
         auto_approve: false,
+        model: '',
+        thought_level: '',
       },
     })).toBe(true)
   })
@@ -81,6 +83,8 @@ describe('settings-api', () => {
         cwd: '',
         timeout_seconds: 120,
         auto_approve: false,
+        model: '',
+        thought_level: '',
       },
     })).toBe(false)
   })
