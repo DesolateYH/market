@@ -8,12 +8,16 @@ import { TaskCenterContext, type TaskCenterValue } from '@/components/task-cente
 import { AuthContext, type AuthContextValue } from '@/components/auth-context'
 import { AppLayout } from './AppLayout'
 
-const authStub: AuthContextValue = {
-  user: { id: 'u1', name: 'tester', role: 'user' },
-  status: 'authenticated',
-  login: vi.fn(),
-  logout: vi.fn(),
+function makeAuthStub(role: 'user' | 'admin'): AuthContextValue {
+  return {
+    user: { id: 'u1', name: 'tester', role },
+    status: 'authenticated',
+    login: vi.fn(),
+    logout: vi.fn(),
+  }
 }
+
+const authStub: AuthContextValue = makeAuthStub('user')
 
 const taskCenterStub: TaskCenterValue = {
   tasks: [],
@@ -27,12 +31,12 @@ const taskCenterStub: TaskCenterValue = {
   clearFinished: vi.fn(),
 } as unknown as TaskCenterValue
 
-function renderLayout() {
+function renderLayout(auth: AuthContextValue = authStub) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <ThemeProvider>
       <QueryClientProvider client={qc}>
-        <AuthContext.Provider value={authStub}>
+        <AuthContext.Provider value={auth}>
           <TaskCenterContext.Provider value={taskCenterStub}>
             <MemoryRouter initialEntries={['/']}>
               <Routes>
@@ -56,6 +60,15 @@ describe('AppLayout', () => {
     expect(screen.getByText('home-content')).toBeInTheDocument()
     // sidebar nav present (desktop)
     expect(screen.getAllByText('仪表盘').length).toBeGreaterThan(0)
+  })
+
+  it('shows admin-only nav for admins, hides it for regular users', () => {
+    renderLayout(makeAuthStub('admin'))
+    expect(screen.getAllByText('访问记录').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('账号管理').length).toBeGreaterThan(0)
+    cleanup()
+    renderLayout(makeAuthStub('user'))
+    expect(screen.queryByText('访问记录')).not.toBeInTheDocument()
   })
 
   it('opens the mobile drawer from the menu button', async () => {
