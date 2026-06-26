@@ -4,6 +4,7 @@ import { BellRing, Briefcase, CalendarClock, Eye, FileText, KeyRound, LayoutDash
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth-context'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
+import { ModelBadge } from '@/components/ModelBadge'
 import { NotificationBell } from '@/components/NotificationBell'
 import { TaskCenter } from '@/components/TaskCenter'
 import { ThemeToggle } from '@/components/ThemeToggle'
@@ -17,14 +18,18 @@ const navItems = [
   { to: '/schedules', label: '调度', icon: CalendarClock },
   { to: '/alerts', label: '告警', icon: BellRing },
   { to: '/reports', label: '报表', icon: FileText },
-  { to: '/settings', label: '设置', icon: SettingsIcon },
 ]
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuth()
   const items = [
     ...navItems,
-    ...(user?.role === 'admin' ? [{ to: '/accounts', label: '账号管理', icon: Users }] : []),
+    ...(user?.role === 'admin'
+      ? [
+          { to: '/settings', label: '全局设置', icon: SettingsIcon },
+          { to: '/accounts', label: '账号管理', icon: Users },
+        ]
+      : []),
   ]
   return (
     <nav className="flex flex-col gap-1">
@@ -96,12 +101,15 @@ export function AppLayout() {
   return (
     <div className="flex min-h-screen bg-background text-foreground">
       {/* Desktop sidebar */}
-      <aside className="hidden w-56 shrink-0 border-r border-border bg-card p-4 md:block">
+      <aside className="hidden w-56 shrink-0 flex-col border-r border-border bg-card p-4 md:flex">
         <div className="mb-6 flex items-center justify-between gap-2">
           <Brand />
           <NotificationBell />
         </div>
         <NavList />
+        <div className="mt-auto pt-4">
+          <ModelBadge />
+        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">

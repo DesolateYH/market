@@ -5,12 +5,17 @@ import {
   createAccount,
   updateAccount,
   deleteAccount,
+  getAccountAIConfig,
+  updateAccountAIConfig,
 } from '@/lib/accounts-api'
+import type { AIConfigUpdate } from '@/lib/settings-api'
 import { getApiErrorMessage } from '@/lib/api'
+import { AIConfigForm } from '@/components/AIConfigForm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Sheet, SheetContent } from '@/components/ui/sheet'
 
 export function AccountsPage() {
   const queryClient = useQueryClient()
@@ -20,6 +25,7 @@ export function AccountsPage() {
   const [role, setRole] = useState('user')
   const [passphrase, setPassphrase] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [aiUserId, setAiUserId] = useState<string | null>(null)
 
   const create = useMutation({
     mutationFn: () => createAccount({ name, role, passphrase }),
@@ -123,6 +129,9 @@ export function AccountsPage() {
                   </span>
                 </span>
                 <span className="flex gap-2">
+                  <Button type="button" variant="outline" onClick={() => setAiUserId(a.id)}>
+                    配置
+                  </Button>
                   <Button type="button" variant="outline" onClick={() => handleResetPassphrase(a.id)}>
                     重置口令
                   </Button>
@@ -135,6 +144,39 @@ export function AccountsPage() {
           </ul>
         </CardContent>
       </Card>
+
+      <Sheet open={aiUserId !== null} onOpenChange={(open) => !open && setAiUserId(null)}>
+        <SheetContent title="AI 配置" className="w-full max-w-2xl overflow-y-auto">
+          <h2 className="mb-4 text-base font-semibold">AI 配置</h2>
+          {aiUserId !== null && <AccountAIDrawer userId={aiUserId} />}
+        </SheetContent>
+      </Sheet>
     </div>
+  )
+}
+
+function AccountAIDrawer({ userId }: { userId: string }) {
+  const queryClient = useQueryClient()
+  const { data, isLoading } = useQuery({
+    queryKey: ['account-ai', userId],
+    queryFn: () => getAccountAIConfig(userId),
+  })
+  const save = useMutation({
+    mutationFn: (update: AIConfigUpdate) => updateAccountAIConfig(userId, update),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['account-ai', userId] })
+      queryClient.invalidateQueries({ queryKey: ['me-ai-model'] })
+    },
+  })
+
+  if (isLoading) return <p className="text-sm text-muted-foreground">加载中…</p>
+  return (
+    <AIConfigForm
+      initial={data}
+      onSave={(update) => save.mutateAsync(update)}
+      saving={save.isPending}
+      saved={save.isSuccess}
+      saveError={save.isError}
+    />
   )
 }
