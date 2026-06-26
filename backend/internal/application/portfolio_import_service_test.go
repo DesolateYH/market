@@ -18,7 +18,7 @@ func (f fakeOCRConfigSource) GetOCRConfig(context.Context) (domain.OCRConfig, er
 	return f.ocr, nil
 }
 
-func (f fakeOCRConfigSource) GetAIConfig(context.Context) (domain.AIConfig, error) {
+func (f fakeOCRConfigSource) GetAIConfig(context.Context, string) (domain.AIConfig, error) {
 	return f.ai, nil
 }
 

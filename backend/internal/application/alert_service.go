@@ -195,7 +195,7 @@ func (s *AlertService) RefreshAndEvaluate(ctx context.Context, userID, portfolio
 	}
 	var tushareToken string
 	if s.config != nil {
-		if ai, err := s.config.GetAIConfig(ctx); err == nil {
+		if ai, err := s.config.GetAIConfig(ctx, userID); err == nil {
 			tushareToken = ai.TushareToken
 		}
 	}

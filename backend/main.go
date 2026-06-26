@@ -59,7 +59,8 @@ func main() {
 		Events:   loginEventRepo,
 	})
 	settingsRepo := repository.NewSettingsRepository(conn)
-	settingsService := application.NewSettingsService(settingsRepo)
+	userAIRepo := repository.NewUserAIConfigRepository(conn)
+	settingsService := application.NewSettingsService(settingsRepo, userAIRepo)
 
 	accountService := application.NewAccountService(userRepo)
 	adminID, err := application.EnsurePassphraseAdmin(authBootstrapCtx, userRepo, settingsRepo, "admin12345")
@@ -288,6 +289,7 @@ func main() {
 		Accounts:               accountService,
 		AccountHandler:         httpapi.NewAccountHandler(accountService),
 		LoginEventHandler:      httpapi.NewLoginEventHandler(loginEventRepo),
+		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService),
 		AllowedOrigins:         allowedOrigins,
 	})
 

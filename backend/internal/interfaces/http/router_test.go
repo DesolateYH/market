@@ -62,8 +62,10 @@ func (routerTestAuth) Authenticate(_ context.Context, token string) (domain.User
 	}
 	return domain.User{ID: "u", Name: "u", Role: domain.RoleUser}, nil
 }
-func (routerTestAuth) Logout(_ context.Context, _ string, _ application.LoginContext) error { return nil }
-func (routerTestAuth) ChangePassphrase(_ context.Context, _, _, _ string) error             { return nil }
+func (routerTestAuth) Logout(_ context.Context, _ string, _ application.LoginContext) error {
+	return nil
+}
+func (routerTestAuth) ChangePassphrase(_ context.Context, _, _, _ string) error { return nil }
 
 func TestRouterReturnsUnifiedValidationErrors(t *testing.T) {
 	router := httpapi.NewRouter(httpapi.RouterArgs{
@@ -199,5 +201,31 @@ func TestSecureRouteRejectsNoToken(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 without token, got %d", rec.Code)
+	}
+}
+
+func TestSettingsRoutesRequireAdmin(t *testing.T) {
+	router := httpapi.NewRouter(httpapi.RouterArgs{
+		PortfolioUseCase: fakePortfolioUseCase{},
+		Auth:             routerTestAuth{}, // role=user
+		AuthHandler:      httpapi.NewAuthHandler(routerTestAuth{}),
+		AllowedOrigins:   []string{"http://localhost:5173"},
+	})
+
+	for _, tc := range []struct {
+		method, path string
+	}{
+		{http.MethodGet, "/api/settings"},
+		{http.MethodPut, "/api/settings"},
+		{http.MethodPost, "/api/settings/acp/probe"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+routerTestToken)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s: expected 403 for non-admin, got %d", tc.method, tc.path, rec.Code)
+		}
 	}
 }

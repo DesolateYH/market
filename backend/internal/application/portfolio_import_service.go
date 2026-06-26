@@ -38,7 +38,7 @@ type FundMatcher interface {
 
 type PortfolioImportConfig interface {
 	GetOCRConfig(ctx context.Context) (domain.OCRConfig, error)
-	GetAIConfig(ctx context.Context) (domain.AIConfig, error)
+	GetAIConfig(ctx context.Context, userID string) (domain.AIConfig, error)
 }
 
 type PortfolioImportServiceArgs struct {
@@ -72,7 +72,8 @@ func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportS
 }
 
 type ImportPortfolioScreenshotArgs struct {
-	Image ImportImage
+	UserID string
+	Image  ImportImage
 }
 
 func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args ImportPortfolioScreenshotArgs) (domain.PortfolioImportPreview, error) {
@@ -90,7 +91,7 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 	if err := ocrConfig.Validate(); err != nil {
 		return domain.PortfolioImportPreview{}, err
 	}
-	aiConfig, err := s.config.GetAIConfig(ctx)
+	aiConfig, err := s.config.GetAIConfig(ctx, args.UserID)
 	if err != nil {
 		return domain.PortfolioImportPreview{}, err
 	}

@@ -9,7 +9,6 @@ import (
 )
 
 const (
-	settingKeyAIConfig     = "ai_config"
 	settingKeySourceConfig = "source_config"
 	settingKeySMTPConfig   = "smtp_config"
 	settingKeyOCRConfig    = "ocr_config"
@@ -21,12 +20,19 @@ type SettingsRepository interface {
 	GetAll(ctx context.Context) (map[string]json.RawMessage, error)
 }
 
-type SettingsService struct {
-	repo SettingsRepository
+// UserAIConfigRepository stores each user's AI config as opaque JSON.
+type UserAIConfigRepository interface {
+	Get(ctx context.Context, userID string) (json.RawMessage, bool, error)
+	Set(ctx context.Context, userID string, value json.RawMessage) error
 }
 
-func NewSettingsService(repo SettingsRepository) *SettingsService {
-	return &SettingsService{repo: repo}
+type SettingsService struct {
+	repo   SettingsRepository
+	userAI UserAIConfigRepository
+}
+
+func NewSettingsService(repo SettingsRepository, userAI UserAIConfigRepository) *SettingsService {
+	return &SettingsService{repo: repo, userAI: userAI}
 }
 
 // AIConfigUpdate is a partial update.
@@ -96,7 +102,6 @@ type OCRConfigView struct {
 }
 
 type SettingsView struct {
-	AIConfig     AIConfigView        `json:"ai_config"`
 	SourceConfig domain.SourceConfig `json:"source_config"`
 	SMTPConfig   SMTPConfigView      `json:"smtp_config"`
 	OCRConfig    OCRConfigView       `json:"ocr_config"`
@@ -110,8 +115,8 @@ func defaultAIConfig() domain.AIConfig {
 	}
 }
 
-func (s *SettingsService) GetAIConfig(ctx context.Context) (domain.AIConfig, error) {
-	raw, ok, err := s.repo.Get(ctx, settingKeyAIConfig)
+func (s *SettingsService) GetAIConfig(ctx context.Context, userID string) (domain.AIConfig, error) {
+	raw, ok, err := s.userAI.Get(ctx, userID)
 	if err != nil {
 		return domain.AIConfig{}, err
 	}
@@ -125,8 +130,8 @@ func (s *SettingsService) GetAIConfig(ctx context.Context) (domain.AIConfig, err
 	return cfg, nil
 }
 
-func (s *SettingsService) UpdateAIConfig(ctx context.Context, patch AIConfigUpdate) error {
-	current, err := s.GetAIConfig(ctx)
+func (s *SettingsService) UpdateAIConfig(ctx context.Context, userID string, patch AIConfigUpdate) error {
+	current, err := s.GetAIConfig(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -152,7 +157,16 @@ func (s *SettingsService) UpdateAIConfig(ctx context.Context, patch AIConfigUpda
 	if err != nil {
 		return fmt.Errorf("settings: marshal ai_config: %w", err)
 	}
-	return s.repo.Set(ctx, settingKeyAIConfig, raw)
+	return s.userAI.Set(ctx, userID, raw)
+}
+
+// AIConfigViewFor returns the masked AI config view for a single user.
+func (s *SettingsService) AIConfigViewFor(ctx context.Context, userID string) (AIConfigView, error) {
+	ai, err := s.GetAIConfig(ctx, userID)
+	if err != nil {
+		return AIConfigView{}, err
+	}
+	return aiConfigView(ai), nil
 }
 
 func applyACPConfigPatch(current domain.ACPConfig, patch ACPConfigUpdate) domain.ACPConfig {
@@ -357,11 +371,30 @@ func (s *SettingsService) ocrView(ctx context.Context) (OCRConfigView, error) {
 	}, nil
 }
 
-func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
-	ai, err := s.GetAIConfig(ctx)
-	if err != nil {
-		return SettingsView{}, err
+// aiConfigView builds the masked read-side projection of an AI config.
+func aiConfigView(ai domain.AIConfig) AIConfigView {
+	return AIConfigView{
+		Provider:        string(ai.NormalizedProvider()),
+		BaseURL:         ai.BaseURL,
+		ModelName:       ai.ModelName,
+		APIKey:          "",
+		APIKeySet:       ai.APIKey != "",
+		TushareToken:    "",
+		TushareTokenSet: ai.TushareToken != "",
+		ACPConfig: ACPConfigView{
+			Agent:          string(ai.ACPConfig.Agent),
+			Command:        ai.ACPConfig.Command,
+			Args:           append([]string(nil), ai.ACPConfig.Args...),
+			Cwd:            ai.ACPConfig.Cwd,
+			TimeoutSeconds: ai.ACPConfig.TimeoutSeconds,
+			AutoApprove:    ai.ACPConfig.AutoApprove,
+			Model:          ai.ACPConfig.Model,
+			ThoughtLevel:   ai.ACPConfig.ThoughtLevel,
+		},
 	}
+}
+
+func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 	src, err := s.GetSourceConfig(ctx)
 	if err != nil {
 		return SettingsView{}, err
@@ -375,25 +408,6 @@ func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 		return SettingsView{}, err
 	}
 	return SettingsView{
-		AIConfig: AIConfigView{
-			Provider:        string(ai.NormalizedProvider()),
-			BaseURL:         ai.BaseURL,
-			ModelName:       ai.ModelName,
-			APIKey:          "",
-			APIKeySet:       ai.APIKey != "",
-			TushareToken:    "",
-			TushareTokenSet: ai.TushareToken != "",
-			ACPConfig: ACPConfigView{
-				Agent:          string(ai.ACPConfig.Agent),
-				Command:        ai.ACPConfig.Command,
-				Args:           append([]string(nil), ai.ACPConfig.Args...),
-				Cwd:            ai.ACPConfig.Cwd,
-				TimeoutSeconds: ai.ACPConfig.TimeoutSeconds,
-				AutoApprove:    ai.ACPConfig.AutoApprove,
-				Model:          ai.ACPConfig.Model,
-				ThoughtLevel:   ai.ACPConfig.ThoughtLevel,
-			},
-		},
 		SourceConfig: src,
 		SMTPConfig:   smtp,
 		OCRConfig:    ocr,

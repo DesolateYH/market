@@ -54,7 +54,7 @@ func (h TaskHandler) EnqueueRecommendation(c *gin.Context) {
 }
 
 func (h TaskHandler) EnqueueQuickAnalysis(c *gin.Context) {
-	command, ok := bindAnalyzeCommand(c, h.settings)
+	command, ok := bindAnalyzeCommand(c, h.settings, currentUserID(c))
 	if !ok {
 		return
 	}

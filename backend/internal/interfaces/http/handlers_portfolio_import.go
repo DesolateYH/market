@@ -49,7 +49,8 @@ func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
 		return
 	}
 	preview, err := h.importer.ImportScreenshot(c.Request.Context(), application.ImportPortfolioScreenshotArgs{
-		Image: application.ImportImage{Filename: file.Filename, ContentType: contentType, Bytes: bytes},
+		UserID: currentUserID(c),
+		Image:  application.ImportImage{Filename: file.Filename, ContentType: contentType, Bytes: bytes},
 	})
 	if err != nil {
 		writePortfolioImportError(c, err)
