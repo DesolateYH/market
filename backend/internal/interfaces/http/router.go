@@ -90,9 +90,14 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/fund/info", handler.GetQuote)
 		api.POST("/portfolio/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
 		api.POST("/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
-		api.GET("/settings", settings.Get)
-		api.PUT("/settings", requireJSONContentType(), settings.Put)
-		api.POST("/settings/acp/probe", requireJSONContentType(), settings.ProbeACP)
+		// Settings (global SMTP/OCR/source + ACP probe) are admin-only. Per-user
+		// AI config lives under /accounts/:id/ai-config; the read-only model
+		// badge uses /me/ai-model (registered above, available to any user).
+		adminSettings := api.Group("/settings")
+		adminSettings.Use(RequireAdmin())
+		adminSettings.GET("", settings.Get)
+		adminSettings.PUT("", requireJSONContentType(), settings.Put)
+		adminSettings.POST("/acp/probe", requireJSONContentType(), settings.ProbeACP)
 
 		api.GET("/portfolios", args.PortfolioHandler.List)
 		api.POST("/portfolios", requireJSONContentType(), args.PortfolioHandler.Create)
