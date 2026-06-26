@@ -135,6 +135,38 @@ func (c AIConfig) NormalizedProvider() AIProvider {
 	return c.Provider
 }
 
+// ModelLabel 返回当前生效模型的人类可读短名，供只读展示（侧边栏徽章）。
+func (c AIConfig) ModelLabel() string {
+	switch c.NormalizedProvider() {
+	case AIProviderACP:
+		switch c.ACPConfig.Agent {
+		case AIACPAgentClaudeCode:
+			switch c.ACPConfig.Model {
+			case "", "default":
+				return "Opus 4.8（默认）"
+			case "sonnet":
+				return "Sonnet 4.6"
+			case "haiku":
+				return "Haiku 4.5"
+			default:
+				return c.ACPConfig.Model
+			}
+		case AIACPAgentCodex:
+			if m := strings.TrimSpace(c.ACPConfig.Model); m != "" {
+				return m
+			}
+			return "Codex"
+		default:
+			return "自定义 ACP"
+		}
+	default:
+		if m := strings.TrimSpace(c.ModelName); m != "" {
+			return m
+		}
+		return "未配置"
+	}
+}
+
 func (c AIConfig) Validate() error {
 	switch c.NormalizedProvider() {
 	case AIProviderOpenAICompatible:
