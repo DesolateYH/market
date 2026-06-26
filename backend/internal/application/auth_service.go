@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,8 +26,10 @@ const (
 type UserStore interface {
 	Create(ctx context.Context, u domain.User) error
 	GetByID(ctx context.Context, id string) (domain.User, bool, error)
-	GetByUsername(ctx context.Context, username string) (domain.User, bool, error)
+	ListAll(ctx context.Context) ([]domain.User, error)
 	UpdatePassword(ctx context.Context, id, passwordHash string) error
+	UpdateProfile(ctx context.Context, id, name string, role domain.Role) error
+	Delete(ctx context.Context, id string) error
 	CountAll(ctx context.Context) (int, error)
 }
 
@@ -67,8 +68,17 @@ func newToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-func bootstrapLog(format string, args ...any) {
-	log.Printf("[bootstrap] "+format, args...)
+// passphraseTaken 判断给定口令是否已被某账号占用（excludeID 跳过自身）。
+func passphraseTaken(accounts []domain.User, passphrase, excludeID string) bool {
+	for _, a := range accounts {
+		if a.ID == excludeID {
+			continue
+		}
+		if bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(passphrase)) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *AuthService) issueSession(ctx context.Context, userID string) (string, error) {
@@ -91,58 +101,23 @@ func (s *AuthService) issueSession(ctx context.Context, userID string) (string, 
 	return raw, nil
 }
 
-// Register 创建普通用户并自动登录，返回用户与会话 token 原文。
-func (s *AuthService) Register(ctx context.Context, username, password string) (domain.User, string, error) {
-	if err := domain.ValidateUsername(username); err != nil {
-		return domain.User{}, "", err
-	}
-	if err := domain.ValidatePassword(password); err != nil {
-		return domain.User{}, "", err
-	}
-	if _, found, err := s.users.GetByUsername(ctx, username); err != nil {
-		return domain.User{}, "", err
-	} else if found {
-		return domain.User{}, "", domain.ErrUsernameTaken
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return domain.User{}, "", fmt.Errorf("auth: hash password: %w", err)
-	}
-	user := domain.User{
-		ID:           uuid.NewString(),
-		Username:     domain.NormalizeUsername(username),
-		PasswordHash: string(hash),
-		Role:         domain.RoleUser,
-	}
-	if err := s.users.Create(ctx, user); err != nil {
-		return domain.User{}, "", err
-	}
-	token, err := s.issueSession(ctx, user.ID)
+// Login 遍历账号比对口令，命中则签发会话。口令即身份。
+func (s *AuthService) Login(ctx context.Context, passphrase string) (domain.User, string, error) {
+	accounts, err := s.users.ListAll(ctx)
 	if err != nil {
 		return domain.User{}, "", err
 	}
-	user.PasswordHash = "" // 不向上层泄漏哈希
-	return user, token, nil
-}
-
-// Login 校验凭据并签发新会话。
-func (s *AuthService) Login(ctx context.Context, username, password string) (domain.User, string, error) {
-	user, found, err := s.users.GetByUsername(ctx, username)
-	if err != nil {
-		return domain.User{}, "", err
+	for _, a := range accounts {
+		if bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(passphrase)) == nil {
+			token, err := s.issueSession(ctx, a.ID)
+			if err != nil {
+				return domain.User{}, "", err
+			}
+			a.PasswordHash = ""
+			return a, token, nil
+		}
 	}
-	if !found {
-		return domain.User{}, "", domain.ErrInvalidCredentials
-	}
-	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
-		return domain.User{}, "", domain.ErrInvalidCredentials
-	}
-	token, err := s.issueSession(ctx, user.ID)
-	if err != nil {
-		return domain.User{}, "", err
-	}
-	user.PasswordHash = ""
-	return user, token, nil
+	return domain.User{}, "", domain.ErrInvalidCredentials
 }
 
 // Authenticate 用 token 原文换取用户；过期返回 ErrSessionExpired，未知返回 ErrSessionNotFound。
@@ -182,7 +157,8 @@ func (s *AuthService) Logout(ctx context.Context, rawToken string) error {
 	return s.sessions.Delete(ctx, HashToken(rawToken))
 }
 
-func (s *AuthService) ChangePassword(ctx context.Context, userID, oldPassword, newPassword string) error {
+// ChangePassphrase 校验旧口令后设新口令；新口令需通过校验且全局唯一。
+func (s *AuthService) ChangePassphrase(ctx context.Context, userID, oldPassphrase, newPassphrase string) error {
 	user, found, err := s.users.GetByID(ctx, userID)
 	if err != nil {
 		return err
@@ -190,59 +166,22 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, oldPassword, n
 	if !found {
 		return domain.ErrUserNotFound
 	}
-	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(oldPassword)) != nil {
+	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(oldPassphrase)) != nil {
 		return domain.ErrInvalidCredentials
 	}
-	if err := domain.ValidatePassword(newPassword); err != nil {
+	if err := domain.ValidatePassphrase(newPassphrase); err != nil {
 		return err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	accounts, err := s.users.ListAll(ctx)
 	if err != nil {
-		return fmt.Errorf("auth: hash password: %w", err)
+		return err
+	}
+	if passphraseTaken(accounts, newPassphrase, userID) {
+		return domain.ErrPassphraseTaken
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassphrase), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("auth: hash passphrase: %w", err)
 	}
 	return s.users.UpdatePassword(ctx, userID, string(hash))
-}
-
-// AdminBootstrap 配置预置管理员的初始凭据。
-type AdminBootstrap struct {
-	Username string
-	Password string
-}
-
-// EnsureAdmin 幂等地保证固定 ID 的管理员存在，返回其 ID。
-// Password 为空时随机生成并在日志打印一次（提示尽快修改）。
-func (s *AuthService) EnsureAdmin(ctx context.Context, cfg AdminBootstrap) (string, error) {
-	if _, found, err := s.users.GetByID(ctx, BootstrapAdminID); err != nil {
-		return "", err
-	} else if found {
-		return BootstrapAdminID, nil
-	}
-
-	username := domain.NormalizeUsername(cfg.Username)
-	if username == "" {
-		username = "admin"
-	}
-	password := cfg.Password
-	if password == "" {
-		raw, err := newToken()
-		if err != nil {
-			return "", err
-		}
-		password = raw[:16]
-		bootstrapLog("generated admin password: %s (set ADMIN_PASSWORD to override; please change after first login)", password)
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return "", fmt.Errorf("auth: hash admin password: %w", err)
-	}
-	admin := domain.User{
-		ID:           BootstrapAdminID,
-		Username:     username,
-		PasswordHash: string(hash),
-		Role:         domain.RoleAdmin,
-	}
-	if err := s.users.Create(ctx, admin); err != nil {
-		return "", err
-	}
-	return BootstrapAdminID, nil
 }
