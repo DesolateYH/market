@@ -12,6 +12,144 @@ import (
 	"market-backend/internal/domain"
 )
 
+func TestACPAnalyzerAppliesModelConfigOption(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fake agent uses sh")
+	}
+	dir := t.TempDir()
+	agentPath := filepath.Join(dir, "fake-acp-agent.sh")
+	setFile := filepath.Join(dir, "setconfig.json")
+	script := `#!/bin/sh
+read line
+printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
+read line
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test","configOptions":[{"type":"select","id":"model","category":"model","name":"Model","currentValue":"a","options":[{"value":"gpt-5","name":"GPT-5"}]}]}}\n'
+read line
+echo "$line" > ` + setFile + `
+printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
+read line
+printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
+printf '{"jsonrpc":"2.0","id":4,"result":{}}\n'
+while read line; do :; done
+`
+	if err := os.WriteFile(agentPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	analyzer := NewACPAnalyzer()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := analyzer.GenerateText(ctx, "sys", "user", domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:          domain.AIACPAgentCustom,
+			Command:        agentPath,
+			TimeoutSeconds: 3,
+			Model:          "gpt-5",
+		},
+	})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	got, err := os.ReadFile(setFile)
+	if err != nil {
+		t.Fatalf("set_config_option not sent: %v", err)
+	}
+	s := string(got)
+	if !strings.Contains(s, "set_config_option") || !strings.Contains(s, `"configId":"model"`) || !strings.Contains(s, `"value":"gpt-5"`) {
+		t.Fatalf("unexpected set_config_option payload: %s", s)
+	}
+}
+
+func TestACPAnalyzerSkipsUnavailableModelValue(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fake agent uses sh")
+	}
+	dir := t.TempDir()
+	agentPath := filepath.Join(dir, "fake-acp-agent.sh")
+	setFile := filepath.Join(dir, "setconfig.json")
+	script := `#!/bin/sh
+read line
+printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
+read line
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test","configOptions":[{"type":"select","id":"model","category":"model","name":"Model","currentValue":"gpt-5","options":[{"value":"gpt-5","name":"GPT-5"}]}]}}\n'
+read line
+printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
+printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
+while read line; do :; done
+`
+	if err := os.WriteFile(agentPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	analyzer := NewACPAnalyzer()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	report, err := analyzer.GenerateText(ctx, "sys", "user", domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:          domain.AIACPAgentCustom,
+			Command:        agentPath,
+			TimeoutSeconds: 3,
+			Model:          "nonexistent",
+		},
+	})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if report != "ok" {
+		t.Fatalf("unexpected report: %q", report)
+	}
+	if _, err := os.Stat(setFile); !os.IsNotExist(err) {
+		t.Fatalf("set_config_option should NOT have been sent")
+	}
+}
+
+func TestACPAnalyzerProbeOptions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fake agent uses sh")
+	}
+	dir := t.TempDir()
+	agentPath := filepath.Join(dir, "fake-acp-agent.sh")
+	script := `#!/bin/sh
+read line
+printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
+read line
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test","configOptions":[{"type":"select","id":"model","category":"model","name":"Model","currentValue":"gpt-5","options":[{"value":"gpt-5","name":"GPT-5"},{"value":"o3","name":"O3"}]},{"type":"select","id":"reasoning","category":"thought_level","name":"Reasoning","currentValue":"medium","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}}\n'
+while read line; do :; done
+`
+	if err := os.WriteFile(agentPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	analyzer := NewACPAnalyzer()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	opts, err := analyzer.ProbeOptions(ctx, domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:          domain.AIACPAgentCustom,
+			Command:        agentPath,
+			TimeoutSeconds: 3,
+		},
+	})
+	if err != nil {
+		t.Fatalf("ProbeOptions: %v", err)
+	}
+	if len(opts) != 2 {
+		t.Fatalf("expected 2 options, got %d: %+v", len(opts), opts)
+	}
+	var model *domain.ACPProbedOption
+	for i := range opts {
+		if opts[i].Category == "model" {
+			model = &opts[i]
+		}
+	}
+	if model == nil {
+		t.Fatal("no model option")
+	}
+	if model.CurrentValue != "gpt-5" || len(model.Values) != 2 || model.Values[1].ID != "o3" {
+		t.Fatalf("unexpected model option: %+v", model)
+	}
+}
+
 func TestACPAnalyzerAnalyzePortfolioWithFakeAgent(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fake agent uses sh")

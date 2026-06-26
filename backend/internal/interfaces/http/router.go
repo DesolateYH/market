@@ -21,6 +21,7 @@ type PortfolioUseCase interface {
 type RouterArgs struct {
 	PortfolioUseCase       PortfolioUseCase
 	SettingsUseCase        SettingsUseCase
+	ACPProber              ACPProber
 	PortfolioHandler       PortfolioHandler
 	RecommendationHandler  RecommendationHandler
 	WatchlistHandler       WatchlistHandler
@@ -54,7 +55,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		portfolioUseCase: args.PortfolioUseCase,
 		settingsUseCase:  args.SettingsUseCase,
 	}
-	settings := SettingsHandler{useCase: args.SettingsUseCase}
+	settings := SettingsHandler{useCase: args.SettingsUseCase, prober: args.ACPProber}
 
 	api := router.Group("/api")
 	{
@@ -78,6 +79,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
 		api.GET("/settings", settings.Get)
 		api.PUT("/settings", requireJSONContentType(), settings.Put)
+		api.POST("/settings/acp/probe", requireJSONContentType(), settings.ProbeACP)
 
 		api.GET("/portfolios", args.PortfolioHandler.List)
 		api.POST("/portfolios", requireJSONContentType(), args.PortfolioHandler.Create)
