@@ -138,6 +138,9 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 	// nested inside a Claude Code session. This headless ACP call is not an
 	// interactive nested session, so the child must not inherit that marker.
 	cmd.Env = envWithout(os.Environ(), "CLAUDECODE")
+	// Run the agent in its own process group so cleanup can kill the whole tree
+	// (the agent may spawn children, e.g. codex's MCP workers, that outlive it).
+	configureProcessGroup(cmd)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -151,6 +154,7 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 		return nil, nil, fmt.Errorf("start acp agent %q: %w", command, err)
 	}
 	cleanup := func() {
+		killProcessTree(cmd)
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}
