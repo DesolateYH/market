@@ -135,3 +135,27 @@ func TestACPConfigModelThoughtLevelRoundTrip(t *testing.T) {
 		t.Fatalf("legacy should default empty, got %+v", legacy)
 	}
 }
+
+func TestAIConfigModelLabel(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  domain.AIConfig
+		want string
+	}{
+		{"openai with model", domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, ModelName: "gpt-4o-mini"}, "gpt-4o-mini"},
+		{"openai empty model", domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}, "未配置"},
+		{"claude default", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode}}, "Opus 4.8（默认）"},
+		{"claude sonnet", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "sonnet"}}, "Sonnet 4.6"},
+		{"claude haiku", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "haiku"}}, "Haiku 4.5"},
+		{"codex with model", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentCodex, Model: "gpt-5"}}, "gpt-5"},
+		{"codex empty", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentCodex}}, "Codex"},
+		{"custom acp", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentCustom}}, "自定义 ACP"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.cfg.ModelLabel(); got != tc.want {
+				t.Fatalf("ModelLabel() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
