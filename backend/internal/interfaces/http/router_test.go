@@ -53,7 +53,7 @@ const routerTestToken = "rt-token"
 // routerTestAuth is a minimal AuthUseCase for the external router tests.
 type routerTestAuth struct{}
 
-func (routerTestAuth) Login(_ context.Context, _ string) (domain.User, string, error) {
+func (routerTestAuth) Login(_ context.Context, _ string, _ application.LoginContext) (domain.User, string, error) {
 	return domain.User{ID: "u", Name: "u", Role: domain.RoleUser}, routerTestToken, nil
 }
 func (routerTestAuth) Authenticate(_ context.Context, token string) (domain.User, error) {
@@ -62,7 +62,9 @@ func (routerTestAuth) Authenticate(_ context.Context, token string) (domain.User
 	}
 	return domain.User{ID: "u", Name: "u", Role: domain.RoleUser}, nil
 }
-func (routerTestAuth) Logout(_ context.Context, _ string) error                 { return nil }
+func (routerTestAuth) Logout(_ context.Context, _ string, _ application.LoginContext) error {
+	return nil
+}
 func (routerTestAuth) ChangePassphrase(_ context.Context, _, _, _ string) error { return nil }
 
 func TestRouterReturnsUnifiedValidationErrors(t *testing.T) {
