@@ -34,15 +34,12 @@ type testAuth struct {
 }
 
 func newTestAuth(userID, role string) *testAuth {
-	return &testAuth{user: domain.User{ID: userID, Username: userID, Role: domain.Role(role)}}
+	return &testAuth{user: domain.User{ID: userID, Name: userID, Role: domain.Role(role)}}
 }
 
 const testToken = "test-token"
 
-func (a *testAuth) Register(_ context.Context, _, _ string) (domain.User, string, error) {
-	return a.user, testToken, nil
-}
-func (a *testAuth) Login(_ context.Context, _, _ string) (domain.User, string, error) {
+func (a *testAuth) Login(_ context.Context, _ string) (domain.User, string, error) {
 	return a.user, testToken, nil
 }
 func (a *testAuth) Authenticate(_ context.Context, token string) (domain.User, error) {
@@ -51,5 +48,5 @@ func (a *testAuth) Authenticate(_ context.Context, token string) (domain.User, e
 	}
 	return a.user, nil
 }
-func (a *testAuth) Logout(_ context.Context, _ string) error               { return nil }
-func (a *testAuth) ChangePassword(_ context.Context, _, _, _ string) error { return nil }
+func (a *testAuth) Logout(_ context.Context, _ string) error                 { return nil }
+func (a *testAuth) ChangePassphrase(_ context.Context, _, _, _ string) error { return nil }
