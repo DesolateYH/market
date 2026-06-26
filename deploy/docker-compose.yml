@@ -8,6 +8,11 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    # Lets the container reach a proxy running on the host (mihomo/clash on
+    # :7890). Anthropic geo-blocks CN IPs, so the ACP claude-code provider must
+    # egress through the host proxy — see HTTP_PROXY in .env.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       - PORT=8000
       - DB_PATH=/data/app.db
@@ -15,6 +20,11 @@ services:
       - GIN_MODE=release
     volumes:
       - market-data:/data
+      # Reuse the host's Claude Code login so the ACP claude-code provider can
+      # authenticate (OAuth subscription token). Read-write so the token can be
+      # refreshed in place. Container runs as root, HOME=/root.
+      - /root/.claude:/root/.claude
+      - /root/.claude.json:/root/.claude.json
     expose:
       - "8000"
 
@@ -27,23 +37,8 @@ services:
       - backend
     ports:
       - "80:80"
-      - "443:443"
     volumes:
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
-      - certbot-etc:/etc/letsencrypt:ro
-      - certbot-www:/var/www/certbot:ro
-
-  # Renews the certificate every 12h. Initial issuance is done by
-  # init-letsencrypt.sh (run once after the domain's A record is live).
-  certbot:
-    image: certbot/certbot:latest
-    restart: unless-stopped
-    volumes:
-      - certbot-etc:/etc/letsencrypt
-      - certbot-www:/var/www/certbot
-    entrypoint: /bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done'
 
 volumes:
   market-data:
-  certbot-etc:
-  certbot-www:
