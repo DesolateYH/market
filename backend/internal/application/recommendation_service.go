@@ -92,7 +92,7 @@ func (s *RecommendationService) Generate(ctx context.Context, userID string, arg
 	if !portfolio.RiskProfile.Valid() {
 		return "", fmt.Errorf("%w: invalid risk_profile", domain.ErrInvalidPortfolio)
 	}
-	aiConfig, err := s.config.GetAIConfig(ctx)
+	aiConfig, err := s.config.GetAIConfig(ctx, userID)
 	if err != nil {
 		return "", err
 	}

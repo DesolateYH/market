@@ -15,13 +15,13 @@ func sampleData() ReportData {
 		GeneratedAt: time.Unix(1717200000, 0).UTC(),
 		Title:       "Test Report",
 		Portfolios: []PortfolioSection{{
-			Name:     "Growth",
-			Holdings: []domain.AnalyzedHolding{{Code: "AAPL", Amount: 1000, Allocation: 0.6, Quote: domain.AssetQuote{Code: "AAPL", Price: 190}}, {Code: "MSFT", Amount: 500, Allocation: 0.4, Quote: domain.AssetQuote{Code: "MSFT", Price: 400}}},
-			AISummaryMD: "## 分析\n看多科技股。",
+			Name:                "Growth",
+			Holdings:            []domain.AnalyzedHolding{{Code: "AAPL", Amount: 1000, Allocation: 0.6, Quote: domain.AssetQuote{Code: "AAPL", Price: 190}}, {Code: "MSFT", Amount: 500, Allocation: 0.4, Quote: domain.AssetQuote{Code: "MSFT", Price: 400}}},
+			AISummaryMD:         "## 分析\n看多科技股。",
 			CumulativeReturnPct: 12.5,
 			MaxDrawdownPct:      4.2,
-			ValuePoints:        []ValuePoint{{T: time.Unix(1717000000, 0).UTC(), Value: 1500}, {T: time.Unix(1717100000, 0).UTC(), Value: 1600}},
-			RecentEvents:       []domain.AlertEvent{{Message: "AAPL 跌破 180", Severity: domain.SeverityWarning}},
+			ValuePoints:         []ValuePoint{{T: time.Unix(1717000000, 0).UTC(), Value: 1500}, {T: time.Unix(1717100000, 0).UTC(), Value: 1600}},
+			RecentEvents:        []domain.AlertEvent{{Message: "AAPL 跌破 180", Severity: domain.SeverityWarning}},
 		}},
 	}
 }
@@ -133,4 +133,9 @@ func TestXLSXRenderer(t *testing.T) {
 	}
 }
 
-func min(a, b int) int { if a < b { return a }; return b }
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ReportPanel } from '@/components/ReportPanel'
 import { useTaskCenter } from '@/components/task-center-context'
 import { getPortfolio, getRun } from '@/lib/portfolio-api'
-import { fetchSettings, isAIConfigReady } from '@/lib/settings-api'
+import { getMyAIModel } from '@/lib/me-api'
 import { getApiErrorMessage } from '@/lib/api'
 import type { AnalysisProgress } from '@/types'
 
@@ -48,8 +48,8 @@ export function PortfolioAnalyzePage() {
   const [error, setError] = useState('')
 
   const { data: portfolio } = useQuery({ queryKey: ['portfolio', id], queryFn: () => getPortfolio(id!), enabled: !!id })
-  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
-  const aiConfigured = isAIConfigReady(settings?.ai_config)
+  const { data: aiModel } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
+  const aiConfigured = aiModel?.ready ?? false
 
   const task = getTask(taskId)
   const isAnalyzing = task?.status === 'queued' || task?.status === 'running'
@@ -87,7 +87,7 @@ export function PortfolioAnalyzePage() {
 
       {!aiConfigured && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-          尚未配置 AI。请前往 <Link to="/settings" className="font-medium underline">/settings</Link>。
+          尚未配置 AI，请联系管理员在账号管理中为你配置。
         </div>
       )}
 
