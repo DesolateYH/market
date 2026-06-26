@@ -8,12 +8,9 @@ import { TaskCenterContext, type TaskCenterValue } from '@/components/task-cente
 import { AuthContext, type AuthContextValue } from '@/components/auth-context'
 import { AppLayout } from './AppLayout'
 
-const authStub: AuthContextValue = {
-  user: { id: 'u1', name: 'tester', role: 'user' },
-  status: 'authenticated',
-  login: vi.fn(),
-  logout: vi.fn(),
-}
+vi.mock('@/lib/me-api', () => ({
+  getMyAIModel: vi.fn().mockResolvedValue({ provider: 'acp', model_label: 'Opus 4.8（默认）', ready: true }),
+}))
 
 const taskCenterStub: TaskCenterValue = {
   tasks: [],
@@ -27,7 +24,13 @@ const taskCenterStub: TaskCenterValue = {
   clearFinished: vi.fn(),
 } as unknown as TaskCenterValue
 
-function renderLayout() {
+function renderLayout(role: 'user' | 'admin') {
+  const authStub: AuthContextValue = {
+    user: { id: 'u1', name: 'tester', role },
+    status: 'authenticated',
+    login: vi.fn(),
+    logout: vi.fn(),
+  }
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <ThemeProvider>
@@ -52,17 +55,28 @@ afterEach(() => cleanup())
 
 describe('AppLayout', () => {
   it('renders nav and outlet', () => {
-    renderLayout()
+    renderLayout('user')
     expect(screen.getByText('home-content')).toBeInTheDocument()
-    // sidebar nav present (desktop)
     expect(screen.getAllByText('仪表盘').length).toBeGreaterThan(0)
+  })
+
+  it('hides 全局设置 and 账号管理 from regular users', () => {
+    renderLayout('user')
+    expect(screen.queryByText('全局设置')).toBeNull()
+    expect(screen.queryByText('账号管理')).toBeNull()
+  })
+
+  it('shows 全局设置 and 账号管理 to admins', () => {
+    renderLayout('admin')
+    expect(screen.getAllByText('全局设置').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('账号管理').length).toBeGreaterThan(0)
   })
 
   it('opens the mobile drawer from the menu button', async () => {
     const user = userEvent.setup()
-    renderLayout()
+    renderLayout('user')
     await user.click(screen.getByRole('button', { name: '打开菜单' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('设置')).toBeInTheDocument()
+    expect(within(dialog).getByText('仪表盘')).toBeInTheDocument()
   })
 })
