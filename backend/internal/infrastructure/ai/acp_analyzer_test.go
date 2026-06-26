@@ -150,6 +150,47 @@ while read line; do :; done
 	}
 }
 
+func TestWithProbeFallbackClaudeFillsMissingCategories(t *testing.T) {
+	got := withProbeFallback(domain.AIACPAgentClaudeCode, nil)
+	byCat := map[string]domain.ACPProbedOption{}
+	for _, o := range got {
+		byCat[o.Category] = o
+	}
+	model, ok := byCat["model"]
+	if !ok {
+		t.Fatal("expected hardcoded model option for claude")
+	}
+	if model.CurrentValue != "default" || len(model.Values) != 3 || model.Values[0].ID != "default" {
+		t.Fatalf("unexpected fallback model option: %+v", model)
+	}
+	if _, ok := byCat["thought_level"]; !ok {
+		t.Fatal("expected hardcoded thought_level option for claude")
+	}
+}
+
+func TestWithProbeFallbackKeepsProbedAndOnlyFillsGaps(t *testing.T) {
+	probed := []domain.ACPProbedOption{
+		{ID: "model", Category: "model", Name: "Model", CurrentValue: "real", Values: []domain.ACPProbedValue{{ID: "real", Name: "Real"}}},
+	}
+	got := withProbeFallback(domain.AIACPAgentClaudeCode, probed)
+	if len(got) != 2 {
+		t.Fatalf("expected probed model kept + thought_level added, got %d: %+v", len(got), got)
+	}
+	for _, o := range got {
+		if o.Category == "model" && o.CurrentValue != "real" {
+			t.Fatalf("probed model option must win over fallback: %+v", o)
+		}
+	}
+}
+
+func TestWithProbeFallbackSkipsNonClaudeAgents(t *testing.T) {
+	for _, agent := range []domain.AIACPAgent{domain.AIACPAgentCodex, domain.AIACPAgentCustom} {
+		if got := withProbeFallback(agent, nil); len(got) != 0 {
+			t.Fatalf("agent %q must not get fallback options, got %+v", agent, got)
+		}
+	}
+}
+
 func TestACPAnalyzerAnalyzePortfolioWithFakeAgent(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fake agent uses sh")
