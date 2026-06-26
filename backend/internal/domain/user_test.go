@@ -5,37 +5,38 @@ import (
 	"testing"
 )
 
-func TestNormalizeUsername(t *testing.T) {
-	if got := NormalizeUsername("  Alice  "); got != "alice" {
-		t.Fatalf("NormalizeUsername = %q", got)
+func TestValidateName(t *testing.T) {
+	if err := ValidateName("  老王  "); err != nil {
+		t.Fatalf("valid name rejected: %v", err)
+	}
+	if err := ValidateName(""); !errors.Is(err, ErrInvalidName) {
+		t.Fatalf("expected ErrInvalidName for empty, got %v", err)
+	}
+	if err := ValidateName("   "); !errors.Is(err, ErrInvalidName) {
+		t.Fatalf("expected ErrInvalidName for blank, got %v", err)
+	}
+	long := make([]rune, 65)
+	for i := range long {
+		long[i] = 'a'
+	}
+	if err := ValidateName(string(long)); !errors.Is(err, ErrInvalidName) {
+		t.Fatalf("expected ErrInvalidName for >64 runes, got %v", err)
 	}
 }
 
-func TestValidateUsername(t *testing.T) {
-	if err := ValidateUsername("alice_01"); err != nil {
-		t.Fatalf("valid username rejected: %v", err)
+func TestValidatePassphrase(t *testing.T) {
+	if err := ValidatePassphrase("admin12345"); err != nil {
+		t.Fatalf("valid passphrase rejected: %v", err)
 	}
-	for _, bad := range []string{"ab", "has space", "符号", "a@b", ""} {
-		if err := ValidateUsername(bad); !errors.Is(err, ErrInvalidUsername) {
-			t.Fatalf("expected ErrInvalidUsername for %q, got %v", bad, err)
-		}
+	if err := ValidatePassphrase("12345"); !errors.Is(err, ErrInvalidPassphrase) {
+		t.Fatalf("expected ErrInvalidPassphrase for <6, got %v", err)
 	}
-}
-
-func TestValidatePassword(t *testing.T) {
-	if err := ValidatePassword("longenough"); err != nil {
-		t.Fatalf("valid password rejected: %v", err)
-	}
-	if err := ValidatePassword("short"); !errors.Is(err, ErrInvalidPassword) {
-		t.Fatalf("expected ErrInvalidPassword for short, got %v", err)
-	}
-	// bcrypt 输入上限 72 字节
 	long := make([]byte, 73)
 	for i := range long {
 		long[i] = 'a'
 	}
-	if err := ValidatePassword(string(long)); !errors.Is(err, ErrInvalidPassword) {
-		t.Fatalf("expected ErrInvalidPassword for >72 bytes, got %v", err)
+	if err := ValidatePassphrase(string(long)); !errors.Is(err, ErrInvalidPassphrase) {
+		t.Fatalf("expected ErrInvalidPassphrase for >72 bytes, got %v", err)
 	}
 }
 

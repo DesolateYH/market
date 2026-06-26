@@ -35,6 +35,8 @@ type RouterArgs struct {
 	TaskHandler            TaskHandler
 	Auth                   AuthUseCase
 	AuthHandler            AuthHandler
+	Accounts               AccountUseCase
+	AccountHandler         AccountHandler
 	AllowedOrigins         []string
 }
 
@@ -44,7 +46,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 	router.Use(simpleRateLimit(60, time.Minute))
 	router.Use(cors.New(cors.Config{
 		AllowOrigins:     args.AllowedOrigins,
-		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions},
+		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "X-Request-ID", "Authorization"},
 		ExposeHeaders:    []string{"X-Request-ID"},
 		AllowCredentials: false,
@@ -61,7 +63,6 @@ func NewRouter(args RouterArgs) *gin.Engine {
 	{
 		// 公开（无需登录）
 		api.GET("/health", handler.Health)
-		api.POST("/auth/register", requireJSONContentType(), args.AuthHandler.Register)
 		api.POST("/auth/login", requireJSONContentType(), args.AuthHandler.Login)
 
 		// 以下所有路由都需要登录
@@ -69,7 +70,15 @@ func NewRouter(args RouterArgs) *gin.Engine {
 
 		api.GET("/auth/me", args.AuthHandler.Me)
 		api.POST("/auth/logout", args.AuthHandler.Logout)
-		api.POST("/auth/change-password", requireJSONContentType(), args.AuthHandler.ChangePassword)
+		api.POST("/auth/change-passphrase", requireJSONContentType(), args.AuthHandler.ChangePassphrase)
+
+		// 账号管理（仅管理员）
+		accounts := api.Group("/accounts")
+		accounts.Use(RequireAdmin())
+		accounts.GET("", args.AccountHandler.List)
+		accounts.POST("", requireJSONContentType(), args.AccountHandler.Create)
+		accounts.PATCH("/:id", requireJSONContentType(), args.AccountHandler.Update)
+		accounts.DELETE("/:id", args.AccountHandler.Delete)
 
 		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
 		api.Use(requestSizeLimit(1 << 20))

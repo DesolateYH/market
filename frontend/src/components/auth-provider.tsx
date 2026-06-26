@@ -34,9 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const user = token && validated?.token === token ? validated.user : null
   const status: AuthStatus = !token ? 'unauthenticated' : user ? 'authenticated' : 'loading'
 
-  const login = useCallback(async (username: string, password: string) => {
-    const res = await loginApi(username, password)
-    setValidated({ token: res.token, user: res.user })
+  const login = useCallback(async (passphrase: string) => {
+    const res = await loginApi(passphrase)
+    setValidated({ token: res.token, user: res.account })
     setToken(res.token)
   }, [])
 

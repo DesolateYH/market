@@ -56,19 +56,17 @@ func main() {
 		Users:    userRepo,
 		Sessions: sessionRepo,
 	})
-	adminID, err := authService.EnsureAdmin(authBootstrapCtx, application.AdminBootstrap{
-		Username: envOrDefault("ADMIN_USERNAME", "admin"),
-		Password: os.Getenv("ADMIN_PASSWORD"),
-	})
+	settingsRepo := repository.NewSettingsRepository(conn)
+	settingsService := application.NewSettingsService(settingsRepo)
+
+	accountService := application.NewAccountService(userRepo)
+	adminID, err := application.EnsurePassphraseAdmin(authBootstrapCtx, userRepo, settingsRepo, "admin12345")
 	if err != nil {
 		log.Fatalf("ensure admin: %v", err)
 	}
 	if err := repository.BackfillOwnership(authBootstrapCtx, conn, adminID); err != nil {
 		log.Fatalf("ownership backfill: %v", err)
 	}
-
-	settingsRepo := repository.NewSettingsRepository(conn)
-	settingsService := application.NewSettingsService(settingsRepo)
 
 	marketProvider := marketdata.NewProvider(marketdata.ProviderArgs{Timeout: 10 * time.Second})
 	nameResolver := marketdata.NewNameResolver(10 * time.Second)
@@ -285,6 +283,8 @@ func main() {
 		TaskHandler:            httpapi.NewTaskHandler(taskRegistry, settingsService),
 		Auth:                   authService,
 		AuthHandler:            httpapi.NewAuthHandler(authService),
+		Accounts:               accountService,
+		AccountHandler:         httpapi.NewAccountHandler(accountService),
 		AllowedOrigins:         allowedOrigins,
 	})
 
