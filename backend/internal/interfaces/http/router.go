@@ -37,6 +37,7 @@ type RouterArgs struct {
 	AuthHandler            AuthHandler
 	Accounts               AccountUseCase
 	AccountHandler         AccountHandler
+	AccountAIHandler       AccountAIHandler
 	AllowedOrigins         []string
 }
 
@@ -79,6 +80,8 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		accounts.POST("", requireJSONContentType(), args.AccountHandler.Create)
 		accounts.PATCH("/:id", requireJSONContentType(), args.AccountHandler.Update)
 		accounts.DELETE("/:id", args.AccountHandler.Delete)
+		accounts.GET("/:id/ai-config", args.AccountAIHandler.Get)
+		accounts.PUT("/:id/ai-config", requireJSONContentType(), args.AccountAIHandler.Put)
 
 		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
 		api.Use(requestSizeLimit(1 << 20))
