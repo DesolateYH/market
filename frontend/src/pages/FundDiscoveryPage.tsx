@@ -1,0 +1,203 @@
+import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState, ErrorState } from '@/components/states'
+import { useTaskCenter } from '@/components/task-center-context'
+import { cn } from '@/lib/utils'
+import { getIndustryRun, listIndustries, listIndustryRuns, type IndustryFundPick } from '@/lib/industry-api'
+import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
+
+function fmtPct(value?: number): string {
+  if (value === undefined) return '—'
+  return `${value.toFixed(2)}%`
+}
+
+export function FundDiscoveryPage() {
+  const queryClient = useQueryClient()
+  const { enqueueIndustryRecommendation, getTask } = useTaskCenter()
+  const [industry, setIndustry] = useState<string | null>(null)
+  const [taskId, setTaskId] = useState<string | null>(null)
+  const [runId, setRunId] = useState<string | null>(null)
+  const [watchlistId, setWatchlistId] = useState<string>('')
+
+  const industries = useQuery({ queryKey: ['industries'], queryFn: listIndustries })
+  const runs = useQuery({ queryKey: ['industry-runs'], queryFn: () => listIndustryRuns() })
+  const watchlists = useQuery({ queryKey: ['watchlists'], queryFn: listWatchlists })
+
+  const activeRunId = runId ?? runs.data?.[0]?.id
+  const detail = useQuery({
+    queryKey: ['industry-run', activeRunId],
+    queryFn: () => getIndustryRun(activeRunId!),
+    enabled: !!activeRunId,
+  })
+
+  const task = getTask(taskId)
+  const isGenerating = task?.status === 'queued' || task?.status === 'running'
+
+  useEffect(() => {
+    if (task?.status === 'succeeded') {
+      if (task.result_run_id) setRunId(task.result_run_id)
+      queryClient.invalidateQueries({ queryKey: ['industry-runs'] })
+    }
+  }, [task?.status, task?.result_run_id, queryClient])
+
+  const onGenerate = async () => {
+    if (!industry) {
+      toast.error('请先选择一个行业')
+      return
+    }
+    try {
+      const id = await enqueueIndustryRecommendation(industry)
+      setTaskId(id)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '生成失败')
+    }
+  }
+
+  const onAddToWatchlist = async (pick: IndustryFundPick) => {
+    const wl = watchlists.data?.find((w) => w.id === watchlistId)
+    if (!wl) {
+      toast.error('请先在上方选择一个自选列表')
+      return
+    }
+    if (wl.items.some((it) => it.code === pick.code)) {
+      toast('该基金已在自选列表中')
+      return
+    }
+    try {
+      await updateWatchlist(wl.id, { name: wl.name, items: [...wl.items, { code: pick.code, note: pick.name }] })
+      toast.success('已加入自选')
+      queryClient.invalidateQueries({ queryKey: ['watchlists'] })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '加入失败')
+    }
+  }
+
+  const picks = detail.data?.picks ?? []
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold">基金发现</h1>
+        <p className="text-sm text-muted-foreground">选择一个行业，AI 会从真实候选池中为你精选优秀基金。</p>
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">选择行业</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          {industries.isLoading ? <Skeleton className="h-9 w-full" /> : null}
+          {industries.isError ? <ErrorState onRetry={() => industries.refetch()} /> : null}
+          <div className="flex flex-wrap gap-2">
+            {industries.data?.map((ind) => (
+              <button
+                key={ind.key}
+                type="button"
+                onClick={() => setIndustry(ind.key)}
+                className={cn(
+                  'rounded-full border px-3 py-1 text-sm transition-colors',
+                  industry === ind.key ? 'border-primary bg-primary/10 text-primary' : 'border-border text-foreground/70 hover:bg-accent',
+                )}
+              >
+                {ind.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={onGenerate} disabled={isGenerating}>{isGenerating ? '生成中...' : '推荐优秀基金'}</Button>
+            <select
+              className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+              value={watchlistId}
+              onChange={(e) => setWatchlistId(e.target.value)}
+              aria-label="加入自选目标列表"
+            >
+              <option value="">选择自选列表…</option>
+              {watchlists.data?.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </div>
+        </CardContent>
+      </Card>
+
+      {detail.isLoading ? <Skeleton className="h-48 w-full" /> : null}
+      {detail.isError ? <ErrorState onRetry={() => detail.refetch()} /> : null}
+      {!detail.data && !detail.isLoading ? (
+        <EmptyState title="还没有推荐" hint="选择行业并点击「推荐优秀基金」后，结果会显示在这里" />
+      ) : null}
+
+      {detail.data ? (
+        <div className="space-y-4">
+          <div className="text-sm text-muted-foreground">
+            {detail.data.industry_label} · {new Date(detail.data.created_at).toLocaleString()} · {detail.data.status}
+          </div>
+          {picks.map((pick) => (
+            <Card key={pick.code}>
+              <CardHeader className="flex flex-row items-start justify-between gap-2">
+                <CardTitle className="text-base">
+                  {pick.name}
+                  <span className="ml-2 text-xs text-muted-foreground">{pick.code}{pick.fund_type ? ` · ${pick.fund_type}` : ''}</span>
+                </CardTitle>
+                <Button variant="outline" size="sm" onClick={() => onAddToWatchlist(pick)}>加入自选</Button>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <div className="grid grid-cols-2 gap-1 text-muted-foreground md:grid-cols-4">
+                  <div>近1月 {fmtPct(pick.return_1m)}</div>
+                  <div>近3月 {fmtPct(pick.return_3m)}</div>
+                  <div>近6月 {fmtPct(pick.return_6m)}</div>
+                  <div>近1年 {fmtPct(pick.return_1y)}</div>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {pick.manager ? `经理 ${pick.manager}（${pick.manager_star ?? 0}★）· ` : ''}
+                  {pick.rank_in_category && pick.category_total ? `同类 ${pick.rank_in_category}/${pick.category_total} · ` : ''}
+                  {pick.scale_yi ? `规模 ${pick.scale_yi}亿` : ''}
+                </div>
+                <p><span className="font-medium">推荐理由：</span>{pick.reason}</p>
+                {pick.risk_note ? <p className="text-muted-foreground"><span className="font-medium">风险提示：</span>{pick.risk_note}</p> : null}
+              </CardContent>
+            </Card>
+          ))}
+
+          {detail.data.report ? (
+            <Card>
+              <CardHeader><CardTitle className="text-base">整体说明</CardTitle></CardHeader>
+              <CardContent className="prose prose-sm max-w-none dark:prose-invert">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{detail.data.report}</ReactMarkdown>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {detail.data.warnings.length > 0 ? (
+            <Card>
+              <CardHeader><CardTitle className="text-base">Warnings</CardTitle></CardHeader>
+              <CardContent className="space-y-1 text-sm text-muted-foreground">
+                {detail.data.warnings.map((w) => <p key={w}>{w}</p>)}
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
+
+      {runs.data && runs.data.length > 0 ? (
+        <Card>
+          <CardHeader><CardTitle className="text-base">历史推荐</CardTitle></CardHeader>
+          <CardContent className="space-y-2">
+            {runs.data.map((run) => (
+              <button
+                key={run.id}
+                type="button"
+                className={cn('block w-full rounded-md border px-3 py-2 text-left text-sm', activeRunId === run.id ? 'border-primary bg-primary/5' : 'border-border')}
+                onClick={() => setRunId(run.id)}
+              >
+                <div>{run.industry_label} · {new Date(run.created_at).toLocaleString()}</div>
+                <div className="text-xs text-muted-foreground">{run.status} · {run.picks_count} 只</div>
+              </button>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
+  )
+}
