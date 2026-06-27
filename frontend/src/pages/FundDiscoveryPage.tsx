@@ -125,7 +125,7 @@ export function FundDiscoveryPage() {
 
       {detail.isLoading ? <Skeleton className="h-48 w-full" /> : null}
       {detail.isError ? <ErrorState onRetry={() => detail.refetch()} /> : null}
-      {!detail.data && !detail.isLoading ? (
+      {!detail.data && !detail.isLoading && !detail.isError ? (
         <EmptyState title="还没有推荐" hint="选择行业并点击「推荐优秀基金」后，结果会显示在这里" />
       ) : null}
 
