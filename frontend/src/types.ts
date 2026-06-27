@@ -148,7 +148,7 @@ export type SourceResult = {
   error?: string
 }
 
-export type TaskType = 'quick_analysis' | 'portfolio_analysis' | 'recommendation'
+export type TaskType = 'quick_analysis' | 'portfolio_analysis' | 'recommendation' | 'industry_recommendation'
 export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled'
 
 export type Task = {
