@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Use when the user asks to deploy the market app, ship/push current changes to production, or "部署到线上" — syncs the working tree to the CN server and rebuilds the Docker Compose stack.
+description: Use when the user asks to deploy the market app, ship/push current changes to production, or "部署到线上" — syncs the working tree to the CN server, rebuilds the Docker Compose stack, and pushes to origin master.
 ---
 
 # Deploy market to production
@@ -80,6 +80,23 @@ ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no root@example.com \
 
 Expect `GET / -> 200` and a backend log line `Server is running on :8000`.
 Report the HTTP status and container states back to the user.
+
+### 5. Push to origin master
+
+Only after the live deployment is verified healthy, publish the same code to
+GitHub. Commit any uncommitted working-tree changes first (the deploy ships the
+working tree committed-or-not, but a push needs a commit).
+
+```bash
+git add -A && git commit -m "<message>"   # skip if nothing to commit
+# GitHub is foreign and CN-blocked: route the push THROUGH the host proxy.
+# (Unlike the live-IP curl in step 4, do NOT unset the proxy here.)
+https_proxy=http://172.24.64.1:7890 http_proxy=http://172.24.64.1:7890 \
+  git push origin master 2>&1 | tail -8
+```
+
+Confirm the `... -> master` ref-update line printed. The push occasionally fails
+once with a TLS handshake error; just retry the same command.
 
 ## Notes
 
