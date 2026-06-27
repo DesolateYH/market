@@ -18,6 +18,13 @@ services:
       - DB_PATH=/data/app.db
       - REPORTS_DIR=/data/reports
       - GIN_MODE=release
+      # The host proxy (HTTP_PROXY/HTTPS_PROXY in .env) is only for foreign egress
+      # (Anthropic/Yahoo). CN market-data hosts (EastMoney, the 1234567.com.cn quote
+      # host, TuShare) are unreachable THROUGH that proxy but reachable directly, so
+      # they must bypass it — otherwise every quote/detail/fund-search request fails.
+      # Overrides NO_PROXY from .env (compose `environment` wins over `env_file`).
+      - NO_PROXY=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro
+      - no_proxy=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro
     volumes:
       - market-data:/data
       # Reuse the host's Claude Code login so the ACP claude-code provider can
