@@ -123,3 +123,37 @@ func commonRunePrefix(a string, b string) int {
 	}
 	return n
 }
+
+// SearchTheme returns funds whose name matches a theme keyword, without the
+// name-similarity filtering Match applies. Used to build an industry pool.
+func (s FundSearcher) SearchTheme(ctx context.Context, keyword string) ([]domain.FundMatchCandidate, error) {
+	query := strings.TrimSpace(keyword)
+	if query == "" {
+		return []domain.FundMatchCandidate{}, nil
+	}
+	endpoint := "https://fundsuggest.eastmoney.com/FundSearch/api/FundSearchAPI.ashx?m=1&key=" + url.QueryEscape(query)
+	resp, err := s.client.R().SetContext(ctx).Get(endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("EastMoney theme search failed: %w", err)
+	}
+	if resp.StatusCode() >= httpStatusBadRequest {
+		return nil, fmt.Errorf("EastMoney theme search returned status %d", resp.StatusCode())
+	}
+	return parseThemeCandidates(resp.Body())
+}
+
+func parseThemeCandidates(body []byte) ([]domain.FundMatchCandidate, error) {
+	var data eastMoneyFundSearchResponse
+	if err := json.Unmarshal(body, &data); err != nil {
+		return nil, fmt.Errorf("EastMoney theme search parse failed: %w", err)
+	}
+	out := make([]domain.FundMatchCandidate, 0, len(data.Datas))
+	for _, item := range data.Datas {
+		code := strings.TrimSpace(item.Code)
+		if code == "" {
+			continue
+		}
+		out = append(out, domain.FundMatchCandidate{Code: code, Name: item.Name, Source: "EastMoney", Confidence: 1})
+	}
+	return out, nil
+}
