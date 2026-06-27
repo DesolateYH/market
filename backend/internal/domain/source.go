@@ -18,6 +18,10 @@ const (
 	InformationSourceTypeWebURL          InformationSourceType = "web_url"
 	InformationSourceTypeRSSFeed         InformationSourceType = "rss_feed"
 	InformationSourceTypeOpenAIWebSearch InformationSourceType = "openai_web_search"
+	// InformationSourceTypeMarketNews draws from the locally-cached financial-news
+	// feed (the 财经资讯 aggregation). No URL/Query needed — it reads news_item and
+	// filters by relevance to the portfolio holdings.
+	InformationSourceTypeMarketNews InformationSourceType = "market_news"
 )
 
 type SourceResultStatus string
@@ -54,7 +58,7 @@ func (s InformationSource) Validate() error {
 	}
 
 	switch s.Type {
-	case InformationSourceTypeMarketQuote:
+	case InformationSourceTypeMarketQuote, InformationSourceTypeMarketNews:
 		return nil
 	case InformationSourceTypeWebURL, InformationSourceTypeRSSFeed:
 		return validatePublicURL(s.URL)
@@ -68,39 +72,45 @@ func (s InformationSource) Validate() error {
 	}
 }
 
+// Validate checks every information source and rejects duplicate IDs. Used at
+// save time so invalid config is refused up front rather than silently skipped
+// during analysis.
+func (c SourceConfig) Validate() error {
+	seen := make(map[string]bool, len(c.InformationSources))
+	for _, s := range c.InformationSources {
+		if err := s.Validate(); err != nil {
+			return err
+		}
+		if seen[s.ID] {
+			return fmt.Errorf("%w: duplicate source id %q", ErrInvalidSourceConfig, s.ID)
+		}
+		seen[s.ID] = true
+	}
+	return nil
+}
+
 func DefaultSourceConfig() SourceConfig {
 	return SourceConfig{
 		MarketQuotesEnabled: true,
 		InformationSources: []InformationSource{
 			{
-				ID:             "wallstreetcn-news",
-				Name:           "华尔街见闻",
-				Type:           InformationSourceTypeRSSFeed,
+				ID:             "market-news",
+				Name:           "财经资讯聚合",
+				Type:           InformationSourceTypeMarketNews,
 				Enabled:        true,
-				URL:            "https://dedicated.wallstreetcn.com/rss.xml",
 				Priority:       5,
-				MaxItems:       5,
-				TimeoutSeconds: 10,
-			},
-			{
-				ID:             "macro-news",
-				Name:           "宏观新闻",
-				Type:           InformationSourceTypeWebURL,
-				Enabled:        false,
-				URL:            "https://www.reuters.com/markets/",
-				Priority:       10,
-				MaxItems:       3,
-				TimeoutSeconds: 8,
+				MaxItems:       8,
+				TimeoutSeconds: 5,
 			},
 			{
 				ID:             "openai-web-search",
-				Name:           "OpenAI Web Search",
+				Name:           "OpenAI 联网搜索",
 				Type:           InformationSourceTypeOpenAIWebSearch,
-				Enabled:        false,
-				Query:          "latest market news for portfolio holdings",
+				Enabled:        true,
+				Query:          "持仓相关的最新行业动态、公司公告与宏观政策影响",
 				Priority:       20,
 				MaxItems:       5,
-				TimeoutSeconds: 15,
+				TimeoutSeconds: 20,
 			},
 		},
 	}

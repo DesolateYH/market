@@ -16,17 +16,25 @@ import (
 )
 
 type WebSearcher interface {
-	Search(ctx context.Context, source domain.InformationSource, config domain.AIConfig, portfolioCodes []string) domain.SourceResult
+	Search(ctx context.Context, source domain.InformationSource, config domain.AIConfig, portfolioDescriptors []string) domain.SourceResult
+}
+
+// NewsReader exposes the locally-cached financial news for the market_news source
+// type. The repository.NewsRepository satisfies it.
+type NewsReader interface {
+	RecentNews(ctx context.Context, limit int) ([]domain.NewsItem, error)
 }
 
 type CollectorArgs struct {
 	Timeout     time.Duration
 	WebSearcher WebSearcher
+	News        NewsReader
 }
 
 type Collector struct {
 	client      *resty.Client
 	webSearcher WebSearcher
+	news        NewsReader
 }
 
 func NewCollector(args CollectorArgs) Collector {
@@ -41,6 +49,7 @@ func NewCollector(args CollectorArgs) Collector {
 	return Collector{
 		client:      client,
 		webSearcher: args.WebSearcher,
+		news:        args.News,
 	}
 }
 
@@ -50,9 +59,15 @@ func (c Collector) Collect(ctx context.Context, config domain.SourceConfig, aiCo
 		return sources[i].Priority < sources[j].Priority
 	})
 
-	portfolioCodes := make([]string, 0, len(holdings))
+	// Descriptors prefer "name (code)" so the web search query is meaningful
+	// (codes alone aren't searchable); fall back to the bare code when unnamed.
+	descriptors := make([]string, 0, len(holdings))
 	for _, holding := range holdings {
-		portfolioCodes = append(portfolioCodes, holding.Code)
+		if name := strings.TrimSpace(holding.Name); name != "" {
+			descriptors = append(descriptors, fmt.Sprintf("%s (%s)", name, holding.Code))
+		} else {
+			descriptors = append(descriptors, holding.Code)
+		}
 	}
 
 	results := make([]domain.SourceResult, 0, len(sources))
@@ -60,13 +75,13 @@ func (c Collector) Collect(ctx context.Context, config domain.SourceConfig, aiCo
 		if !informationSource.Enabled {
 			continue
 		}
-		results = append(results, c.collectOne(ctx, informationSource, aiConfig, portfolioCodes))
+		results = append(results, c.collectOne(ctx, informationSource, aiConfig, holdings, descriptors))
 	}
 
 	return results
 }
 
-func (c Collector) collectOne(ctx context.Context, informationSource domain.InformationSource, aiConfig domain.AIConfig, portfolioCodes []string) domain.SourceResult {
+func (c Collector) collectOne(ctx context.Context, informationSource domain.InformationSource, aiConfig domain.AIConfig, holdings []domain.Holding, descriptors []string) domain.SourceResult {
 	result := domain.SourceResult{
 		ID:        informationSource.ID,
 		Name:      informationSource.Name,
@@ -86,13 +101,15 @@ func (c Collector) collectOne(ctx context.Context, informationSource domain.Info
 		return c.fetchWebURL(ctx, informationSource, result)
 	case domain.InformationSourceTypeRSSFeed:
 		return c.fetchRSS(ctx, informationSource, result)
+	case domain.InformationSourceTypeMarketNews:
+		return c.fetchMarketNews(ctx, informationSource, holdings, result)
 	case domain.InformationSourceTypeOpenAIWebSearch:
 		if c.webSearcher == nil {
 			result.Status = domain.SourceResultStatusSkipped
 			result.Error = "OpenAI Web Search 未配置"
 			return result
 		}
-		return c.webSearcher.Search(ctx, informationSource, aiConfig, portfolioCodes)
+		return c.webSearcher.Search(ctx, informationSource, aiConfig, descriptors)
 	default:
 		result.Status = domain.SourceResultStatusFailed
 		result.Error = fmt.Sprintf("unsupported source type %s", informationSource.Type)
@@ -162,6 +179,89 @@ func (c Collector) fetchRSS(ctx context.Context, informationSource domain.Inform
 	result.Title = feed.Channel.Title
 	result.Summary = strings.Join(summaries, "\n")
 	return result
+}
+
+// fetchMarketNews feeds the AI from the locally-cached financial news. It ranks
+// the cached items by relevance to the holdings (holding name appearing in a
+// headline/summary), then pads with the most-recent headlines as market backdrop.
+func (c Collector) fetchMarketNews(ctx context.Context, informationSource domain.InformationSource, holdings []domain.Holding, result domain.SourceResult) domain.SourceResult {
+	if c.news == nil {
+		result.Status = domain.SourceResultStatusSkipped
+		result.Error = "资讯缓存未接入"
+		return result
+	}
+	maxItems := informationSource.MaxItems
+	if maxItems <= 0 {
+		maxItems = 8
+	}
+	pool := maxItems * 6
+	if pool < 60 {
+		pool = 60
+	}
+	if pool > 200 {
+		pool = 200
+	}
+	items, err := c.news.RecentNews(ctx, pool)
+	if err != nil {
+		result.Status = domain.SourceResultStatusFailed
+		result.Error = err.Error()
+		return result
+	}
+	if len(items) == 0 {
+		result.Status = domain.SourceResultStatusSkipped
+		result.Error = "暂无缓存资讯"
+		return result
+	}
+
+	// Holding-name tokens used for relevance matching (skip 1-char noise).
+	tokens := make([]string, 0, len(holdings))
+	for _, h := range holdings {
+		name := strings.TrimSpace(h.Name)
+		if len([]rune(name)) >= 2 {
+			tokens = append(tokens, name)
+		}
+	}
+
+	relevant := make([]domain.NewsItem, 0, maxItems)
+	rest := make([]domain.NewsItem, 0, len(items))
+	for _, it := range items {
+		if len(tokens) > 0 && matchesAny(it.Title+" "+it.Summary, tokens) {
+			relevant = append(relevant, it)
+		} else {
+			rest = append(rest, it)
+		}
+	}
+
+	chosen := relevant
+	if len(chosen) > maxItems {
+		chosen = chosen[:maxItems]
+	}
+	for i := 0; len(chosen) < maxItems && i < len(rest); i++ {
+		chosen = append(chosen, rest[i])
+	}
+
+	lines := make([]string, 0, len(chosen))
+	for _, it := range chosen {
+		line := fmt.Sprintf("[%s·%s] %s", it.SourceLabel, it.Category, strings.TrimSpace(it.Title))
+		if s := strings.TrimSpace(it.Summary); s != "" {
+			line += " — " + summarizeText(s, 120)
+		}
+		lines = append(lines, line)
+	}
+
+	result.Status = domain.SourceResultStatusSuccess
+	result.Title = fmt.Sprintf("财经资讯聚合（%d 条，其中 %d 条与持仓相关）", len(chosen), len(relevant))
+	result.Summary = strings.Join(lines, "\n")
+	return result
+}
+
+func matchesAny(haystack string, tokens []string) bool {
+	for _, t := range tokens {
+		if strings.Contains(haystack, t) {
+			return true
+		}
+	}
+	return false
 }
 
 type rssFeed struct {

@@ -151,6 +151,13 @@ func (o *AnalysisOrchestrator) RunQuickAndPersist(ctx context.Context, userID st
 	if len(command.Holdings) == 0 {
 		return "", fmt.Errorf("%w: no holdings", domain.ErrInvalidHolding)
 	}
+	// Quick analysis uses the same global source config as portfolio/scheduled
+	// analysis, so the evidence set is consistent across all entry points.
+	sourceConfig, err := o.config.GetSourceConfig(ctx)
+	if err != nil {
+		return "", fmt.Errorf("orchestrator: load source config: %w", err)
+	}
+	command.SourceConfig = sourceConfig
 	runID, err := o.runs.CreateQuick(ctx, userID, domain.TriggeredByManual)
 	if err != nil {
 		return "", fmt.Errorf("orchestrator: create quick run: %w", err)

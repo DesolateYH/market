@@ -33,6 +33,34 @@ func TestDefaultSourceConfigKeepsMarketQuotesEnabled(t *testing.T) {
 	}
 }
 
+func TestSourceConfigValidate(t *testing.T) {
+	if err := domain.DefaultSourceConfig().Validate(); err != nil {
+		t.Fatalf("default config should be valid: %v", err)
+	}
+
+	rssNoURL := domain.SourceConfig{InformationSources: []domain.InformationSource{
+		{ID: "r", Name: "r", Type: domain.InformationSourceTypeRSSFeed, URL: ""},
+	}}
+	if err := rssNoURL.Validate(); err == nil {
+		t.Fatal("expected error for rss source without url")
+	}
+
+	dup := domain.SourceConfig{InformationSources: []domain.InformationSource{
+		{ID: "x", Name: "a", Type: domain.InformationSourceTypeMarketNews},
+		{ID: "x", Name: "b", Type: domain.InformationSourceTypeMarketNews},
+	}}
+	if err := dup.Validate(); err == nil {
+		t.Fatal("expected error for duplicate source id")
+	}
+
+	marketNews := domain.SourceConfig{InformationSources: []domain.InformationSource{
+		{ID: "n", Name: "资讯", Type: domain.InformationSourceTypeMarketNews},
+	}}
+	if err := marketNews.Validate(); err != nil {
+		t.Fatalf("market_news needs no url/query, should be valid: %v", err)
+	}
+}
+
 func TestDefaultSourceConfigEnablesAtLeastOneValidSource(t *testing.T) {
 	config := domain.DefaultSourceConfig()
 

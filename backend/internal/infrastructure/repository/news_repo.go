@@ -86,6 +86,12 @@ func (r *NewsRepository) ListRecent(ctx context.Context, filter NewsFilter) ([]d
 	return out, nil
 }
 
+// RecentNews returns the most-recent items across all sources/categories, for
+// feeding the AI analysis (the collector filters them by holding relevance).
+func (r *NewsRepository) RecentNews(ctx context.Context, limit int) ([]domain.NewsItem, error) {
+	return r.ListRecent(ctx, NewsFilter{Limit: limit})
+}
+
 // Prune deletes items published before the given unix timestamp, keeping the
 // table bounded. Returns the number of rows removed.
 func (r *NewsRepository) Prune(ctx context.Context, before int64) (int64, error) {

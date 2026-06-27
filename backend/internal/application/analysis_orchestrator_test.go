@@ -183,10 +183,12 @@ func TestRunQuickAndPersist(t *testing.T) {
 			{Code: "AAPL", Amount: 1, Quote: domain.AssetQuote{Code: "AAPL"}},
 		},
 	}}
+	cfg := &fakeConfigSource{ai: domain.AIConfig{BaseURL: "https://x", APIKey: "k", ModelName: "m"}}
 	orch := NewAnalysisOrchestrator(AnalysisOrchestratorArgs{
 		Runs:        runs,
 		MarketCache: cache,
 		Analyzer:    analyzer,
+		Config:      cfg,
 	})
 
 	var events []domain.AnalysisProgress
@@ -242,6 +244,7 @@ func TestRunQuickAndPersist_AnalyzerErrorMarksFailed(t *testing.T) {
 		Runs:        runs,
 		MarketCache: &fakeMarketCache{},
 		Analyzer:    &fakeAnalyzer{err: errors.New("openai down")},
+		Config:      &fakeConfigSource{ai: domain.AIConfig{BaseURL: "https://x", APIKey: "k", ModelName: "m"}},
 	})
 	id, err := orch.RunQuickAndPersist(context.Background(), testUserID, AnalyzePortfolioCommand{
 		Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}},

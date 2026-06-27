@@ -213,6 +213,9 @@ func (s *SettingsService) GetSourceConfig(ctx context.Context) (domain.SourceCon
 }
 
 func (s *SettingsService) UpdateSourceConfig(ctx context.Context, cfg domain.SourceConfig) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("settings: marshal source_config: %w", err)

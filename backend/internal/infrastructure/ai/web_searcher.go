@@ -24,7 +24,7 @@ func NewOpenAIWebSearcher(timeout time.Duration) OpenAIWebSearcher {
 	return OpenAIWebSearcher{client: client}
 }
 
-func (s OpenAIWebSearcher) Search(ctx context.Context, source domain.InformationSource, config domain.AIConfig, portfolioCodes []string) domain.SourceResult {
+func (s OpenAIWebSearcher) Search(ctx context.Context, source domain.InformationSource, config domain.AIConfig, portfolioDescriptors []string) domain.SourceResult {
 	result := domain.SourceResult{
 		ID:        source.ID,
 		Name:      source.Name,
@@ -44,8 +44,9 @@ func (s OpenAIWebSearcher) Search(ctx context.Context, source domain.Information
 	}
 
 	query := strings.TrimSpace(source.Query)
-	if len(portfolioCodes) > 0 {
-		query = fmt.Sprintf("%s\nPortfolio holdings: %s", query, strings.Join(portfolioCodes, ", "))
+	holdingsLine := ""
+	if len(portfolioDescriptors) > 0 {
+		holdingsLine = "\n当前持仓：" + strings.Join(portfolioDescriptors, "、")
 	}
 	modelName := config.ModelName
 	if modelName == "" {
@@ -53,12 +54,16 @@ func (s OpenAIWebSearcher) Search(ctx context.Context, source domain.Information
 	}
 
 	endpoint := strings.TrimRight(config.BaseURL, "/") + "/responses"
+	input := fmt.Sprintf(
+		"请联网检索并用中文总结对下列投资组合有影响的最新信息（行业动态、公司/基金公告、宏观与政策、市场情绪），"+
+			"聚焦近期、可操作的要点，并标注信息日期。检索重点：%s%s",
+		query, holdingsLine)
 	payload := map[string]any{
 		"model": modelName,
 		"tools": []map[string]any{
 			{"type": "web_search_preview"},
 		},
-		"input": fmt.Sprintf("Search the web and summarize current market-relevant information for this investment portfolio. Query: %s", query),
+		"input": input,
 	}
 
 	var response responsesAPIResponse

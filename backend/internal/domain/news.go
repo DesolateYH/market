@@ -68,8 +68,11 @@ func Feeds() []NewsFeed {
 	return []NewsFeed{
 		{SourceKey: "eastmoney", SourceLabel: "东方财富", Category: NewsCategoryHeadline, Parser: ParserEastMoney, Endpoint: eastmoneyCol + "350"},
 		{SourceKey: "eastmoney", SourceLabel: "东方财富", Category: NewsCategoryStock, Parser: ParserEastMoney, Endpoint: eastmoneyCol + "354"},
+		{SourceKey: "eastmoney", SourceLabel: "东方财富", Category: NewsCategoryMacro, Parser: ParserEastMoney, Endpoint: eastmoneyCol + "352"},
+		{SourceKey: "eastmoney", SourceLabel: "东方财富", Category: NewsCategoryGlobal, Parser: ParserEastMoney, Endpoint: eastmoneyCol + "356"},
 		{SourceKey: "sina", SourceLabel: "新浪财经", Category: NewsCategoryHeadline, Parser: ParserSina, Endpoint: sinaRoll + "2516"},
 		{SourceKey: "sina", SourceLabel: "新浪财经", Category: NewsCategoryMacro, Parser: ParserSina, Endpoint: sinaRoll + "2515"},
+		{SourceKey: "sina", SourceLabel: "新浪财经", Category: NewsCategoryGlobal, Parser: ParserSina, Endpoint: sinaRoll + "2517"},
 		{SourceKey: "wallstreetcn", SourceLabel: "华尔街见闻", Category: NewsCategoryGlobal, Parser: ParserWallstreetcn, Endpoint: wscnFlow + "global-channel"},
 	}
 }

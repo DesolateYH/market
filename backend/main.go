@@ -81,11 +81,13 @@ func main() {
 		Matcher:    marketdata.NewFundSearcher(10 * time.Second),
 	})
 
+	newsRepo := repository.NewNewsRepository(conn)
 	portfolioService := application.NewPortfolioService(application.PortfolioServiceArgs{
 		MarketDataProvider: marketProvider,
 		SourceCollector: source.NewCollector(source.CollectorArgs{
 			Timeout:     10 * time.Second,
 			WebSearcher: ai.NewOpenAIWebSearcher(20 * time.Second),
+			News:        newsRepo,
 		}),
 		AIAnalyzer: ai.NewAnalyzerDispatcher(),
 	})
@@ -147,7 +149,7 @@ func main() {
 
 	newsService := application.NewNewsService(application.NewsServiceArgs{
 		Fetcher: news.NewFetcher(10 * time.Second),
-		Repo:    repository.NewNewsRepository(conn),
+		Repo:    newsRepo,
 	})
 
 	dashboardService := application.NewDashboardService(application.DashboardServiceArgs{

@@ -14,7 +14,7 @@ export type AIConfig = {
   }
 }
 
-export type InformationSourceType = 'market_quote' | 'web_url' | 'rss_feed' | 'openai_web_search'
+export type InformationSourceType = 'market_quote' | 'web_url' | 'rss_feed' | 'openai_web_search' | 'market_news'
 
 export type SourceResultStatus = 'success' | 'skipped' | 'failed'
 

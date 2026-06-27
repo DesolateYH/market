@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
+import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { fetchSettings, updateSettings, type SettingsView } from '@/lib/settings-api'
+import type { InformationSource, InformationSourceType, SourceConfig } from '@/types'
 
 const smtpFormSchema = z.object({
   host: z.string(),
@@ -30,6 +33,148 @@ const ocrFormSchema = z.object({
 })
 
 type OCRFormValues = z.infer<typeof ocrFormSchema>
+
+const SOURCE_TYPE_LABELS: Record<Exclude<InformationSourceType, 'market_quote'>, string> = {
+  market_news: '本地资讯聚合',
+  rss_feed: 'RSS 订阅',
+  web_url: '网页抓取',
+  openai_web_search: 'OpenAI 联网搜索',
+}
+
+function defaultSourceForType(type: Exclude<InformationSourceType, 'market_quote'>): InformationSource {
+  const id = `src-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+  const base = { id, name: SOURCE_TYPE_LABELS[type], type, enabled: true, priority: 10, max_items: 5, timeout_seconds: 10 }
+  if (type === 'rss_feed' || type === 'web_url') return { ...base, url: '' }
+  if (type === 'openai_web_search') return { ...base, query: '持仓相关的最新行业动态、公司公告与宏观政策影响', timeout_seconds: 20 }
+  return base // market_news
+}
+
+function InformationSourcesCard({ initial }: { initial: SourceConfig }) {
+  const queryClient = useQueryClient()
+  const [config, setConfig] = useState<SourceConfig>(initial)
+
+  const mutation = useMutation({
+    mutationFn: (cfg: SourceConfig) => updateSettings({ source_config: cfg }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
+  })
+
+  const updateSource = (index: number, patch: Partial<InformationSource>) =>
+    setConfig((c) => ({
+      ...c,
+      information_sources: c.information_sources.map((s, i) => (i === index ? { ...s, ...patch } : s)),
+    }))
+  const removeSource = (index: number) =>
+    setConfig((c) => ({ ...c, information_sources: c.information_sources.filter((_, i) => i !== index) }))
+  const addSource = (type: Exclude<InformationSourceType, 'market_quote'>) =>
+    setConfig((c) => ({ ...c, information_sources: [...c.information_sources, defaultSourceForType(type)] }))
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>分析信息源</CardTitle>
+        <CardDescription>
+          配置 AI 分析时使用的论据来源。除行情数据外，可叠加本地资讯聚合、RSS、网页与 OpenAI 联网搜索。该配置全局生效（组合分析、定时分析、快速分析共用）。
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={config.market_quotes_enabled}
+            onChange={(e) => setConfig((c) => ({ ...c, market_quotes_enabled: e.target.checked }))}
+          />
+          启用行情数据（基础量化论据，建议保持开启）
+        </label>
+
+        <div className="space-y-3">
+          {config.information_sources.map((src, i) => {
+            const needsURL = src.type === 'rss_feed' || src.type === 'web_url'
+            const needsQuery = src.type === 'openai_web_search'
+            return (
+              <div key={src.id} className="space-y-3 rounded-lg border border-border p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input type="checkbox" checked={src.enabled} onChange={(e) => updateSource(i, { enabled: e.target.checked })} />
+                    启用
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => removeSource(i)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-destructive"
+                    aria-label="删除信息源"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label>名称</Label>
+                    <Input value={src.name} onChange={(e) => updateSource(i, { name: e.target.value })} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>类型</Label>
+                    <select
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      value={src.type}
+                      onChange={(e) => updateSource(i, { type: e.target.value as InformationSourceType })}
+                    >
+                      {(Object.keys(SOURCE_TYPE_LABELS) as Array<keyof typeof SOURCE_TYPE_LABELS>).map((t) => (
+                        <option key={t} value={t}>{SOURCE_TYPE_LABELS[t]}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {needsURL ? (
+                    <div className="space-y-1 md:col-span-2">
+                      <Label>URL</Label>
+                      <Input value={src.url ?? ''} placeholder="https://…" onChange={(e) => updateSource(i, { url: e.target.value })} />
+                    </div>
+                  ) : null}
+                  {needsQuery ? (
+                    <div className="space-y-1 md:col-span-2">
+                      <Label>检索关键词</Label>
+                      <Input value={src.query ?? ''} onChange={(e) => updateSource(i, { query: e.target.value })} />
+                    </div>
+                  ) : null}
+                  <div className="space-y-1">
+                    <Label>优先级（小=先）</Label>
+                    <Input type="number" value={src.priority ?? 10} onChange={(e) => updateSource(i, { priority: Number(e.target.value) })} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>最多条数</Label>
+                    <Input type="number" value={src.max_items ?? 5} onChange={(e) => updateSource(i, { max_items: Number(e.target.value) })} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>超时（秒）</Label>
+                    <Input type="number" value={src.timeout_seconds ?? 10} onChange={(e) => updateSource(i, { timeout_seconds: Number(e.target.value) })} />
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+          {config.information_sources.length === 0 ? (
+            <p className="text-sm text-muted-foreground">暂无信息源，点击下方按钮添加。</p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {(Object.keys(SOURCE_TYPE_LABELS) as Array<keyof typeof SOURCE_TYPE_LABELS>).map((t) => (
+            <Button key={t} type="button" variant="outline" size="sm" onClick={() => addSource(t)}>
+              + {SOURCE_TYPE_LABELS[t]}
+            </Button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Button type="button" onClick={() => mutation.mutate(config)} disabled={mutation.isPending}>
+            {mutation.isPending ? '保存中…' : '保存信息源配置'}
+          </Button>
+          {mutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
+          {mutation.isError && <span className="text-sm text-destructive">保存失败</span>}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
 
 export function SettingsPage() {
   const queryClient = useQueryClient()
@@ -107,6 +252,8 @@ export function SettingsPage() {
           <ThemeToggle />
         </CardContent>
       </Card>
+
+      {data?.source_config ? <InformationSourcesCard initial={data.source_config} /> : null}
 
       <Card>
         <CardHeader>
