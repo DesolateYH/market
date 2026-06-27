@@ -74,3 +74,8 @@ export async function clearTask(id: string): Promise<void> {
 export async function clearFinishedTasks(): Promise<void> {
   await postJSON(`/tasks/clear-finished`)
 }
+
+export async function enqueueIndustryRecommendation(industry: string, label?: string): Promise<string> {
+  const { task_id } = await postJSON<{ task_id: string }>(`/industry-recommendations/async`, { industry, label })
+  return task_id
+}

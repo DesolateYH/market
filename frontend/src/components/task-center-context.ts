@@ -5,6 +5,7 @@ export type TaskCenterValue = {
   tasks: Task[]
   enqueuePortfolioAnalysis: (id: string, label?: string) => Promise<string>
   enqueueRecommendation: (id: string, label?: string) => Promise<string>
+  enqueueIndustryRecommendation: (industry: string, label?: string) => Promise<string>
   enqueueQuickAnalysis: (request: AnalyzeRequest) => Promise<string>
   getTask: (id: string | null | undefined) => Task | undefined
   cancel: (id: string) => Promise<void>
