@@ -59,7 +59,41 @@ export type AssetQuote = {
   close?: number
   trade_date?: string
   pct_chg?: number
+  performance?: FundPerformance
+  profile?: FundProfile
   error?: string
+}
+
+export type FundPerformance = {
+  return_1m: number
+  return_3m: number
+  return_6m: number
+  return_1y: number
+}
+
+export type FundAssetAllocation = {
+  date: string
+  stock_pct: number
+  bond_pct: number
+  cash_pct: number
+}
+
+export type FundNetValuePoint = {
+  date: string
+  net_value: number
+}
+
+export type FundProfile = {
+  manager?: string
+  manager_tenure?: string
+  manager_star?: number
+  rank_in_category?: number
+  category_total?: number
+  rank_date?: string
+  scale_yi?: number
+  scale_date?: string
+  asset_allocation?: FundAssetAllocation
+  net_value_trend?: FundNetValuePoint[]
 }
 
 export type AnalyzedHolding = {

@@ -40,9 +40,17 @@ func (p Provider) Quote(ctx context.Context, code string, tushareToken string) (
 		return domain.AssetQuote{}, fmt.Errorf("%w: code is required", domain.ErrInvalidHolding)
 	}
 
-	isChinaFund, _ := regexp.MatchString(`^\d{6}$`, normalizedCode)
-	if isChinaFund {
-		return p.fetchEastMoney(ctx, normalizedCode)
+	if isAllDigits(normalizedCode) {
+		// CN funds and A-shares are exactly 6 digits. Any other all-numeric
+		// code (e.g. "11111") is neither a valid fund/A-share nor a Yahoo
+		// ticker, so reject it with a clear message instead of blindly
+		// querying Yahoo and surfacing an opaque 404.
+		if len(normalizedCode) == 6 {
+			return p.fetchEastMoney(ctx, normalizedCode)
+		}
+		return domain.AssetQuote{}, fmt.Errorf(
+			"%w: %q 不是有效代码（基金/A股应为 6 位数字，如 110011、600519；美股/港股请用字母代码或带 .SS/.SZ 后缀）",
+			domain.ErrUnrecognizedCode, normalizedCode)
 	}
 
 	if strings.HasSuffix(normalizedCode, ".SS") || strings.HasSuffix(normalizedCode, ".SZ") {
@@ -53,6 +61,18 @@ func (p Provider) Quote(ctx context.Context, code string, tushareToken string) (
 	}
 
 	return p.fetchYahoo(ctx, normalizedCode)
+}
+
+func isAllDigits(code string) bool {
+	if code == "" {
+		return false
+	}
+	for _, r := range code {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (p Provider) fetchEastMoney(ctx context.Context, code string) (domain.AssetQuote, error) {
@@ -80,7 +100,7 @@ func (p Provider) fetchEastMoney(ctx context.Context, code string) (domain.Asset
 		return domain.AssetQuote{}, errors.New("EastMoney response does not contain fund code")
 	}
 
-	return domain.AssetQuote{
+	quote := domain.AssetQuote{
 		Source:         "EastMoney",
 		Code:           data.FundCode,
 		Name:           data.Name,
@@ -88,7 +108,21 @@ func (p Provider) fetchEastMoney(ctx context.Context, code string) (domain.Asset
 		EstimateValue:  data.EstimateValue,
 		EstimateGrowth: data.EstimateGrowth,
 		Date:           data.Date,
-	}, nil
+	}
+
+	// Best-effort enrichment: attach trailing returns, net-value curve, peer
+	// ranking, scale, asset allocation and manager so the AI can reason about
+	// trend and fundamentals, not just the latest snapshot. A failure here
+	// must not drop the base quote.
+	if detail, err := p.fetchFundDetail(ctx, code); err == nil {
+		quote.Performance = detail.Performance
+		quote.Profile = detail.Profile
+		if quote.Name == "" && detail.Name != "" {
+			quote.Name = detail.Name
+		}
+	}
+
+	return quote, nil
 }
 
 func (p Provider) fetchYahoo(ctx context.Context, code string) (domain.AssetQuote, error) {
@@ -99,6 +133,10 @@ func (p Provider) fetchYahoo(ctx context.Context, code string) (domain.AssetQuot
 		Get(url)
 	if err != nil {
 		return domain.AssetQuote{}, fmt.Errorf("Yahoo Finance request failed: %w", err)
+	}
+	if resp.StatusCode() == httpStatusNotFound {
+		return domain.AssetQuote{}, fmt.Errorf(
+			"%w: Yahoo Finance 未找到标的 %q（请确认代码是否正确）", domain.ErrUnrecognizedCode, code)
 	}
 	if resp.StatusCode() >= httpStatusBadRequest {
 		return domain.AssetQuote{}, fmt.Errorf("Yahoo Finance returned status %d", resp.StatusCode())
@@ -169,7 +207,10 @@ func (p Provider) fetchTuShare(ctx context.Context, code string, tushareToken st
 	}, nil
 }
 
-const httpStatusBadRequest = 400
+const (
+	httpStatusBadRequest = 400
+	httpStatusNotFound   = 404
+)
 
 type eastMoneyResponse struct {
 	FundCode       string `json:"fundcode"`

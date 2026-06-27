@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { ReportPanel } from '@/components/ReportPanel'
+import { HoldingsAnalysisPanel } from '@/components/HoldingsAnalysisPanel'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { getRun } from '@/lib/portfolio-api'
@@ -50,6 +51,8 @@ export function AnalysisRunDetailPage() {
           </CardContent>
         </Card>
       )}
+
+      {run.holdings?.length > 0 && <HoldingsAnalysisPanel holdings={run.holdings} />}
 
       <ReportPanel report={run.report} isAnalyzing={false} />
     </div>

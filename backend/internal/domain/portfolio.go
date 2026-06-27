@@ -9,8 +9,9 @@ import (
 )
 
 var (
-	ErrInvalidHolding  = errors.New("invalid holding")
-	ErrInvalidAIConfig = errors.New("invalid ai config")
+	ErrInvalidHolding   = errors.New("invalid holding")
+	ErrInvalidAIConfig  = errors.New("invalid ai config")
+	ErrUnrecognizedCode = errors.New("unrecognized code")
 )
 
 type Holding struct {
@@ -202,7 +203,51 @@ type AssetQuote struct {
 	Close          float64 `json:"close,omitempty"`
 	TradeDate      string  `json:"trade_date,omitempty"`
 	PctChg         float64 `json:"pct_chg,omitempty"`
-	Error          string  `json:"error,omitempty"`
+	// Performance carries historical period returns for funds, giving the AI
+	// trend context beyond the latest snapshot. Nil when unavailable.
+	Performance *FundPerformance `json:"performance,omitempty"`
+	// Profile carries deeper fund fundamentals (manager, peer ranking, scale,
+	// asset allocation, recent net-value curve). Nil when unavailable.
+	Profile *FundProfile `json:"profile,omitempty"`
+	Error   string       `json:"error,omitempty"`
+}
+
+// FundPerformance holds a fund's trailing returns over standard periods, in
+// percent (e.g. -12.45 means -12.45%). Sourced from EastMoney pingzhongdata.
+type FundPerformance struct {
+	Return1M float64 `json:"return_1m"`
+	Return3M float64 `json:"return_3m"`
+	Return6M float64 `json:"return_6m"`
+	Return1Y float64 `json:"return_1y"`
+}
+
+// FundProfile holds richer fund fundamentals used to give the AI broader
+// context. All fields are best-effort; zero/empty values mean unavailable.
+type FundProfile struct {
+	Manager         string               `json:"manager,omitempty"`          // 现任基金经理
+	ManagerTenure   string               `json:"manager_tenure,omitempty"`   // 任职时长
+	ManagerStar     int                  `json:"manager_star,omitempty"`     // 经理评级(0-5)
+	RankInCategory  int                  `json:"rank_in_category,omitempty"` // 同类排名(名次)
+	CategoryTotal   int                  `json:"category_total,omitempty"`   // 同类基金总数
+	RankDate        string               `json:"rank_date,omitempty"`        // 排名日期
+	ScaleYi         float64              `json:"scale_yi,omitempty"`         // 最新规模(亿元)
+	ScaleDate       string               `json:"scale_date,omitempty"`       // 规模统计日期
+	AssetAllocation *FundAssetAllocation `json:"asset_allocation,omitempty"` // 最新资产配置
+	NetValueTrend   []FundNetValuePoint  `json:"net_value_trend,omitempty"`  // 近期单位净值走势
+}
+
+// FundAssetAllocation is a fund's most recent asset split, in percent of NAV.
+type FundAssetAllocation struct {
+	Date     string  `json:"date"`
+	StockPct float64 `json:"stock_pct"` // 股票占净比
+	BondPct  float64 `json:"bond_pct"`  // 债券占净比
+	CashPct  float64 `json:"cash_pct"`  // 现金占净比
+}
+
+// FundNetValuePoint is one day of a fund's unit net value curve.
+type FundNetValuePoint struct {
+	Date     string  `json:"date"`
+	NetValue float64 `json:"net_value"`
 }
 
 type AnalyzedHolding struct {
