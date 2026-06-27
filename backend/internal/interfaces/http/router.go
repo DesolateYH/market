@@ -33,6 +33,7 @@ type RouterArgs struct {
 	ReportHandler          ReportHandler
 	PortfolioImportHandler PortfolioImportHandler
 	TaskHandler            TaskHandler
+	IndustryFundHandler    IndustryFundHandler
 	Auth                   AuthUseCase
 	AuthHandler            AuthHandler
 	Accounts               AccountUseCase
@@ -160,6 +161,11 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/report-runs", args.ReportHandler.ListRuns)
 		api.GET("/report-runs/:id", args.ReportHandler.GetRun)
 		api.GET("/report-runs/:id/download", args.ReportHandler.Download)
+
+		api.GET("/industries", args.IndustryFundHandler.ListIndustries)
+		api.POST("/industry-recommendations/async", requireJSONContentType(), args.TaskHandler.EnqueueIndustryRecommendation)
+		api.GET("/industry-recommendation-runs", args.IndustryFundHandler.ListRecent)
+		api.GET("/industry-recommendation-runs/:id", args.IndustryFundHandler.Get)
 
 		api.POST("/portfolio/analyze/async", requireJSONContentType(), args.TaskHandler.EnqueueQuickAnalysis)
 		api.POST("/portfolios/:id/analyze/async", args.TaskHandler.EnqueuePortfolioAnalysis)

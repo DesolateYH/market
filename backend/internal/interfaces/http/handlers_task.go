@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"market-backend/internal/application/task"
+	"market-backend/internal/domain"
 
 	"github.com/gin-gonic/gin"
 )
@@ -130,4 +131,30 @@ func (h TaskHandler) Clear(c *gin.Context) {
 func (h TaskHandler) ClearFinished(c *gin.Context) {
 	h.registry.ClearFinished()
 	c.Status(http.StatusNoContent)
+}
+
+type enqueueIndustryRequest struct {
+	Industry string `json:"industry"`
+	Label    string `json:"label"`
+}
+
+func (h TaskHandler) EnqueueIndustryRecommendation(c *gin.Context) {
+	var req enqueueIndustryRequest
+	_ = c.ShouldBindJSON(&req)
+	industry, ok := domain.FindIndustry(req.Industry)
+	if !ok {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "unknown industry: "+req.Industry)
+		return
+	}
+	label := req.Label
+	if label == "" {
+		label = "基金发现 · " + industry.Label
+	}
+	id := h.registry.Enqueue(task.Spec{
+		Type:     task.TypeIndustryRecommendation,
+		Label:    label,
+		UserID:   currentUserID(c),
+		Industry: industry.Key,
+	})
+	c.JSON(http.StatusAccepted, gin.H{"task_id": id})
 }
