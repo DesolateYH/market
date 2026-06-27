@@ -8,6 +8,7 @@ import { RedirectToTab } from '@/components/RedirectToTab'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { PerformancePage } from '@/pages/PerformancePage'
 import { QuickAnalyzePage } from '@/pages/QuickAnalyzePage'
+import { FundDiscoveryPage } from '@/pages/FundDiscoveryPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { PortfoliosPage } from '@/pages/PortfoliosPage'
 import { PortfolioFormPage } from '@/pages/PortfolioFormPage'
@@ -40,6 +41,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'quick-analyze', element: <QuickAnalyzePage /> },
+      { path: 'fund-discovery', element: <FundDiscoveryPage /> },
       { path: 'portfolios', element: <PortfoliosPage /> },
       { path: 'portfolios/new', element: <PortfolioFormPage /> },
       { path: 'portfolios/:id', element: <PortfolioDetailPage /> },
