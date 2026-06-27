@@ -9,6 +9,7 @@ import { DashboardPage } from '@/pages/DashboardPage'
 import { PerformancePage } from '@/pages/PerformancePage'
 import { QuickAnalyzePage } from '@/pages/QuickAnalyzePage'
 import { FundDiscoveryPage } from '@/pages/FundDiscoveryPage'
+import { NewsPage } from '@/pages/NewsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { PortfoliosPage } from '@/pages/PortfoliosPage'
 import { PortfolioFormPage } from '@/pages/PortfolioFormPage'
@@ -42,6 +43,7 @@ export const router = createBrowserRouter([
       { index: true, element: <DashboardPage /> },
       { path: 'quick-analyze', element: <QuickAnalyzePage /> },
       { path: 'fund-discovery', element: <FundDiscoveryPage /> },
+      { path: 'news', element: <NewsPage /> },
       { path: 'portfolios', element: <PortfoliosPage /> },
       { path: 'portfolios/new', element: <PortfolioFormPage /> },
       { path: 'portfolios/:id', element: <PortfolioDetailPage /> },

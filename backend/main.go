@@ -19,6 +19,7 @@ import (
 	"market-backend/internal/infrastructure/ai"
 	"market-backend/internal/infrastructure/db"
 	"market-backend/internal/infrastructure/marketdata"
+	"market-backend/internal/infrastructure/news"
 	"market-backend/internal/infrastructure/notifier"
 	ocrinfra "market-backend/internal/infrastructure/ocr"
 	"market-backend/internal/infrastructure/reportgen"
@@ -142,6 +143,11 @@ func main() {
 		AI:         ai.NewIndustryFundStructurer(),
 		Runs:       industryRunRepo,
 		Config:     settingsService,
+	})
+
+	newsService := application.NewNewsService(application.NewsServiceArgs{
+		Fetcher: news.NewFetcher(10 * time.Second),
+		Repo:    repository.NewNewsRepository(conn),
 	})
 
 	dashboardService := application.NewDashboardService(application.DashboardServiceArgs{
@@ -282,6 +288,34 @@ func main() {
 	}
 	cronManager.Start()
 
+	// Global financial-news refresh: seed once on startup, then on an interval.
+	// This is global/public data, so it runs as one background loop rather than
+	// per-user scheduled jobs. The context is cancelled on shutdown (deferred
+	// before conn.Close), so an in-flight fetch unwinds before the db closes.
+	newsCtx, stopNews := context.WithCancel(context.Background())
+	defer stopNews()
+	go func() {
+		refresh := func() {
+			n, warnings, err := newsService.RefreshAll(newsCtx)
+			if err != nil {
+				log.Printf("news refresh: %v", err)
+				return
+			}
+			log.Printf("news refresh: fetched %d items (%d warnings)", n, len(warnings))
+		}
+		refresh()
+		ticker := time.NewTicker(20 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-newsCtx.Done():
+				return
+			case <-ticker.C:
+				refresh()
+			}
+		}
+	}()
+
 	router := httpapi.NewRouter(httpapi.RouterArgs{
 		PortfolioUseCase:       portfolioService,
 		SettingsUseCase:        settingsService,
@@ -289,6 +323,7 @@ func main() {
 		PortfolioHandler:       httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
 		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService),
 		IndustryFundHandler:    httpapi.NewIndustryFundHandler(industryFundService),
+		NewsHandler:            httpapi.NewNewsHandler(newsService),
 		WatchlistHandler:       httpapi.NewWatchlistHandler(watchlistService),
 		ScheduleHandler:        httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
 		AlertHandler:           httpapi.NewAlertHandler(alertService),

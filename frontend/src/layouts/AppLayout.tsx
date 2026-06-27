@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Settings as SettingsIcon, TrendingUp, Users } from 'lucide-react'
+import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Newspaper, Settings as SettingsIcon, TrendingUp, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth-context'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
@@ -15,6 +15,7 @@ const navItems = [
   { to: '/quick-analyze', label: '快速分析', icon: TrendingUp },
   { to: '/portfolios', label: '组合', icon: Briefcase },
   { to: '/fund-discovery', label: '基金发现', icon: Compass },
+  { to: '/news', label: '财经资讯', icon: Newspaper },
   { to: '/watchlists', label: '观察名单', icon: Eye },
   { to: '/schedules', label: '调度', icon: CalendarClock },
   { to: '/alerts', label: '告警', icon: BellRing },
