@@ -8,7 +8,9 @@ import (
 	"market-backend/internal/infrastructure/repository"
 )
 
-type fakeCandidateSource struct{ byKeyword map[string][]domain.FundMatchCandidate }
+type fakeCandidateSource struct {
+	byKeyword map[string][]domain.FundMatchCandidate
+}
 
 func (f *fakeCandidateSource) SearchTheme(_ context.Context, keyword string) ([]domain.FundMatchCandidate, error) {
 	return f.byKeyword[keyword], nil
@@ -102,9 +104,13 @@ func TestIndustryServiceGenerateHappyPath(t *testing.T) {
 }
 
 func TestIndustryServiceUnknownIndustry(t *testing.T) {
-	svc := newServiceForTest(&fakeIndustryAI{}, newFakeIndustryRuns())
+	runs := newFakeIndustryRuns()
+	svc := newServiceForTest(&fakeIndustryAI{}, runs)
 	if _, err := svc.Generate(context.Background(), "u1", "nope"); err == nil {
 		t.Fatal("expected ErrInvalidIndustry")
+	}
+	if len(runs.store) != 0 {
+		t.Fatalf("no run should be created for unknown industry, store=%v", runs.store)
 	}
 }
 
@@ -117,6 +123,42 @@ func TestIndustryServiceAIInvalidPickFailsRun(t *testing.T) {
 	id, err := svc.Generate(context.Background(), "u1", "baijiu")
 	if err == nil {
 		t.Fatal("expected error when no valid picks")
+	}
+	if runs.store[id].Status != domain.IndustryRunFailed {
+		t.Fatalf("expected failed run, got %s", runs.store[id].Status)
+	}
+}
+
+func TestIndustryServiceEmptyPoolFailsRun(t *testing.T) {
+	runs := newFakeIndustryRuns()
+	svc := NewIndustryFundService(IndustryFundServiceArgs{
+		Candidates: &fakeCandidateSource{byKeyword: map[string][]domain.FundMatchCandidate{}},
+		Quotes:     &fakeIndustryQuotes{byCode: map[string]domain.AssetQuote{}},
+		AI:         &fakeIndustryAI{},
+		Runs:       runs,
+		Config:     fakeIndustryConfig{},
+	})
+	id, err := svc.Generate(context.Background(), "u1", "baijiu")
+	if err == nil {
+		t.Fatal("expected error for empty candidate pool")
+	}
+	if runs.store[id].Status != domain.IndustryRunFailed {
+		t.Fatalf("expected failed run, got %s", runs.store[id].Status)
+	}
+}
+
+func TestIndustryServiceAllEnrichFailsRun(t *testing.T) {
+	runs := newFakeIndustryRuns()
+	svc := NewIndustryFundService(IndustryFundServiceArgs{
+		Candidates: &fakeCandidateSource{byKeyword: map[string][]domain.FundMatchCandidate{"白酒": {{Code: "161725"}}}},
+		Quotes:     &fakeIndustryQuotes{byCode: map[string]domain.AssetQuote{}}, // every code misses -> error -> dropped
+		AI:         &fakeIndustryAI{},
+		Runs:       runs,
+		Config:     fakeIndustryConfig{},
+	})
+	id, err := svc.Generate(context.Background(), "u1", "baijiu")
+	if err == nil {
+		t.Fatal("expected error when all enrichment fails")
 	}
 	if runs.store[id].Status != domain.IndustryRunFailed {
 		t.Fatalf("expected failed run, got %s", runs.store[id].Status)
