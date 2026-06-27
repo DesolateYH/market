@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { FundDiscoveryPage } from './FundDiscoveryPage'
 import { TaskCenterContext, type TaskCenterValue } from '@/components/task-center-context'
+import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
 
 vi.mock('@/lib/industry-api', () => ({
   listIndustries: vi.fn().mockResolvedValue([{ key: 'baijiu', label: '食品饮料/白酒' }]),
@@ -65,5 +66,22 @@ describe('FundDiscoveryPage', () => {
     await user.click(screen.getByRole('button', { name: '食品饮料/白酒' }))
     await user.click(screen.getByRole('button', { name: '推荐优秀基金' }))
     await waitFor(() => expect(ctx.enqueueIndustryRecommendation).toHaveBeenCalledWith('baijiu'))
+  })
+
+  it('adds a pick to the selected watchlist', async () => {
+    vi.mocked(listWatchlists).mockResolvedValue([
+      { id: 'w1', name: '我的自选', items: [], created_at: '2026-06-27T00:00:00Z', updated_at: '2026-06-27T00:00:00Z' },
+    ])
+    const user = userEvent.setup()
+    renderPage()
+    await waitFor(() => expect(screen.getByText('招商中证白酒指数C')).toBeInTheDocument())
+    await user.selectOptions(screen.getByLabelText('加入自选目标列表'), 'w1')
+    await user.click(screen.getByRole('button', { name: '加入自选' }))
+    await waitFor(() =>
+      expect(vi.mocked(updateWatchlist)).toHaveBeenCalledWith('w1', {
+        name: '我的自选',
+        items: [{ code: '161725', note: '招商中证白酒指数C' }],
+      }),
+    )
   })
 })

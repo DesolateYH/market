@@ -79,6 +79,7 @@ export function FundDiscoveryPage() {
   }
 
   const picks = detail.data?.picks ?? []
+  const warnings = detail.data?.warnings ?? []
 
   return (
     <div className="space-y-6">
@@ -169,11 +170,11 @@ export function FundDiscoveryPage() {
             </Card>
           ) : null}
 
-          {detail.data.warnings.length > 0 ? (
+          {warnings.length > 0 ? (
             <Card>
-              <CardHeader><CardTitle className="text-base">Warnings</CardTitle></CardHeader>
+              <CardHeader><CardTitle className="text-base">注意事项</CardTitle></CardHeader>
               <CardContent className="space-y-1 text-sm text-muted-foreground">
-                {detail.data.warnings.map((w) => <p key={w}>{w}</p>)}
+                {warnings.map((w) => <p key={w}>{w}</p>)}
               </CardContent>
             </Card>
           ) : null}
