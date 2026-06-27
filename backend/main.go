@@ -134,6 +134,16 @@ func main() {
 		Names:      nameResolver,
 	})
 
+	industryRunRepo := repository.NewIndustryRunRepository(conn)
+	industryFundService := application.NewIndustryFundService(application.IndustryFundServiceArgs{
+		Candidates: marketdata.NewFundSearcher(0),
+		Quotes:     marketProvider,
+		Cache:      marketCacheRepo,
+		AI:         ai.NewIndustryFundStructurer(),
+		Runs:       industryRunRepo,
+		Config:     settingsService,
+	})
+
 	dashboardService := application.NewDashboardService(application.DashboardServiceArgs{
 		Portfolios:    portfolioRepo,
 		Runs:          runRepo,
@@ -183,6 +193,9 @@ func main() {
 					PortfolioID: portfolioID,
 					TriggeredBy: domain.TriggeredByManual,
 				})
+			},
+			IndustryRecommendation: func(ctx context.Context, userID, industry string) (string, error) {
+				return industryFundService.Generate(ctx, userID, industry)
 			},
 			OnTerminal: func(v task.TaskView) {
 				severity := domain.SeverityInfo
@@ -275,6 +288,7 @@ func main() {
 		ACPProber:              ai.NewCachingProber(ai.NewACPAnalyzer(), 600),
 		PortfolioHandler:       httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
 		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService),
+		IndustryFundHandler:    httpapi.NewIndustryFundHandler(industryFundService),
 		WatchlistHandler:       httpapi.NewWatchlistHandler(watchlistService),
 		ScheduleHandler:        httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
 		AlertHandler:           httpapi.NewAlertHandler(alertService),
