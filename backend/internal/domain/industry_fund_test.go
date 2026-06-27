@@ -55,6 +55,9 @@ func TestScoreCandidatesEmptyAndMissingData(t *testing.T) {
 	if len(scored) != 1 {
 		t.Fatalf("expected 1, got %d", len(scored))
 	}
+	if scored[0].Score < 0 || scored[0].Score > 1 {
+		t.Fatalf("score out of [0,1] range: %v", scored[0].Score)
+	}
 }
 
 func TestBuildIndustryPicksWhitelistsCodes(t *testing.T) {
@@ -76,5 +79,20 @@ func TestBuildIndustryPicksWhitelistsCodes(t *testing.T) {
 	}
 	if len(warnings) != 2 {
 		t.Fatalf("expected 2 warnings, got %d: %v", len(warnings), warnings)
+	}
+}
+
+func TestBuildIndustryPicksWarnsOnDuplicate(t *testing.T) {
+	cands := []IndustryCurationCandidate{{Code: "161725", Name: "白酒A", Score: 0.9}}
+	draft := IndustryCurationDraft{Picks: []IndustryCurationDraftPick{
+		{Code: "161725", Reason: "一次", RiskNote: "x"},
+		{Code: "161725", Reason: "重复", RiskNote: "y"},
+	}}
+	picks, warnings := BuildIndustryPicks(cands, draft)
+	if len(picks) != 1 {
+		t.Fatalf("expected 1 pick after de-dup, got %d", len(picks))
+	}
+	if len(warnings) != 1 {
+		t.Fatalf("expected 1 duplicate warning, got %d: %v", len(warnings), warnings)
 	}
 }

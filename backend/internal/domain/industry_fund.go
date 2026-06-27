@@ -200,7 +200,7 @@ func normalizeFloats(values []float64) []float64 {
 
 func peerRankPercentile(c IndustryCurationCandidate) float64 {
 	if c.CategoryTotal <= 0 || c.RankInCategory <= 0 {
-		return 0
+		return 0.5 // 无同类排名数据时按中性处理，避免把新基金当作垫底
 	}
 	pct := 1 - float64(c.RankInCategory-1)/float64(c.CategoryTotal)
 	if pct < 0 {
@@ -248,6 +248,7 @@ func BuildIndustryPicks(candidates []IndustryCurationCandidate, draft IndustryCu
 			continue
 		}
 		if seen[code] {
+			warnings = append(warnings, fmt.Sprintf("AI 重复推荐了 %s，已忽略重复项", code))
 			continue
 		}
 		seen[code] = true
