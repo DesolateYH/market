@@ -9,9 +9,10 @@ import (
 type Type string
 
 const (
-	TypeQuickAnalysis     Type = "quick_analysis"
-	TypePortfolioAnalysis Type = "portfolio_analysis"
-	TypeRecommendation    Type = "recommendation"
+	TypeQuickAnalysis          Type = "quick_analysis"
+	TypePortfolioAnalysis      Type = "portfolio_analysis"
+	TypeRecommendation         Type = "recommendation"
+	TypeIndustryRecommendation Type = "industry_recommendation"
 )
 
 type Status string
@@ -37,6 +38,7 @@ type Spec struct {
 	Label       string
 	UserID      string             // owning user; the worker executes as this user
 	PortfolioID string             // portfolio_analysis / recommendation
+	Industry    string             // industry_recommendation only
 	Quick       *QuickAnalysisSpec // quick_analysis only
 }
 
@@ -105,9 +107,10 @@ type Event struct {
 // Executors are injected closures that run each task type. The package never
 // imports concrete services. onProgress is nil-safe.
 type Executors struct {
-	QuickAnalysis     func(ctx context.Context, userID string, spec QuickAnalysisSpec, onProgress func(domain.AnalysisProgress)) (runID string, err error)
-	PortfolioAnalysis func(ctx context.Context, userID, portfolioID string, onProgress func(domain.AnalysisProgress)) (runID string, err error)
-	Recommendation    func(ctx context.Context, userID, portfolioID string) (runID string, err error)
+	QuickAnalysis          func(ctx context.Context, userID string, spec QuickAnalysisSpec, onProgress func(domain.AnalysisProgress)) (runID string, err error)
+	PortfolioAnalysis      func(ctx context.Context, userID, portfolioID string, onProgress func(domain.AnalysisProgress)) (runID string, err error)
+	Recommendation         func(ctx context.Context, userID, portfolioID string) (runID string, err error)
+	IndustryRecommendation func(ctx context.Context, userID, industry string) (runID string, err error)
 	// OnTerminal is called once per task when it reaches a terminal state.
 	OnTerminal func(view TaskView)
 }

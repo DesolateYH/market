@@ -161,3 +161,22 @@ func TestClearRunningTaskRejected(t *testing.T) {
 	}
 	close(release)
 }
+
+func TestEnqueueIndustryRecommendationRuns(t *testing.T) {
+	var gotIndustry, gotUser string
+	r := testRegistry(t, Executors{
+		IndustryRecommendation: func(_ context.Context, userID, industry string) (string, error) {
+			gotUser = userID
+			gotIndustry = industry
+			return "irun-" + industry, nil
+		},
+	})
+	id := r.Enqueue(Spec{Type: TypeIndustryRecommendation, UserID: "u-9", Industry: "baijiu", Label: "基金发现"})
+	waitFor(t, func() bool { return r.get(id).Status == StatusSucceeded })
+	if r.get(id).ResultRun != "irun-baijiu" {
+		t.Fatalf("ResultRun = %q, want irun-baijiu", r.get(id).ResultRun)
+	}
+	if gotUser != "u-9" || gotIndustry != "baijiu" {
+		t.Fatalf("executor got user=%q industry=%q", gotUser, gotIndustry)
+	}
+}

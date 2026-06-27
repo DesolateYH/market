@@ -164,6 +164,8 @@ func (r *Registry) exec(ctx context.Context, spec Spec, onProgress func(domain.A
 		return r.ex.PortfolioAnalysis(ctx, spec.UserID, spec.PortfolioID, onProgress)
 	case TypeRecommendation:
 		return r.ex.Recommendation(ctx, spec.UserID, spec.PortfolioID)
+	case TypeIndustryRecommendation:
+		return r.ex.IndustryRecommendation(ctx, spec.UserID, spec.Industry)
 	default:
 		return "", nil
 	}
