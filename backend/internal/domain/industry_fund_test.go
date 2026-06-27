@@ -1,0 +1,80 @@
+package domain
+
+import "testing"
+
+func TestIndustriesNonEmptyAndUniqueKeys(t *testing.T) {
+	all := Industries()
+	if len(all) < 10 {
+		t.Fatalf("expected >=10 industries, got %d", len(all))
+	}
+	seen := map[string]bool{}
+	for _, ind := range all {
+		if ind.Key == "" || ind.Label == "" || len(ind.Keywords) == 0 {
+			t.Fatalf("industry missing fields: %+v", ind)
+		}
+		if seen[ind.Key] {
+			t.Fatalf("duplicate industry key %q", ind.Key)
+		}
+		seen[ind.Key] = true
+	}
+}
+
+func TestFindIndustry(t *testing.T) {
+	ind, ok := FindIndustry("baijiu")
+	if !ok || ind.Key != "baijiu" {
+		t.Fatalf("expected to find baijiu, got %+v ok=%v", ind, ok)
+	}
+	if _, ok := FindIndustry("does-not-exist"); ok {
+		t.Fatal("expected not found for unknown key")
+	}
+}
+
+func TestScoreCandidatesOrdersByCompositeScore(t *testing.T) {
+	cands := []IndustryCurationCandidate{
+		{Code: "low", Return1Y: -20, Return6M: -10, Return3M: -5, RankInCategory: 90, CategoryTotal: 100, ManagerStar: 1, ScaleYi: 0.2},
+		{Code: "high", Return1Y: 50, Return6M: 30, Return3M: 15, RankInCategory: 1, CategoryTotal: 100, ManagerStar: 5, ScaleYi: 10},
+		{Code: "mid", Return1Y: 10, Return6M: 5, Return3M: 2, RankInCategory: 50, CategoryTotal: 100, ManagerStar: 3, ScaleYi: 50},
+	}
+	scored := ScoreCandidates(cands)
+	if len(scored) != 3 {
+		t.Fatalf("expected 3, got %d", len(scored))
+	}
+	if scored[0].Code != "high" || scored[1].Code != "mid" || scored[2].Code != "low" {
+		t.Fatalf("unexpected order: %s,%s,%s", scored[0].Code, scored[1].Code, scored[2].Code)
+	}
+	if !(scored[0].Score > scored[1].Score && scored[1].Score > scored[2].Score) {
+		t.Fatalf("scores not strictly descending: %v", []float64{scored[0].Score, scored[1].Score, scored[2].Score})
+	}
+}
+
+func TestScoreCandidatesEmptyAndMissingData(t *testing.T) {
+	if got := ScoreCandidates(nil); len(got) != 0 {
+		t.Fatalf("expected empty for nil, got %d", len(got))
+	}
+	scored := ScoreCandidates([]IndustryCurationCandidate{{Code: "x"}})
+	if len(scored) != 1 {
+		t.Fatalf("expected 1, got %d", len(scored))
+	}
+}
+
+func TestBuildIndustryPicksWhitelistsCodes(t *testing.T) {
+	cands := []IndustryCurationCandidate{
+		{Code: "161725", Name: "白酒A", Score: 0.9},
+		{Code: "110011", Name: "基金B", Score: 0.5},
+	}
+	draft := IndustryCurationDraft{
+		Picks: []IndustryCurationDraftPick{
+			{Code: "161725", Reason: "龙头", RiskNote: "单一行业波动"},
+			{Code: "999999", Reason: "编造", RiskNote: "x"},
+			{Code: "", Reason: "空", RiskNote: "y"},
+		},
+		Report: "报告",
+	}
+	picks, warnings := BuildIndustryPicks(cands, draft)
+	if len(picks) != 1 || picks[0].Code != "161725" || picks[0].Name != "白酒A" || picks[0].Position != 0 {
+		t.Fatalf("unexpected picks: %+v", picks)
+	}
+	if len(warnings) != 2 {
+		t.Fatalf("expected 2 warnings, got %d: %v", len(warnings), warnings)
+	}
+}
