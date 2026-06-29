@@ -22,10 +22,12 @@ services:
       # (Anthropic/Yahoo). CN market-data + news hosts (EastMoney, the 1234567.com.cn
       # quote host, TuShare, Sina finance, wallstreetcn/awtmt) are unreachable THROUGH
       # that proxy but reachable directly, so they must bypass it — otherwise every
-      # quote/detail/fund-search/news request fails.
+      # quote/detail/fund-search/news request fails. Tencent Cloud OCR
+      # (ocr.tencentcloudapi.com, used for screenshot import) is likewise a CN
+      # endpoint that the foreign proxy can't reach, so it bypasses too.
       # Overrides NO_PROXY from .env (compose `environment` wins over `env_file`).
-      - NO_PROXY=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro,.sina.com.cn,.awtmt.com
-      - no_proxy=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro,.sina.com.cn,.awtmt.com
+      - NO_PROXY=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro,.sina.com.cn,.awtmt.com,.tencentcloudapi.com
+      - no_proxy=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro,.sina.com.cn,.awtmt.com,.tencentcloudapi.com
     volumes:
       - market-data:/data
       # Reuse the host's Claude Code login so the ACP claude-code provider can
