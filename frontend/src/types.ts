@@ -118,7 +118,13 @@ export type PortfolioAnalysis = {
   generated_at: string
 }
 
-export type AnalysisStage = 'quotes' | 'sources' | 'ai'
+export const ANALYSIS_STAGES = ['quotes', 'sources', 'ai'] as const
+export type AnalysisStage = (typeof ANALYSIS_STAGES)[number]
+
+/** Narrows an arbitrary backend value to a known AnalysisStage. */
+export function isAnalysisStage(value: unknown): value is AnalysisStage {
+  return typeof value === 'string' && (ANALYSIS_STAGES as readonly string[]).includes(value)
+}
 
 export type AnalysisProgress = {
   stage: AnalysisStage

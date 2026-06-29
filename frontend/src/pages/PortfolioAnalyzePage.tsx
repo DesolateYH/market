@@ -9,7 +9,7 @@ import { useTaskCenter } from '@/components/task-center-context'
 import { getPortfolio, getRun } from '@/lib/portfolio-api'
 import { getMyAIModel } from '@/lib/me-api'
 import { getApiErrorMessage } from '@/lib/api'
-import type { AnalysisProgress } from '@/types'
+import { isAnalysisStage, type AnalysisProgress } from '@/types'
 
 function RunResult({ runId }: { runId: string }) {
   const { data: run } = useQuery({
@@ -53,9 +53,9 @@ export function PortfolioAnalyzePage() {
 
   const task = getTask(taskId)
   const isAnalyzing = task?.status === 'queued' || task?.status === 'running'
-  const progress: AnalysisProgress | null = task && task.stage
+  const progress: AnalysisProgress | null = task && isAnalysisStage(task.stage)
     ? {
-        stage: task.stage as AnalysisProgress['stage'],
+        stage: task.stage,
         message: task.stage_message ?? '',
         current: task.current,
         total: task.total,
