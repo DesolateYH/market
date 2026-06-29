@@ -17,6 +17,12 @@ function parseNum(value?: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** Keep a numeric field only when it is finite; NaN/Infinity become null so the
+ * `??` fallback chain skips them (?? only catches null/undefined, not NaN). */
+function finiteOrNull(value?: number): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
 function currencySymbol(quote: AssetQuote): string {
   if (looksLikeAShare(quote.code)) return '¥'
   if (quote.currency === 'USD') return '$'
@@ -26,8 +32,8 @@ function currencySymbol(quote: AssetQuote): string {
 
 function deriveValue(quote: AssetQuote): string | null {
   const num =
-    quote.price ??
-    quote.close ??
+    finiteOrNull(quote.price) ??
+    finiteOrNull(quote.close) ??
     parseNum(quote.estimate_value) ??
     parseNum(quote.net_value)
   if (num == null) return null
@@ -36,11 +42,14 @@ function deriveValue(quote: AssetQuote): string | null {
 }
 
 function deriveChangePct(quote: AssetQuote): number | null {
-  if (typeof quote.pct_chg === 'number') return quote.pct_chg
+  const pct = finiteOrNull(quote.pct_chg)
+  if (pct != null) return pct
   const growth = parseNum(quote.estimate_growth)
   if (growth != null) return growth
-  if (typeof quote.price === 'number' && typeof quote.close === 'number' && quote.close !== 0) {
-    return ((quote.price - quote.close) / quote.close) * 100
+  const price = finiteOrNull(quote.price)
+  const close = finiteOrNull(quote.close)
+  if (price != null && close != null && close !== 0) {
+    return ((price - close) / close) * 100
   }
   return null
 }

@@ -31,4 +31,23 @@ describe('toQuoteDisplay', () => {
     const d = toQuoteDisplay({ code: 'XYZ', name: '' })
     expect(d).toEqual({ label: 'XYZ', value: null, changePct: null })
   })
+
+  it('treats a non-finite price as missing and falls back', () => {
+    const d = toQuoteDisplay({ code: 'NVDA', name: 'NVIDIA', price: NaN, close: 121, currency: 'USD' })
+    expect(d.value).toBe('$121.00')
+  })
+
+  it('never renders NaN or Infinity as a value', () => {
+    const nan = toQuoteDisplay({ code: 'XYZ', name: '', price: NaN })
+    expect(nan.value).toBeNull()
+    const inf = toQuoteDisplay({ code: 'XYZ', name: '', price: Infinity })
+    expect(inf.value).toBeNull()
+  })
+
+  it('ignores a non-finite pct_chg and a non-finite computed change', () => {
+    const badPct = toQuoteDisplay({ code: '600519', name: '茅台', close: 1680, pct_chg: NaN })
+    expect(badPct.changePct).toBeNull()
+    const badClose = toQuoteDisplay({ code: 'NVDA', name: 'x', price: NaN, close: NaN })
+    expect(badClose.changePct).toBeNull()
+  })
 })
