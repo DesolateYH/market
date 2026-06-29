@@ -43,9 +43,14 @@ func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
 	}
 	defer opened.Close()
 
-	bytes, err := io.ReadAll(io.LimitReader(opened, (8<<20)+1))
+	const maxImageBytes = 8 << 20
+	bytes, err := io.ReadAll(io.LimitReader(opened, maxImageBytes+1))
 	if err != nil {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	if len(bytes) > maxImageBytes {
+		writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "image exceeds 8MB limit")
 		return
 	}
 	preview, err := h.importer.ImportScreenshot(c.Request.Context(), application.ImportPortfolioScreenshotArgs{
