@@ -32,23 +32,35 @@ async function postJSON<T>(path: string, body?: unknown): Promise<T> {
     throw new Error(data?.message ?? data?.error ?? `请求失败 (${res.status})`)
   }
   if (res.status === 204) return {} as T
-  const data = await res.json().catch(() => null)
-  return (data ?? {}) as T
+  // Read the body as text first so an empty body resolves cleanly while a
+  // non-empty body that fails to parse surfaces an error instead of silently
+  // returning {} (which would hand callers undefined fields).
+  const text = await res.text()
+  if (text.trim() === '') return {} as T
+  try {
+    return (JSON.parse(text) ?? {}) as T
+  } catch (err) {
+    throw new Error(`响应解析失败 (${res.status}): ${(err as Error).message}`, { cause: err })
+  }
+}
+
+function requireTaskId(payload: { task_id?: string }): string {
+  if (!payload.task_id) {
+    throw new Error('服务端未返回 task_id，任务可能未成功入队')
+  }
+  return payload.task_id
 }
 
 export async function enqueuePortfolioAnalysis(id: string, label?: string): Promise<string> {
-  const { task_id } = await postJSON<{ task_id: string }>(`/portfolios/${id}/analyze/async`, { label })
-  return task_id
+  return requireTaskId(await postJSON<{ task_id: string }>(`/portfolios/${id}/analyze/async`, { label }))
 }
 
 export async function enqueueRecommendation(id: string, label?: string): Promise<string> {
-  const { task_id } = await postJSON<{ task_id: string }>(`/portfolios/${id}/recommendations/async`, { label })
-  return task_id
+  return requireTaskId(await postJSON<{ task_id: string }>(`/portfolios/${id}/recommendations/async`, { label }))
 }
 
 export async function enqueueQuickAnalysis(request: AnalyzeRequest): Promise<string> {
-  const { task_id } = await postJSON<{ task_id: string }>(`/portfolio/analyze/async`, request)
-  return task_id
+  return requireTaskId(await postJSON<{ task_id: string }>(`/portfolio/analyze/async`, request))
 }
 
 export async function fetchTasks(): Promise<Task[]> {
@@ -63,8 +75,7 @@ export async function cancelTask(id: string): Promise<void> {
 }
 
 export async function retryTask(id: string): Promise<string> {
-  const { task_id } = await postJSON<{ task_id: string }>(`/tasks/${id}/retry`)
-  return task_id
+  return requireTaskId(await postJSON<{ task_id: string }>(`/tasks/${id}/retry`))
 }
 
 export async function clearTask(id: string): Promise<void> {
