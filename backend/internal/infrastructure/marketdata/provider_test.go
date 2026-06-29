@@ -2,6 +2,7 @@ package marketdata
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -109,5 +110,65 @@ func TestParseFundDetailNoData(t *testing.T) {
 	}
 	if detail.Name != "测试基金" {
 		t.Errorf("name = %q, want 测试基金", detail.Name)
+	}
+}
+
+func TestExtractEastMoneyPayload(t *testing.T) {
+	t.Run("extracts the JSON object from a jsonpgz wrapper", func(t *testing.T) {
+		body := `jsonpgz({"fundcode":"001234","name":"测试基金","gsz":"1.23"});`
+		got, err := extractEastMoneyPayload(body)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := `{"fundcode":"001234","name":"测试基金","gsz":"1.23"}`
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("keeps closing parenthesis inside a fund name", func(t *testing.T) {
+		// EastMoney fund names can contain ASCII parentheses (e.g. QDII share classes).
+		// A naive lazy regex would truncate at the first ')'.
+		body := `jsonpgz({"fundcode":"001","name":"易方达(QDII)A"})`
+		got, err := extractEastMoneyPayload(body)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var data eastMoneyResponse
+		if err := json.Unmarshal([]byte(got), &data); err != nil {
+			t.Fatalf("payload is not valid JSON: %v (payload=%q)", err, got)
+		}
+		if data.Name != "易方达(QDII)A" {
+			t.Fatalf("fund name truncated: got %q", data.Name)
+		}
+	})
+
+	t.Run("returns an error when there is no JSON object", func(t *testing.T) {
+		if _, err := extractEastMoneyPayload("<html>not found</html>"); err == nil {
+			t.Fatal("expected error for body without a JSON object")
+		}
+	})
+}
+
+func TestNumberFromAny(t *testing.T) {
+	tests := []struct {
+		name  string
+		input any
+		want  float64
+	}{
+		{"float64 passes through", float64(12.5), 12.5},
+		{"numeric string is parsed", "1.23", 1.23},
+		{"numeric string with whitespace is parsed", " 4.5 ", 4.5},
+		{"json.Number is parsed", json.Number("7.89"), 7.89},
+		{"nil is zero", nil, 0},
+		{"non-numeric string is zero", "n/a", 0},
+		{"bool is zero", true, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := numberFromAny(tt.input); got != tt.want {
+				t.Fatalf("numberFromAny(%#v) = %v, want %v", tt.input, got, tt.want)
+			}
+		})
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -85,15 +86,13 @@ func (p Provider) fetchEastMoney(ctx context.Context, code string) (domain.Asset
 		return domain.AssetQuote{}, fmt.Errorf("EastMoney returned status %d", resp.StatusCode())
 	}
 
-	body := string(resp.Body())
-	re := regexp.MustCompile(`jsonpgz\((.*)\)`)
-	match := re.FindStringSubmatch(body)
-	if len(match) != 2 {
-		return domain.AssetQuote{}, errors.New("EastMoney response format is invalid")
+	payload, err := extractEastMoneyPayload(string(resp.Body()))
+	if err != nil {
+		return domain.AssetQuote{}, err
 	}
 
 	var data eastMoneyResponse
-	if err := json.Unmarshal([]byte(match[1]), &data); err != nil {
+	if err := json.Unmarshal([]byte(payload), &data); err != nil {
 		return domain.AssetQuote{}, fmt.Errorf("EastMoney response parse failed: %w", err)
 	}
 	if data.FundCode == "" {
@@ -259,10 +258,34 @@ func firstNonEmpty(value string, fallback string) string {
 	return fallback
 }
 
+// extractEastMoneyPayload pulls the JSON object out of an EastMoney
+// `jsonpgz({...});` JSONP response. It locates the object by its braces rather
+// than a regex so that fund names containing parentheses (common for QDII share
+// classes) are not truncated, and trailing semicolons/whitespace are ignored.
+func extractEastMoneyPayload(body string) (string, error) {
+	start := strings.Index(body, "{")
+	end := strings.LastIndex(body, "}")
+	if start < 0 || end < start {
+		return "", errors.New("EastMoney response format is invalid")
+	}
+	return body[start : end+1], nil
+}
+
 func numberFromAny(value any) float64 {
-	number, ok := value.(float64)
-	if !ok {
+	switch v := value.(type) {
+	case float64:
+		return v
+	case json.Number:
+		if number, err := v.Float64(); err == nil {
+			return number
+		}
+		return 0
+	case string:
+		if number, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+			return number
+		}
+		return 0
+	default:
 		return 0
 	}
-	return number
 }
