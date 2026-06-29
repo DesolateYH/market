@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState } from '@/components/states'
 import { listRuns } from '@/lib/portfolio-api'
 
 const statusLabels: Record<string, string> = {
@@ -13,7 +14,7 @@ const statusLabels: Record<string, string> = {
 
 export function PortfolioHistoryPage() {
   const { id } = useParams()
-  const { data, isLoading } = useQuery({ queryKey: ['runs', id], queryFn: () => listRuns(id!), enabled: !!id })
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['runs', id], queryFn: () => listRuns(id!), enabled: !!id })
 
   return (
     <div className="space-y-5">
@@ -25,8 +26,10 @@ export function PortfolioHistoryPage() {
       </div>
 
       {isLoading && <Skeleton className="h-32 w-full" />}
+      {isError && <ErrorState onRetry={() => refetch()} />}
       {data && data.length === 0 && <p className="text-sm text-muted-foreground">还没有分析记录。</p>}
 
+      {data && data.length > 0 && (
       <Card>
         <CardHeader><CardTitle>运行记录</CardTitle></CardHeader>
         <CardContent>
@@ -60,6 +63,7 @@ export function PortfolioHistoryPage() {
           </table>
         </CardContent>
       </Card>
+      )}
     </div>
   )
 }
