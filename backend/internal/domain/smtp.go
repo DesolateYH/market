@@ -17,7 +17,7 @@ type SMTPConfig struct {
 func (c SMTPConfig) Ready() bool {
 	return c.Enabled &&
 		strings.TrimSpace(c.Host) != "" &&
-		c.Port > 0 &&
+		c.Port > 0 && c.Port <= 65535 &&
 		strings.TrimSpace(c.From) != "" &&
 		strings.TrimSpace(c.To) != ""
 }
