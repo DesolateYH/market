@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
 
+import { resolveSecurityName } from '@/lib/security-name-api'
 import type { HoldingDraft } from '../types'
 
 type HoldingsEditorProps = {
@@ -36,14 +38,17 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
 
       <div className="space-y-3">
         {holdings.map((holding, index) => (
-          <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px] gap-2">
-            <input
-              type="text"
-              placeholder="代码，如 005827 / AAPL"
-              className="min-w-0 rounded-md border border-input px-3 py-2 text-sm uppercase outline-none focus:border-ring"
-              value={holding.code}
-              onChange={(event) => updateHolding(index, 'code', event.target.value)}
-            />
+          <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px] items-start gap-2">
+            <div className="min-w-0">
+              <input
+                type="text"
+                placeholder="代码，如 005827 / AAPL"
+                className="w-full min-w-0 rounded-md border border-input px-3 py-2 text-sm uppercase outline-none focus:border-ring"
+                value={holding.code}
+                onChange={(event) => updateHolding(index, 'code', event.target.value)}
+              />
+              <HoldingNameHint code={holding.code} />
+            </div>
             <input
               type="number"
               min="0"
@@ -83,5 +88,38 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
 
       {error ? <p className="mt-3 text-sm text-destructive">{error}</p> : null}
     </section>
+  )
+}
+
+// 代码输入防抖 500ms 后回显解析出的中文名；effect cleanup 同时承担
+// 防抖取消与过期响应丢弃（旧 code 的响应不会覆盖新输入）。
+function HoldingNameHint({ code }: { code: string }) {
+  const [name, setName] = useState<string | null>(null)
+
+  useEffect(() => {
+    setName(null)
+    const trimmed = code.trim()
+    if (!trimmed) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      resolveSecurityName(trimmed.toUpperCase())
+        .then((resolved) => {
+          if (!cancelled) setName(resolved)
+        })
+        .catch(() => {
+          if (!cancelled) setName(null)
+        })
+    }, 500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [code])
+
+  if (name === null) return null
+  return name ? (
+    <p className="mt-1 truncate text-xs text-muted-foreground">{name}</p>
+  ) : (
+    <p className="mt-1 text-xs text-muted-foreground">未识别</p>
   )
 }
