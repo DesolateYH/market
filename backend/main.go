@@ -326,6 +326,7 @@ func main() {
 		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService),
 		IndustryFundHandler:    httpapi.NewIndustryFundHandler(industryFundService),
 		NewsHandler:            httpapi.NewNewsHandler(newsService),
+		SecurityNameHandler:    httpapi.NewSecurityNameHandler(nameResolver),
 		WatchlistHandler:       httpapi.NewWatchlistHandler(watchlistService),
 		ScheduleHandler:        httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
 		AlertHandler:           httpapi.NewAlertHandler(alertService),
