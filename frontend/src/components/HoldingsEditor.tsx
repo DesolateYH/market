@@ -91,24 +91,21 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
   )
 }
 
-// 代码输入防抖 500ms 后回显解析出的中文名；effect cleanup 同时承担
-// 防抖取消与过期响应丢弃（旧 code 的响应不会覆盖新输入）。
+// 代码输入防抖 500ms 后回显解析出的中文名。结果连同其 code 一起保存，
+// 渲染时只在 code 仍一致时显示，天然丢弃过期响应，无需在 effect 里重置状态。
 function HoldingNameHint({ code }: { code: string }) {
-  const [name, setName] = useState<string | null>(null)
+  const [resolved, setResolved] = useState<{ code: string; name: string } | null>(null)
 
   useEffect(() => {
-    setName(null)
     const trimmed = code.trim()
     if (!trimmed) return
     let cancelled = false
     const timer = setTimeout(() => {
       resolveSecurityName(trimmed.toUpperCase())
-        .then((resolved) => {
-          if (!cancelled) setName(resolved)
+        .then((name) => {
+          if (!cancelled) setResolved({ code, name })
         })
-        .catch(() => {
-          if (!cancelled) setName(null)
-        })
+        .catch(() => {})
     }, 500)
     return () => {
       cancelled = true
@@ -116,9 +113,9 @@ function HoldingNameHint({ code }: { code: string }) {
     }
   }, [code])
 
-  if (name === null) return null
-  return name ? (
-    <p className="mt-1 truncate text-xs text-muted-foreground">{name}</p>
+  if (!resolved || resolved.code !== code) return null
+  return resolved.name ? (
+    <p className="mt-1 truncate text-xs text-muted-foreground">{resolved.name}</p>
   ) : (
     <p className="mt-1 text-xs text-muted-foreground">未识别</p>
   )
