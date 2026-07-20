@@ -41,7 +41,7 @@ OCR 文本:
 		return nil, err
 	}
 	var drafts []domain.ImportedHoldingDraft
-	if err := json.Unmarshal([]byte(strings.TrimSpace(report)), &drafts); err != nil {
+	if err := json.Unmarshal([]byte(extractJSONPayload(report)), &drafts); err != nil {
 		return nil, fmt.Errorf("parse import JSON: %w", err)
 	}
 	return drafts, nil

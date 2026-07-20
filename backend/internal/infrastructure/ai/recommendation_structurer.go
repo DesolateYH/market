@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"market-backend/internal/domain"
 )
@@ -29,7 +28,7 @@ func (s RecommendationStructurer) RecommendTargets(ctx context.Context, input do
 		return domain.RecommendationDraft{}, err
 	}
 	var draft domain.RecommendationDraft
-	if err := json.Unmarshal([]byte(strings.TrimSpace(text)), &draft); err != nil {
+	if err := json.Unmarshal([]byte(extractJSONPayload(text)), &draft); err != nil {
 		return domain.RecommendationDraft{}, fmt.Errorf("parse recommendation JSON: %w", err)
 	}
 	return draft, nil

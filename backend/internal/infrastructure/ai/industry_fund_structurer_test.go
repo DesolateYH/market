@@ -47,3 +47,15 @@ func TestIndustryFundStructurerRejectsBadJSON(t *testing.T) {
 		t.Fatal("expected parse error, got nil")
 	}
 }
+
+func TestIndustryFundStructurerToleratesCodeFence(t *testing.T) {
+	fenced := "```json\n{\"picks\":[{\"code\":\"161725\",\"reason\":\"白酒龙头\",\"risk_note\":\"波动\"}],\"report\":\"# 报告\"}\n```"
+	structurer := NewIndustryFundStructurerWithGenerator(&fakeIndustryGenerator{response: fenced})
+	draft, err := structurer.CurateFunds(context.Background(), domain.IndustryCurationInput{}, domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("CurateFunds: %v", err)
+	}
+	if len(draft.Picks) != 1 || draft.Picks[0].Code != "161725" || draft.Report != "# 报告" {
+		t.Fatalf("unexpected draft: %+v", draft)
+	}
+}

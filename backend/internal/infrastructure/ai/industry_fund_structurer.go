@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"market-backend/internal/domain"
 )
@@ -29,7 +28,7 @@ func (s IndustryFundStructurer) CurateFunds(ctx context.Context, in domain.Indus
 		return domain.IndustryCurationDraft{}, err
 	}
 	var draft domain.IndustryCurationDraft
-	if err := json.Unmarshal([]byte(strings.TrimSpace(text)), &draft); err != nil {
+	if err := json.Unmarshal([]byte(extractJSONPayload(text)), &draft); err != nil {
 		return domain.IndustryCurationDraft{}, fmt.Errorf("parse industry curation JSON: %w", err)
 	}
 	return draft, nil

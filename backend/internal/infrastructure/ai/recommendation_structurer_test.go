@@ -37,3 +37,15 @@ func TestRecommendationStructurerParsesStrictJSON(t *testing.T) {
 		t.Fatalf("prompt did not include strict constraints: system=%q user=%q", generator.system, generator.user)
 	}
 }
+
+func TestRecommendationStructurerToleratesCodeFence(t *testing.T) {
+	fenced := "```json\n{\"targets\":[{\"code\":\"510300\",\"name\":\"沪深300ETF\",\"target_weight\":0.3}],\"report\":\"报告\"}\n```"
+	structurer := NewRecommendationStructurerWithGenerator(&fakeRecommendationGenerator{response: fenced})
+	draft, err := structurer.RecommendTargets(context.Background(), domain.RecommendationInput{}, domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("RecommendTargets: %v", err)
+	}
+	if len(draft.Targets) != 1 || draft.Targets[0].Code != "510300" || draft.Report != "报告" {
+		t.Fatalf("unexpected draft: %+v", draft)
+	}
+}

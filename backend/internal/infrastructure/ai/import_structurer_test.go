@@ -39,3 +39,15 @@ func TestImportStructurerRejectsNonJSON(t *testing.T) {
 		t.Fatal("expected parse error")
 	}
 }
+
+func TestImportStructurerToleratesCodeFence(t *testing.T) {
+	fenced := "```json\n[{\"name\":\"华夏成长混合\",\"amount\":500}]\n```"
+	s := NewImportStructurerWithAnalyzer(fakeImportAnalyzer{report: fenced})
+	got, err := s.Structure(context.Background(), "ocr text", domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Structure: %v", err)
+	}
+	if len(got) != 1 || got[0].Name != "华夏成长混合" || got[0].Amount != 500 {
+		t.Fatalf("unexpected drafts: %+v", got)
+	}
+}
