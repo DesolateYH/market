@@ -112,19 +112,17 @@ func computePerformance(snaps []repository.HoldingsSnapshot) Performance {
 
 	start := points[0].Value
 	end := points[len(points)-1].Value
+	var runningPeak float64
 	for i := range points {
 		if start != 0 {
 			points[i].CumulativeReturnPct = (points[i].Value/start - 1) * 100
 		}
-		// per-point drawdown vs running peak up to that point
-		var p float64
-		for j := 0; j <= i; j++ {
-			if points[j].Value > p {
-				p = points[j].Value
-			}
+		// per-point drawdown vs the running peak up to that point (single pass)
+		if points[i].Value > runningPeak {
+			runningPeak = points[i].Value
 		}
-		if p > 0 {
-			points[i].DrawdownPct = (p - points[i].Value) / p * 100
+		if runningPeak > 0 {
+			points[i].DrawdownPct = (runningPeak - points[i].Value) / runningPeak * 100
 		}
 	}
 
