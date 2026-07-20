@@ -38,20 +38,23 @@ func TestComparatorValidAndCompare(t *testing.T) {
 }
 
 func TestValidateAlertRule(t *testing.T) {
-	base := AlertRule{Name: "r", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT, Code: "AAPL"}
+	base := AlertRule{PortfolioID: "p1", Name: "r", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT, Code: "AAPL"}
 	if err := ValidateAlertRule(base); err != nil {
 		t.Fatalf("expected valid, got %v", err)
 	}
-	if err := ValidateAlertRule(AlertRule{Name: "", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT, Code: "AAPL"}); err == nil {
+	if err := ValidateAlertRule(AlertRule{PortfolioID: "p1", Name: "", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT, Code: "AAPL"}); err == nil {
 		t.Fatal("blank name should fail")
 	}
-	if err := ValidateAlertRule(AlertRule{Name: "r", Metric: "bogus", Comparator: ComparatorLT}); err == nil {
+	if err := ValidateAlertRule(AlertRule{PortfolioID: "  ", Name: "r", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT, Code: "AAPL"}); err == nil {
+		t.Fatal("blank portfolio_id should fail")
+	}
+	if err := ValidateAlertRule(AlertRule{PortfolioID: "p1", Name: "r", Metric: "bogus", Comparator: ComparatorLT}); err == nil {
 		t.Fatal("bad metric should fail")
 	}
-	if err := ValidateAlertRule(AlertRule{Name: "r", Metric: MetricHoldingPriceAbs, Comparator: "x", Code: "AAPL"}); err == nil {
+	if err := ValidateAlertRule(AlertRule{PortfolioID: "p1", Name: "r", Metric: MetricHoldingPriceAbs, Comparator: "x", Code: "AAPL"}); err == nil {
 		t.Fatal("bad comparator should fail")
 	}
-	if err := ValidateAlertRule(AlertRule{Name: "r", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT, Code: ""}); err == nil {
+	if err := ValidateAlertRule(AlertRule{PortfolioID: "p1", Name: "r", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT, Code: ""}); err == nil {
 		t.Fatal("holding metric without code should fail")
 	}
 }

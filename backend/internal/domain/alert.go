@@ -102,6 +102,9 @@ func ValidateAlertRule(r AlertRule) error {
 	if strings.TrimSpace(r.Name) == "" {
 		return fmt.Errorf("%w: name is required", ErrInvalidAlert)
 	}
+	if strings.TrimSpace(r.PortfolioID) == "" {
+		return fmt.Errorf("%w: portfolio_id is required", ErrInvalidAlert)
+	}
 	if !r.Metric.Valid() {
 		return fmt.Errorf("%w: unknown metric %q", ErrInvalidAlert, r.Metric)
 	}
