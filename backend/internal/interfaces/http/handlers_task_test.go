@@ -88,26 +88,30 @@ func TestTaskStreamEmitsSnapshotAndTaskEvents(t *testing.T) {
 	}
 	defer resp.Body.Close()
 
-	// Read the stream incrementally from this goroutine only, accumulating into
-	// a local string. waitFor scans the accumulator until it contains sub, or
-	// fails after a deadline. The task is released after the first event is seen
-	// so the terminal "succeeded" event flushes through the same stream.
+	// A single dedicated goroutine owns the scanner and pushes every line into
+	// `lines`. Nothing else ever touches the scanner, so there is never more than
+	// one in-flight Scan — bufio.Scanner is not safe for concurrent use, and the
+	// previous version spawned a fresh Scan goroutine per waitFor iteration which
+	// could overlap with a leaked one after a timeout (data race + dropped lines).
 	scanner := bufio.NewScanner(resp.Body)
+	lines := make(chan string, 64)
+	go func() {
+		defer close(lines)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+	}()
+
+	// waitFor consumes lines until the accumulator contains sub. Each call gets
+	// its own fresh deadline so a slow phase can't starve a later one (the old
+	// single shared 2s budget made the final wait flaky on a slow machine).
 	var acc strings.Builder
-	deadline := time.After(2 * time.Second)
 	waitFor := func(sub string) {
+		if strings.Contains(acc.String(), sub) {
+			return
+		}
+		deadline := time.After(2 * time.Second)
 		for {
-			if strings.Contains(acc.String(), sub) {
-				return
-			}
-			lines := make(chan string, 1)
-			go func() {
-				if scanner.Scan() {
-					lines <- scanner.Text()
-				} else {
-					close(lines)
-				}
-			}()
 			select {
 			case <-deadline:
 				t.Fatalf("stream missing %q; got: %s", sub, acc.String())
@@ -117,6 +121,9 @@ func TestTaskStreamEmitsSnapshotAndTaskEvents(t *testing.T) {
 				}
 				acc.WriteString(line)
 				acc.WriteByte('\n')
+				if strings.Contains(acc.String(), sub) {
+					return
+				}
 			}
 		}
 	}
