@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from 'axios'
 
-import { analyzePortfolio } from './api'
+import { analyzePortfolio, getApiErrorMessage } from './api'
 import type { AnalyzeRequest } from '../types'
 
 vi.mock('axios', () => ({
@@ -44,5 +44,29 @@ describe('analyzePortfolio', () => {
 
     expect(result).toEqual(request)
     expect(axios.create).toHaveBeenCalled()
+  })
+})
+
+describe('getApiErrorMessage', () => {
+  beforeEach(() => vi.mocked(axios.isAxiosError).mockReturnValue(false))
+
+  it('prefers response.data.message for axios errors', () => {
+    vi.mocked(axios.isAxiosError).mockReturnValueOnce(true)
+    expect(getApiErrorMessage({ response: { data: { message: '余额不足' } }, message: 'Network Error' })).toBe('余额不足')
+  })
+  it('falls back to response.data.error when message is absent', () => {
+    vi.mocked(axios.isAxiosError).mockReturnValueOnce(true)
+    expect(getApiErrorMessage({ response: { data: { error: 'bad request' } }, message: 'x' })).toBe('bad request')
+  })
+  it('falls back to error.message when the body has neither', () => {
+    vi.mocked(axios.isAxiosError).mockReturnValueOnce(true)
+    expect(getApiErrorMessage({ message: 'timeout' })).toBe('timeout')
+  })
+  it('uses Error.message for a non-axios Error', () => {
+    expect(getApiErrorMessage(new Error('boom'))).toBe('boom')
+  })
+  it('returns a default string for unknown values', () => {
+    expect(getApiErrorMessage('weird')).toBe('请求失败')
+    expect(getApiErrorMessage(null)).toBe('请求失败')
   })
 })
