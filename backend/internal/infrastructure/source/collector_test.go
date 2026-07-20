@@ -64,3 +64,24 @@ func TestCollectMarketNews_SkipsWhenNoReader(t *testing.T) {
 		t.Fatalf("expected skipped result when no news reader, got %+v", results)
 	}
 }
+
+func TestFirstLine(t *testing.T) {
+	long := strings.Repeat("这是一段没有句号的中文文本", 10) // 130 runes, no terminator
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"ascii period", "First sentence. Second one.", "First sentence"},
+		{"chinese period", "央行今日开展逆回购操作。市场流动性充裕", "央行今日开展逆回购操作"},
+		{"question mark", "什么是ETF？一种基金", "什么是ETF"},
+		{"no terminator short", "简短标题", "简短标题"},
+		{"no terminator long capped", long, string([]rune(long)[:60])},
+		{"empty", "", ""},
+	}
+	for _, c := range cases {
+		if got := firstLine(c.in); got != c.want {
+			t.Errorf("%s: firstLine(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}

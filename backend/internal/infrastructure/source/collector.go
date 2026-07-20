@@ -288,9 +288,21 @@ func summarizeText(value string, maxRunes int) string {
 }
 
 func firstLine(value string) string {
+	value = strings.TrimSpace(value)
 	if value == "" {
 		return ""
 	}
-	lines := strings.Split(value, ".")
-	return strings.TrimSpace(lines[0])
+	// Cut at the first sentence terminator. Chinese pages often have no ASCII
+	// period, so splitting on "." alone turned the whole blob into the title.
+	if i := strings.IndexAny(value, ".。!?！？\n"); i > 0 {
+		if title := strings.TrimSpace(value[:i]); title != "" {
+			return title
+		}
+	}
+	// No usable terminator: cap the length so a long body isn't used verbatim.
+	const maxTitleRunes = 60
+	if runes := []rune(value); len(runes) > maxTitleRunes {
+		return strings.TrimSpace(string(runes[:maxTitleRunes]))
+	}
+	return value
 }
