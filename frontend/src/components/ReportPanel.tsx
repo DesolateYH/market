@@ -1,7 +1,9 @@
-import { Check, Loader2 } from 'lucide-react'
+import { Check, Copy, Download, Loader2 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { toast } from 'sonner'
 
+import { Button } from '@/components/ui/button'
 import type { AnalysisProgress, AnalysisStage } from '@/types'
 
 const STAGES: { key: AnalysisStage; label: string }[] = [
@@ -49,6 +51,27 @@ function StageList({ progress }: { progress: AnalysisProgress }) {
   )
 }
 
+async function copyReport(report: string) {
+  try {
+    await navigator.clipboard.writeText(report)
+    toast.success('已复制报告 Markdown')
+  } catch {
+    toast.error('复制失败，请手动选择内容复制')
+  }
+}
+
+function downloadReport(report: string) {
+  const blob = new Blob([report], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `分析报告-${new Date().toISOString().slice(0, 10)}.md`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
 type ReportPanelProps = {
   report: string
   isAnalyzing: boolean
@@ -66,7 +89,19 @@ export function ReportPanel({ report, isAnalyzing, progress }: ReportPanelProps)
 
   return (
     <section className="min-h-[420px] rounded-lg border border-border bg-card p-5 shadow-sm">
-      <h2 className="border-b border-border pb-3 text-lg font-semibold text-foreground">AI 分析报告</h2>
+      <div className="flex items-center justify-between border-b border-border pb-3">
+        <h2 className="text-lg font-semibold text-foreground">AI 分析报告</h2>
+        {report && !isAnalyzing ? (
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => copyReport(report)}>
+              <Copy className="h-4 w-4" /> 复制
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => downloadReport(report)}>
+              <Download className="h-4 w-4" /> 下载
+            </Button>
+          </div>
+        ) : null}
+      </div>
       {isAnalyzing ? (
         progress ? (
           <div className="flex justify-center">
