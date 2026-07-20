@@ -111,3 +111,41 @@ func TestPerformance_MaxDrawdownPct(t *testing.T) {
 		t.Fatalf("expected 25%% drawdown, got %v", dd)
 	}
 }
+
+func TestRangeToSince(t *testing.T) {
+	now := time.Unix(1_000_000, 0).UTC()
+	cases := []struct {
+		rng  string
+		want int64
+	}{
+		{"7d", now.Add(-7 * 24 * time.Hour).Unix()},
+		{"30d", now.Add(-30 * 24 * time.Hour).Unix()},
+		{"90d", now.Add(-90 * 24 * time.Hour).Unix()},
+		{"all", 0},
+		{"", 0},
+		{"bogus", 0},
+	}
+	for _, c := range cases {
+		if got := rangeToSince(c.rng, now); got != c.want {
+			t.Errorf("rangeToSince(%q) = %d, want %d", c.rng, got, c.want)
+		}
+	}
+}
+
+func TestPerformance_PerPointDrawdown(t *testing.T) {
+	src := &fakePerfSource{snaps: []repository.HoldingsSnapshot{
+		snap(1000, "AAPL", 100, 100), // value 100, running peak 100, dd 0
+		snap(2000, "AAPL", 100, 110), // value 110, running peak 110, dd 0
+		snap(3000, "AAPL", 100, 99),  // value 99, running peak 110
+	}}
+	perf, err := NewPerformanceService(src).Series(context.Background(), testUserID, "p1", "all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []float64{0, 0, (110.0 - 99.0) / 110.0 * 100}
+	for i, w := range want {
+		if !approxEq(perf.Points[i].DrawdownPct, w) {
+			t.Fatalf("point %d drawdown = %v, want %v", i, perf.Points[i].DrawdownPct, w)
+		}
+	}
+}
