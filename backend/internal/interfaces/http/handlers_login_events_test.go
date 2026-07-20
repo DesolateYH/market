@@ -82,3 +82,22 @@ func TestLoginEventsHandler_ListAdminOnly(t *testing.T) {
 		t.Fatalf("non-admin status = %d, want 403", w2.Code)
 	}
 }
+
+func TestLoginEventsHandler_ClampsLimit(t *testing.T) {
+	reader := &fakeLoginEventReader{}
+	adminAuth := newTestAuth("admin-1", "admin")
+	r := newTestRouter(RouterArgs{
+		Auth: adminAuth, AuthHandler: NewAuthHandler(adminAuth),
+		LoginEventHandler: NewLoginEventHandler(reader),
+		AllowedOrigins:    []string{"*"},
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/login-events?limit=99999999", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	if reader.lastFilter.Limit != 1000 {
+		t.Fatalf("limit = %d, want clamped to 1000", reader.lastFilter.Limit)
+	}
+}

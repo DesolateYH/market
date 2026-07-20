@@ -36,7 +36,7 @@ type loginEventResponse struct {
 
 func (h LoginEventHandler) List(c *gin.Context) {
 	f := repository.LoginEventFilter{
-		Limit:  atoiDefault(c.Query("limit"), 50),
+		Limit:  parseLimit(c.Query("limit"), 50),
 		Offset: atoiDefault(c.Query("offset"), 0),
 	}
 	if v := c.Query("user_id"); v != "" {
