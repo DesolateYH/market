@@ -25,22 +25,24 @@ export function FundDiscoveryPage() {
   const runs = useQuery({ queryKey: ['industry-runs'], queryFn: () => listIndustryRuns() })
   const watchlists = useQuery({ queryKey: ['watchlists'], queryFn: listWatchlists })
 
-  const activeRunId = runId ?? runs.data?.[0]?.id
+  const task = getTask(taskId)
+  const isGenerating = task?.status === 'queued' || task?.status === 'running'
+  // Reflect the just-succeeded task's run during render (instead of setState in
+  // an effect); a manual history selection still takes precedence.
+  const succeededRunId = task?.status === 'succeeded' ? task.result_run_id : undefined
+
+  const activeRunId = runId ?? succeededRunId ?? runs.data?.[0]?.id
   const detail = useQuery({
     queryKey: ['industry-run', activeRunId],
     queryFn: () => getIndustryRun(activeRunId!),
     enabled: !!activeRunId,
   })
 
-  const task = getTask(taskId)
-  const isGenerating = task?.status === 'queued' || task?.status === 'running'
-
   useEffect(() => {
     if (task?.status === 'succeeded') {
-      if (task.result_run_id) setRunId(task.result_run_id)
       queryClient.invalidateQueries({ queryKey: ['industry-runs'] })
     }
-  }, [task?.status, task?.result_run_id, queryClient])
+  }, [task?.status, queryClient])
 
   const onGenerate = async () => {
     if (!industry) {
