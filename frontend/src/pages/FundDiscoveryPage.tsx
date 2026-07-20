@@ -11,11 +11,7 @@ import { useTaskCenter } from '@/components/task-center-context'
 import { cn } from '@/lib/utils'
 import { getIndustryRun, listIndustries, listIndustryRuns, type IndustryFundPick } from '@/lib/industry-api'
 import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
-
-function fmtPct(value?: number): string {
-  if (value === undefined) return '—'
-  return `${value.toFixed(2)}%`
-}
+import { fmtPct } from '@/lib/format-pct'
 
 export function FundDiscoveryPage() {
   const queryClient = useQueryClient()
