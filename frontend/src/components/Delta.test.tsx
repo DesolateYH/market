@@ -25,4 +25,14 @@ describe('Delta', () => {
     render(<Delta value={131350} />)
     expect(screen.getByText('+131,350')).toBeInTheDocument()
   })
+  it('renders an em dash for NaN instead of "NaN%"', () => {
+    render(<Delta value={NaN} percent />)
+    const el = screen.getByText('—')
+    expect(el.className).not.toContain('text-up')
+    expect(el.className).not.toContain('text-down')
+  })
+  it('renders an em dash for Infinity', () => {
+    render(<Delta value={Infinity} />)
+    expect(screen.getByText('—')).toBeInTheDocument()
+  })
 })

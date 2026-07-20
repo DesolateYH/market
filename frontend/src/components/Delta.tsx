@@ -13,6 +13,9 @@ type DeltaProps = {
 }
 
 export function Delta({ value, percent = false, digits, arrow = false, className }: DeltaProps) {
+  if (!Number.isFinite(value)) {
+    return <span className={cn('font-semibold tabular-nums text-muted-foreground', className)}>—</span>
+  }
   const fd = digits ?? (percent ? 2 : 0)
   const sign = value > 0 ? '+' : value < 0 ? '-' : ''
   const abs = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: fd, maximumFractionDigits: fd })
