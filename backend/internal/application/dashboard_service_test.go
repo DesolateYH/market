@@ -40,14 +40,18 @@ func (f *fakeDashNotifications) List(_ context.Context, _ string, _ bool, _ int)
 }
 
 type fakeDashAlerts struct {
-	rules  []domain.AlertRule
-	events []domain.AlertEvent
+	rules       []domain.AlertRule
+	events      []domain.AlertEvent
+	eventsByPid map[string][]domain.AlertEvent
 }
 
 func (f *fakeDashAlerts) ListRules(_ context.Context, _ string) ([]domain.AlertRule, error) {
 	return f.rules, nil
 }
-func (f *fakeDashAlerts) ListEventsByPortfolio(_ context.Context, _ string, _ string, _ int) ([]domain.AlertEvent, error) {
+func (f *fakeDashAlerts) ListEventsByPortfolio(_ context.Context, _ string, portfolioID string, _ int) ([]domain.AlertEvent, error) {
+	if f.eventsByPid != nil {
+		return f.eventsByPid[portfolioID], nil
+	}
 	return f.events, nil
 }
 
@@ -110,5 +114,45 @@ func TestDashboard_GetOverview(t *testing.T) {
 	}
 	if len(ov.RecentReports) != 1 {
 		t.Fatalf("expected 1 recent report, got %d", len(ov.RecentReports))
+	}
+}
+
+func TestDashboard_RecentAlertEventsSortedAcrossPortfolios(t *testing.T) {
+	now := time.Now()
+	// p1 has 5 (older) events; p2 has the single most-recent event overall.
+	// A naive per-portfolio append + [:5] truncation would keep p1's 5 and
+	// drop p2's newer event; the overview must show the 5 most recent overall.
+	svc := NewDashboardService(DashboardServiceArgs{
+		Portfolios:    &fakeDashPortfolios{items: []domain.Portfolio{{ID: "p1"}, {ID: "p2"}}},
+		Runs:          &fakeDashRuns{},
+		Notifications: &fakeDashNotifications{},
+		Alerts: &fakeDashAlerts{eventsByPid: map[string][]domain.AlertEvent{
+			"p1": {
+				{ID: "p1-a", FiredAt: now.Add(-6 * time.Hour)},
+				{ID: "p1-b", FiredAt: now.Add(-7 * time.Hour)},
+				{ID: "p1-c", FiredAt: now.Add(-8 * time.Hour)},
+				{ID: "p1-d", FiredAt: now.Add(-9 * time.Hour)},
+				{ID: "p1-e", FiredAt: now.Add(-10 * time.Hour)},
+			},
+			"p2": {{ID: "p2-newest", FiredAt: now.Add(-1 * time.Hour)}},
+		}},
+		Schedules: &fakeDashSchedules{},
+	})
+
+	ov, err := svc.GetOverview(context.Background(), testUserID)
+	if err != nil {
+		t.Fatalf("GetOverview: %v", err)
+	}
+	if len(ov.RecentAlertEvents) != 5 {
+		t.Fatalf("expected 5 events, got %d", len(ov.RecentAlertEvents))
+	}
+	if ov.RecentAlertEvents[0].ID != "p2-newest" {
+		t.Fatalf("expected most-recent event first, got %q", ov.RecentAlertEvents[0].ID)
+	}
+	for i := 1; i < len(ov.RecentAlertEvents); i++ {
+		if ov.RecentAlertEvents[i-1].FiredAt.Before(ov.RecentAlertEvents[i].FiredAt) {
+			t.Fatalf("events not sorted desc at %d: %v before %v", i,
+				ov.RecentAlertEvents[i-1].FiredAt, ov.RecentAlertEvents[i].FiredAt)
+		}
 	}
 }

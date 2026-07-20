@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"market-backend/internal/domain"
@@ -134,7 +135,11 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		ov.RecentReports = []domain.ReportRun{}
 	}
 
-	// trim recent alert events to most recent 5 overall (cheap: cap)
+	// Events are collected per portfolio; sort by fired time across portfolios
+	// before keeping the 5 most recent overall.
+	sort.SliceStable(ov.RecentAlertEvents, func(i, j int) bool {
+		return ov.RecentAlertEvents[i].FiredAt.After(ov.RecentAlertEvents[j].FiredAt)
+	})
 	if len(ov.RecentAlertEvents) > 5 {
 		ov.RecentAlertEvents = ov.RecentAlertEvents[:5]
 	}
