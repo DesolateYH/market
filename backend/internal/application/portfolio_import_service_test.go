@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -111,6 +112,31 @@ func TestPortfolioImportServiceReturnsWarningWhenNoHoldings(t *testing.T) {
 	}
 	if len(preview.Warnings) == 0 || !strings.Contains(preview.Warnings[0], "未识别") {
 		t.Fatalf("expected no-holdings warning, got %+v", preview.Warnings)
+	}
+}
+
+func TestPortfolioImportServiceRejectsNonFiniteAmount(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config: fakeOCRConfigSource{ocr: domain.OCRConfig{Provider: domain.OCRProviderTencentCloud, SecretID: "sid", SecretKey: "skey"}},
+		OCR:    fakeOCRRecognizer{lines: []string{"某基金"}},
+		Structurer: fakeImportStructurer{drafts: []domain.ImportedHoldingDraft{
+			{Name: "NaN 基金", Amount: math.NaN()},
+			{Name: "Inf 基金", Amount: math.Inf(1)},
+		}},
+		Matcher: fakeFundMatcher{},
+	})
+
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{Filename: "holdings.png", ContentType: "image/png", Bytes: []byte("png")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Items) != 0 {
+		t.Fatalf("expected non-finite amounts to be rejected, got items %+v", preview.Items)
+	}
+	if len(preview.Warnings) < 2 {
+		t.Fatalf("expected an invalid-amount warning per draft, got %+v", preview.Warnings)
 	}
 }
 

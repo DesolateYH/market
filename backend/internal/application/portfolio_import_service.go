@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -117,7 +118,7 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 		if name == "" {
 			continue
 		}
-		if draft.Amount <= 0 {
+		if draft.Amount <= 0 || math.IsNaN(draft.Amount) || math.IsInf(draft.Amount, 0) {
 			preview.Warnings = append(preview.Warnings, fmt.Sprintf("%s 金额无效，已忽略", name))
 			continue
 		}
