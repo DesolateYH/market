@@ -1,0 +1,62 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { ReportRunsPage } from './ReportRunsPage'
+import type { ReportRun } from '@/lib/report-api'
+
+vi.mock('@/lib/report-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/report-api')>('@/lib/report-api')
+  return { ...actual, listRuns: vi.fn() }
+})
+import { listRuns } from '@/lib/report-api'
+
+const run: ReportRun = {
+  id: 'r1',
+  template_id: 't1',
+  triggered_by: 'manual',
+  status: 'completed',
+  generated_at: '2026-07-01T00:00:00Z',
+  file_path: '/tmp/r1.md',
+  output_format: 'markdown',
+  error_message: '',
+}
+
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter><ReportRunsPage /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('ReportRunsPage', () => {
+  beforeEach(() => {
+    vi.mocked(listRuns).mockResolvedValue([run])
+  })
+  afterEach(() => cleanup())
+
+  it('renders run rows', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('完成')).toBeInTheDocument())
+    expect(screen.getByText('最近生成')).toBeInTheDocument()
+    expect(screen.getByText('下载')).toBeInTheDocument()
+  })
+
+  it('shows empty state without the table when there are no runs', async () => {
+    vi.mocked(listRuns).mockResolvedValue([])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('还没有生成记录。')).toBeInTheDocument())
+    expect(screen.queryByText('最近生成')).not.toBeInTheDocument()
+  })
+
+  it('shows error state with retry when loading fails', async () => {
+    vi.mocked(listRuns).mockRejectedValue(new Error('boom'))
+    renderPage()
+    await waitFor(() => expect(screen.getByText('加载失败')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(screen.queryByText('还没有生成记录。')).not.toBeInTheDocument()
+    expect(screen.queryByText('最近生成')).not.toBeInTheDocument()
+  })
+})

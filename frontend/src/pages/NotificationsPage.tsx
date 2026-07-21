@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState, ErrorState } from '@/components/states'
 import {
   deleteNotification,
   listNotifications,
@@ -12,7 +13,7 @@ import {
 
 export function NotificationsPage() {
   const queryClient = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ['notifications'], queryFn: () => listNotifications() })
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['notifications'], queryFn: () => listNotifications() })
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['notifications'] })
     queryClient.invalidateQueries({ queryKey: ['unread-count'] })
@@ -28,7 +29,8 @@ export function NotificationsPage() {
         <Button variant="outline" onClick={() => allRead.mutate()}>全部已读</Button>
       </div>
       {isLoading && <Skeleton className="h-32 w-full" />}
-      {data && data.length === 0 && <p className="text-sm text-muted-foreground">暂无通知。</p>}
+      {isError && <ErrorState onRetry={() => refetch()} />}
+      {data && data.length === 0 && <EmptyState title="暂无通知。" />}
       <div className="space-y-3">
         {data?.map((n) => (
           <Card key={n.id} className={n.read_at ? 'opacity-60' : ''}>

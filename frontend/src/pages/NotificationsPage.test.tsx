@@ -38,4 +38,12 @@ describe('NotificationsPage', () => {
     await waitFor(() => screen.getByText('AAPL 告警'))
     expect(screen.getByRole('button', { name: '全部已读' })).toBeInTheDocument()
   })
+
+  it('shows error state with retry when loading fails', async () => {
+    vi.mocked(listNotifications).mockRejectedValue(new Error('boom'))
+    renderPage()
+    await waitFor(() => expect(screen.getByText('加载失败')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(screen.queryByText('暂无通知。')).not.toBeInTheDocument()
+  })
 })
