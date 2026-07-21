@@ -27,3 +27,10 @@ export async function listNews(params: ListNewsParams = {}): Promise<NewsItem[]>
 export async function listNewsFilters(): Promise<NewsFilters> {
   return (await client.get<NewsFilters>('/news/sources')).data
 }
+
+export type RefreshNewsResult = { fetched: number; warnings: string[] }
+
+/** Admin-only: trigger an immediate fetch of all news sources. */
+export async function refreshNews(): Promise<RefreshNewsResult> {
+  return (await client.post<RefreshNewsResult>('/news/refresh')).data
+}

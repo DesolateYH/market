@@ -1,11 +1,14 @@
 import { useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { ExternalLink } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ExternalLink, RefreshCw } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
+import { useAuth } from '@/components/auth-context'
 import { cn } from '@/lib/utils'
-import { listNews, listNewsFilters } from '@/lib/news-api'
+import { listNews, listNewsFilters, refreshNews } from '@/lib/news-api'
 
 function relativeTime(unixSeconds: number): string {
   if (!unixSeconds) return ''
@@ -38,17 +41,40 @@ function FilterChip({ active, onClick, children }: { active: boolean; onClick: (
 export function NewsPage() {
   const [source, setSource] = useState<string>('')
   const [category, setCategory] = useState<string>('')
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
 
   const filters = useQuery({ queryKey: ['news-filters'], queryFn: listNewsFilters })
   const news = useQuery({
     queryKey: ['news', source, category],
     queryFn: () => listNews({ source: source || undefined, category: category || undefined, limit: 80 }),
     staleTime: 5 * 60_000,
+    // The backend fetcher runs every ~20 min; keep an open page in sync.
+    refetchInterval: 5 * 60_000,
+  })
+
+  const refresh = useMutation({
+    mutationFn: refreshNews,
+    onSuccess: (res) => {
+      toast.success(`已抓取 ${res.fetched} 条资讯`)
+      queryClient.invalidateQueries({ queryKey: ['news'] })
+    },
+    onError: () => toast.error('刷新失败，请稍后再试'),
   })
 
   return (
     <div className="space-y-6">
-      <PageHeader title="财经资讯" subtitle="聚合各大财经网站的最新资讯，点击标题查看原文。" />
+      <PageHeader
+        title="财经资讯"
+        subtitle="聚合各大财经网站的最新资讯，点击标题查看原文。"
+        actions={
+          user?.role === 'admin' ? (
+            <Button variant="outline" size="sm" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+              <RefreshCw className={cn('h-4 w-4', refresh.isPending && 'animate-spin')} /> 刷新
+            </Button>
+          ) : undefined
+        }
+      />
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
