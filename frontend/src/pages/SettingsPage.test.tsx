@@ -51,7 +51,7 @@ describe('SettingsPage (global settings only)', () => {
     vi.mocked(updateSettings).mockResolvedValue()
   })
 
-  it('does not render per-portfolio AI provider controls', async () => {
+  it('does not render per-account AI provider controls', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByLabelText('OCR Provider')).toBeInTheDocument())
     expect(screen.queryByLabelText('AI Provider')).not.toBeInTheDocument()

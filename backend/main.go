@@ -296,9 +296,10 @@ func main() {
 		log.Fatalf("scheduler load: %v", err)
 	}
 
-	// 资讯解读：每日盘前/午间/盘后各生成一次（服务器本地时区＝CST）。
+	// 资讯解读：每日盘前/午间/盘后各生成一次。时区固定为 Asia/Shanghai，
+	// 不依赖容器时区（生产容器运行在 UTC）。
 	// 只读已缓存新闻，与 20 分钟抓取循环解耦。
-	const digestCronExpr = "30 8,12,15 * * *"
+	const digestCronExpr = "CRON_TZ=Asia/Shanghai 30 8,12,15 * * *"
 	if err := cronManager.Schedule("news-digest", digestCronExpr, func() {
 		id, err := newsDigestService.Generate(context.Background())
 		if err != nil {

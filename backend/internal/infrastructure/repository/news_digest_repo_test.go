@@ -75,6 +75,66 @@ func TestNewsDigestRepository_InsertLatestList(t *testing.T) {
 	}
 }
 
+func TestNewsDigestRepository_LatestCompleted(t *testing.T) {
+	db := newDigestTestDB(t)
+	repo := NewNewsDigestRepository(db)
+	ctx := context.Background()
+
+	completed := domain.NewsDigest{
+		ID: "ok1", WindowFrom: 100, WindowTo: 200, ArticleCount: 2,
+		Summary: "摘要-完成", Status: domain.DigestStatusCompleted,
+		Warnings: []string{}, Industries: []domain.IndustryImpact{}, CreatedAt: time.Unix(1000, 0),
+	}
+	failed := domain.NewsDigest{
+		ID: "fail1", WindowFrom: 200, WindowTo: 300, ArticleCount: 1,
+		Status: domain.DigestStatusFailed, ErrorMessage: "boom",
+		Warnings: []string{}, Industries: []domain.IndustryImpact{}, CreatedAt: time.Unix(2000, 0),
+	}
+	if err := repo.Insert(ctx, completed); err != nil {
+		t.Fatalf("insert completed: %v", err)
+	}
+	if err := repo.Insert(ctx, failed); err != nil {
+		t.Fatalf("insert failed: %v", err)
+	}
+
+	latest, found, err := repo.Latest(ctx)
+	if err != nil || !found {
+		t.Fatalf("Latest: found=%v err=%v", found, err)
+	}
+	if latest.ID != "fail1" {
+		t.Errorf("Latest ID = %q, want fail1 (newest row regardless of status)", latest.ID)
+	}
+
+	latestCompleted, found, err := repo.LatestCompleted(ctx)
+	if err != nil || !found {
+		t.Fatalf("LatestCompleted: found=%v err=%v", found, err)
+	}
+	if latestCompleted.ID != "ok1" {
+		t.Errorf("LatestCompleted ID = %q, want ok1 (skip failed rows)", latestCompleted.ID)
+	}
+}
+
+func TestNewsDigestRepository_LatestCompleted_NoneFound(t *testing.T) {
+	db := newDigestTestDB(t)
+	repo := NewNewsDigestRepository(db)
+	ctx := context.Background()
+
+	if _, found, err := repo.LatestCompleted(ctx); err != nil || found {
+		t.Fatalf("empty LatestCompleted: found=%v err=%v", found, err)
+	}
+
+	failed := domain.NewsDigest{
+		ID: "fail1", Status: domain.DigestStatusFailed,
+		Warnings: []string{}, Industries: []domain.IndustryImpact{}, CreatedAt: time.Unix(1000, 0),
+	}
+	if err := repo.Insert(ctx, failed); err != nil {
+		t.Fatalf("insert failed: %v", err)
+	}
+	if _, found, err := repo.LatestCompleted(ctx); err != nil || found {
+		t.Fatalf("LatestCompleted with only failed rows: found=%v err=%v", found, err)
+	}
+}
+
 func TestNewsDigestRepository_Prune(t *testing.T) {
 	db := newDigestTestDB(t)
 	repo := NewNewsDigestRepository(db)

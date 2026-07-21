@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -50,11 +51,30 @@ func (r *NewsDigestRepository) Latest(ctx context.Context) (domain.NewsDigest, b
 		`SELECT id, window_from, window_to, article_count, summary_md, industries_json,
 		        model, status, warnings_json, error_message, created_at
 		 FROM news_digest ORDER BY created_at DESC LIMIT 1`)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return domain.NewsDigest{}, false, nil
 	}
 	if err != nil {
 		return domain.NewsDigest{}, false, fmt.Errorf("news digest latest: %w", err)
+	}
+	d, err := row.toDomain()
+	return d, true, err
+}
+
+// LatestCompleted 与 Latest 相同，但只看 status=completed 的行：跳过失败行，
+// 避免失败记录遮住上一份可用的解读、也不阻塞窗口推进的重试。
+func (r *NewsDigestRepository) LatestCompleted(ctx context.Context) (domain.NewsDigest, bool, error) {
+	var row newsDigestRow
+	err := r.db.GetContext(ctx, &row,
+		`SELECT id, window_from, window_to, article_count, summary_md, industries_json,
+		        model, status, warnings_json, error_message, created_at
+		 FROM news_digest WHERE status = ? ORDER BY created_at DESC LIMIT 1`,
+		domain.DigestStatusCompleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.NewsDigest{}, false, nil
+	}
+	if err != nil {
+		return domain.NewsDigest{}, false, fmt.Errorf("news digest latest completed: %w", err)
 	}
 	d, err := row.toDomain()
 	return d, true, err
@@ -118,7 +138,7 @@ func (row newsDigestRow) toDomain() (domain.NewsDigest, error) {
 		ID: row.ID, WindowFrom: row.WindowFrom, WindowTo: row.WindowTo,
 		ArticleCount: row.ArticleCount, Summary: row.SummaryMD, Model: row.Model,
 		Status: row.Status, ErrorMessage: row.ErrorMessage,
-		CreatedAt: time.Unix(row.CreatedAt, 0),
+		CreatedAt: time.Unix(row.CreatedAt, 0).UTC(),
 	}
 	if err := json.Unmarshal([]byte(row.IndustriesJSON), &d.Industries); err != nil {
 		return domain.NewsDigest{}, fmt.Errorf("news digest: unmarshal industries: %w", err)

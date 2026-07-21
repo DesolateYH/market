@@ -25,6 +25,7 @@ type DigestNewsSource interface {
 type DigestRepo interface {
 	Insert(ctx context.Context, d domain.NewsDigest) error
 	Latest(ctx context.Context) (domain.NewsDigest, bool, error)
+	LatestCompleted(ctx context.Context) (domain.NewsDigest, bool, error)
 	ListRecent(ctx context.Context, limit int) ([]domain.NewsDigest, error)
 	Prune(ctx context.Context, keep int) (int64, error)
 }
@@ -84,7 +85,7 @@ func (s *NewsDigestService) Generate(ctx context.Context) (string, error) {
 	}
 
 	windowFrom := s.now().Add(-digestFallbackSpan).Unix()
-	if last, ok, err := s.repo.Latest(ctx); err == nil && ok && last.WindowTo > windowFrom {
+	if last, ok, err := s.repo.LatestCompleted(ctx); err == nil && ok && last.WindowTo > windowFrom {
 		windowFrom = last.WindowTo
 	}
 	windowTo := s.now().Unix()
@@ -139,7 +140,7 @@ func (s *NewsDigestService) Generate(ctx context.Context) (string, error) {
 }
 
 func (s *NewsDigestService) Latest(ctx context.Context) (domain.NewsDigest, bool, error) {
-	return s.repo.Latest(ctx)
+	return s.repo.LatestCompleted(ctx)
 }
 
 func (s *NewsDigestService) ListRecent(ctx context.Context, limit int) ([]domain.NewsDigest, error) {

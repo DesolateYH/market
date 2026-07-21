@@ -9,9 +9,9 @@ import (
 )
 
 type fakeTextGen struct {
-	out      string
-	gotUser  string
-	gotSys   string
+	out     string
+	gotUser string
+	gotSys  string
 }
 
 func (f *fakeTextGen) GenerateText(_ context.Context, sys, user string, _ domain.AIConfig) (string, error) {

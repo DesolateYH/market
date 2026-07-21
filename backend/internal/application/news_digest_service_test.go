@@ -15,8 +15,9 @@ func (f fakeDigestNews) RecentNews(_ context.Context, _ int) ([]domain.NewsItem,
 }
 
 type fakeDigestRepo struct {
-	inserted []domain.NewsDigest
-	latest   *domain.NewsDigest
+	inserted        []domain.NewsDigest
+	latest          *domain.NewsDigest
+	latestCompleted *domain.NewsDigest
 }
 
 func (f *fakeDigestRepo) Insert(_ context.Context, d domain.NewsDigest) error {
@@ -28,6 +29,12 @@ func (f *fakeDigestRepo) Latest(_ context.Context) (domain.NewsDigest, bool, err
 		return domain.NewsDigest{}, false, nil
 	}
 	return *f.latest, true, nil
+}
+func (f *fakeDigestRepo) LatestCompleted(_ context.Context) (domain.NewsDigest, bool, error) {
+	if f.latestCompleted == nil {
+		return domain.NewsDigest{}, false, nil
+	}
+	return *f.latestCompleted, true, nil
 }
 func (f *fakeDigestRepo) ListRecent(_ context.Context, _ int) ([]domain.NewsDigest, error) {
 	return f.inserted, nil
@@ -114,5 +121,44 @@ func TestNewsDigestService_Generate_PersistsFailedOnAIError(t *testing.T) {
 	}
 	if len(repo.inserted) != 1 || repo.inserted[0].Status != domain.DigestStatusFailed {
 		t.Errorf("expected one failed digest persisted, got %+v", repo.inserted)
+	}
+}
+
+func TestNewsDigestService_Latest_SkipsFailedRow(t *testing.T) {
+	failed := domain.NewsDigest{ID: "fail1", Status: domain.DigestStatusFailed, WindowTo: 9000}
+	completed := domain.NewsDigest{ID: "ok1", Status: domain.DigestStatusCompleted, WindowTo: 8000}
+	repo := &fakeDigestRepo{latest: &failed, latestCompleted: &completed}
+	svc := newDigestService(fakeDigestNews{}, repo, fakeDigestAI{}, fakeDigestConfig{cfg: validDigestConfig()})
+
+	got, found, err := svc.Latest(context.Background())
+	if err != nil || !found {
+		t.Fatalf("Latest: found=%v err=%v", found, err)
+	}
+	if got.ID != "ok1" {
+		t.Errorf("Latest() = %q, want the last completed digest (ok1), not the failed one", got.ID)
+	}
+}
+
+func TestNewsDigestService_Generate_WindowResumesFromLastCompleted(t *testing.T) {
+	// 最新一条是 failed（WindowTo=9500），但上一条 completed 的 WindowTo=9000。
+	// 窗口应从 completed 的 WindowTo 恢复，这样 failed 行未覆盖的文章（9000,9500]会被重试。
+	failed := domain.NewsDigest{ID: "fail1", Status: domain.DigestStatusFailed, WindowTo: 9500}
+	completed := domain.NewsDigest{ID: "ok1", Status: domain.DigestStatusCompleted, WindowTo: 9000}
+	repo := &fakeDigestRepo{latest: &failed, latestCompleted: &completed}
+	news := fakeDigestNews{items: []domain.NewsItem{
+		{Title: "应被重试的文章", PublishedAt: 9200},
+	}}
+	ai := fakeDigestAI{draft: domain.NewsDigestDraft{Summary: "摘要"}}
+	svc := newDigestService(news, repo, ai, fakeDigestConfig{cfg: validDigestConfig()})
+
+	id, err := svc.Generate(context.Background())
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if id == "" || len(repo.inserted) != 1 {
+		t.Fatalf("expected the retried article to produce a new digest, got inserted=%+v", repo.inserted)
+	}
+	if repo.inserted[0].ArticleCount != 1 {
+		t.Errorf("ArticleCount = %d, want 1 (article at 9200 not skipped)", repo.inserted[0].ArticleCount)
 	}
 }

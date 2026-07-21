@@ -58,10 +58,10 @@ function DigestPanel() {
         </div>
         {d.industries.length > 0 ? (
           <div className="grid gap-2 sm:grid-cols-2">
-            {d.industries.map((imp) => {
+            {d.industries.map((imp, i) => {
               const style = SENTIMENT_STYLE[imp.sentiment] ?? SENTIMENT_STYLE.neutral
               return (
-                <div key={imp.industry} className={cn('rounded-lg border p-3', style.cls)}>
+                <div key={`${imp.industry}-${i}`} className={cn('rounded-lg border p-3', style.cls)}>
                   <div className="flex items-center justify-between">
                     <span className="font-medium text-foreground">{imp.industry}</span>
                     <span className="rounded px-1.5 py-0.5 text-xs">{style.label}</span>
