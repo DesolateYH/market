@@ -51,6 +51,7 @@ export type SettingsView = {
   source_config: SourceConfig
   smtp_config?: SMTPConfigView
   ocr_config?: OCRConfigView
+  digest_ai_config?: AIConfigView
 }
 
 export type AIConfigUpdate = Partial<{
@@ -88,6 +89,7 @@ export type SettingsUpdate = {
     secret_key: string
     region: string
   }>
+  digest_ai_config?: AIConfigUpdate
 }
 
 export function isAIConfigReady(aiConfig: AIConfigView | undefined): boolean {

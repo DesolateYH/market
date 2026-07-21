@@ -34,3 +34,34 @@ export type RefreshNewsResult = { fetched: number; warnings: string[] }
 export async function refreshNews(): Promise<RefreshNewsResult> {
   return (await client.post<RefreshNewsResult>('/news/refresh')).data
 }
+
+export type DigestSentiment = 'positive' | 'negative' | 'neutral'
+
+export type IndustryImpact = {
+  industry: string
+  sentiment: DigestSentiment
+  impact: string
+  articles: string[]
+}
+
+export type NewsDigest = {
+  id: string
+  window_from: number
+  window_to: number
+  article_count: number
+  summary: string
+  industries: IndustryImpact[]
+  model: string
+  status: 'completed' | 'failed'
+  warnings: string[]
+  created_at: string
+  error_message?: string
+}
+
+export async function getNewsDigest(): Promise<NewsDigest | null> {
+  return (await client.get<{ digest: NewsDigest | null }>('/news/digest')).data.digest
+}
+
+export async function listNewsDigests(limit = 20): Promise<NewsDigest[]> {
+  return (await client.get<{ items: NewsDigest[] }>('/news/digests', { params: { limit } })).data.items
+}
