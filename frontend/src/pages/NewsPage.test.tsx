@@ -8,11 +8,28 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
   listNews: vi.fn(),
   listNewsFilters: vi.fn(),
   refreshNews: vi.fn(),
+  getNewsDigest: vi.fn(),
 }))
 const mockUseAuth = vi.fn()
 vi.mock('@/components/auth-context', () => ({ useAuth: () => mockUseAuth() }))
 
-import { listNews, listNewsFilters, refreshNews } from '@/lib/news-api'
+import { listNews, listNewsFilters, refreshNews, getNewsDigest } from '@/lib/news-api'
+
+const sampleDigest = {
+  id: 'd1',
+  summary: '## 今日主线\n市场回暖。',
+  article_count: 5,
+  status: 'completed' as const,
+  industries: [
+    { industry: '半导体', sentiment: 'positive' as const, impact: '国产替代加速', articles: ['芯片大涨'] },
+    { industry: '房地产', sentiment: 'negative' as const, impact: '销售下滑', articles: [] },
+  ],
+  warnings: [],
+  model: 'gpt-4o-mini',
+  window_from: 0,
+  window_to: 0,
+  created_at: '2026-06-29T00:00:00Z',
+}
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -31,6 +48,7 @@ describe('NewsPage', () => {
       { id: 'n1', title: '央行宣布降准', url: 'https://x/1', source_key: 'sina', source_label: '新浪财经', category: '宏观', published_at: 0, fetched_at: 0 },
     ])
     vi.mocked(refreshNews).mockResolvedValue({ fetched: 3, warnings: [] })
+    vi.mocked(getNewsDigest).mockResolvedValue(sampleDigest)
   })
   afterEach(() => {
     cleanup()
@@ -54,5 +72,39 @@ describe('NewsPage', () => {
     renderPage()
     await waitFor(() => screen.getByText('央行宣布降准'))
     expect(screen.queryByRole('button', { name: /刷新/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('NewsPage digest panel', () => {
+  beforeEach(() => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1', username: 'admin', role: 'admin' }, status: 'authenticated' })
+    vi.mocked(listNewsFilters).mockResolvedValue({ sources: [], categories: [] })
+    vi.mocked(listNews).mockResolvedValue([])
+    vi.mocked(refreshNews).mockResolvedValue({ fetched: 0, warnings: [] })
+    vi.mocked(getNewsDigest).mockResolvedValue(sampleDigest)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('renders digest summary and industry impacts', async () => {
+    renderPage()
+    expect(await screen.findByText('半导体')).toBeInTheDocument()
+    expect(screen.getByText('房地产')).toBeInTheDocument()
+    expect(screen.getByText(/国产替代加速/)).toBeInTheDocument()
+  })
+
+  it('renders nothing while the digest is loading', () => {
+    vi.mocked(getNewsDigest).mockReturnValue(new Promise(() => {}))
+    renderPage()
+    expect(screen.queryByText('资讯解读')).not.toBeInTheDocument()
+    expect(screen.queryByText(/暂无资讯解读/)).not.toBeInTheDocument()
+  })
+
+  it('shows the empty state when the latest digest failed', async () => {
+    vi.mocked(getNewsDigest).mockResolvedValue({ ...sampleDigest, status: 'failed' })
+    renderPage()
+    expect(await screen.findByText(/暂无资讯解读/)).toBeInTheDocument()
   })
 })

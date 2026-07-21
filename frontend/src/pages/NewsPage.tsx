@@ -2,13 +2,15 @@ import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useAuth } from '@/components/auth-context'
 import { cn } from '@/lib/utils'
-import { listNews, listNewsFilters, refreshNews } from '@/lib/news-api'
+import { listNews, listNewsFilters, refreshNews, getNewsDigest, type IndustryImpact } from '@/lib/news-api'
 
 function relativeTime(unixSeconds: number): string {
   if (!unixSeconds) return ''
@@ -21,6 +23,58 @@ function relativeTime(unixSeconds: number): string {
   const days = Math.floor(hours / 24)
   if (days < 7) return `${days} 天前`
   return new Date(unixSeconds * 1000).toLocaleDateString()
+}
+
+const SENTIMENT_STYLE: Record<IndustryImpact['sentiment'], { label: string; cls: string }> = {
+  positive: { label: '利好', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+  negative: { label: '利空', cls: 'border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400' },
+  neutral: { label: '中性', cls: 'border-border bg-muted text-muted-foreground' },
+}
+
+function DigestPanel() {
+  const digest = useQuery({ queryKey: ['news-digest'], queryFn: getNewsDigest, staleTime: 5 * 60_000 })
+  if (digest.isLoading) return null
+  const d = digest.data
+  if (!d || d.status !== 'completed') {
+    return (
+      <Card>
+        <CardContent className="p-4 text-sm text-muted-foreground">
+          暂无资讯解读，等待下次定时生成。
+        </CardContent>
+      </Card>
+    )
+  }
+  return (
+    <Card>
+      <CardContent className="space-y-4 p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold">资讯解读</h2>
+          <span className="text-xs text-muted-foreground">
+            更新于 {relativeTime(Math.floor(new Date(d.created_at).getTime() / 1000))} · 基于 {d.article_count} 篇
+          </span>
+        </div>
+        <div className="prose prose-sm max-w-none dark:prose-invert">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{d.summary}</ReactMarkdown>
+        </div>
+        {d.industries.length > 0 ? (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {d.industries.map((imp) => {
+              const style = SENTIMENT_STYLE[imp.sentiment] ?? SENTIMENT_STYLE.neutral
+              return (
+                <div key={imp.industry} className={cn('rounded-lg border p-3', style.cls)}>
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-foreground">{imp.industry}</span>
+                    <span className="rounded px-1.5 py-0.5 text-xs">{style.label}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-foreground/80">{imp.impact}</p>
+                </div>
+              )
+            })}
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  )
 }
 
 function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
@@ -75,6 +129,8 @@ export function NewsPage() {
           ) : undefined
         }
       />
+
+      <DigestPanel />
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
