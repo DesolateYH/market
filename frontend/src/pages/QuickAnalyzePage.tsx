@@ -14,7 +14,7 @@ import { parseHoldingDrafts } from '@/lib/holdings'
 import type { AnalysisProgress, HoldingDraft } from '@/types'
 
 export function QuickAnalyzePage() {
-  const { data: aiModel } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
+  const { data: aiModel, isSuccess: aiModelLoaded } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
   const { enqueueQuickAnalysis, getTask } = useTaskCenter()
 
   const [searchParams] = useSearchParams()
@@ -24,7 +24,9 @@ export function QuickAnalyzePage() {
   const [taskId, setTaskId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
-  const aiConfigured = aiModel?.ready ?? false
+  // Treat AI as configured until the query settles, so the warning banner
+  // doesn't flash for users who are configured.
+  const aiConfigured = aiModelLoaded ? aiModel.ready : true
 
   const task = getTask(taskId)
   const isAnalyzing = task?.status === 'queued' || task?.status === 'running'

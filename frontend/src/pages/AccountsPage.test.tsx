@@ -3,8 +3,10 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AccountsPage } from './AccountsPage'
 import * as api from '@/lib/accounts-api'
+import { toast } from 'sonner'
 
 vi.mock('@/lib/accounts-api')
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -57,5 +59,48 @@ describe('AccountsPage', () => {
     await waitFor(() => expect(api.getAccountAIConfig).toHaveBeenCalledWith('a1'))
     expect(await screen.findByLabelText('AI Provider')).toBeInTheDocument()
     expect(await screen.findByLabelText(/Model Name/i)).toHaveValue('gpt-4o')
+  })
+
+  it('rejects a passphrase shorter than 6 chars before calling the API', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([])
+    renderPage()
+    fireEvent.change(screen.getByLabelText('名字'), { target: { value: '老王' } })
+    fireEvent.change(screen.getByLabelText('口令'), { target: { value: '123' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建账号' }))
+    await waitFor(() => expect(screen.getByText(/至少 6 位/)).toBeInTheDocument())
+    expect(api.createAccount).not.toHaveBeenCalled()
+  })
+
+  it('shows a success toast after creating an account', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([])
+    vi.mocked(api.createAccount).mockResolvedValue({ id: 'u1', name: '老王', role: 'user' })
+    renderPage()
+    fireEvent.change(screen.getByLabelText('名字'), { target: { value: '老王' } })
+    fireEvent.change(screen.getByLabelText('口令'), { target: { value: 'secret-1' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建账号' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('账号已创建'))
+  })
+
+  it('rejects a short reset passphrase from the prompt', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([{ id: 'a1', name: '小李', role: 'user' }])
+    vi.spyOn(window, 'prompt').mockReturnValue('123')
+    renderPage()
+    await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '重置口令' }))
+    await waitFor(() => expect(screen.getByText(/至少 6 位/)).toBeInTheDocument())
+    expect(api.updateAccount).not.toHaveBeenCalled()
+  })
+
+  it('confirms a reset with a toast instead of window.alert', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([{ id: 'a1', name: '小李', role: 'user' }])
+    vi.mocked(api.updateAccount).mockResolvedValue(undefined as never)
+    vi.spyOn(window, 'prompt').mockReturnValue('secret-9')
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    renderPage()
+    await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '重置口令' }))
+    await waitFor(() => expect(api.updateAccount).toHaveBeenCalledWith('a1', { passphrase: 'secret-9' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('口令已重置'))
+    expect(alertSpy).not.toHaveBeenCalled()
   })
 })

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import {
   listAccounts,
   createAccount,
@@ -34,6 +35,7 @@ export function AccountsPage() {
       setPassphrase('')
       setRole('user')
       setError(null)
+      toast.success('账号已创建')
       queryClient.invalidateQueries({ queryKey: ['accounts'] })
     },
     onError: (err) => setError(getApiErrorMessage(err)),
@@ -42,7 +44,7 @@ export function AccountsPage() {
   const reset = useMutation({
     mutationFn: ({ id, next }: { id: string; next: string }) =>
       updateAccount(id, { passphrase: next }),
-    onSuccess: () => window.alert('口令已重置'),
+    onSuccess: () => toast.success('口令已重置'),
     onError: (err) => setError(getApiErrorMessage(err)),
   })
 
@@ -60,6 +62,11 @@ export function AccountsPage() {
   function handleResetPassphrase(id: string) {
     const next = window.prompt('输入新口令（至少 6 位）')
     if (!next) return
+    if (next.length < 6) {
+      setError('口令至少 6 位')
+      return
+    }
+    setError(null)
     reset.mutate({ id, next })
   }
 
@@ -77,6 +84,11 @@ export function AccountsPage() {
             className="flex flex-col gap-4 sm:flex-row sm:items-end"
             onSubmit={(e) => {
               e.preventDefault()
+              if (passphrase.length < 6) {
+                setError('口令至少 6 位')
+                return
+              }
+              setError(null)
               create.mutate()
             }}
           >
