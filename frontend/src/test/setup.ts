@@ -28,6 +28,15 @@ function createStorage(): Storage {
 vi.stubGlobal('localStorage', createStorage())
 vi.stubGlobal('sessionStorage', createStorage())
 
+// jsdom does not implement ResizeObserver; recharts ResponsiveContainer needs it.
+if (!('ResizeObserver' in globalThis)) {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+}
+
 // jsdom does not implement matchMedia; ThemeProvider and any responsive code need it.
 if (!window.matchMedia) {
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({

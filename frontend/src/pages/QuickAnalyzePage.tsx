@@ -72,7 +72,7 @@ export function QuickAnalyzePage() {
       </header>
 
       {!aiConfigured && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
           尚未配置 AI，请联系管理员在账号管理中为你配置。
         </div>
       )}

@@ -46,7 +46,7 @@ export function AnalysisRunDetailPage() {
         <Card>
           <CardHeader><CardTitle>警告 ({run.warnings.length})</CardTitle></CardHeader>
           <CardContent>
-            <ul className="list-disc pl-5 text-sm text-amber-700">
+            <ul className="list-disc pl-5 text-sm text-amber-700 dark:text-amber-400">
               {run.warnings.map((w, i) => <li key={i}>{w}</li>)}
             </ul>
           </CardContent>

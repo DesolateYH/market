@@ -65,11 +65,11 @@ export function PerformancePage() {
             <CardContent>
               <ResponsiveContainer width="100%" height={240}>
                 <AreaChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                   <XAxis dataKey="t" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
                   <Tooltip />
-                  <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="#c7d2fe" />
+                  <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.25} />
                 </AreaChart>
               </ResponsiveContainer>
             </CardContent>
@@ -81,7 +81,7 @@ export function PerformancePage() {
               <CardContent>
                 <ResponsiveContainer width="100%" height={200}>
                   <LineChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                     <XAxis dataKey="t" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} />
                     <Tooltip />
@@ -95,11 +95,11 @@ export function PerformancePage() {
               <CardContent>
                 <ResponsiveContainer width="100%" height={200}>
                   <AreaChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                     <XAxis dataKey="t" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} />
                     <Tooltip />
-                    <Area type="monotone" dataKey="dd" stroke="hsl(var(--down))" fill="#fde68a" />
+                    <Area type="monotone" dataKey="dd" stroke="hsl(var(--down))" fill="hsl(var(--down))" fillOpacity={0.2} />
                   </AreaChart>
                 </ResponsiveContainer>
               </CardContent>
