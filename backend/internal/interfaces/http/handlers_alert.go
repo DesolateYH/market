@@ -19,7 +19,7 @@ type AlertUseCase interface {
 	UpdateRule(ctx context.Context, userID, id string, rule domain.AlertRule) error
 	DeleteRule(ctx context.Context, userID, id string) error
 	TestRule(ctx context.Context, userID, id string) (application.TestResult, error)
-	ListEvents(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
+	ListEvents(ctx context.Context, userID, portfolioID, severity string, limit int) ([]domain.AlertEvent, error)
 }
 
 type AlertHandler struct {
@@ -114,7 +114,12 @@ func (h AlertHandler) Test(c *gin.Context) {
 
 func (h AlertHandler) ListEvents(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
-	events, err := h.alerts.ListEvents(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"), limit)
+	severity := c.Query("severity")
+	if severity != "" && !domain.AlertSeverity(severity).Valid() {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid severity")
+		return
+	}
+	events, err := h.alerts.ListEvents(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"), severity, limit)
 	if err != nil {
 		writeInternalError(c, err)
 		return

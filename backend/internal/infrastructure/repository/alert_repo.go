@@ -171,7 +171,13 @@ func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, userID, por
 		portfolioID, userID, normalizeEventLimit(limit))
 }
 
-func (r *AlertRepository) ListEvents(ctx context.Context, userID string, limit int) ([]domain.AlertEvent, error) {
+func (r *AlertRepository) ListEvents(ctx context.Context, userID, severity string, limit int) ([]domain.AlertEvent, error) {
+	if severity != "" {
+		return r.listEvents(ctx,
+			`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
+			 FROM alert_event WHERE user_id = ? AND severity = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`,
+			userID, severity, normalizeEventLimit(limit))
+	}
 	return r.listEvents(ctx,
 		`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
 		 FROM alert_event WHERE user_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`,

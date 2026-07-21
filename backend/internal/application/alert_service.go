@@ -25,7 +25,7 @@ type AlertRepo interface {
 	MarkTriggered(ctx context.Context, userID, id string, firedAt int64) error
 	DeleteRule(ctx context.Context, userID, id string) error
 	CreateEvent(ctx context.Context, userID string, ev domain.AlertEvent) error
-	ListEvents(ctx context.Context, userID string, limit int) ([]domain.AlertEvent, error)
+	ListEvents(ctx context.Context, userID, severity string, limit int) ([]domain.AlertEvent, error)
 	ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
 }
 
@@ -140,11 +140,23 @@ func (s *AlertService) DeleteRule(ctx context.Context, userID, id string) error 
 	return s.alerts.DeleteRule(ctx, userID, id)
 }
 
-func (s *AlertService) ListEvents(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error) {
-	if portfolioID != "" {
-		return s.alerts.ListEventsByPortfolio(ctx, userID, portfolioID, limit)
+func (s *AlertService) ListEvents(ctx context.Context, userID, portfolioID, severity string, limit int) ([]domain.AlertEvent, error) {
+	if portfolioID == "" {
+		return s.alerts.ListEvents(ctx, userID, severity, limit)
 	}
-	return s.alerts.ListEvents(ctx, userID, limit)
+	events, err := s.alerts.ListEventsByPortfolio(ctx, userID, portfolioID, limit)
+	if err != nil || severity == "" {
+		return events, err
+	}
+	// The per-portfolio query has no severity clause; filter the (already
+	// limit-capped) page in memory.
+	filtered := make([]domain.AlertEvent, 0, len(events))
+	for _, ev := range events {
+		if string(ev.Severity) == severity {
+			filtered = append(filtered, ev)
+		}
+	}
+	return filtered, nil
 }
 
 // TestResult is the dry-run outcome for the UI "试跑" button.

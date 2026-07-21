@@ -179,7 +179,7 @@ func TestAlertRepository_ListEventsAcrossPortfolios(t *testing.T) {
 		t.Fatalf("CreateEvent p2: %v", err)
 	}
 
-	events, err := repo.ListEvents(ctx, userID, 10)
+	events, err := repo.ListEvents(ctx, userID, "", 10)
 	if err != nil {
 		t.Fatalf("ListEvents: %v", err)
 	}
@@ -187,11 +187,34 @@ func TestAlertRepository_ListEventsAcrossPortfolios(t *testing.T) {
 		t.Fatalf("expected events from both portfolios, got %d", len(events))
 	}
 
-	if limited, err := repo.ListEvents(ctx, userID, 1); err != nil || len(limited) != 1 {
+	if limited, err := repo.ListEvents(ctx, userID, "", 1); err != nil || len(limited) != 1 {
 		t.Fatalf("ListEvents limit=1: expected 1, got %d (err=%v)", len(limited), err)
 	}
 
-	if other, err := repo.ListEvents(ctx, "userB", 10); err != nil || len(other) != 0 {
+	if other, err := repo.ListEvents(ctx, "userB", "", 10); err != nil || len(other) != 0 {
 		t.Fatalf("ListEvents as userB: expected empty, got %d (err=%v)", len(other), err)
+	}
+}
+
+func TestAlertRepository_ListEventsFiltersBySeverity(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	rid, _ := repo.CreateRule(ctx, userID, domain.AlertRule{PortfolioID: pid, Name: "r", Metric: domain.MetricHoldingPriceAbs, Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true})
+	_ = repo.CreateEvent(ctx, userID, domain.AlertEvent{RuleID: rid, PortfolioID: pid, Severity: domain.SeverityWarning, Message: "w"})
+	_ = repo.CreateEvent(ctx, userID, domain.AlertEvent{RuleID: rid, PortfolioID: pid, Severity: domain.SeverityCritical, Message: "c"})
+
+	crit, err := repo.ListEvents(ctx, userID, "critical", 10)
+	if err != nil {
+		t.Fatalf("ListEvents severity=critical: %v", err)
+	}
+	if len(crit) != 1 || crit[0].Message != "c" {
+		t.Fatalf("expected only the critical event, got %+v", crit)
+	}
+
+	all, err := repo.ListEvents(ctx, userID, "", 10)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("ListEvents severity=\"\": expected 2, got %d (err=%v)", len(all), err)
 	}
 }

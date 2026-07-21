@@ -82,6 +82,6 @@ export async function deleteAlert(id: string): Promise<void> {
 export async function testAlert(id: string): Promise<TestResult> {
   return (await client.post<TestResult>(`/alerts/${id}/test`)).data
 }
-export async function listAlertEvents(portfolioId?: string, limit = 50): Promise<AlertEvent[]> {
-  return (await client.get<AlertEvent[]>('/alert-events', { params: { portfolio_id: portfolioId, limit } })).data
+export async function listAlertEvents(portfolioId?: string, limit = 50, severity?: string): Promise<AlertEvent[]> {
+  return (await client.get<AlertEvent[]>('/alert-events', { params: { portfolio_id: portfolioId, limit, severity } })).data
 }

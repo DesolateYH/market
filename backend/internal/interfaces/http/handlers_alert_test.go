@@ -13,9 +13,10 @@ import (
 )
 
 type fakeAlertUC struct {
-	created   domain.AlertRule
-	createErr error
-	testRes   application.TestResult
+	created        domain.AlertRule
+	createErr      error
+	testRes        application.TestResult
+	eventsSeverity string
 }
 
 func (f *fakeAlertUC) CreateRule(_ context.Context, _ string, rule domain.AlertRule) (string, error) {
@@ -38,7 +39,8 @@ func (f *fakeAlertUC) DeleteRule(_ context.Context, _, _ string) error { return 
 func (f *fakeAlertUC) TestRule(_ context.Context, _, _ string) (application.TestResult, error) {
 	return f.testRes, nil
 }
-func (f *fakeAlertUC) ListEvents(_ context.Context, _, _ string, _ int) ([]domain.AlertEvent, error) {
+func (f *fakeAlertUC) ListEvents(_ context.Context, _, _, severity string, _ int) ([]domain.AlertEvent, error) {
+	f.eventsSeverity = severity
 	return []domain.AlertEvent{{ID: "e1", Message: "fired"}}, nil
 }
 
@@ -133,5 +135,30 @@ func TestNotificationsMarkAllRead(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+}
+
+func TestListAlertEventsSeverityFilter(t *testing.T) {
+	auc := &fakeAlertUC{}
+	r := newAlertRouter(t, auc)
+	req := httptest.NewRequest(http.MethodGet, "/api/alert-events?severity=warning", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if auc.eventsSeverity != "warning" {
+		t.Fatalf("expected severity forwarded, got %q", auc.eventsSeverity)
+	}
+}
+
+func TestListAlertEventsRejectsInvalidSeverity(t *testing.T) {
+	auc := &fakeAlertUC{}
+	r := newAlertRouter(t, auc)
+	req := httptest.NewRequest(http.MethodGet, "/api/alert-events?severity=bogus", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid severity, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }

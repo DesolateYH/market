@@ -58,24 +58,26 @@ describe('AlertEventsPage', () => {
     expect(screen.queryByText('还没有触发记录。')).not.toBeInTheDocument()
   })
 
-  it('filters events by severity', async () => {
-    vi.mocked(listAlertEvents).mockResolvedValue([
-      event,
-      { ...event, id: 'e2', severity: 'critical', message: '组合回撤超限' },
-    ])
+  it('filters events by severity on the server', async () => {
+    const critical = { ...event, id: 'e2', severity: 'critical' as const, message: '组合回撤超限' }
+    vi.mocked(listAlertEvents).mockImplementation((_pid?: string, _limit?: number, severity?: string) =>
+      Promise.resolve(severity === 'critical' ? [critical] : [event, critical]),
+    )
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
     fireEvent.change(screen.getByLabelText('严重级别筛选'), { target: { value: 'critical' } })
+    await waitFor(() => expect(screen.getByText('组合回撤超限')).toBeInTheDocument())
     expect(screen.queryByText('AAPL 跌破阈值')).not.toBeInTheDocument()
-    expect(screen.getByText('组合回撤超限')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('严重级别筛选'), { target: { value: 'all' } })
-    expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument()
+    expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith(undefined, 50, 'critical')
   })
 
-  it('shows a no-match hint when the filter excludes every event', async () => {
+  it('shows a no-match hint when the filter matches no events', async () => {
+    vi.mocked(listAlertEvents).mockImplementation((_pid?: string, _limit?: number, severity?: string) =>
+      Promise.resolve(severity === 'info' ? [] : [event]),
+    )
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
     fireEvent.change(screen.getByLabelText('严重级别筛选'), { target: { value: 'info' } })
-    expect(screen.getByText('没有匹配的记录。')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('没有匹配的记录。')).toBeInTheDocument())
   })
 })

@@ -8,17 +8,20 @@ import { listAlertEvents } from '@/lib/alert-api'
 const severityLabels: Record<string, string> = { info: '信息', warning: '警告', critical: '严重' }
 
 export function AlertEventsPage() {
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['alert-events'], queryFn: () => listAlertEvents() })
   const [severity, setSeverity] = useState('all')
-  const filtered = (data ?? []).filter((ev) => severity === 'all' || ev.severity === severity)
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['alert-events', severity],
+    queryFn: () => listAlertEvents(undefined, 50, severity === 'all' ? undefined : severity),
+  })
+  const filtered = data ?? []
 
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold text-foreground">告警事件</h1>
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
-      {data && data.length === 0 && <EmptyState title="还没有触发记录。" />}
-      {data && data.length > 0 && (
+      {data && data.length === 0 && severity === 'all' && <EmptyState title="还没有触发记录。" />}
+      {data && (data.length > 0 || severity !== 'all') && (
         <Card>
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>最近触发</CardTitle>
