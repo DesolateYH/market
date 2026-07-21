@@ -17,10 +17,11 @@ import (
 )
 
 type fakeSettings struct {
-	view             application.SettingsView
-	aiConfig         domain.AIConfig
-	lastSourceUpdate *domain.SourceConfig
-	lastOCRUpdate    *application.OCRConfigUpdate
+	view               application.SettingsView
+	aiConfig           domain.AIConfig
+	lastSourceUpdate   *domain.SourceConfig
+	lastOCRUpdate      *application.OCRConfigUpdate
+	lastDigestAIUpdate *application.AIConfigUpdate
 }
 
 func (f *fakeSettings) View(_ context.Context) (application.SettingsView, error) {
@@ -32,6 +33,10 @@ func (f *fakeSettings) UpdateSourceConfig(_ context.Context, cfg domain.SourceCo
 }
 func (f *fakeSettings) UpdateOCRConfig(_ context.Context, patch application.OCRConfigUpdate) error {
 	f.lastOCRUpdate = &patch
+	return nil
+}
+func (f *fakeSettings) UpdateDigestAIConfig(_ context.Context, patch application.AIConfigUpdate) error {
+	f.lastDigestAIUpdate = &patch
 	return nil
 }
 func (f *fakeSettings) GetAIConfig(_ context.Context, _ string) (domain.AIConfig, error) {

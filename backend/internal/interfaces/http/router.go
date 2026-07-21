@@ -35,6 +35,7 @@ type RouterArgs struct {
 	TaskHandler            TaskHandler
 	IndustryFundHandler    IndustryFundHandler
 	NewsHandler            NewsHandler
+	NewsDigestHandler      NewsDigestHandler
 	SecurityNameHandler    SecurityNameHandler
 	Auth                   AuthUseCase
 	AuthHandler            AuthHandler
@@ -172,9 +173,12 @@ func NewRouter(args RouterArgs) *gin.Engine {
 
 		api.GET("/news", args.NewsHandler.List)
 		api.GET("/news/sources", args.NewsHandler.Sources)
+		api.GET("/news/digest", args.NewsDigestHandler.GetLatest)
+		api.GET("/news/digests", args.NewsDigestHandler.List)
 		newsAdmin := api.Group("/news")
 		newsAdmin.Use(RequireAdmin())
 		newsAdmin.POST("/refresh", args.NewsHandler.Refresh)
+		newsAdmin.POST("/digest/refresh", args.NewsDigestHandler.Refresh)
 
 		api.POST("/portfolio/analyze/async", requireJSONContentType(), args.TaskHandler.EnqueueQuickAnalysis)
 		api.POST("/portfolios/:id/analyze/async", args.TaskHandler.EnqueuePortfolioAnalysis)

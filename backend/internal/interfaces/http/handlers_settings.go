@@ -15,6 +15,7 @@ type SettingsUseCase interface {
 	View(ctx context.Context) (application.SettingsView, error)
 	UpdateSourceConfig(ctx context.Context, cfg domain.SourceConfig) error
 	UpdateOCRConfig(ctx context.Context, patch application.OCRConfigUpdate) error
+	UpdateDigestAIConfig(ctx context.Context, patch application.AIConfigUpdate) error
 	GetAIConfig(ctx context.Context, userID string) (domain.AIConfig, error)
 	GetSourceConfig(ctx context.Context) (domain.SourceConfig, error)
 }
@@ -59,8 +60,9 @@ func (h SettingsHandler) Get(c *gin.Context) {
 }
 
 type updateSettingsRequest struct {
-	SourceConfig *domain.SourceConfig         `json:"source_config,omitempty"`
-	OCRConfig    *application.OCRConfigUpdate `json:"ocr_config,omitempty"`
+	SourceConfig   *domain.SourceConfig         `json:"source_config,omitempty"`
+	OCRConfig      *application.OCRConfigUpdate `json:"ocr_config,omitempty"`
+	DigestAIConfig *application.AIConfigUpdate  `json:"digest_ai_config,omitempty"`
 }
 
 func (h SettingsHandler) Put(c *gin.Context) {
@@ -78,6 +80,12 @@ func (h SettingsHandler) Put(c *gin.Context) {
 	}
 	if req.OCRConfig != nil {
 		if err := h.useCase.UpdateOCRConfig(ctx, *req.OCRConfig); err != nil {
+			writeSettingsError(c, err)
+			return
+		}
+	}
+	if req.DigestAIConfig != nil {
+		if err := h.useCase.UpdateDigestAIConfig(ctx, *req.DigestAIConfig); err != nil {
 			writeSettingsError(c, err)
 			return
 		}
