@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '@/components/ui/button'
@@ -18,7 +17,10 @@ const RANGES: { label: string; value: PerfRange }[] = [
 
 export function PerformancePage() {
   const { id } = useParams()
-  const [range, setRange] = useState<PerfRange>('all')
+  const [params, setParams] = useSearchParams()
+  const rangeParam = params.get('range')
+  const range: PerfRange = RANGES.some((r) => r.value === rangeParam) ? (rangeParam as PerfRange) : 'all'
+  const setRange = (value: PerfRange) => setParams({ range: value }, { replace: true })
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['performance', id, range],
     queryFn: () => getPerformance(id!, range),

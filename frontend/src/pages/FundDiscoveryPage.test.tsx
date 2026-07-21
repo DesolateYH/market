@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { FundDiscoveryPage } from './FundDiscoveryPage'
@@ -66,6 +66,15 @@ describe('FundDiscoveryPage', () => {
     await user.click(screen.getByRole('button', { name: '食品饮料/白酒' }))
     await user.click(screen.getByRole('button', { name: '推荐优秀基金' }))
     await waitFor(() => expect(ctx.enqueueIndustryRecommendation).toHaveBeenCalledWith('baijiu'))
+  })
+
+  it('copies the run report markdown to the clipboard', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('整体说明')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /复制/ }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('# 报告'))
   })
 
   it('adds a pick to the selected watchlist', async () => {

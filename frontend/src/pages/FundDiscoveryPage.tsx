@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
+import { Copy, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -12,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { getIndustryRun, listIndustries, listIndustryRuns, type IndustryFundPick } from '@/lib/industry-api'
 import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
 import { fmtPct } from '@/lib/format-pct'
+import { copyReportMarkdown, downloadReportMarkdown } from '@/lib/report-export'
 
 export function FundDiscoveryPage() {
   const queryClient = useQueryClient()
@@ -161,7 +163,17 @@ export function FundDiscoveryPage() {
 
           {detail.data.report ? (
             <Card>
-              <CardHeader><CardTitle className="text-base">整体说明</CardTitle></CardHeader>
+              <CardHeader className="flex-row items-center justify-between">
+                <CardTitle className="text-base">整体说明</CardTitle>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" onClick={() => copyReportMarkdown(detail.data!.report)}>
+                    <Copy className="h-4 w-4" /> 复制
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => downloadReportMarkdown(detail.data!.report, '基金发现报告')}>
+                    <Download className="h-4 w-4" /> 下载
+                  </Button>
+                </div>
+              </CardHeader>
               <CardContent className="prose prose-sm max-w-none dark:prose-invert">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{detail.data.report}</ReactMarkdown>
               </CardContent>
