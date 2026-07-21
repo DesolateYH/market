@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	settingKeySourceConfig = "source_config"
-	settingKeySMTPConfig   = "smtp_config"
-	settingKeyOCRConfig    = "ocr_config"
+	settingKeySourceConfig   = "source_config"
+	settingKeySMTPConfig     = "smtp_config"
+	settingKeyOCRConfig      = "ocr_config"
+	settingKeyDigestAIConfig = "digest_ai_config"
 )
 
 type SettingsRepository interface {
@@ -102,9 +103,10 @@ type OCRConfigView struct {
 }
 
 type SettingsView struct {
-	SourceConfig domain.SourceConfig `json:"source_config"`
-	SMTPConfig   SMTPConfigView      `json:"smtp_config"`
-	OCRConfig    OCRConfigView       `json:"ocr_config"`
+	SourceConfig   domain.SourceConfig `json:"source_config"`
+	SMTPConfig     SMTPConfigView      `json:"smtp_config"`
+	OCRConfig      OCRConfigView       `json:"ocr_config"`
+	DigestAIConfig AIConfigView        `json:"digest_ai_config"`
 }
 
 func defaultAIConfig() domain.AIConfig {
@@ -195,6 +197,55 @@ func applyACPConfigPatch(current domain.ACPConfig, patch ACPConfigUpdate) domain
 		current.ThoughtLevel = *patch.ThoughtLevel
 	}
 	return current
+}
+
+// GetDigestAIConfig returns the global AI config used for news-digest structuring
+// (admin-configured, shared by all users).
+func (s *SettingsService) GetDigestAIConfig(ctx context.Context) (domain.AIConfig, error) {
+	raw, ok, err := s.repo.Get(ctx, settingKeyDigestAIConfig)
+	if err != nil {
+		return domain.AIConfig{}, err
+	}
+	if !ok {
+		return defaultAIConfig(), nil
+	}
+	var cfg domain.AIConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return domain.AIConfig{}, fmt.Errorf("settings: unmarshal digest_ai_config: %w", err)
+	}
+	return cfg, nil
+}
+
+// UpdateDigestAIConfig partially updates the global digest AI config (secrets left
+// empty are preserved, same rule as the per-user AIConfig update).
+func (s *SettingsService) UpdateDigestAIConfig(ctx context.Context, patch AIConfigUpdate) error {
+	current, err := s.GetDigestAIConfig(ctx)
+	if err != nil {
+		return err
+	}
+	if patch.Provider != nil {
+		current.Provider = domain.AIProvider(*patch.Provider)
+	}
+	if patch.BaseURL != nil {
+		current.BaseURL = *patch.BaseURL
+	}
+	if patch.APIKey != nil && *patch.APIKey != "" {
+		current.APIKey = *patch.APIKey
+	}
+	if patch.ModelName != nil {
+		current.ModelName = *patch.ModelName
+	}
+	if patch.TushareToken != nil && *patch.TushareToken != "" {
+		current.TushareToken = *patch.TushareToken
+	}
+	if patch.ACPConfig != nil {
+		current.ACPConfig = applyACPConfigPatch(current.ACPConfig, *patch.ACPConfig)
+	}
+	raw, err := json.Marshal(current)
+	if err != nil {
+		return fmt.Errorf("settings: marshal digest_ai_config: %w", err)
+	}
+	return s.repo.Set(ctx, settingKeyDigestAIConfig, raw)
 }
 
 func (s *SettingsService) GetSourceConfig(ctx context.Context) (domain.SourceConfig, error) {
@@ -410,9 +461,14 @@ func (s *SettingsService) View(ctx context.Context) (SettingsView, error) {
 	if err != nil {
 		return SettingsView{}, err
 	}
+	digest, err := s.GetDigestAIConfig(ctx)
+	if err != nil {
+		return SettingsView{}, err
+	}
 	return SettingsView{
-		SourceConfig: src,
-		SMTPConfig:   smtp,
-		OCRConfig:    ocr,
+		SourceConfig:   src,
+		SMTPConfig:     smtp,
+		OCRConfig:      ocr,
+		DigestAIConfig: aiConfigView(digest),
 	}, nil
 }

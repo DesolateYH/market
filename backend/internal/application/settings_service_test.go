@@ -238,6 +238,44 @@ func TestSettingsService_UpdateSourceConfigReplaces(t *testing.T) {
 
 func strPtr(s string) *string { return &s }
 
+func TestSettingsService_DigestAIConfig(t *testing.T) {
+	svc := newSvc()
+	ctx := context.Background()
+
+	// default: unset -> zero-value config, api_key empty
+	cfg, err := svc.GetDigestAIConfig(ctx)
+	if err != nil {
+		t.Fatalf("GetDigestAIConfig: %v", err)
+	}
+	if cfg.APIKey != "" {
+		t.Errorf("expected empty default api key")
+	}
+
+	key := "sk-test"
+	if err := svc.UpdateDigestAIConfig(ctx, AIConfigUpdate{
+		Provider:  strPtr("openai_compatible"),
+		BaseURL:   strPtr("https://api.openai.com/v1"),
+		APIKey:    &key,
+		ModelName: strPtr("gpt-4o-mini"),
+	}); err != nil {
+		t.Fatalf("UpdateDigestAIConfig: %v", err)
+	}
+
+	got, _ := svc.GetDigestAIConfig(ctx)
+	if got.APIKey != key {
+		t.Errorf("api key not persisted: %q", got.APIKey)
+	}
+
+	// View masks the secret: api_key empty, api_key_set=true
+	view, err := svc.View(ctx)
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if view.DigestAIConfig.APIKey != "" || !view.DigestAIConfig.APIKeySet {
+		t.Errorf("digest view not masked: %+v", view.DigestAIConfig)
+	}
+}
+
 func TestSettingsService_SMTPConfigPartialUpdateAndMask(t *testing.T) {
 	svc := newSvc()
 	ctx := context.Background()
