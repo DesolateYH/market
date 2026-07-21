@@ -34,6 +34,14 @@ const ocrFormSchema = z.object({
 
 type OCRFormValues = z.infer<typeof ocrFormSchema>
 
+const digestFormSchema = z.object({
+  base_url: z.string(),
+  api_key: z.string(),
+  model_name: z.string(),
+})
+
+type DigestFormValues = z.infer<typeof digestFormSchema>
+
 const SOURCE_TYPE_LABELS: Record<Exclude<InformationSourceType, 'market_quote'>, string> = {
   market_news: '本地资讯聚合',
   rss_feed: 'RSS 订阅',
@@ -210,6 +218,17 @@ export function SettingsPage() {
       : undefined,
   })
 
+  const digestForm = useForm<DigestFormValues>({
+    resolver: zodResolver(digestFormSchema),
+    values: data?.digest_ai_config
+      ? {
+          base_url: data.digest_ai_config.base_url || 'https://api.openai.com/v1',
+          api_key: '',
+          model_name: data.digest_ai_config.model_name || 'gpt-4o-mini',
+        }
+      : { base_url: 'https://api.openai.com/v1', api_key: '', model_name: 'gpt-4o-mini' },
+  })
+
   const smtpMutation = useMutation({
     mutationFn: (values: SMTPFormValues) =>
       updateSettings({
@@ -234,6 +253,19 @@ export function SettingsPage() {
           ...(values.secret_id ? { secret_id: values.secret_id } : {}),
           ...(values.secret_key ? { secret_key: values.secret_key } : {}),
           region: values.region,
+        },
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
+  })
+
+  const digestMutation = useMutation({
+    mutationFn: (values: DigestFormValues) =>
+      updateSettings({
+        digest_ai_config: {
+          provider: 'openai_compatible',
+          base_url: values.base_url,
+          model_name: values.model_name,
+          ...(values.api_key ? { api_key: values.api_key } : {}),
         },
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
@@ -312,6 +344,47 @@ export function SettingsPage() {
               </Button>
               {ocrMutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
               {ocrMutation.isError && <span className="text-sm text-destructive">保存失败</span>}
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>资讯解读 AI 配置</CardTitle>
+          <CardDescription>
+            用于"财经资讯"页的全局 AI 解读（行业影响分析）。所有用户共用此配置，密钥保存在后端，读取时脱敏。
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form
+            className="space-y-3"
+            onSubmit={digestForm.handleSubmit((values) => digestMutation.mutate(values))}
+          >
+            <div className="space-y-1">
+              <Label htmlFor="digest_base_url">Base URL</Label>
+              <Input id="digest_base_url" placeholder="https://api.openai.com/v1" {...digestForm.register('base_url')} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="digest_model">Model</Label>
+              <Input id="digest_model" placeholder="gpt-4o-mini" {...digestForm.register('model_name')} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="digest_api_key">
+                API Key {data?.digest_ai_config?.api_key_set && <span className="text-xs text-muted-foreground">(已配置)</span>}
+              </Label>
+              <Input
+                id="digest_api_key"
+                type="password"
+                placeholder={data?.digest_ai_config?.api_key_set ? '留空则不修改' : '请输入'}
+                {...digestForm.register('api_key')}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="submit" disabled={digestMutation.isPending}>
+                {digestMutation.isPending ? '提交中…' : '提交解读配置'}
+              </Button>
+              {digestMutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
             </div>
           </form>
         </CardContent>

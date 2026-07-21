@@ -51,11 +51,10 @@ describe('SettingsPage (global settings only)', () => {
     vi.mocked(updateSettings).mockResolvedValue()
   })
 
-  it('does not render any AI config controls', async () => {
+  it('does not render per-portfolio AI provider controls', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByLabelText('OCR Provider')).toBeInTheDocument())
     expect(screen.queryByLabelText('AI Provider')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText(/API Key/i)).not.toBeInTheDocument()
   })
 
   it('renders OCR + SMTP global config', async () => {
@@ -71,5 +70,19 @@ describe('SettingsPage (global settings only)', () => {
     await user.click(screen.getByRole('button', { name: /提交 OCR 配置/ }))
     await waitFor(() => expect(updateSettings).toHaveBeenCalled())
     expect(vi.mocked(updateSettings).mock.calls[0][0].ocr_config?.region).toBe('ap-guangzhou')
+  })
+
+  it('renders and submits the global digest AI config card', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('资讯解读 AI 配置')
+    await user.click(screen.getByRole('button', { name: /提交解读配置/ }))
+    await waitFor(() => expect(updateSettings).toHaveBeenCalled())
+    const call = vi.mocked(updateSettings).mock.calls.find((c) => c[0].digest_ai_config)
+    expect(call?.[0].digest_ai_config).toMatchObject({
+      provider: 'openai_compatible',
+      base_url: 'https://api.openai.com/v1',
+      model_name: 'gpt-4o-mini',
+    })
   })
 })
