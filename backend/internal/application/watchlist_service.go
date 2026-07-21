@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"market-backend/internal/domain"
 )
@@ -32,11 +33,16 @@ type WatchlistCommand struct {
 
 func normalizeItems(in []domain.WatchlistItem) ([]domain.WatchlistItem, error) {
 	out := make([]domain.WatchlistItem, 0, len(in))
+	seen := make(map[string]bool, len(in))
 	for _, it := range in {
 		code := domain.NormalizeCode(it.Code)
 		if code == "" {
 			return nil, errors.New("watchlist item code is required")
 		}
+		if seen[code] {
+			return nil, fmt.Errorf("duplicate watchlist item code %q", code)
+		}
+		seen[code] = true
 		out = append(out, domain.WatchlistItem{Code: code, Note: it.Note})
 	}
 	return out, nil

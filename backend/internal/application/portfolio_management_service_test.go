@@ -159,3 +159,17 @@ func TestPortfolioManagement_UpdateAndDelete(t *testing.T) {
 		t.Fatalf("expected ErrPortfolioNotFound, got %v", err)
 	}
 }
+
+func TestPortfolioManagement_RejectsDuplicateHoldingCodes(t *testing.T) {
+	svc := NewPortfolioManagementService(newFakePortfolioRepo(), nil)
+	ctx := context.Background()
+
+	if _, err := svc.Create(ctx, testUserID, CreatePortfolioCommand{
+		Name:        "P",
+		CashAmount:  0,
+		RiskProfile: domain.RiskProfileBalanced,
+		Holdings:    []domain.Holding{{Code: "AAPL", Amount: 100}, {Code: "aapl", Amount: 50}},
+	}); err == nil {
+		t.Fatal("expected duplicate-holding error on create")
+	}
+}

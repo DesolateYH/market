@@ -47,11 +47,16 @@ type UpdatePortfolioCommand struct {
 
 func validateHoldings(in []domain.Holding) ([]domain.Holding, error) {
 	out := make([]domain.Holding, 0, len(in))
+	seen := make(map[string]bool, len(in))
 	for _, h := range in {
 		nh, err := domain.NormalizeHolding(h)
 		if err != nil {
 			return nil, err
 		}
+		if seen[nh.Code] {
+			return nil, fmt.Errorf("%w: duplicate holding code %q", domain.ErrInvalidPortfolio, nh.Code)
+		}
+		seen[nh.Code] = true
 		out = append(out, nh)
 	}
 	return out, nil

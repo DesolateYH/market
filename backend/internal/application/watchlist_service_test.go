@@ -70,3 +70,26 @@ func TestWatchlistService_CreateValidatesAndNormalizes(t *testing.T) {
 		t.Fatalf("expected normalized NVDA, got %q", got.Items[0].Code)
 	}
 }
+
+func TestWatchlistService_RejectsDuplicateCodes(t *testing.T) {
+	svc := NewWatchlistService(newFakeWatchlistRepo())
+	ctx := context.Background()
+
+	if _, err := svc.Create(ctx, testUserID, WatchlistCommand{
+		Name:  "W",
+		Items: []domain.WatchlistItem{{Code: "NVDA"}, {Code: "nvda"}},
+	}); err == nil {
+		t.Fatal("expected duplicate-code error on create")
+	}
+
+	id, err := svc.Create(ctx, testUserID, WatchlistCommand{Name: "W", Items: []domain.WatchlistItem{{Code: "NVDA"}}})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := svc.Update(ctx, testUserID, id, WatchlistCommand{
+		Name:  "W",
+		Items: []domain.WatchlistItem{{Code: "TSM"}, {Code: "tsm"}},
+	}); err == nil {
+		t.Fatal("expected duplicate-code error on update")
+	}
+}
