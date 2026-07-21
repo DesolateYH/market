@@ -282,6 +282,58 @@ while read line; do :; done
 	}
 }
 
+// The production image bakes the ACP agents as global binaries; launching them
+// directly (instead of `npx -y pkg@ver`) removes the per-call npm registry
+// round-trip that dies when the foreign proxy hiccups.
+func TestResolveAgentCommandPrefersGlobalBin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("PATH/exec semantics differ on windows")
+	}
+	dir := t.TempDir()
+	binPath := filepath.Join(dir, "claude-code-acp")
+	if err := os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	cmd, args := resolveAgentCommand(domain.AIConfig{
+		Provider:  domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode},
+	})
+	if cmd != binPath || len(args) != 0 {
+		t.Fatalf("expected global bin %q with no args, got %q %v", binPath, cmd, args)
+	}
+}
+
+func TestResolveAgentCommandFallsBackToNpx(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("PATH/exec semantics differ on windows")
+	}
+	t.Setenv("PATH", t.TempDir()) // no global bin anywhere
+
+	cmd, args := resolveAgentCommand(domain.AIConfig{
+		Provider:  domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode},
+	})
+	if cmd != "npx" || len(args) != 2 || args[1] != "@zed-industries/claude-code-acp@0.16.2" {
+		t.Fatalf("expected npx fallback, got %q %v", cmd, args)
+	}
+}
+
+func TestResolveAgentCommandKeepsCustomCommand(t *testing.T) {
+	cmd, args := resolveAgentCommand(domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:   domain.AIACPAgentCustom,
+			Command: "/opt/my-agent",
+			Args:    []string{"--flag"},
+		},
+	})
+	if cmd != "/opt/my-agent" || len(args) != 1 || args[0] != "--flag" {
+		t.Fatalf("custom command must pass through, got %q %v", cmd, args)
+	}
+}
+
 // claude-code-acp refuses to launch when CLAUDECODE is set (nested-session guard).
 // startACPSession must strip CLAUDECODE from the child env so a backend started
 // inside a Claude Code session can still spawn the agent.

@@ -30,7 +30,7 @@ docker compose up -d --build   # 重新构建并滚动重启
 
 ## ACP provider（claude-code / codex）
 
-镜像把 `@zed-industries/claude-code-acp` 与 `codex-acp` 按 `CommandLine()` 锁定的版本全局装好，所以 `npx -y <pkg>@<ver>` 直接命中本地全局、无需运行时拉取（也避免 npx 缓存损坏导致 `... : not found`）。在服务器上跑 ACP 还需要两件事：
+镜像把 `@zed-industries/claude-code-acp` 与 `codex-acp` 按 `CommandLine()` 锁定的版本全局装好，后端启动 agent 时优先直接执行全局 bin（`claude-code-acp` / `codex-acp`，见 `resolveAgentCommand`）。不要依赖 `npx -y <pkg>@<ver>`：实测它即使有全局安装也会先向 registry.npmjs.org 拉元数据（镜像里 npm cache 已清空），这个请求走境外代理，代理一抖就把 agent 启动掐死，表现为 `acp prompt: {"code":-32603,...}` / `connection closed`。npx 仅作为全局 bin 不存在时（本地开发）的回退，且 compose 的 `NO_PROXY` 已把 `.npmjs.org` 设为直连。在服务器上跑 ACP 还需要两件事：
 
 1. **agent 登录态**：claude-code-acp 用宿主机的 Claude Code 登录（OAuth 订阅）。compose 已把宿主 `/root/.claude` 和 `/root/.claude.json` 读写挂进容器（路径要与容器内 `HOME=/root` 一致），token 过期可原地刷新。需先在宿主机 `claude /login`。
 2. **出网代理**：Anthropic 封锁 CN IP，直连 `api.anthropic.com` 会返回 `403 Request not allowed`（宿主机 `claude` 直连同样如此）。`.env` 里的 `HTTP_PROXY/HTTPS_PROXY=http://host.docker.internal:7890` 让容器经宿主上的 mihomo/clash 代理出网；`extra_hosts: host.docker.internal:host-gateway` 提供该域名解析。代理端口按宿主实际混合端口调整。

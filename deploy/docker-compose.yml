@@ -25,9 +25,12 @@ services:
       # quote/detail/fund-search/news request fails. Tencent Cloud OCR
       # (ocr.tencentcloudapi.com, used for screenshot import) is likewise a CN
       # endpoint that the foreign proxy can't reach, so it bypasses too.
+      # registry.npmjs.org is directly reachable from this CN server, while the
+      # foreign proxy drops it intermittently — any residual npx/npm fetch (e.g.
+      # a custom ACP agent command) must bypass the proxy too.
       # Overrides NO_PROXY from .env (compose `environment` wins over `env_file`).
-      - NO_PROXY=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro,.sina.com.cn,.awtmt.com,.tencentcloudapi.com
-      - no_proxy=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro,.sina.com.cn,.awtmt.com,.tencentcloudapi.com
+      - NO_PROXY=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro,.sina.com.cn,.awtmt.com,.tencentcloudapi.com,.npmjs.org
+      - no_proxy=localhost,127.0.0.1,.eastmoney.com,.1234567.com.cn,.tushare.pro,.sina.com.cn,.awtmt.com,.tencentcloudapi.com,.npmjs.org
     volumes:
       - market-data:/data
       # Reuse the host's Claude Code login so the ACP claude-code provider can
@@ -41,6 +44,11 @@ services:
   web:
     build:
       context: ../frontend
+      # Stamped by the deploy procedure (git log -1 on the dev machine — the
+      # server tree has no .git). Shown in the sidebar to verify what's live.
+      args:
+        GIT_COMMIT_TIME: ${GIT_COMMIT_TIME:-}
+        GIT_COMMIT_SHA: ${GIT_COMMIT_SHA:-}
     image: market-web:latest
     restart: unless-stopped
     depends_on:

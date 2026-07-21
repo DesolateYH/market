@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Newspaper, Settings as SettingsIcon, TrendingUp, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth-context'
+import { BuildInfo } from '@/components/BuildInfo'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
 import { ModelBadge } from '@/components/ModelBadge'
 import { NotificationBell } from '@/components/NotificationBell'
@@ -112,6 +113,7 @@ export function AppLayout() {
         <NavList />
         <div className="mt-auto pt-4">
           <ModelBadge />
+          <BuildInfo />
         </div>
       </aside>
 
@@ -127,6 +129,7 @@ export function AppLayout() {
             <SheetContent title="导航菜单">
               <div className="mb-6 mt-1"><Brand /></div>
               <SheetClose asChild><div><NavList onNavigate={() => setOpen(false)} /></div></SheetClose>
+              <div className="mt-4"><BuildInfo /></div>
             </SheetContent>
           </Sheet>
           <Brand />

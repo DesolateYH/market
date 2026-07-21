@@ -36,7 +36,17 @@ cd frontend && npx tsc --noEmit && cd ..
 
 Abort the deploy if either fails.
 
-### 2. Sync source to the server
+### 2. Commit before shipping
+
+The web image is stamped with HEAD's commit time + sha (sidebar「版本」line), so
+the working tree must be committed BEFORE the deploy or the stamp lies about
+what's live. Push still waits until step 6.
+
+```bash
+git add -A && git commit -m "<message>"   # skip if nothing to commit
+```
+
+### 3. Sync source to the server
 
 `tar`-stream over SSH (local WSL has no `rsync`). Only `backend/` and `frontend/`
 change in normal work; include `deploy/` only when compose/nginx changed (it will
@@ -56,19 +66,24 @@ tar czf - \
 
 Confirm `SYNC_OK` printed.
 
-### 3. Rebuild and roll the stack
+### 4. Rebuild and roll the stack
 
 Single SSH session (build can take a few minutes). Give Bash a long timeout (~600000ms).
+`GIT_COMMIT_TIME`/`GIT_COMMIT_SHA` feed the web image's build args (compose
+interpolates them from the remote shell env); the server has no `.git`, so they
+must be computed locally and inlined into the SSH command.
 
 ```bash
 sleep 3
+GIT_COMMIT_TIME=$(git log -1 --format=%cI)
+GIT_COMMIT_SHA=$(git rev-parse HEAD)
 ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no root@example.com \
-  'cd /root/market/deploy && docker compose up -d --build 2>&1 | tail -20 && echo "EXIT $?" && docker compose ps'
+  "cd /root/market/deploy && GIT_COMMIT_TIME='$GIT_COMMIT_TIME' GIT_COMMIT_SHA='$GIT_COMMIT_SHA' docker compose up -d --build 2>&1 | tail -20 && echo \"EXIT \$?\" && docker compose ps"
 ```
 
 Both `market-backend-1` and `market-web-1` must end up `Up`.
 
-### 4. Verify the live deployment
+### 5. Verify the live deployment
 
 ```bash
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY   # else WSL proxy 502s the IP
@@ -81,14 +96,12 @@ ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no root@example.com \
 Expect `GET / -> 200` and a backend log line `Server is running on :8000`.
 Report the HTTP status and container states back to the user.
 
-### 5. Push to origin master
+### 6. Push to origin master
 
-Only after the live deployment is verified healthy, publish the same code to
-GitHub. Commit any uncommitted working-tree changes first (the deploy ships the
-working tree committed-or-not, but a push needs a commit).
+Only after the live deployment is verified healthy, publish the same code
+(already committed in step 2) to GitHub.
 
 ```bash
-git add -A && git commit -m "<message>"   # skip if nothing to commit
 # GitHub is foreign and CN-blocked: route the push THROUGH the host proxy.
 # (Unlike the live-IP curl in step 4, do NOT unset the proxy here.)
 https_proxy=http://172.24.64.1:7890 http_proxy=http://172.24.64.1:7890 \

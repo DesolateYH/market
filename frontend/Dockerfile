@@ -8,6 +8,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# Build stamp for the sidebar version line (empty in plain local builds).
+ARG GIT_COMMIT_TIME
+ARG GIT_COMMIT_SHA
+ENV VITE_GIT_COMMIT_TIME=$GIT_COMMIT_TIME \
+    VITE_GIT_COMMIT_SHA=$GIT_COMMIT_SHA
 # VITE_API_BASE_URL defaults to "/api" (relative), so the SPA talks to the
 # backend through the nginx /api proxy on the same origin — no rebuild per host.
 RUN npm run build

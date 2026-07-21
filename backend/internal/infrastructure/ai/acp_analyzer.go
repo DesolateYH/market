@@ -108,6 +108,34 @@ type acpSession struct {
 	cleanup func()
 }
 
+// resolveAgentCommand prefers a globally-installed agent binary over the
+// `npx -y <pkg>@<ver>` launch from CommandLine(). npx re-resolves the version
+// against registry.npmjs.org on every launch (the image's npm cache is cleaned),
+// so each AI call would depend on registry egress through the foreign proxy —
+// a proxy hiccup then kills the launch and surfaces as "acp prompt: Internal
+// error". The production image bakes the agents globally at the exact pinned
+// versions, so the direct binary needs no npm and no network at all; dev
+// machines without a global install keep the npx fallback.
+func resolveAgentCommand(config domain.AIConfig) (string, []string) {
+	if bin := acpGlobalBin(config.ACPConfig.Agent); bin != "" {
+		if path, err := exec.LookPath(bin); err == nil {
+			return path, nil
+		}
+	}
+	return config.ACPConfig.CommandLine()
+}
+
+func acpGlobalBin(agent domain.AIACPAgent) string {
+	switch agent {
+	case domain.AIACPAgentClaudeCode:
+		return "claude-code-acp"
+	case domain.AIACPAgentCodex:
+		return "codex-acp"
+	default:
+		return ""
+	}
+}
+
 // envWithout returns env with any "KEY=..." entries for the given keys removed.
 func envWithout(env []string, keys ...string) []string {
 	out := make([]string, 0, len(env))
@@ -129,7 +157,7 @@ func envWithout(env []string, keys ...string) []string {
 // startACPSession 启动 agent 子进程、完成 Initialize + NewSession，返回会话句柄。
 // 调用方负责在用完后调用 sess.cleanup()。传入的 ctx 应已带超时。
 func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, *acpAnalysisClient, error) {
-	command, args := config.ACPConfig.CommandLine()
+	command, args := resolveAgentCommand(config)
 	cmd := exec.CommandContext(ctx, command, args...)
 	if config.ACPConfig.Cwd != "" {
 		cmd.Dir = config.ACPConfig.Cwd
