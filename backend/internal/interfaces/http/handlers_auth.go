@@ -75,7 +75,7 @@ func (h AuthHandler) Me(c *gin.Context) {
 
 func (h AuthHandler) Logout(c *gin.Context) {
 	if err := h.useCase.Logout(c.Request.Context(), bearerToken(c), clientMeta(c)); err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -112,6 +112,6 @@ func writeAuthError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrInvalidCredentials):
 		writeError(c, http.StatusUnauthorized, "UNAUTHORIZED", "口令错误")
 	default:
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 	}
 }

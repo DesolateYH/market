@@ -48,7 +48,7 @@ type schedulePayload struct {
 func (h ScheduleHandler) List(c *gin.Context) {
 	jobs, err := h.schedules.List(c.Request.Context(), currentUserID(c))
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, jobs)
@@ -129,7 +129,7 @@ func (h ScheduleHandler) ListRuns(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
 	runs, err := h.jobRuns.ListByJob(c.Request.Context(), c.Param("id"), limit)
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, runs)
@@ -146,6 +146,6 @@ func writeScheduleError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrInvalidSchedule):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 	}
 }

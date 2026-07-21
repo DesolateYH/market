@@ -22,7 +22,7 @@ func NewDashboardHandler(d DashboardUseCase) DashboardHandler { return Dashboard
 func (h DashboardHandler) Overview(c *gin.Context) {
 	ov, err := h.dashboard.GetOverview(c.Request.Context(), currentUserID(c))
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, ov)

@@ -88,7 +88,7 @@ func (h PortfolioHandler) List(c *gin.Context) {
 	uid := currentUserID(c)
 	items, err := h.portfolios.List(c.Request.Context(), uid)
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	out := make([]portfolioListItem, 0, len(items))
@@ -167,7 +167,7 @@ func (h PortfolioHandler) ListRuns(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
 	runs, err := h.history.ListByPortfolio(c.Request.Context(), currentUserID(c), c.Param("id"), limit)
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, runs)
@@ -201,7 +201,7 @@ func writePortfolioError(c *gin.Context, err error) {
 		errors.Is(err, domain.ErrInvalidPortfolio):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 	}
 }
 

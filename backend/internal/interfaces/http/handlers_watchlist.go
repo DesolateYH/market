@@ -47,7 +47,7 @@ func toDomainItems(in []watchlistItemPayload) []domain.WatchlistItem {
 func (h WatchlistHandler) List(c *gin.Context) {
 	items, err := h.watchlists.List(c.Request.Context(), currentUserID(c))
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, items)

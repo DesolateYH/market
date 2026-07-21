@@ -75,6 +75,6 @@ func writeRecommendationError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrInvalidPortfolio), errors.Is(err, domain.ErrInvalidHolding), errors.Is(err, domain.ErrInvalidRecommendation):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 	}
 }

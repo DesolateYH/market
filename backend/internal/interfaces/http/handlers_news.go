@@ -29,7 +29,7 @@ func (h NewsHandler) List(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
 	items, err := h.useCase.List(c.Request.Context(), c.Query("source"), c.Query("category"), limit)
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items})
@@ -46,7 +46,7 @@ func (h NewsHandler) Sources(c *gin.Context) {
 func (h NewsHandler) Refresh(c *gin.Context) {
 	count, warnings, err := h.useCase.RefreshAll(c.Request.Context())
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"fetched": count, "warnings": warnings})

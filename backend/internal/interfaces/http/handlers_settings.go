@@ -39,7 +39,7 @@ type myAIModelResponse struct {
 func (h SettingsHandler) MyAIModel(c *gin.Context) {
 	cfg, err := h.useCase.GetAIConfig(c.Request.Context(), currentUserID(c))
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, myAIModelResponse{
@@ -52,7 +52,7 @@ func (h SettingsHandler) MyAIModel(c *gin.Context) {
 func (h SettingsHandler) Get(c *gin.Context) {
 	view, err := h.useCase.View(c.Request.Context())
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, view)
@@ -96,7 +96,7 @@ func writeSettingsError(c *gin.Context, err error) {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+	writeInternalError(c, err)
 }
 
 type probeACPRequest struct {

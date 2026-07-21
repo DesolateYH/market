@@ -32,7 +32,7 @@ func (h NotificationHandler) List(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
 	items, err := h.notifications.List(c.Request.Context(), currentUserID(c), unreadOnly, limit)
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, items)
@@ -41,7 +41,7 @@ func (h NotificationHandler) List(c *gin.Context) {
 func (h NotificationHandler) UnreadCount(c *gin.Context) {
 	n, err := h.notifications.UnreadCount(c.Request.Context(), currentUserID(c))
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"count": n})
@@ -53,7 +53,7 @@ func (h NotificationHandler) MarkRead(c *gin.Context) {
 			writeError(c, http.StatusNotFound, "NOT_FOUND", err.Error())
 			return
 		}
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.Status(http.StatusOK)
@@ -61,7 +61,7 @@ func (h NotificationHandler) MarkRead(c *gin.Context) {
 
 func (h NotificationHandler) MarkAllRead(c *gin.Context) {
 	if err := h.notifications.MarkAllRead(c.Request.Context(), currentUserID(c)); err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.Status(http.StatusOK)
@@ -73,7 +73,7 @@ func (h NotificationHandler) Delete(c *gin.Context) {
 			writeError(c, http.StatusNotFound, "NOT_FOUND", err.Error())
 			return
 		}
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)

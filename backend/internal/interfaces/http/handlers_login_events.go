@@ -54,7 +54,7 @@ func (h LoginEventHandler) List(c *gin.Context) {
 
 	rows, total, err := h.reader.List(c.Request.Context(), f)
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	items := make([]loginEventResponse, 0, len(rows))

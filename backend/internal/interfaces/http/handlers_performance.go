@@ -28,7 +28,7 @@ func (h PerformanceHandler) Get(c *gin.Context) {
 	}
 	perf, err := h.perf.Series(c.Request.Context(), currentUserID(c), c.Param("id"), rng)
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, perf)

@@ -59,6 +59,6 @@ func writeIndustryError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrInvalidIndustry):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 	}
 }

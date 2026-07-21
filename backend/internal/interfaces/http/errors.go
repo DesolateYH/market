@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"market-backend/internal/domain"
@@ -20,6 +21,13 @@ func writeError(c *gin.Context, status int, code string, message string) {
 		Code:    code,
 		Message: message,
 	})
+}
+
+// writeInternalError logs the real error server-side and returns a generic
+// message so internal details (SQL text, driver errors) never reach the client.
+func writeInternalError(c *gin.Context, err error) {
+	log.Printf("internal error: %s %s: %v", c.Request.Method, c.Request.URL.Path, err)
+	writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "服务器内部错误，请稍后重试")
 }
 
 func writeMappedError(c *gin.Context, err error) {

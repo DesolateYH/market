@@ -29,7 +29,7 @@ func NewAccountHandler(useCase AccountUseCase) AccountHandler {
 func (h AccountHandler) List(c *gin.Context) {
 	accounts, err := h.useCase.List(c.Request.Context())
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	out := make([]accountResponse, 0, len(accounts))

@@ -26,7 +26,7 @@ func NewAccountAIHandler(useCase AccountAIUseCase) AccountAIHandler {
 func (h AccountAIHandler) Get(c *gin.Context) {
 	view, err := h.useCase.AIConfigViewFor(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, view)

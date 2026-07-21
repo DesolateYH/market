@@ -48,7 +48,7 @@ func (p reportTemplatePayload) toDomain() domain.ReportTemplate {
 func (h ReportHandler) ListTemplates(c *gin.Context) {
 	items, err := h.reports.ListTemplates(c.Request.Context(), currentUserID(c))
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, items)
@@ -111,7 +111,7 @@ func (h ReportHandler) ListRuns(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
 	runs, err := h.reports.ListRuns(c.Request.Context(), currentUserID(c), c.Query("template_id"), limit)
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, runs)
@@ -147,6 +147,6 @@ func writeReportError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrInvalidReport):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 	}
 }

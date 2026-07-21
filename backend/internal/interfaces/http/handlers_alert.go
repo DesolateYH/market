@@ -53,7 +53,7 @@ func (p alertPayload) toDomain() domain.AlertRule {
 func (h AlertHandler) List(c *gin.Context) {
 	rules, err := h.alerts.ListRules(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"))
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, rules)
@@ -116,7 +116,7 @@ func (h AlertHandler) ListEvents(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
 	events, err := h.alerts.ListEvents(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"), limit)
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, events)
@@ -129,6 +129,6 @@ func writeAlertError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrInvalidAlert):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
-		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		writeInternalError(c, err)
 	}
 }
