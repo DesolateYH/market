@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,6 +14,8 @@ import {
   createWatchlist,
   deleteWatchlist,
   listWatchlists,
+  updateWatchlist,
+  type Watchlist,
   type WatchlistItem,
 } from '@/lib/watchlist-api'
 import type { AssetQuote } from '@/types'
@@ -111,6 +113,21 @@ export function WatchlistsPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['watchlists'] }),
   })
 
+  const [addInputs, setAddInputs] = useState<Record<string, string>>({})
+  const updateItems = useMutation({
+    mutationFn: ({ wl, items }: { wl: Watchlist; items: WatchlistItem[] }) =>
+      updateWatchlist(wl.id, { name: wl.name, items }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['watchlists'] }),
+  })
+  const removeCode = (wl: Watchlist, code: string) =>
+    updateItems.mutate({ wl, items: wl.items.filter((it) => it.code !== code) })
+  const addCode = (wl: Watchlist) => {
+    const code = (addInputs[wl.id] ?? '').trim()
+    setAddInputs((prev) => ({ ...prev, [wl.id]: '' }))
+    if (!code || wl.items.some((it) => it.code === code)) return
+    updateItems.mutate({ wl, items: [...wl.items, { code, note: '' }] })
+  }
+
   const goAnalyze = (code: string) => navigate(`/quick-analyze?code=${encodeURIComponent(code)}`)
 
   return (
@@ -162,13 +179,13 @@ export function WatchlistsPage() {
                 <Trash2 className="h-4 w-4" />
               </Button>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
               {wl.items.length === 0 ? (
                 <span className="text-sm text-muted-foreground">无标的</span>
               ) : (
                 <ul className="divide-y divide-border">
                   {wl.items.map((it) => (
-                    <li key={it.code}>
+                    <li key={it.code} className="flex items-center gap-1">
                       <div
                         role="button"
                         tabIndex={0}
@@ -179,14 +196,38 @@ export function WatchlistsPage() {
                             goAnalyze(it.code)
                           }
                         }}
-                        className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent"
+                        className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent"
                       >
                         <QuoteRow code={it.code} query={quoteByCode.get(it.code)} hasToken={!!token} />
                       </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`移除 ${it.code}`}
+                        className="shrink-0 text-muted-foreground hover:text-destructive"
+                        onClick={() => removeCode(wl, it.code)}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
                     </li>
                   ))}
                 </ul>
               )}
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  addCode(wl)
+                }}
+              >
+                <Input
+                  placeholder="添加代码"
+                  className="h-8"
+                  value={addInputs[wl.id] ?? ''}
+                  onChange={(e) => setAddInputs((prev) => ({ ...prev, [wl.id]: e.target.value }))}
+                />
+                <Button type="submit" variant="outline" size="sm" disabled={updateItems.isPending}>添加</Button>
+              </form>
             </CardContent>
           </Card>
         ))}

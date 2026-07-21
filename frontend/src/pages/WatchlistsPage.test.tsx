@@ -6,11 +6,12 @@ import { MemoryRouter, Routes, Route, useSearchParams } from 'react-router-dom'
 vi.mock('@/lib/watchlist-api', () => ({
   listWatchlists: vi.fn(),
   createWatchlist: vi.fn(),
+  updateWatchlist: vi.fn(),
   deleteWatchlist: vi.fn(),
 }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn() }))
 
-import { listWatchlists } from '@/lib/watchlist-api'
+import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
 import { getQuote } from '@/lib/quote-api'
 import { WatchlistsPage } from './WatchlistsPage'
 
@@ -66,5 +67,47 @@ describe('WatchlistsPage', () => {
     await waitFor(() => screen.getByText('NVIDIA'))
     fireEvent.click(screen.getByText('NVIDIA'))
     await waitFor(() => expect(screen.getByText('ANALYZE:NVDA')).toBeInTheDocument())
+  })
+
+  it('removes a single code without navigating away', async () => {
+    vi.mocked(updateWatchlist).mockResolvedValue()
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.click(screen.getByRole('button', { name: '移除 NVDA' }))
+    await waitFor(() =>
+      expect(updateWatchlist).toHaveBeenCalledWith('w1', {
+        name: '科技股',
+        items: [{ code: '600519', note: '' }],
+      }),
+    )
+    expect(screen.queryByText(/ANALYZE:/)).not.toBeInTheDocument()
+  })
+
+  it('appends a code to an existing watchlist', async () => {
+    vi.mocked(updateWatchlist).mockResolvedValue()
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.change(screen.getByPlaceholderText('添加代码'), { target: { value: 'TSM' } })
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    await waitFor(() =>
+      expect(updateWatchlist).toHaveBeenCalledWith('w1', {
+        name: '科技股',
+        items: [
+          { code: '600519', note: '' },
+          { code: 'NVDA', note: '' },
+          { code: 'TSM', note: '' },
+        ],
+      }),
+    )
+  })
+
+  it('ignores adding a code that is already in the list', async () => {
+    vi.mocked(updateWatchlist).mockResolvedValue()
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.change(screen.getByPlaceholderText('添加代码'), { target: { value: 'NVDA' } })
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    await waitFor(() => expect(screen.getByPlaceholderText('添加代码')).toHaveValue(''))
+    expect(updateWatchlist).not.toHaveBeenCalled()
   })
 })
