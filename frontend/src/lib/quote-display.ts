@@ -4,6 +4,8 @@ export type QuoteDisplay = {
   label: string
   value: string | null
   changePct: number | null
+  /** Absolute day change (price - close); null when either side is missing. */
+  change: number | null
 }
 
 /** A-share codes are 6-digit numeric (e.g. 600519, 000001). */
@@ -54,7 +56,14 @@ function deriveChangePct(quote: AssetQuote): number | null {
   return null
 }
 
+function deriveChange(quote: AssetQuote): number | null {
+  const price = finiteOrNull(quote.price)
+  const close = finiteOrNull(quote.close)
+  if (price == null || close == null) return null
+  return price - close
+}
+
 export function toQuoteDisplay(quote: AssetQuote): QuoteDisplay {
   const label = quote.name && quote.name.trim() ? quote.name : quote.code
-  return { label, value: deriveValue(quote), changePct: deriveChangePct(quote) }
+  return { label, value: deriveValue(quote), changePct: deriveChangePct(quote), change: deriveChange(quote) }
 }

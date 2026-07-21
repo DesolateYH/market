@@ -55,6 +55,7 @@ function QuoteRow({
       <span className="min-w-0 truncate text-sm font-medium text-foreground">{display.label}</span>
       <span className="flex shrink-0 items-center gap-3 tabular-nums">
         {display.value && <span className="text-sm text-foreground">{display.value}</span>}
+        {display.change != null && <Delta value={display.change} digits={2} className="text-xs" />}
         {display.changePct != null && <Delta value={display.changePct} percent arrow />}
       </span>
     </>

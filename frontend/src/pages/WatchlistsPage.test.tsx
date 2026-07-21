@@ -57,6 +57,12 @@ describe('WatchlistsPage', () => {
     expect(screen.getByText('$120.50')).toBeInTheDocument()
   })
 
+  it('shows the absolute day change next to the percent change', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('NVIDIA')).toBeInTheDocument())
+    expect(screen.getByText('-0.50')).toBeInTheDocument()
+  })
+
   it('shows a token hint for A-share rows when no token', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText(/需配置 token/)).toBeInTheDocument())
