@@ -160,8 +160,18 @@ func TestWithProbeFallbackClaudeFillsMissingCategories(t *testing.T) {
 	if !ok {
 		t.Fatal("expected hardcoded model option for claude")
 	}
-	if model.CurrentValue != "default" || len(model.Values) != 3 || model.Values[0].ID != "default" {
+	if model.CurrentValue != "default" || len(model.Values) != 6 || model.Values[0].ID != "default" {
 		t.Fatalf("unexpected fallback model option: %+v", model)
+	}
+	// 新阵容必须以完整模型 id 提供（别名映射停在旧模型，见 claudeCodeFallbackOptions 注释）。
+	ids := map[string]bool{}
+	for _, v := range model.Values {
+		ids[v.ID] = true
+	}
+	for _, want := range []string{"claude-fable-5", "claude-opus-4-8", "claude-sonnet-5"} {
+		if !ids[want] {
+			t.Fatalf("fallback model values missing %q: %+v", want, model.Values)
+		}
 	}
 	thought, ok := byCat["thought_level"]
 	if !ok {
@@ -228,7 +238,7 @@ func TestACPAnalyzerProbeOptionsClaudeShortCircuits(t *testing.T) {
 	for _, o := range opts {
 		byCat[o.Category] = o
 	}
-	if m, ok := byCat["model"]; !ok || m.CurrentValue != "default" || len(m.Values) != 3 {
+	if m, ok := byCat["model"]; !ok || m.CurrentValue != "default" || len(m.Values) != 6 {
 		t.Fatalf("unexpected model option: %+v", byCat["model"])
 	}
 	if _, ok := byCat["thought_level"]; !ok {
@@ -278,6 +288,102 @@ while read line; do :; done
 		t.Fatalf("AnalyzePortfolio: %v", err)
 	}
 	if !strings.Contains(report, "# ACP Report") || !strings.Contains(report, "分析完成") {
+		t.Fatalf("unexpected report: %q", report)
+	}
+}
+
+// claude-code-acp only honors model selection via its private session/set_model
+// request (it exposes no ACP configOptions). The fake agent below impersonates
+// the global claude-code-acp binary via PATH and records the set_model payload.
+// This test also guards the reflect-based acpRawConnection against SDK upgrades.
+func TestClaudeCodeModelSentViaSetModel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fake agent uses sh")
+	}
+	dir := t.TempDir()
+	setFile := filepath.Join(dir, "setmodel.json")
+	script := `#!/bin/sh
+read line
+printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
+read line
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test"}}\n'
+read line
+echo "$line" > ` + setFile + `
+printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
+read line
+printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
+printf '{"jsonrpc":"2.0","id":4,"result":{}}\n'
+while read line; do :; done
+`
+	if err := os.WriteFile(filepath.Join(dir, "claude-code-acp"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	analyzer := NewACPAnalyzer()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	report, err := analyzer.GenerateText(ctx, "sys", "user", domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:          domain.AIACPAgentClaudeCode,
+			TimeoutSeconds: 3,
+			Model:          "claude-opus-4-8",
+		},
+	})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if report != "ok" {
+		t.Fatalf("unexpected report: %q", report)
+	}
+	got, err := os.ReadFile(setFile)
+	if err != nil {
+		t.Fatalf("session/set_model not sent: %v", err)
+	}
+	s := string(got)
+	if !strings.Contains(s, `"session/set_model"`) || !strings.Contains(s, `"modelId":"claude-opus-4-8"`) || !strings.Contains(s, `"sessionId":"sess-test"`) {
+		t.Fatalf("unexpected set_model payload: %s", s)
+	}
+}
+
+// With model ""/"default" no set_model request must be sent — the fake agent
+// answers the prompt as request id 3 and would stall if an extra request came first.
+func TestClaudeCodeDefaultModelSkipsSetModel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fake agent uses sh")
+	}
+	dir := t.TempDir()
+	script := `#!/bin/sh
+read line
+printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
+read line
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test"}}\n'
+read line
+printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
+printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
+while read line; do :; done
+`
+	if err := os.WriteFile(filepath.Join(dir, "claude-code-acp"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	analyzer := NewACPAnalyzer()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	report, err := analyzer.GenerateText(ctx, "sys", "user", domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:          domain.AIACPAgentClaudeCode,
+			TimeoutSeconds: 3,
+			Model:          "default",
+		},
+	})
+	if err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	if report != "ok" {
 		t.Fatalf("unexpected report: %q", report)
 	}
 }

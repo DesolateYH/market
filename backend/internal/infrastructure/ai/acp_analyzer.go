@@ -2,12 +2,15 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"market-backend/internal/domain"
 
@@ -247,6 +250,46 @@ func applyACPConfigOptions(ctx context.Context, sess *acpSession, config domain.
 	applyOne(string(acp.SessionConfigOptionCategoryThoughtLevel), config.ACPConfig.ThoughtLevel)
 }
 
+// applyClaudeCodeModel 通过 claude-code-acp 私有的 `session/set_model` 请求设置模型。
+// 该 agent 不暴露 ACP 的 configOptions（session/new 不返回），applyACPConfigOptions
+// 对它是空转——此前用户选的模型被静默忽略，永远跑 agent 默认档。实测（2026-07-22）
+// set_model 接受别名（sonnet/haiku）和完整模型 id（claude-opus-4-8 等）。
+// acp-go-sdk v0.13.5 没有 session/set_model 的类型化封装（CallExtension 又只放行
+// "_" 前缀方法），只能经 reflect 取出底层 *acp.Connection 走公开的 SendRequest；
+// SDK 升级若改了字段布局，TestClaudeCodeModelSentViaSetModel 会当场失败。
+func applyClaudeCodeModel(ctx context.Context, sess *acpSession, config domain.AIConfig) error {
+	if config.ACPConfig.Agent != domain.AIACPAgentClaudeCode {
+		return nil
+	}
+	model := strings.TrimSpace(config.ACPConfig.Model)
+	if model == "" || model == "default" {
+		return nil
+	}
+	conn, err := acpRawConnection(sess.conn)
+	if err != nil {
+		return err
+	}
+	if _, err := acp.SendRequest[json.RawMessage](conn, ctx, "session/set_model", map[string]any{
+		"sessionId": string(sess.id),
+		"modelId":   model,
+	}); err != nil {
+		return fmt.Errorf("acp set model %q: %w", model, err)
+	}
+	return nil
+}
+
+func acpRawConnection(c *acp.ClientSideConnection) (*acp.Connection, error) {
+	f := reflect.ValueOf(c).Elem().FieldByName("conn")
+	if !f.IsValid() || f.Kind() != reflect.Pointer {
+		return nil, fmt.Errorf("acp: ClientSideConnection.conn field not found (sdk layout changed?)")
+	}
+	conn := *(**acp.Connection)(unsafe.Pointer(f.UnsafeAddr()))
+	if conn == nil {
+		return nil, fmt.Errorf("acp: underlying connection is nil")
+	}
+	return conn, nil
+}
+
 func selectHasValue(opts acp.SessionConfigSelectOptions, value string) bool {
 	contains := func(list []acp.SessionConfigSelectOption) bool {
 		for _, o := range list {
@@ -319,10 +362,10 @@ func withProbeFallback(agent domain.AIACPAgent, probed []domain.ACPProbedOption)
 }
 
 // claudeCodeFallbackOptions 是 claude-code-acp 探测不到时写死的 model / thought_level 候选。
-// model 的 value id 用 claude-code-acp 实测接受的别名（default/sonnet/haiku，default 即 Opus 档），
-// 显示名按 2026-06 最新阵容标注（Opus 4.8 / Sonnet 4.6 / Haiku 4.5；Fable 5 因出口管制暂停且
-// acp 未列出，不放入）。thought_level 用 Claude 官方 effort 参数的完整五档
-// low/medium/high/xhigh/max，默认 high（Opus 4.8 各端 effort 默认即 high）。
+// value id 与真实指向按 2026-07-22 容器内实测（session/set_model + 模型自报 id）：
+// claude-code-acp@0.16.2 内置 SDK 的别名映射停在旧阵容（default→Opus 4.6、sonnet→Sonnet 4.5），
+// 新模型（Fable 5 / Opus 4.8 / Sonnet 5）须用完整模型 id，set_model 实测均可用。
+// thought_level 用 Claude 官方 effort 参数的完整五档 low/medium/high/xhigh/max，默认 high。
 func claudeCodeFallbackOptions() []domain.ACPProbedOption {
 	return []domain.ACPProbedOption{
 		{
@@ -331,8 +374,11 @@ func claudeCodeFallbackOptions() []domain.ACPProbedOption {
 			Name:         "Model",
 			CurrentValue: "default",
 			Values: []domain.ACPProbedValue{
-				{ID: "default", Name: "Default (Opus 4.8)"},
-				{ID: "sonnet", Name: "Sonnet 4.6"},
+				{ID: "default", Name: "Default (Opus 4.6)"},
+				{ID: "claude-fable-5", Name: "Fable 5"},
+				{ID: "claude-opus-4-8", Name: "Opus 4.8"},
+				{ID: "claude-sonnet-5", Name: "Sonnet 5"},
+				{ID: "sonnet", Name: "Sonnet 4.5"},
 				{ID: "haiku", Name: "Haiku 4.5"},
 			},
 		},
@@ -414,6 +460,9 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 	defer sess.cleanup()
 
 	applyACPConfigOptions(runCtx, sess, config)
+	if err := applyClaudeCodeModel(runCtx, sess, config); err != nil {
+		return "", err
+	}
 
 	prompt := systemPrompt + "\n\n" + userPrompt
 	if _, err := sess.conn.Prompt(runCtx, acp.PromptRequest{

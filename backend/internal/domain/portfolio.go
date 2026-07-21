@@ -142,11 +142,20 @@ func (c AIConfig) ModelLabel() string {
 	case AIProviderACP:
 		switch c.ACPConfig.Agent {
 		case AIACPAgentClaudeCode:
+			// 别名与完整 id 的真实指向以容器内 claude-code-acp@0.16.2 实测为准
+			// （2026-07-22 session/set_model + 模型自报 id 验证）：default/sonnet
+			// 是该版本内置 SDK 的旧别名映射，新模型需用完整 id。
 			switch c.ACPConfig.Model {
 			case "", "default":
-				return "Opus 4.8（默认）"
+				return "Opus 4.6（默认）"
+			case "claude-fable-5":
+				return "Fable 5"
+			case "claude-opus-4-8":
+				return "Opus 4.8"
+			case "claude-sonnet-5":
+				return "Sonnet 5"
 			case "sonnet":
-				return "Sonnet 4.6"
+				return "Sonnet 4.5"
 			case "haiku":
 				return "Haiku 4.5"
 			default:
