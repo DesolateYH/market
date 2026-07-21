@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -8,6 +9,8 @@ const severityLabels: Record<string, string> = { info: '信息', warning: '警�
 
 export function AlertEventsPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['alert-events'], queryFn: () => listAlertEvents() })
+  const [severity, setSeverity] = useState('all')
+  const filtered = (data ?? []).filter((ev) => severity === 'all' || ev.severity === severity)
 
   return (
     <div className="space-y-5">
@@ -17,11 +20,23 @@ export function AlertEventsPage() {
       {data && data.length === 0 && <EmptyState title="还没有触发记录。" />}
       {data && data.length > 0 && (
         <Card>
-          <CardHeader><CardTitle>最近触发</CardTitle></CardHeader>
+          <CardHeader className="flex-row items-center justify-between">
+            <CardTitle>最近触发</CardTitle>
+            <select
+              className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+              value={severity}
+              onChange={(e) => setSeverity(e.target.value)}
+              aria-label="严重级别筛选"
+            >
+              <option value="all">全部级别</option>
+              {Object.entries(severityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </CardHeader>
           <CardContent>
+            {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
             <table className="w-full text-sm">
               <tbody>
-                {data.map((ev) => (
+                {filtered.map((ev) => (
                   <tr key={ev.id} className="border-t border-border">
                     <td className="py-1.5 whitespace-nowrap">{new Date(ev.fired_at).toLocaleString()}</td>
                     <td className="py-1.5">{severityLabels[ev.severity] ?? ev.severity}</td>

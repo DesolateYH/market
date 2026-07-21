@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,6 +10,8 @@ const statusLabels: Record<string, string> = { running: '生成中', completed: 
 
 export function ReportRunsPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['report-runs'], queryFn: () => listRuns(undefined, 50), refetchInterval: 5000 })
+  const [status, setStatus] = useState('all')
+  const filtered = (data ?? []).filter((run) => status === 'all' || run.status === status)
 
   return (
     <div className="space-y-5">
@@ -18,14 +21,26 @@ export function ReportRunsPage() {
       {data && data.length === 0 && <EmptyState title="还没有生成记录。" />}
       {data && data.length > 0 && (
         <Card>
-          <CardHeader><CardTitle>最近生成</CardTitle></CardHeader>
+          <CardHeader className="flex-row items-center justify-between">
+            <CardTitle>最近生成</CardTitle>
+            <select
+              className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              aria-label="状态筛选"
+            >
+              <option value="all">全部状态</option>
+              {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </CardHeader>
           <CardContent>
+            {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-muted-foreground"><th className="py-1">时间</th><th>格式</th><th>状态</th><th>触发</th><th></th></tr>
               </thead>
               <tbody>
-                {data.map((run) => (
+                {filtered.map((run) => (
                   <tr key={run.id} className="border-t border-border">
                     <td className="py-1.5">{new Date(run.generated_at).toLocaleString()}</td>
                     <td className="py-1.5 uppercase">{run.output_format}</td>
