@@ -76,7 +76,12 @@ func isAllDigits(code string) bool {
 }
 
 func (p Provider) fetchEastMoney(ctx context.Context, code string) (domain.AssetQuote, error) {
-	url := fmt.Sprintf("http://fundgz.1234567.com.cn/js/%s.js", code)
+	// fundgz.1234567.com.cn/js/<code>.js（jsonpgz 估值接口）自 2026-07 起对任何
+	// UA/Referer 都返回 HTTP 200 的“页面未找到”HTML，接口已下线——按大括号截取
+	// 会撞上页面 CSS 并报 invalid character 'f'。改用天天基金移动端 API：纯 JSON，
+	// 含确认净值 NAV / 日涨幅 NAVCHGRT 与盘中估值 GSZ/GSZZL（非交易时段为 null），
+	// 代码不存在或非基金代码时 Datas 为空。
+	url := fmt.Sprintf("https://fundmobapi.eastmoney.com/FundMNewApi/FundMNFInfo?plat=Android&appType=ttjj&product=EFund&Version=1&deviceid=market-backend&Fcodes=%s", code)
 	resp, err := p.client.R().SetContext(ctx).Get(url)
 	if err != nil {
 		return domain.AssetQuote{}, fmt.Errorf("EastMoney request failed: %w", err)
@@ -85,27 +90,9 @@ func (p Provider) fetchEastMoney(ctx context.Context, code string) (domain.Asset
 		return domain.AssetQuote{}, fmt.Errorf("EastMoney returned status %d", resp.StatusCode())
 	}
 
-	payload, err := extractEastMoneyPayload(string(resp.Body()))
+	quote, err := parseFundMobQuote(resp.Body(), code)
 	if err != nil {
 		return domain.AssetQuote{}, err
-	}
-
-	var data eastMoneyResponse
-	if err := json.Unmarshal([]byte(payload), &data); err != nil {
-		return domain.AssetQuote{}, fmt.Errorf("EastMoney response parse failed: %w", err)
-	}
-	if data.FundCode == "" {
-		return domain.AssetQuote{}, errors.New("EastMoney response does not contain fund code")
-	}
-
-	quote := domain.AssetQuote{
-		Source:         "EastMoney",
-		Code:           data.FundCode,
-		Name:           data.Name,
-		NetValue:       data.NetValue,
-		EstimateValue:  data.EstimateValue,
-		EstimateGrowth: data.EstimateGrowth,
-		Date:           data.Date,
 	}
 
 	// Best-effort enrichment: attach trailing returns, net-value curve, peer
@@ -210,13 +197,47 @@ const (
 	httpStatusNotFound   = 404
 )
 
-type eastMoneyResponse struct {
-	FundCode       string `json:"fundcode"`
-	Name           string `json:"name"`
-	NetValue       string `json:"dwjz"`
-	EstimateValue  string `json:"gsz"`
-	EstimateGrowth string `json:"gszzl"`
-	Date           string `json:"jzrq"`
+type fundMobResponse struct {
+	Datas []struct {
+		FCode     string `json:"FCODE"`
+		ShortName string `json:"SHORTNAME"`
+		PDate     string `json:"PDATE"`
+		NAV       string `json:"NAV"`
+		NavChgRt  string `json:"NAVCHGRT"`
+		GSZ       string `json:"GSZ"`
+		GSZZL     string `json:"GSZZL"`
+	} `json:"Datas"`
+	Success bool   `json:"Success"`
+	ErrMsg  string `json:"ErrMsg"`
+}
+
+func parseFundMobQuote(body []byte, code string) (domain.AssetQuote, error) {
+	var data fundMobResponse
+	if err := json.Unmarshal(body, &data); err != nil {
+		return domain.AssetQuote{}, fmt.Errorf("EastMoney response parse failed: %w", err)
+	}
+	if !data.Success {
+		return domain.AssetQuote{}, fmt.Errorf("EastMoney API error: %s", firstNonEmpty(data.ErrMsg, "unknown"))
+	}
+	if len(data.Datas) == 0 {
+		return domain.AssetQuote{}, fmt.Errorf(
+			"%w: EastMoney 未找到基金 %q（代码不存在或不是场外基金；A股请用 .SS/.SZ 后缀）",
+			domain.ErrUnrecognizedCode, code)
+	}
+	d := data.Datas[0]
+	if d.FCode == "" {
+		return domain.AssetQuote{}, errors.New("EastMoney response does not contain fund code")
+	}
+	return domain.AssetQuote{
+		Source:         "EastMoney",
+		Code:           d.FCode,
+		Name:           d.ShortName,
+		NetValue:       d.NAV,
+		EstimateValue:  d.GSZ,
+		EstimateGrowth: d.GSZZL,
+		Date:           d.PDate,
+		PctChg:         numberFromAny(d.NavChgRt),
+	}, nil
 }
 
 type yahooChartResponse struct {
@@ -255,19 +276,6 @@ func firstNonEmpty(value string, fallback string) string {
 		return value
 	}
 	return fallback
-}
-
-// extractEastMoneyPayload pulls the JSON object out of an EastMoney
-// `jsonpgz({...});` JSONP response. It locates the object by its braces rather
-// than a regex so that fund names containing parentheses (common for QDII share
-// classes) are not truncated, and trailing semicolons/whitespace are ignored.
-func extractEastMoneyPayload(body string) (string, error) {
-	start := strings.Index(body, "{")
-	end := strings.LastIndex(body, "}")
-	if start < 0 || end < start {
-		return "", errors.New("EastMoney response format is invalid")
-	}
-	return body[start : end+1], nil
 }
 
 func numberFromAny(value any) float64 {

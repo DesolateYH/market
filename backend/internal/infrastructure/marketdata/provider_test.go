@@ -113,39 +113,49 @@ func TestParseFundDetailNoData(t *testing.T) {
 	}
 }
 
-func TestExtractEastMoneyPayload(t *testing.T) {
-	t.Run("extracts the JSON object from a jsonpgz wrapper", func(t *testing.T) {
-		body := `jsonpgz({"fundcode":"001234","name":"测试基金","gsz":"1.23"});`
-		got, err := extractEastMoneyPayload(body)
+func TestParseFundMobQuote(t *testing.T) {
+	t.Run("maps NAV, day change and null intraday estimate", func(t *testing.T) {
+		// Real shape from fundmobapi (2026-07-22): GSZ/GSZZL are null outside
+		// trading hours; NAVCHGRT is the confirmed daily NAV change in percent.
+		body := `{"Datas":[{"FCODE":"290008","SHORTNAME":"泰信发展主题混合","PDATE":"2026-07-21","NAV":"1.7500","ACCNAV":"2.1890","NAVCHGRT":"2.40","GSZ":null,"GSZZL":null,"GZTIME":null}],"ErrCode":0,"Success":true,"ErrMsg":null}`
+		quote, err := parseFundMobQuote([]byte(body), "290008")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		want := `{"fundcode":"001234","name":"测试基金","gsz":"1.23"}`
-		if got != want {
-			t.Fatalf("got %q, want %q", got, want)
+		if quote.Code != "290008" || quote.Name != "泰信发展主题混合" {
+			t.Fatalf("unexpected identity: %+v", quote)
+		}
+		if quote.NetValue != "1.7500" || quote.Date != "2026-07-21" || quote.PctChg != 2.40 {
+			t.Fatalf("unexpected NAV fields: %+v", quote)
+		}
+		if quote.EstimateValue != "" || quote.EstimateGrowth != "" {
+			t.Fatalf("null estimates must map to empty strings: %+v", quote)
 		}
 	})
 
-	t.Run("keeps closing parenthesis inside a fund name", func(t *testing.T) {
-		// EastMoney fund names can contain ASCII parentheses (e.g. QDII share classes).
-		// A naive lazy regex would truncate at the first ')'.
-		body := `jsonpgz({"fundcode":"001","name":"易方达(QDII)A"})`
-		got, err := extractEastMoneyPayload(body)
+	t.Run("keeps intraday estimate when present", func(t *testing.T) {
+		body := `{"Datas":[{"FCODE":"290008","SHORTNAME":"泰信发展主题混合","PDATE":"2026-07-21","NAV":"1.7500","NAVCHGRT":"2.40","GSZ":"1.7621","GSZZL":"0.69"}],"Success":true}`
+		quote, err := parseFundMobQuote([]byte(body), "290008")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		var data eastMoneyResponse
-		if err := json.Unmarshal([]byte(got), &data); err != nil {
-			t.Fatalf("payload is not valid JSON: %v (payload=%q)", err, got)
-		}
-		if data.Name != "易方达(QDII)A" {
-			t.Fatalf("fund name truncated: got %q", data.Name)
+		if quote.EstimateValue != "1.7621" || quote.EstimateGrowth != "0.69" {
+			t.Fatalf("unexpected estimates: %+v", quote)
 		}
 	})
 
-	t.Run("returns an error when there is no JSON object", func(t *testing.T) {
-		if _, err := extractEastMoneyPayload("<html>not found</html>"); err == nil {
-			t.Fatal("expected error for body without a JSON object")
+	t.Run("unknown or non-fund code fails validation with ErrUnrecognizedCode", func(t *testing.T) {
+		// The API answers Success=true with Datas:null for A-share and bogus codes.
+		body := `{"Datas":null,"ErrCode":0,"Success":true,"ErrMsg":null}`
+		_, err := parseFundMobQuote([]byte(body), "600519")
+		if !errors.Is(err, domain.ErrUnrecognizedCode) {
+			t.Fatalf("expected ErrUnrecognizedCode, got %v", err)
+		}
+	})
+
+	t.Run("html error page fails with a parse error", func(t *testing.T) {
+		if _, err := parseFundMobQuote([]byte("<html>页面未找到</html>"), "290008"); err == nil {
+			t.Fatal("expected error for non-JSON body")
 		}
 	})
 }
