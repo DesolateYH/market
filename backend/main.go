@@ -152,6 +152,13 @@ func main() {
 		Repo:    newsRepo,
 	})
 
+	newsDigestService := application.NewNewsDigestService(application.NewsDigestServiceArgs{
+		News:    newsRepo,
+		Digests: repository.NewNewsDigestRepository(conn),
+		AI:      ai.NewNewsDigestStructurer(),
+		Config:  settingsService,
+	})
+
 	dashboardService := application.NewDashboardService(application.DashboardServiceArgs{
 		Portfolios:    portfolioRepo,
 		Runs:          runRepo,
@@ -288,6 +295,25 @@ func main() {
 	if err := scheduleService.LoadAll(context.Background()); err != nil {
 		log.Fatalf("scheduler load: %v", err)
 	}
+
+	// 资讯解读：每日盘前/午间/盘后各生成一次（服务器本地时区＝CST）。
+	// 只读已缓存新闻，与 20 分钟抓取循环解耦。
+	const digestCronExpr = "30 8,12,15 * * *"
+	if err := cronManager.Schedule("news-digest", digestCronExpr, func() {
+		id, err := newsDigestService.Generate(context.Background())
+		if err != nil {
+			log.Printf("news digest: %v", err)
+			return
+		}
+		if id == "" {
+			log.Printf("news digest: skipped (no config or no new articles)")
+			return
+		}
+		log.Printf("news digest: generated %s", id)
+	}); err != nil {
+		log.Fatalf("schedule news digest: %v", err)
+	}
+
 	cronManager.Start()
 
 	// Global financial-news refresh: seed once on startup, then on an interval.
@@ -326,6 +352,7 @@ func main() {
 		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService),
 		IndustryFundHandler:    httpapi.NewIndustryFundHandler(industryFundService),
 		NewsHandler:            httpapi.NewNewsHandler(newsService),
+		NewsDigestHandler:      httpapi.NewNewsDigestHandler(newsDigestService),
 		SecurityNameHandler:    httpapi.NewSecurityNameHandler(nameResolver),
 		WatchlistHandler:       httpapi.NewWatchlistHandler(watchlistService),
 		ScheduleHandler:        httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
