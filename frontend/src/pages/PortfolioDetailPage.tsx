@@ -18,17 +18,22 @@ const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', recommend
 
 export function HoldingsTab({ holdings }: { holdings: { code: string; name?: string; amount: number }[] }) {
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
+  const total = holdings.reduce((sum, h) => sum + h.amount, 0)
+  const weight = (amount: number) => (total > 0 ? `${((amount / total) * 100).toFixed(1)}%` : '—')
   return (
     <Card>
       <CardHeader><CardTitle>持仓 ({holdings.length})</CardTitle></CardHeader>
       <CardContent>
         <table className="w-full text-sm">
-          <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1">金额</th></tr></thead>
+          <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1">金额</th><th className="py-1">占比</th></tr></thead>
           <tbody>
             {holdings.map((h) => (
-              <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5">{h.amount.toLocaleString()}</td></tr>
+              <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5">{h.amount.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{weight(h.amount)}</td></tr>
             ))}
           </tbody>
+          <tfoot>
+            <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5">{total.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td></tr>
+          </tfoot>
         </table>
       </CardContent>
     </Card>

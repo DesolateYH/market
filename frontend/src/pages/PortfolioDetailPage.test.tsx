@@ -80,4 +80,28 @@ describe('HoldingsTab', () => {
     // empty name shows the em dash placeholder
     expect(screen.getByText('—')).toBeInTheDocument()
   })
+
+  it('shows per-holding weight and a total row', () => {
+    render(
+      <HoldingsTab
+        holdings={[
+          { code: '110011', name: '易方达', amount: 1000 },
+          { code: '600519', name: '贵州茅台', amount: 3000 },
+        ]}
+      />,
+    )
+    expect(screen.getByText('占比')).toBeInTheDocument()
+    expect(screen.getByText('25.0%')).toBeInTheDocument()
+    expect(screen.getByText('75.0%')).toBeInTheDocument()
+    expect(screen.getByText('总额')).toBeInTheDocument()
+    expect(screen.getByText((4000).toLocaleString())).toBeInTheDocument()
+  })
+
+  it('shows dash weights when the total amount is zero', () => {
+    render(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 0 }]} />)
+    expect(screen.getByText('占比')).toBeInTheDocument()
+    // weight cells (row + total) fall back to the em dash instead of NaN%
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0)
+    expect(screen.queryByText('NaN%')).not.toBeInTheDocument()
+  })
 })
