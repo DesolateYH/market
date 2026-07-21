@@ -66,7 +66,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
           acp_command: initial.acp_config?.command ?? '',
           acp_args: initial.acp_config?.args?.join('\n') ?? '',
           acp_cwd: initial.acp_config?.cwd ?? '',
-          acp_timeout_seconds: initial.acp_config?.timeout_seconds || 120,
+          acp_timeout_seconds: initial.acp_config?.timeout_seconds || 300,
           acp_auto_approve: initial.acp_config?.auto_approve ?? false,
           acp_model: initial.acp_config?.model ?? '',
           acp_thought_level: initial.acp_config?.thought_level ?? '',

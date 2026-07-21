@@ -115,7 +115,11 @@ func (c ACPConfig) CommandLine() (string, []string) {
 
 func (c ACPConfig) Timeout() time.Duration {
 	if c.TimeoutSeconds <= 0 {
-		return 120 * time.Second
+		// 默认 5 分钟：claude-code 高思考档生成整份调仓 JSON 实测常跑 40~100s+，
+		// 120s 上限在行情数据齐全（prompt 更大）时会被打穿（2026-07-21 线上
+		// "acp prompt: context deadline exceeded"）。且前端对非 custom agent
+		// 不提交 timeout_seconds，用户无法自行调大，默认值必须留足余量。
+		return 300 * time.Second
 	}
 	return time.Duration(c.TimeoutSeconds) * time.Second
 }
