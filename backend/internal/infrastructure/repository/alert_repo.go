@@ -165,9 +165,27 @@ func (r *AlertRepository) CreateEvent(ctx context.Context, userID string, ev dom
 }
 
 func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error) {
+	return r.listEvents(ctx,
+		`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
+		 FROM alert_event WHERE portfolio_id = ? AND user_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`,
+		portfolioID, userID, normalizeEventLimit(limit))
+}
+
+func (r *AlertRepository) ListEvents(ctx context.Context, userID string, limit int) ([]domain.AlertEvent, error) {
+	return r.listEvents(ctx,
+		`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
+		 FROM alert_event WHERE user_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`,
+		userID, normalizeEventLimit(limit))
+}
+
+func normalizeEventLimit(limit int) int {
 	if limit <= 0 {
-		limit = 50
+		return 50
 	}
+	return limit
+}
+
+func (r *AlertRepository) listEvents(ctx context.Context, query string, args ...any) ([]domain.AlertEvent, error) {
 	type eventRow struct {
 		ID            string  `db:"id"`
 		RuleID        string  `db:"rule_id"`
@@ -179,9 +197,7 @@ func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, userID, por
 		Threshold     float64 `db:"threshold"`
 	}
 	var rows []eventRow
-	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
-		 FROM alert_event WHERE portfolio_id = ? AND user_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`, portfolioID, userID, limit); err != nil {
+	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
 		return nil, fmt.Errorf("alert list events: %w", err)
 	}
 	out := make([]domain.AlertEvent, 0, len(rows))

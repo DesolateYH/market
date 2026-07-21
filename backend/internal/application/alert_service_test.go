@@ -86,6 +86,9 @@ func (f *fakeAlertRepo) CreateEvent(_ context.Context, _ string, ev domain.Alert
 	f.events = append(f.events, ev)
 	return nil
 }
+func (f *fakeAlertRepo) ListEvents(_ context.Context, _ string, _ int) ([]domain.AlertEvent, error) {
+	return append([]domain.AlertEvent{}, f.events...), nil
+}
 func (f *fakeAlertRepo) ListEventsByPortfolio(_ context.Context, _ string, pid string, _ int) ([]domain.AlertEvent, error) {
 	out := []domain.AlertEvent{}
 	for _, ev := range f.events {
@@ -267,5 +270,30 @@ func TestAlertService_PortfolioMetricFires(t *testing.T) {
 	}
 	if len(alerts.events) != 1 || len(disp.dispatched) != 1 {
 		t.Fatalf("expected portfolio metric to fire once, events=%d notifs=%d", len(alerts.events), len(disp.dispatched))
+	}
+}
+
+func TestAlertService_ListEventsWithoutPortfolioReturnsAll(t *testing.T) {
+	svc, alerts, _, _, _ := newAlertServiceForTest()
+	ctx := context.Background()
+	alerts.events = append(alerts.events,
+		domain.AlertEvent{PortfolioID: "p1", Message: "e1"},
+		domain.AlertEvent{PortfolioID: "p2", Message: "e2"},
+	)
+
+	all, err := svc.ListEvents(ctx, testUserID, "", 10)
+	if err != nil {
+		t.Fatalf("ListEvents without portfolio: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("expected all events when portfolio_id is empty, got %d", len(all))
+	}
+
+	one, err := svc.ListEvents(ctx, testUserID, "p1", 10)
+	if err != nil {
+		t.Fatalf("ListEvents with portfolio: %v", err)
+	}
+	if len(one) != 1 || one[0].Message != "e1" {
+		t.Fatalf("expected only p1 events, got %+v", one)
 	}
 }

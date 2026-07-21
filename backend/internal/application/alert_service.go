@@ -25,6 +25,7 @@ type AlertRepo interface {
 	MarkTriggered(ctx context.Context, userID, id string, firedAt int64) error
 	DeleteRule(ctx context.Context, userID, id string) error
 	CreateEvent(ctx context.Context, userID string, ev domain.AlertEvent) error
+	ListEvents(ctx context.Context, userID string, limit int) ([]domain.AlertEvent, error)
 	ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
 }
 
@@ -140,7 +141,10 @@ func (s *AlertService) DeleteRule(ctx context.Context, userID, id string) error 
 }
 
 func (s *AlertService) ListEvents(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error) {
-	return s.alerts.ListEventsByPortfolio(ctx, userID, portfolioID, limit)
+	if portfolioID != "" {
+		return s.alerts.ListEventsByPortfolio(ctx, userID, portfolioID, limit)
+	}
+	return s.alerts.ListEvents(ctx, userID, limit)
 }
 
 // TestResult is the dry-run outcome for the UI "试跑" button.

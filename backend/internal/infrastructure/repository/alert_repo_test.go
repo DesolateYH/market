@@ -163,3 +163,35 @@ func TestAlertRepository_CrossUserIsolation(t *testing.T) {
 		t.Fatalf("ListEventsByPortfolio as userA: expected 1, got %d (err=%v)", len(events), err)
 	}
 }
+
+func TestAlertRepository_ListEventsAcrossPortfolios(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	const userID = "u1"
+	p1, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P1", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	p2, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P2", Holdings: []domain.Holding{{Code: "MSFT", Amount: 100}}})
+	r1, _ := repo.CreateRule(ctx, userID, domain.AlertRule{PortfolioID: p1, Name: "r1", Metric: domain.MetricHoldingPriceAbs, Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true})
+	r2, _ := repo.CreateRule(ctx, userID, domain.AlertRule{PortfolioID: p2, Name: "r2", Metric: domain.MetricHoldingPriceAbs, Comparator: domain.ComparatorLT, Threshold: 300, Code: "MSFT", Enabled: true})
+	if err := repo.CreateEvent(ctx, userID, domain.AlertEvent{RuleID: r1, PortfolioID: p1, Severity: domain.SeverityWarning, Message: "e1"}); err != nil {
+		t.Fatalf("CreateEvent p1: %v", err)
+	}
+	if err := repo.CreateEvent(ctx, userID, domain.AlertEvent{RuleID: r2, PortfolioID: p2, Severity: domain.SeverityCritical, Message: "e2"}); err != nil {
+		t.Fatalf("CreateEvent p2: %v", err)
+	}
+
+	events, err := repo.ListEvents(ctx, userID, 10)
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("expected events from both portfolios, got %d", len(events))
+	}
+
+	if limited, err := repo.ListEvents(ctx, userID, 1); err != nil || len(limited) != 1 {
+		t.Fatalf("ListEvents limit=1: expected 1, got %d (err=%v)", len(limited), err)
+	}
+
+	if other, err := repo.ListEvents(ctx, "userB", 10); err != nil || len(other) != 0 {
+		t.Fatalf("ListEvents as userB: expected empty, got %d (err=%v)", len(other), err)
+	}
+}
