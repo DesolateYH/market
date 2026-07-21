@@ -96,6 +96,9 @@ func ValidateReportTemplate(t ReportTemplate) error {
 	if len(t.PortfolioIDs) == 0 {
 		return fmt.Errorf("%w: at least one portfolio is required", ErrInvalidReport)
 	}
+	if len(t.Sections) == 0 {
+		return fmt.Errorf("%w: at least one section is required", ErrInvalidReport)
+	}
 	for _, s := range t.Sections {
 		if !ReportSection(s).Valid() {
 			return fmt.Errorf("%w: unknown section %q", ErrInvalidReport, s)

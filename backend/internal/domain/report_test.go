@@ -41,4 +41,7 @@ func TestValidateReportTemplate(t *testing.T) {
 	if err := ValidateReportTemplate(ReportTemplate{Name: "x", OutputFormat: ReportFormatXLSX, PortfolioIDs: []string{"p1"}, Sections: []string{"nope"}}); err == nil {
 		t.Fatal("bad section should fail")
 	}
+	if err := ValidateReportTemplate(ReportTemplate{Name: "x", OutputFormat: ReportFormatXLSX, PortfolioIDs: []string{"p1"}, Sections: nil}); err == nil {
+		t.Fatal("empty sections should fail")
+	}
 }
