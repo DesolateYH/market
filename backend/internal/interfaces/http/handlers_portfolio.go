@@ -76,14 +76,15 @@ func toDomainHoldings(in []holdingPayload) []domain.Holding {
 }
 
 type portfolioListItem struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	Description   string  `json:"description"`
-	CashAmount    float64 `json:"cash_amount"`
-	RiskProfile   string  `json:"risk_profile"`
-	HoldingsCount int     `json:"holdings_count"`
-	CreatedAt     int64   `json:"created_at"`
-	UpdatedAt     int64   `json:"updated_at"`
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	Description    string  `json:"description"`
+	CashAmount     float64 `json:"cash_amount"`
+	RiskProfile    string  `json:"risk_profile"`
+	HoldingsCount  int     `json:"holdings_count"`
+	InvestedAmount float64 `json:"invested_amount"`
+	CreatedAt      int64   `json:"created_at"`
+	UpdatedAt      int64   `json:"updated_at"`
 }
 
 func (h PortfolioHandler) List(c *gin.Context) {
@@ -95,11 +96,15 @@ func (h PortfolioHandler) List(c *gin.Context) {
 	}
 	out := make([]portfolioListItem, 0, len(items))
 	for _, p := range items {
+		var invested float64
+		for _, h := range p.Holdings {
+			invested += h.Amount
+		}
 		out = append(out, portfolioListItem{
 			ID: p.ID, Name: p.Name, Description: p.Description,
 			CashAmount: p.CashAmount, RiskProfile: string(p.RiskProfile.Normalized()),
-			HoldingsCount: len(p.Holdings),
-			CreatedAt:     p.CreatedAt.Unix(), UpdatedAt: p.UpdatedAt.Unix(),
+			HoldingsCount: len(p.Holdings), InvestedAmount: invested,
+			CreatedAt: p.CreatedAt.Unix(), UpdatedAt: p.UpdatedAt.Unix(),
 		})
 	}
 	c.JSON(http.StatusOK, out)

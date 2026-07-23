@@ -15,11 +15,12 @@ import (
 )
 
 type fakePortfolioMgmt struct {
-	created   domain.Portfolio
-	getResult domain.Portfolio
-	getErr    error
-	deleted   string
-	gotUserID string // userID threaded into Create
+	created    domain.Portfolio
+	getResult  domain.Portfolio
+	getErr     error
+	listResult []domain.Portfolio
+	deleted    string
+	gotUserID  string // userID threaded into Create
 }
 
 func (f *fakePortfolioMgmt) Create(_ context.Context, userID string, cmd application.CreatePortfolioCommand) (string, error) {
@@ -40,6 +41,9 @@ func (f *fakePortfolioMgmt) Get(_ context.Context, _ string, id string) (domain.
 	return f.getResult, nil
 }
 func (f *fakePortfolioMgmt) List(_ context.Context, _ string) ([]domain.Portfolio, error) {
+	if f.listResult != nil {
+		return f.listResult, nil
+	}
 	return []domain.Portfolio{{ID: "p1", Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}}}, nil
 }
 func (f *fakePortfolioMgmt) Update(_ context.Context, _ string, _ string, _ application.UpdatePortfolioCommand) error {
@@ -214,5 +218,28 @@ func TestExportPortfolioNotFound(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+}
+
+func TestListPortfoliosIncludesInvestedAmount(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{listResult: []domain.Portfolio{
+		{ID: "p1", Name: "核心组合", Holdings: []domain.Holding{{Code: "AAPL", Amount: 300}, {Code: "600519", Amount: 700}}},
+	}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var items []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("expected 1 item, got %d", len(items))
+	}
+	if got := items[0]["invested_amount"]; got != float64(1000) {
+		t.Fatalf("expected invested_amount 1000, got %v", got)
 	}
 }

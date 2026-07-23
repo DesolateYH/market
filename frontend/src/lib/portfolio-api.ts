@@ -22,6 +22,7 @@ export type PortfolioListItem = {
   cash_amount: number
   risk_profile: RiskProfile
   holdings_count: number
+  invested_amount: number
   created_at: number
   updated_at: number
 }

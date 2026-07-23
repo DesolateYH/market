@@ -27,20 +27,28 @@ describe('PortfoliosPage', () => {
         id: 'p1',
         name: 'Growth',
         description: 'tech',
-        cash_amount: 0,
+        cash_amount: 200,
         risk_profile: 'balanced',
         holdings_count: 3,
+        invested_amount: 1000,
         created_at: 0,
         updated_at: 0,
       },
-    ])
+    ] as never)
   })
   afterEach(() => cleanup())
 
   it('renders portfolio cards', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
-    expect(screen.getByText('3 个持仓')).toBeInTheDocument()
+    expect(screen.getByText(/3 个持仓/)).toBeInTheDocument()
+  })
+
+  it('shows invested and cash totals on the card', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+    expect(screen.getByText(/持仓 ¥1,000/)).toBeInTheDocument()
+    expect(screen.getByText(/现金 ¥200/)).toBeInTheDocument()
   })
 
   it('shows new-portfolio link', async () => {

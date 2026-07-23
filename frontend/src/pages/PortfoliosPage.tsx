@@ -37,7 +37,9 @@ export function PortfoliosPage() {
               </CardHeader>
               <CardContent>
                 <p className="text-sm text-muted-foreground">{p.description || '无描述'}</p>
-                <p className="mt-2 text-xs text-muted-foreground">{p.holdings_count} 个持仓</p>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {p.holdings_count} 个持仓 · 持仓 ¥{p.invested_amount.toLocaleString()} · 现金 ¥{p.cash_amount.toLocaleString()}
+                </p>
               </CardContent>
             </Card>
           </Link>
