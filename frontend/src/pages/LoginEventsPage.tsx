@@ -25,7 +25,7 @@ export function LoginEventsPage() {
   const [page, setPage] = useState(0)
 
   const { data: accounts } = useQuery({ queryKey: ['accounts'], queryFn: listAccounts })
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['login-events', userId, onlyFailures, page],
     queryFn: () =>
       listLoginEvents({
@@ -111,7 +111,14 @@ export function LoginEventsPage() {
                   </td>
                 </tr>
               ))}
-              {items.length === 0 && (
+              {isLoading && (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
+                    加载中…
+                  </td>
+                </tr>
+              )}
+              {!isLoading && items.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
                     暂无记录

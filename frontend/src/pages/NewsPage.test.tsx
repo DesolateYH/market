@@ -74,6 +74,20 @@ describe('NewsPage', () => {
     await waitFor(() => screen.getByText('央行宣布降准'))
     expect(screen.queryByRole('button', { name: /刷新/ })).not.toBeInTheDocument()
   })
+
+  it('tailors the empty state when a filter is active', async () => {
+    vi.mocked(listNews).mockResolvedValue([])
+    renderPage()
+    await waitFor(() => expect(screen.getByRole('button', { name: '新浪财经' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '新浪财经' }))
+    expect(await screen.findByText('没有匹配的资讯')).toBeInTheDocument()
+  })
+
+  it('notes when the filter options fail to load', async () => {
+    vi.mocked(listNewsFilters).mockRejectedValue(new Error('boom'))
+    renderPage()
+    expect(await screen.findByText(/筛选选项加载失败/)).toBeInTheDocument()
+  })
 })
 
 describe('NewsPage digest panel', () => {

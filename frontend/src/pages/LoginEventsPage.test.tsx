@@ -43,4 +43,11 @@ describe('LoginEventsPage', () => {
     // 失败尝试无用户名，展示匿名占位
     expect(screen.getByText('匿名')).toBeInTheDocument()
   })
+
+  it('shows a loading row instead of 暂无记录 while the query is in flight', () => {
+    vi.mocked(api.listLoginEvents).mockReturnValue(new Promise(() => {}))
+    renderPage()
+    expect(screen.queryByText('暂无记录')).not.toBeInTheDocument()
+    expect(screen.getByText('加载中…')).toBeInTheDocument()
+  })
 })

@@ -161,6 +161,9 @@ export function NewsPage() {
       <DigestPanel />
 
       <div className="space-y-2">
+        {filters.isError && (
+          <p className="text-xs text-muted-foreground">筛选选项加载失败，仅显示全部资讯。</p>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">来源</span>
           <FilterChip active={source === ''} onClick={() => setSource('')}>全部</FilterChip>
@@ -184,7 +187,11 @@ export function NewsPage() {
       ) : null}
       {news.isError ? <ErrorState onRetry={() => news.refetch()} /> : null}
       {news.data && news.data.length === 0 ? (
-        <EmptyState title="暂无资讯" hint="换个来源或分类，或稍后再试" />
+        source || category ? (
+          <EmptyState title="没有匹配的资讯" hint="换个来源或分类试试" />
+        ) : (
+          <EmptyState title="暂无资讯" hint="稍后再试，或等待下次自动抓取" />
+        )
       ) : null}
 
       {news.data && news.data.length > 0 ? (
