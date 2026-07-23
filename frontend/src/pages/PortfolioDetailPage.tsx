@@ -1,5 +1,7 @@
+import { useMemo } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { UseQueryResult } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,33 +13,72 @@ import { RecommendationTab } from '@/components/RecommendationTab'
 import { deletePortfolio, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
+import { getQuote } from '@/lib/quote-api'
+import { toQuoteDisplay } from '@/lib/quote-display'
+import type { AssetQuote } from '@/types'
 
 const TABS = ['overview', 'recommendations', 'performance', 'alerts', 'history'] as const
 type TabKey = (typeof TABS)[number]
 const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', recommendations: '调仓建议', performance: '绩效', alerts: '告警', history: '历史' }
 
-export function HoldingsTab({ holdings }: { holdings: { code: string; name?: string; amount: number }[] }) {
+export function HoldingsTab({ holdings, quoteByCode }: {
+  holdings: { code: string; name?: string; amount: number }[]
+  quoteByCode?: Map<string, AssetQuote>
+}) {
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
   const total = holdings.reduce((sum, h) => sum + h.amount, 0)
   const weight = (amount: number) => (total > 0 ? `${((amount / total) * 100).toFixed(1)}%` : '—')
+  // Estimated day P&L: the holding's invested amount moved by the quote's day
+  // change %. Null when no quote is available (e.g. an A-share without token).
+  const dayPnL = (h: { code: string; amount: number }): number | null => {
+    const quote = quoteByCode?.get(h.code)
+    if (!quote) return null
+    const pct = toQuoteDisplay(quote).changePct
+    return pct == null ? null : (h.amount * pct) / 100
+  }
+  const showDay = !!quoteByCode
+  const totalDay = holdings.reduce((sum, h) => sum + (dayPnL(h) ?? 0), 0)
   return (
     <Card>
       <CardHeader><CardTitle>持仓 ({holdings.length})</CardTitle></CardHeader>
       <CardContent>
         <table className="w-full text-sm">
-          <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1">金额</th><th className="py-1">占比</th></tr></thead>
+          <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1">金额</th><th className="py-1">占比</th>{showDay && <th className="py-1">今日</th>}</tr></thead>
           <tbody>
-            {holdings.map((h) => (
-              <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5">{h.amount.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{weight(h.amount)}</td></tr>
-            ))}
+            {holdings.map((h) => {
+              const pnl = dayPnL(h)
+              return (
+                <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5">{h.amount.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{weight(h.amount)}</td>{showDay && <td className="py-1.5">{pnl == null ? <span className="text-muted-foreground">—</span> : <Delta value={pnl} digits={0} />}</td>}</tr>
+              )
+            })}
           </tbody>
           <tfoot>
-            <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5">{total.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td></tr>
+            <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5">{total.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{showDay && <td className="py-1.5"><Delta value={totalDay} digits={0} /></td>}</tr>
           </tfoot>
         </table>
       </CardContent>
     </Card>
   )
+}
+
+// OverviewTab fetches a live quote per holding code (best-effort, no retry) and
+// hands the map to HoldingsTab so it can show each holding's estimated day P&L.
+function OverviewTab({ holdings }: { holdings: { code: string; name?: string; amount: number }[] }) {
+  const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
+  const quoteQueries = useQueries({
+    queries: codes.map((code) => ({
+      queryKey: ['quote', code, ''],
+      queryFn: () => getQuote(code, ''),
+      staleTime: 30_000,
+      retry: false,
+    })),
+  })
+  const quoteByCode = new Map<string, AssetQuote>()
+  codes.forEach((code, i) => {
+    const q = quoteQueries[i] as UseQueryResult<AssetQuote>
+    if (q.data) quoteByCode.set(code, q.data)
+  })
+  return <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} />
 }
 
 function PerformanceTab({ id }: { id: string }) {
@@ -136,7 +177,7 @@ export function PortfolioDetailPage() {
         <TabsList>
           {TABS.map((t) => <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>)}
         </TabsList>
-        <TabsContent value="overview"><HoldingsTab holdings={data.holdings} /></TabsContent>
+        <TabsContent value="overview"><OverviewTab holdings={data.holdings} /></TabsContent>
         <TabsContent value="recommendations">{tab === 'recommendations' && <RecommendationTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="performance">{tab === 'performance' && <PerformanceTab id={id!} />}</TabsContent>
         <TabsContent value="alerts">{tab === 'alerts' && <AlertsTab id={id!} />}</TabsContent>

@@ -15,6 +15,7 @@ vi.mock('@/lib/portfolio-api', () => ({
 vi.mock('@/lib/performance-api', () => ({ getPerformance: vi.fn().mockResolvedValue({ points: [], cumulative_return_pct: 0, max_drawdown_pct: 0, start_value: 0, end_value: 0, count: 0 }) }))
 vi.mock('@/lib/alert-api', async (importOriginal) => ({ ...(await importOriginal() as object), listAlerts: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/components/RecommendationTab', () => ({ RecommendationTab: () => <div>调仓建议内容</div> }))
+vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn().mockRejectedValue(new Error('no quote')) }))
 import { getPortfolio } from '@/lib/portfolio-api'
 
 function renderAt(path: string) {
@@ -114,5 +115,42 @@ describe('HoldingsTab', () => {
     // weight cells (row + total) fall back to the em dash instead of NaN%
     expect(screen.getAllByText('—').length).toBeGreaterThan(0)
     expect(screen.queryByText('NaN%')).not.toBeInTheDocument()
+  })
+
+  it('shows an estimated day P&L per holding and a portfolio total when quotes are given', () => {
+    const quotes = new Map([
+      ['110011', { code: '110011', pct_chg: 2 }],
+      ['600519', { code: '600519', pct_chg: -1 }],
+    ])
+    render(
+      <HoldingsTab
+        holdings={[
+          { code: '110011', name: '易方达', amount: 1000 },
+          { code: '600519', name: '贵州茅台', amount: 3000 },
+        ]}
+        quoteByCode={quotes as never}
+      />,
+    )
+    expect(screen.getByText('今日')).toBeInTheDocument()
+    expect(screen.getByText('+20')).toBeInTheDocument() // 1000 × +2%
+    expect(screen.getByText('-30')).toBeInTheDocument() // 3000 × -1%
+    expect(screen.getByText('-10')).toBeInTheDocument() // portfolio total day P&L
+  })
+
+  it('renders a dash in the day column when a holding has no quote', () => {
+    const quotes = new Map([['110011', { code: '110011', pct_chg: 2 }]])
+    render(
+      <HoldingsTab
+        holdings={[
+          { code: '110011', name: '易方达', amount: 1000 },
+          { code: 'AAPL', name: '苹果', amount: 500 },
+        ]}
+        quoteByCode={quotes as never}
+      />,
+    )
+    // 110011 row and the total both read +20 (AAPL contributes 0 to the total)
+    expect(screen.getAllByText('+20').length).toBe(2)
+    // AAPL has no quote → its day cell is a dash
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0)
   })
 })
