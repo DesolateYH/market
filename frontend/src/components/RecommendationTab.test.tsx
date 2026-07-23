@@ -73,4 +73,34 @@ describe('RecommendationTab', () => {
     await user.click(screen.getByRole('button', { name: '生成今日建议' }))
     await waitFor(() => expect(ctx.enqueueRecommendation).toHaveBeenCalledWith('p1', '调仓建议'))
   })
+
+  it('has no compare control when only one run exists', async () => {
+    renderTab()
+    await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /对比上一份/ })).not.toBeInTheDocument()
+  })
+
+  it('shows the action changes when comparing against the previous run', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.listRecommendations).mockResolvedValue([
+      { id: 'r2', status: 'completed', actions_count: 2, warnings_count: 0, created_at: '2026-06-13T08:00:00Z', risk_profile: 'balanced', total_asset_amount: 1200 },
+      { id: 'r1', status: 'completed', actions_count: 2, warnings_count: 0, created_at: '2026-06-12T08:00:00Z', risk_profile: 'balanced', total_asset_amount: 1200 },
+    ] as never)
+    vi.mocked(api.getRecommendationRun).mockImplementation((id: string) =>
+      Promise.resolve({
+        id, portfolio_id: 'p1', status: 'completed', risk_profile: 'balanced', cash_amount: 200,
+        total_asset_amount: 1200, targets: [], report: '', warnings: [], created_at: '', error_message: '',
+        actions: id === 'r2'
+          ? [{ type: 'sell', code: '110011', name: 'Fund A', amount: 100, current_weight: 0.8, target_weight: 0.5, reason: '', executable: true }]
+          : [{ type: 'hold', code: '110011', name: 'Fund A', amount: 100, current_weight: 0.8, target_weight: 0.8, reason: '', executable: true }],
+      } as never),
+    )
+    const user = userEvent.setup()
+    renderTab()
+    await waitFor(() => expect(screen.getByRole('button', { name: /对比上一份/ })).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: /对比上一份/ }))
+    // Fund A went 持有 → 卖出 between the previous and current run
+    await waitFor(() => expect(screen.getByText('变化对比')).toBeInTheDocument())
+    expect(screen.getByText(/持有 → 卖出/)).toBeInTheDocument()
+  })
 })

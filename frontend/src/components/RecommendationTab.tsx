@@ -13,6 +13,7 @@ import {
   type RecommendationAction,
   type RecommendationActionType,
 } from '@/lib/recommendation-api'
+import { diffRecommendationRuns } from '@/lib/recommendation-diff'
 
 const ACTION_LABEL: Record<RecommendationActionType, string> = {
   buy: '买入',
@@ -21,14 +22,31 @@ const ACTION_LABEL: Record<RecommendationActionType, string> = {
   watch: '观察',
 }
 
+const actionText = (t: RecommendationActionType | null) => (t ? ACTION_LABEL[t] : '无')
+
 export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
   const { enqueueRecommendation, getTask } = useTaskCenter()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [taskId, setTaskId] = useState<string | null>(null)
+  const [comparing, setComparing] = useState(false)
   const list = useQuery({ queryKey: ['recommendations', portfolioId], queryFn: () => listRecommendations(portfolioId) })
   const activeId = selectedId ?? list.data?.[0]?.id
   const detail = useQuery({ queryKey: ['recommendation-run', activeId], queryFn: () => getRecommendationRun(activeId!), enabled: !!activeId })
+
+  // The run immediately older than the active one (list is newest-first).
+  const runs = list.data ?? []
+  const activeIndex = runs.findIndex((r) => r.id === activeId)
+  const prevRunId = activeIndex >= 0 && activeIndex + 1 < runs.length ? runs[activeIndex + 1].id : undefined
+  const prevDetail = useQuery({
+    queryKey: ['recommendation-run', prevRunId],
+    queryFn: () => getRecommendationRun(prevRunId!),
+    enabled: comparing && !!prevRunId,
+  })
+  const diff = useMemo(
+    () => (prevDetail.data && detail.data ? diffRecommendationRuns(prevDetail.data.actions, detail.data.actions) : []),
+    [prevDetail.data, detail.data],
+  )
 
   const generateTask = getTask(taskId)
   const isGenerating = generateTask?.status === 'queued' || generateTask?.status === 'running'
@@ -99,10 +117,36 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
             {detail.isError ? <ErrorState onRetry={() => detail.refetch()} /> : null}
             {detail.data ? (
               <>
-                {detail.data.status === 'completed' ? (
-                  <Button variant="outline" onClick={() => execute.mutate(detail.data.id)} disabled={execute.isPending}>
-                    标记已执行
-                  </Button>
+                <div className="flex flex-wrap gap-2">
+                  {detail.data.status === 'completed' ? (
+                    <Button variant="outline" onClick={() => execute.mutate(detail.data.id)} disabled={execute.isPending}>
+                      标记已执行
+                    </Button>
+                  ) : null}
+                  {prevRunId ? (
+                    <Button variant="ghost" onClick={() => setComparing((v) => !v)}>
+                      {comparing ? '收起对比' : '对比上一份'}
+                    </Button>
+                  ) : null}
+                </div>
+
+                {comparing && prevRunId ? (
+                  <Card>
+                    <CardHeader><CardTitle className="text-base">变化对比</CardTitle></CardHeader>
+                    <CardContent className="space-y-1 text-sm">
+                      {prevDetail.isLoading ? <Skeleton className="h-16 w-full" /> : null}
+                      {prevDetail.isError ? <ErrorState onRetry={() => prevDetail.refetch()} /> : null}
+                      {prevDetail.data && diff.length === 0 ? (
+                        <p className="text-muted-foreground">与上一份建议相比无动作变化。</p>
+                      ) : null}
+                      {diff.map((d) => (
+                        <div key={d.code} className="flex items-center justify-between border-b border-border pb-1">
+                          <span className="text-foreground">{d.name}<span className="ml-1 text-xs text-muted-foreground">{d.code}</span></span>
+                          <span className="text-muted-foreground">{actionText(d.prev)} → {actionText(d.curr)}</span>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
                 ) : null}
                 {(['buy', 'sell', 'hold', 'watch'] as RecommendationActionType[]).map((type) => (
                   <ActionGroup key={type} type={type} actions={grouped[type]} />
