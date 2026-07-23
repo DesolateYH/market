@@ -1,4 +1,5 @@
 import type { PortfolioAnalysis } from '@/types'
+import { withAccessToken } from './auth-token'
 import { createClient } from './http'
 
 const client = createClient(120_000)
@@ -83,6 +84,13 @@ export async function createPortfolio(input: PortfolioInput): Promise<{ id: stri
 }
 export async function updatePortfolio(id: string, input: PortfolioInput): Promise<void> {
   await client.put(`/portfolios/${id}`, input)
+}
+// Direct browser download URL (served as a file attachment by the backend).
+export function portfolioExportUrl(id: string, format: 'json' | 'csv' = 'json'): string {
+  // <a> 直链下载无法设请求头，token 走 access_token 查询参数。
+  const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+  const suffix = format === 'csv' ? '?format=csv' : ''
+  return withAccessToken(`${base}/portfolios/${id}/export${suffix}`)
 }
 export async function deletePortfolio(id: string): Promise<void> {
   await client.delete(`/portfolios/${id}`)

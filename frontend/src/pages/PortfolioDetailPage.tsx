@@ -8,7 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { RecommendationTab } from '@/components/RecommendationTab'
-import { deletePortfolio, getPortfolio, listRuns } from '@/lib/portfolio-api'
+import { deletePortfolio, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 
@@ -125,6 +125,8 @@ export function PortfolioDetailPage() {
           <>
             <Button asChild><Link to={`/portfolios/${id}/analyze`}>＋ 发起分析</Link></Button>
             <Button asChild variant="outline"><Link to={`/portfolios/${id}/edit`}>编辑</Link></Button>
+            <Button asChild variant="outline"><a href={portfolioExportUrl(id!)} download>导出 JSON</a></Button>
+            <Button asChild variant="outline"><a href={portfolioExportUrl(id!, 'csv')} download>导出 CSV</a></Button>
             <Button variant="destructive" onClick={() => { if (confirm('确认删除该组合及其所有历史？')) del.mutate() }}>删除</Button>
           </>
         }

@@ -9,6 +9,8 @@ vi.mock('@/lib/portfolio-api', () => ({
   getPortfolio: vi.fn(),
   deletePortfolio: vi.fn(),
   listRuns: vi.fn().mockResolvedValue([]),
+  portfolioExportUrl: (id: string, format: 'json' | 'csv' = 'json') =>
+    `/api/portfolios/${id}/export${format === 'csv' ? '?format=csv' : ''}`,
 }))
 vi.mock('@/lib/performance-api', () => ({ getPerformance: vi.fn().mockResolvedValue({ points: [], cumulative_return_pct: 0, max_drawdown_pct: 0, start_value: 0, end_value: 0, count: 0 }) }))
 vi.mock('@/lib/alert-api', async (importOriginal) => ({ ...(await importOriginal() as object), listAlerts: vi.fn().mockResolvedValue([]) }))
@@ -40,6 +42,15 @@ describe('PortfolioDetailPage workbench', () => {
     renderAt('/portfolios/p1')
     await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
     expect(screen.getByText('110011')).toBeInTheDocument()
+  })
+
+  it('offers JSON and CSV export links', async () => {
+    renderAt('/portfolios/p1')
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    const json = screen.getByRole('link', { name: /导出 JSON/ })
+    expect(json.getAttribute('href')).toContain('/portfolios/p1/export')
+    const csv = screen.getByRole('link', { name: /导出 CSV/ })
+    expect(csv.getAttribute('href')).toContain('format=csv')
   })
 
   it('switches to the 绩效 tab', async () => {

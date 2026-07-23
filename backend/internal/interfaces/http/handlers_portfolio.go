@@ -3,8 +3,10 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -144,6 +146,32 @@ func (h PortfolioHandler) Update(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusOK)
+}
+
+// Export downloads the portfolio's holdings as an attachment.
+// ?format=csv returns code,name,amount,cost_amount rows; default is the
+// portfolio JSON (round-trippable back into PUT /portfolios/:id).
+func (h PortfolioHandler) Export(c *gin.Context) {
+	p, err := h.portfolios.Get(c.Request.Context(), currentUserID(c), c.Param("id"))
+	if err != nil {
+		writePortfolioError(c, err)
+		return
+	}
+	if c.Query("format") == "csv" {
+		var b strings.Builder
+		b.WriteString("code,name,amount,cost_amount\n")
+		for _, hd := range p.Holdings {
+			b.WriteString(fmt.Sprintf("%s,%s,%s,%s\n",
+				hd.Code, strings.ReplaceAll(hd.Name, ",", " "),
+				strconv.FormatFloat(hd.Amount, 'f', -1, 64),
+				strconv.FormatFloat(hd.CostAmount, 'f', -1, 64)))
+		}
+		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", p.Name+".csv"))
+		c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(b.String()))
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", p.Name+".json"))
+	c.JSON(http.StatusOK, p)
 }
 
 func (h PortfolioHandler) Delete(c *gin.Context) {

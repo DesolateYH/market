@@ -119,6 +119,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/portfolios/:id/recommendations", args.RecommendationHandler.Generate)
 		api.GET("/portfolios/:id/recommendations", args.RecommendationHandler.ListByPortfolio)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
+		api.GET("/portfolios/:id/export", args.PortfolioHandler.Export)
 		api.GET("/analysis-runs/:runId", args.PortfolioHandler.GetRun)
 		api.DELETE("/analysis-runs/:runId", args.PortfolioHandler.DeleteRun)
 		api.GET("/recommendation-runs/:id", args.RecommendationHandler.Get)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"market-backend/internal/application"
@@ -161,5 +162,57 @@ func TestListRuns(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &runs)
 	if len(runs) != 1 || runs[0].ID != "r1" {
 		t.Fatalf("unexpected runs: %+v", runs)
+	}
+}
+
+func TestExportPortfolioJSON(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{getResult: domain.Portfolio{
+		ID: "p1", Name: "核心组合", Holdings: []domain.Holding{{Code: "600519", Name: "贵州茅台", Amount: 1000, CostAmount: 900}},
+	}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/p1/export", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, "attachment") || !strings.Contains(cd, ".json") {
+		t.Fatalf("expected json attachment disposition, got %q", cd)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "600519") || !strings.Contains(body, "核心组合") {
+		t.Fatalf("expected holdings in body, got %s", body)
+	}
+}
+
+func TestExportPortfolioCSV(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{getResult: domain.Portfolio{
+		ID: "p1", Name: "核心组合", Holdings: []domain.Holding{{Code: "600519", Name: "贵州茅台", Amount: 1000, CostAmount: 900}},
+	}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/p1/export?format=csv", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, ".csv") {
+		t.Fatalf("expected csv attachment disposition, got %q", cd)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "code,name,amount,cost_amount") {
+		t.Fatalf("expected csv header, got %s", body)
+	}
+	if !strings.Contains(body, "600519,贵州茅台,1000,900") {
+		t.Fatalf("expected csv row, got %s", body)
+	}
+}
+
+func TestExportPortfolioNotFound(t *testing.T) {
+	r := newPortfolioRouter(t, &fakePortfolioMgmt{getErr: repository.ErrNotFound}, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/nope/export", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
 	}
 }
