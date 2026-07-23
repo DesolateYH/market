@@ -2,13 +2,15 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { Briefcase, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Delta } from '@/components/Delta'
 import { getQuote } from '@/lib/quote-api'
+import { getPortfolio, listPortfolios, updatePortfolio } from '@/lib/portfolio-api'
 import { looksLikeAShare, toQuoteDisplay } from '@/lib/quote-display'
 import {
   createWatchlist,
@@ -131,17 +133,62 @@ export function WatchlistsPage() {
 
   const goAnalyze = (code: string) => navigate(`/quick-analyze?code=${encodeURIComponent(code)}`)
 
+  const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+  const [portfolioId, setPortfolioId] = useState('')
+  const addToPortfolio = useMutation({
+    mutationFn: async (code: string) => {
+      const raw = window.prompt(`买入金额（${code}）`)
+      if (!raw?.trim()) return null
+      const amount = Number(raw)
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error('金额需为正数')
+      const p = await getPortfolio(portfolioId)
+      if (p.holdings.some((h) => h.code === code)) throw new Error(`组合「${p.name}」已持有 ${code}`)
+      await updatePortfolio(p.id, {
+        name: p.name,
+        description: p.description,
+        cash_amount: p.cash_amount,
+        risk_profile: p.risk_profile,
+        holdings: [...p.holdings, { code, amount }],
+      })
+      return p.name
+    },
+    onSuccess: (portfolioName) => {
+      if (!portfolioName) return
+      toast.success(`已加入组合「${portfolioName}」`)
+      queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '加入组合失败'),
+  })
+  const handleAddToPortfolio = (code: string) => {
+    if (!portfolioId) {
+      toast.error('先选择目标组合')
+      return
+    }
+    addToPortfolio.mutate(code)
+  }
+
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold text-foreground">观察名单</h1>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => queryClient.invalidateQueries({ queryKey: ['quote'] })}
-        >
-          <RefreshCw className="h-4 w-4" /> 刷新行情
-        </Button>
+        <div className="flex items-center gap-2">
+          <select
+            className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+            value={portfolioId}
+            onChange={(e) => setPortfolioId(e.target.value)}
+            aria-label="加入组合目标"
+          >
+            <option value="">选择目标组合…</option>
+            {portfolios.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => queryClient.invalidateQueries({ queryKey: ['quote'] })}
+          >
+            <RefreshCw className="h-4 w-4" /> 刷新行情
+          </Button>
+        </div>
       </div>
 
       <Card className="max-w-2xl">
@@ -201,6 +248,16 @@ export function WatchlistsPage() {
                       >
                         <QuoteRow code={it.code} query={quoteByCode.get(it.code)} hasToken={!!token} />
                       </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`加入组合 ${it.code}`}
+                        className="shrink-0 text-muted-foreground hover:text-primary"
+                        onClick={() => handleAddToPortfolio(it.code)}
+                        disabled={addToPortfolio.isPending}
+                      >
+                        <Briefcase className="h-4 w-4" />
+                      </Button>
                       <Button
                         variant="ghost"
                         size="icon"

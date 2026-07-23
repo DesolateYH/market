@@ -10,8 +10,15 @@ vi.mock('@/lib/watchlist-api', () => ({
   deleteWatchlist: vi.fn(),
 }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn() }))
+vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
+  ...(await importOriginal() as object),
+  listPortfolios: vi.fn(),
+  getPortfolio: vi.fn(),
+  updatePortfolio: vi.fn(),
+}))
 
 import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
+import { listPortfolios, getPortfolio, updatePortfolio } from '@/lib/portfolio-api'
 import { getQuote } from '@/lib/quote-api'
 import { WatchlistsPage } from './WatchlistsPage'
 
@@ -105,6 +112,54 @@ describe('WatchlistsPage', () => {
         ],
       }),
     )
+  })
+
+  it('adds a watched code into the selected portfolio', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, created_at: 0, updated_at: 0 },
+    ])
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '600519', amount: 500 }],
+      created_at: '2026-07-01T00:00:00Z', updated_at: '2026-07-01T00:00:00Z',
+    })
+    vi.mocked(updatePortfolio).mockResolvedValue()
+    vi.spyOn(window, 'prompt').mockReturnValue('1000')
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.change(screen.getByLabelText('加入组合目标'), { target: { value: 'p1' } })
+    fireEvent.click(screen.getByRole('button', { name: '加入组合 NVDA' }))
+    await waitFor(() =>
+      expect(updatePortfolio).toHaveBeenCalledWith('p1', {
+        name: '核心组合',
+        description: '',
+        cash_amount: 0,
+        risk_profile: 'balanced',
+        holdings: [
+          { code: '600519', amount: 500 },
+          { code: 'NVDA', amount: 1000 },
+        ],
+      }),
+    )
+  })
+
+  it('refuses to add a code the portfolio already holds', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, created_at: 0, updated_at: 0 },
+    ])
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: 'NVDA', amount: 500 }],
+      created_at: '2026-07-01T00:00:00Z', updated_at: '2026-07-01T00:00:00Z',
+    })
+    vi.mocked(updatePortfolio).mockClear()
+    vi.spyOn(window, 'prompt').mockReturnValue('1000')
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.change(screen.getByLabelText('加入组合目标'), { target: { value: 'p1' } })
+    fireEvent.click(screen.getByRole('button', { name: '加入组合 NVDA' }))
+    await waitFor(() => expect(getPortfolio).toHaveBeenCalled())
+    expect(updatePortfolio).not.toHaveBeenCalled()
   })
 
   it('ignores adding a code that is already in the list', async () => {
