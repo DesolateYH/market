@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { render, screen, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
 vi.mock('@/components/task-center-context', () => ({
   useTaskCenter: () => ({ enqueueQuickAnalysis: vi.fn(), getTask: () => undefined }),
@@ -9,9 +9,15 @@ vi.mock('@/components/task-center-context', () => ({
 vi.mock('@/lib/me-api', () => ({
   getMyAIModel: vi.fn().mockResolvedValue({ provider: 'openai_compatible', model_label: 'm', ready: true }),
 }))
+vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
+  ...(await importOriginal() as object),
+  getRun: vi.fn(),
+  createPortfolio: vi.fn(),
+}))
 
 import { QuickAnalyzePage } from './QuickAnalyzePage'
 import { getMyAIModel } from '@/lib/me-api'
+import { createPortfolio } from '@/lib/portfolio-api'
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -46,5 +52,46 @@ describe('QuickAnalyzePage', () => {
     vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: '', ready: false })
     renderAt('/quick-analyze')
     await waitFor(() => expect(screen.getByText(/尚未配置 AI/)).toBeInTheDocument())
+  })
+
+  it('saves the entered holdings as a new portfolio and navigates to it', async () => {
+    vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: 'm', ready: true })
+    vi.mocked(createPortfolio).mockResolvedValue({ id: 'p9' })
+    vi.spyOn(window, 'prompt').mockReturnValue('我的组合')
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/quick-analyze?code=600519']}>
+          <Routes>
+            <Route path="/quick-analyze" element={<QuickAnalyzePage />} />
+            <Route path="/portfolios/:id" element={<div>PORTFOLIO_DETAIL</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.change(screen.getByPlaceholderText('金额'), { target: { value: '1000' } })
+    fireEvent.click(screen.getByRole('button', { name: /保存为组合/ }))
+    await waitFor(() =>
+      expect(createPortfolio).toHaveBeenCalledWith({
+        name: '我的组合',
+        description: '',
+        cash_amount: 0,
+        risk_profile: 'balanced',
+        holdings: [{ code: '600519', amount: 1000 }],
+      }),
+    )
+    await waitFor(() => expect(screen.getByText('PORTFOLIO_DETAIL')).toBeInTheDocument())
+  })
+
+  it('does not prompt or save when holdings are invalid', async () => {
+    vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: 'm', ready: true })
+    const promptSpy = vi.spyOn(window, 'prompt')
+    promptSpy.mockClear()
+    vi.mocked(createPortfolio).mockClear()
+    renderAt('/quick-analyze')
+    fireEvent.click(screen.getByRole('button', { name: /保存为组合/ }))
+    await waitFor(() => expect(screen.getByText(/请输入至少一个有效的持仓/)).toBeInTheDocument())
+    expect(promptSpy).not.toHaveBeenCalled()
+    expect(createPortfolio).not.toHaveBeenCalled()
   })
 })
