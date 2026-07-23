@@ -1,12 +1,36 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Bell, BellRing, Briefcase, CalendarClock, FileText, TrendingUp } from 'lucide-react'
+import { Bell, BellRing, Briefcase, CalendarClock, FileText, Newspaper, TrendingUp } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState } from '@/components/states'
 import { getOverview } from '@/lib/dashboard-api'
+import { getNewsDigest } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
+
+function DigestTeaser() {
+  const digest = useQuery({ queryKey: ['news-digest'], queryFn: getNewsDigest, staleTime: 5 * 60_000 })
+  const d = digest.data
+  if (!d || d.status !== 'completed') return null
+  const positives = d.industries.filter((i) => i.sentiment === 'positive').length
+  const negatives = d.industries.filter((i) => i.sentiment === 'negative').length
+  return (
+    <Card>
+      <CardHeader className="pb-2 flex-row items-center gap-2">
+        <Newspaper className="h-4 w-4 text-primary" />
+        <CardTitle className="text-base">资讯解读</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-1 text-sm">
+        <p className="line-clamp-2 text-foreground">{d.summary.replace(/^#+\s*/gm, '')}</p>
+        <p className="text-xs text-muted-foreground">
+          基于 {d.article_count} 篇 · {positives} 个行业利好 · {negatives} 个行业利空 · {new Date(d.created_at).toLocaleString()}
+        </p>
+        <Link to="/news" className="text-xs text-primary hover:underline">查看解读 →</Link>
+      </CardContent>
+    </Card>
+  )
+}
 
 function StatCard({ title, children, hint }: { title: string; children: React.ReactNode; hint?: string }) {
   return (
@@ -76,6 +100,8 @@ export function DashboardPage() {
           )}
         </CardContent>
       </Card>
+
+      <DigestTeaser />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
         <Card>

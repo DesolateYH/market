@@ -153,10 +153,12 @@ func main() {
 	})
 
 	newsDigestService := application.NewNewsDigestService(application.NewsDigestServiceArgs{
-		News:    newsRepo,
-		Digests: repository.NewNewsDigestRepository(conn),
-		AI:      ai.NewNewsDigestStructurer(),
-		Config:  settingsService,
+		News:     newsRepo,
+		Digests:  repository.NewNewsDigestRepository(conn),
+		AI:       ai.NewNewsDigestStructurer(),
+		Config:   settingsService,
+		Users:    userRepo,
+		Notifier: notificationService,
 	})
 
 	dashboardService := application.NewDashboardService(application.DashboardServiceArgs{

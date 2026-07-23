@@ -162,3 +162,62 @@ func TestNewsDigestService_Generate_WindowResumesFromLastCompleted(t *testing.T)
 		t.Errorf("ArticleCount = %d, want 1 (article at 9200 not skipped)", repo.inserted[0].ArticleCount)
 	}
 }
+
+type fakeDigestUsers struct{ users []domain.User }
+
+func (f fakeDigestUsers) ListAll(_ context.Context) ([]domain.User, error) {
+	return f.users, nil
+}
+
+type fakeDigestNotifier struct {
+	dispatched []struct {
+		UserID string
+		Title  string
+	}
+}
+
+func (f *fakeDigestNotifier) Dispatch(_ context.Context, userID string, n domain.Notification, _ []string) (string, error) {
+	f.dispatched = append(f.dispatched, struct {
+		UserID string
+		Title  string
+	}{userID, n.Title})
+	return "n1", nil
+}
+
+func TestNewsDigestService_Generate_NotifiesAllUsers(t *testing.T) {
+	news := fakeDigestNews{items: []domain.NewsItem{{Title: "利好新闻", PublishedAt: 9000}}}
+	repo := &fakeDigestRepo{}
+	ai := fakeDigestAI{draft: domain.NewsDigestDraft{Summary: "今日摘要"}}
+	notifier := &fakeDigestNotifier{}
+	svc := newDigestService(news, repo, ai, fakeDigestConfig{cfg: validDigestConfig()})
+	svc.users = fakeDigestUsers{users: []domain.User{{ID: "u1"}, {ID: "u2"}}}
+	svc.notifier = notifier
+
+	if _, err := svc.Generate(context.Background()); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if len(notifier.dispatched) != 2 {
+		t.Fatalf("expected 2 notifications, got %d", len(notifier.dispatched))
+	}
+	if notifier.dispatched[0].UserID != "u1" || notifier.dispatched[1].UserID != "u2" {
+		t.Errorf("unexpected recipients: %+v", notifier.dispatched)
+	}
+	if notifier.dispatched[0].Title == "" {
+		t.Error("expected a notification title")
+	}
+}
+
+func TestNewsDigestService_Generate_NoNotifyOnAIFailure(t *testing.T) {
+	repo := &fakeDigestRepo{}
+	notifier := &fakeDigestNotifier{}
+	svc := newDigestService(fakeDigestNews{items: []domain.NewsItem{{Title: "x", PublishedAt: 9000}}}, repo, fakeDigestAI{err: context.DeadlineExceeded}, fakeDigestConfig{cfg: validDigestConfig()})
+	svc.users = fakeDigestUsers{users: []domain.User{{ID: "u1"}}}
+	svc.notifier = notifier
+
+	if _, err := svc.Generate(context.Background()); err == nil {
+		t.Fatal("expected AI error")
+	}
+	if len(notifier.dispatched) != 0 {
+		t.Fatalf("failed digest must not notify, got %d", len(notifier.dispatched))
+	}
+}

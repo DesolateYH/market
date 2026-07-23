@@ -5,7 +5,12 @@ import { MemoryRouter } from 'react-router-dom'
 import { DashboardPage } from './DashboardPage'
 
 vi.mock('@/lib/dashboard-api', () => ({ getOverview: vi.fn() }))
+vi.mock('@/lib/news-api', async (importOriginal) => ({
+  ...(await importOriginal() as object),
+  getNewsDigest: vi.fn(),
+}))
 import { getOverview } from '@/lib/dashboard-api'
+import { getNewsDigest } from '@/lib/news-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -24,8 +29,30 @@ describe('DashboardPage', () => {
       latest_notifications: [{ id: 'n1', title: 'AAPL 告警', severity: 'warning', created_at: '2026-06-03T00:00:00Z' }],
       active_alert_count: 1, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
     })
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
   })
   afterEach(() => cleanup())
+
+  it('shows a digest teaser card linking to the news page', async () => {
+    vi.mocked(getNewsDigest).mockResolvedValue({
+      id: 'd1', summary: '市场整体回暖，科技板块领涨。', article_count: 12, status: 'completed',
+      industries: [
+        { industry: '半导体', sentiment: 'positive', impact: 'x', articles: [] },
+        { industry: '房地产', sentiment: 'negative', impact: 'y', articles: [] },
+      ],
+      warnings: [], model: 'm', window_from: 0, window_to: 0, created_at: '2026-07-23T00:00:00Z',
+    })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('资讯解读')).toBeInTheDocument())
+    expect(screen.getByText(/市场整体回暖/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /查看解读/ })).toHaveAttribute('href', '/news')
+  })
+
+  it('hides the digest teaser when there is no digest', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('需要关注')).toBeInTheDocument())
+    expect(screen.queryByText('资讯解读')).not.toBeInTheDocument()
+  })
 
   it('renders the cockpit header and key stats', async () => {
     renderPage()

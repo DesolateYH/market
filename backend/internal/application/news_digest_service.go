@@ -2,7 +2,9 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,22 +42,36 @@ type DigestAIConfigSource interface {
 	GetDigestAIConfig(ctx context.Context) (domain.AIConfig, error)
 }
 
+// DigestUserSource 列出通知对象（由 repository.UserRepository 实现）。
+type DigestUserSource interface {
+	ListAll(ctx context.Context) ([]domain.User, error)
+}
+
+// DigestNotifier 派发站内通知（由 NotificationService 实现）。
+type DigestNotifier interface {
+	Dispatch(ctx context.Context, userID string, n domain.Notification, channels []string) (string, error)
+}
+
 type NewsDigestServiceArgs struct {
-	News    DigestNewsSource
-	Digests DigestRepo
-	AI      DigestAI
-	Config  DigestAIConfigSource
-	Now     func() time.Time
-	IDFunc  func() string
+	News     DigestNewsSource
+	Digests  DigestRepo
+	AI       DigestAI
+	Config   DigestAIConfigSource
+	Users    DigestUserSource
+	Notifier DigestNotifier
+	Now      func() time.Time
+	IDFunc   func() string
 }
 
 type NewsDigestService struct {
-	news   DigestNewsSource
-	repo   DigestRepo
-	ai     DigestAI
-	config DigestAIConfigSource
-	now    func() time.Time
-	idFunc func() string
+	news     DigestNewsSource
+	repo     DigestRepo
+	ai       DigestAI
+	config   DigestAIConfigSource
+	users    DigestUserSource
+	notifier DigestNotifier
+	now      func() time.Time
+	idFunc   func() string
 }
 
 func NewNewsDigestService(args NewsDigestServiceArgs) *NewsDigestService {
@@ -69,7 +85,8 @@ func NewNewsDigestService(args NewsDigestServiceArgs) *NewsDigestService {
 	}
 	return &NewsDigestService{
 		news: args.News, repo: args.Digests, ai: args.AI,
-		config: args.Config, now: now, idFunc: idFunc,
+		config: args.Config, users: args.Users, notifier: args.Notifier,
+		now: now, idFunc: idFunc,
 	}
 }
 
@@ -136,7 +153,33 @@ func (s *NewsDigestService) Generate(ctx context.Context) (string, error) {
 		// Prune best-effort，不阻塞主流程。
 		_ = err
 	}
+	s.notifyUsers(ctx, digest)
 	return id, nil
+}
+
+// notifyUsers 给所有用户发一条站内通知；best-effort，失败只记日志不影响生成。
+func (s *NewsDigestService) notifyUsers(ctx context.Context, digest domain.NewsDigest) {
+	if s.users == nil || s.notifier == nil {
+		return
+	}
+	users, err := s.users.ListAll(ctx)
+	if err != nil {
+		log.Printf("news digest: list users for notify: %v", err)
+		return
+	}
+	body := digest.Summary
+	if runes := []rune(body); len(runes) > 120 {
+		body = string(runes[:120]) + "…"
+	}
+	payload, _ := json.Marshal(map[string]string{"digest_id": digest.ID})
+	for _, u := range users {
+		if _, err := s.notifier.Dispatch(ctx, u.ID, domain.Notification{
+			Kind: domain.NotificationKindSystem, Severity: domain.SeverityInfo,
+			Title: "资讯解读已更新", BodyMD: body, Payload: payload,
+		}, []string{"inapp"}); err != nil {
+			log.Printf("news digest: notify user %s: %v", u.ID, err)
+		}
+	}
 }
 
 func (s *NewsDigestService) Latest(ctx context.Context) (domain.NewsDigest, bool, error) {
