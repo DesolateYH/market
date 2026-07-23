@@ -57,8 +57,6 @@ services:
       - "80:80"
     volumes:
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
-      # Standalone static pages served alongside the SPA, e.g. /wolf.
-      - ./static/wolf:/usr/share/nginx/html/wolf:ro
 
 volumes:
   market-data:
