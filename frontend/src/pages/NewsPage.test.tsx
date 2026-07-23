@@ -9,11 +9,12 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
   listNewsFilters: vi.fn(),
   refreshNews: vi.fn(),
   getNewsDigest: vi.fn(),
+  listNewsDigests: vi.fn(),
 }))
 const mockUseAuth = vi.fn()
 vi.mock('@/components/auth-context', () => ({ useAuth: () => mockUseAuth() }))
 
-import { listNews, listNewsFilters, refreshNews, getNewsDigest } from '@/lib/news-api'
+import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests } from '@/lib/news-api'
 
 const sampleDigest = {
   id: 'd1',
@@ -82,6 +83,7 @@ describe('NewsPage digest panel', () => {
     vi.mocked(listNews).mockResolvedValue([])
     vi.mocked(refreshNews).mockResolvedValue({ fetched: 0, warnings: [] })
     vi.mocked(getNewsDigest).mockResolvedValue(sampleDigest)
+    vi.mocked(listNewsDigests).mockResolvedValue([sampleDigest])
   })
   afterEach(() => {
     cleanup()
@@ -106,5 +108,34 @@ describe('NewsPage digest panel', () => {
     vi.mocked(getNewsDigest).mockResolvedValue({ ...sampleDigest, status: 'failed' })
     renderPage()
     expect(await screen.findByText(/暂无资讯解读/)).toBeInTheDocument()
+  })
+
+  it('switches to a historical digest via the 往期解读 select', async () => {
+    const older = {
+      ...sampleDigest,
+      id: 'd0',
+      summary: '## 昨日主线\n市场回调。',
+      industries: [{ industry: '券商', sentiment: 'neutral' as const, impact: '成交量萎缩', articles: [] }],
+      created_at: '2026-06-28T00:00:00Z',
+    }
+    vi.mocked(listNewsDigests).mockResolvedValue([sampleDigest, older])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('半导体')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('往期解读'), { target: { value: 'd0' } })
+    await waitFor(() => expect(screen.getByText('券商')).toBeInTheDocument())
+    expect(screen.queryByText('半导体')).not.toBeInTheDocument()
+  })
+
+  it('hides the history select when there is only one digest', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('半导体')).toBeInTheDocument())
+    expect(screen.queryByLabelText('往期解读')).not.toBeInTheDocument()
+  })
+
+  it('shows an error hint with retry when the digest fails to load', async () => {
+    vi.mocked(getNewsDigest).mockRejectedValue(new Error('boom'))
+    renderPage()
+    expect(await screen.findByText(/解读加载失败/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
   })
 })

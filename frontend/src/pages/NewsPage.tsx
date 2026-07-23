@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useAuth } from '@/components/auth-context'
 import { cn } from '@/lib/utils'
-import { listNews, listNewsFilters, refreshNews, getNewsDigest, type IndustryImpact } from '@/lib/news-api'
+import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, type IndustryImpact } from '@/lib/news-api'
 
 function relativeTime(unixSeconds: number): string {
   if (!unixSeconds) return ''
@@ -33,8 +33,21 @@ const SENTIMENT_STYLE: Record<IndustryImpact['sentiment'], { label: string; cls:
 
 function DigestPanel() {
   const digest = useQuery({ queryKey: ['news-digest'], queryFn: getNewsDigest, staleTime: 5 * 60_000 })
+  const history = useQuery({ queryKey: ['news-digests'], queryFn: () => listNewsDigests(20), staleTime: 5 * 60_000 })
+  const [selectedId, setSelectedId] = useState('')
   if (digest.isLoading) return null
-  const d = digest.data
+  if (digest.isError) {
+    return (
+      <Card>
+        <CardContent className="flex items-center justify-between p-4 text-sm text-muted-foreground">
+          <span>解读加载失败。</span>
+          <Button variant="outline" size="sm" onClick={() => digest.refetch()}>重试</Button>
+        </CardContent>
+      </Card>
+    )
+  }
+  const completedHistory = (history.data ?? []).filter((it) => it.status === 'completed')
+  const d = (selectedId && completedHistory.find((it) => it.id === selectedId)) || digest.data
   if (!d || d.status !== 'completed') {
     return (
       <Card>
@@ -47,11 +60,26 @@ function DigestPanel() {
   return (
     <Card>
       <CardContent className="space-y-4 p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">资讯解读</h2>
-          <span className="text-xs text-muted-foreground">
-            更新于 {relativeTime(Math.floor(new Date(d.created_at).getTime() / 1000))} · 基于 {d.article_count} 篇
-          </span>
+          <div className="flex items-center gap-2">
+            {completedHistory.length > 1 && (
+              <select
+                className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+                value={selectedId}
+                onChange={(e) => setSelectedId(e.target.value)}
+                aria-label="往期解读"
+              >
+                <option value="">最新解读</option>
+                {completedHistory.map((it) => (
+                  <option key={it.id} value={it.id}>{new Date(it.created_at).toLocaleString()}</option>
+                ))}
+              </select>
+            )}
+            <span className="text-xs text-muted-foreground">
+              更新于 {relativeTime(Math.floor(new Date(d.created_at).getTime() / 1000))} · 基于 {d.article_count} 篇
+            </span>
+          </div>
         </div>
         <div className="prose prose-sm max-w-none dark:prose-invert">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{d.summary}</ReactMarkdown>
