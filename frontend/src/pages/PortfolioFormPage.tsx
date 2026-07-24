@@ -75,6 +75,16 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
     mutationFn: async () => {
       const cash = Number(cashAmount || '0')
       if (!Number.isFinite(cash) || cash < 0) throw new Error('可用现金必须为非负数')
+      // Optional numeric field: empty -> omitted; non-numeric -> validation
+      // error (rather than silently dropped); gains may be negative, cost may not.
+      const optNum = (raw: string, label: string, code: string, allowNeg: boolean): number | undefined => {
+        const s = raw.trim()
+        if (s === '') return undefined
+        const n = Number(s)
+        if (!Number.isFinite(n)) throw new Error(`持仓 ${code} 的${label}必须为数字`)
+        if (!allowNeg && n < 0) throw new Error(`持仓 ${code} 的${label}不能为负`)
+        return n
+      }
       const parsed: HoldingInput[] = []
       for (const h of holdings) {
         const code = h.code.trim()
@@ -87,9 +97,9 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
           code,
           name: h.name.trim() || undefined,
           amount,
-          cost_amount: Number(h.cost_amount || '0') || undefined,
-          yesterday_gain: Number(h.yesterday_gain || '0') || undefined,
-          holding_gain: Number(h.holding_gain || '0') || undefined,
+          cost_amount: optNum(h.cost_amount, '成本', code, false),
+          yesterday_gain: optNum(h.yesterday_gain, '昨日收益', code, true),
+          holding_gain: optNum(h.holding_gain, '持有收益', code, true),
         })
       }
       if (!name.trim()) throw new Error('请填写组合名称')

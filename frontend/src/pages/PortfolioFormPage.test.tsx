@@ -31,7 +31,10 @@ function renderNewForm() {
 }
 
 describe('PortfolioFormPage', () => {
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
 
   it('submits cash, risk profile, and holding display fields', async () => {
     const user = userEvent.setup()
@@ -62,6 +65,18 @@ describe('PortfolioFormPage', () => {
         holding_gain: 100,
       }],
     }))
+  })
+
+  it('rejects a non-numeric cost instead of silently dropping it', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByLabelText('名称'), 'P')
+    await user.type(screen.getByPlaceholderText('代码'), '510300')
+    await user.type(screen.getByPlaceholderText('金额'), '1000')
+    await user.type(screen.getByPlaceholderText('成本'), 'abc')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.getByText(/成本必须为数字/)).toBeInTheDocument())
+    expect(createPortfolio).not.toHaveBeenCalled()
   })
 })
 
