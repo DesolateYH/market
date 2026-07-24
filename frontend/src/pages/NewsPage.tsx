@@ -84,6 +84,13 @@ function DigestPanel() {
                     <span className="rounded px-1.5 py-0.5 text-xs">{style.label}</span>
                   </div>
                   <p className="mt-1 text-sm text-foreground/80">{imp.impact}</p>
+                  {imp.articles.length > 0 ? (
+                    <ul className="mt-1.5 space-y-0.5">
+                      {imp.articles.slice(0, 3).map((title, j) => (
+                        <li key={j} className="truncate text-xs text-muted-foreground">· {title}</li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               )
             })}

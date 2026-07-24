@@ -121,6 +121,8 @@ describe('NewsPage digest panel', () => {
     expect(await screen.findByText('半导体')).toBeInTheDocument()
     expect(screen.getByText('房地产')).toBeInTheDocument()
     expect(screen.getByText(/国产替代加速/)).toBeInTheDocument()
+    // example article headline behind the industry impact
+    expect(screen.getByText(/芯片大涨/)).toBeInTheDocument()
   })
 
   it('renders nothing while the digest is loading', () => {
