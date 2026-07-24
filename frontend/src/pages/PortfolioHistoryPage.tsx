@@ -1,10 +1,12 @@
 import { Link, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
-import { listRuns } from '@/lib/portfolio-api'
+import { deleteRun, listRuns } from '@/lib/portfolio-api'
 
 const statusLabels: Record<string, string> = {
   running: '进行中',
@@ -14,7 +16,14 @@ const statusLabels: Record<string, string> = {
 
 export function PortfolioHistoryPage() {
   const { id } = useParams()
+  const queryClient = useQueryClient()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['runs', id], queryFn: () => listRuns(id!), enabled: !!id })
+
+  const del = useMutation({
+    mutationFn: (runId: string) => deleteRun(runId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['runs', id] }),
+    onError: (err) => toast.error(err instanceof Error ? err.message : '删除失败'),
+  })
 
   return (
     <div className="space-y-5">
@@ -53,9 +62,19 @@ export function PortfolioHistoryPage() {
                   <td className="py-1.5">{run.holdings_count}</td>
                   <td className="py-1.5">{run.warnings_count}</td>
                   <td className="py-1.5">
-                    <Link className="text-primary underline" to={`/portfolios/${id}/runs/${run.id}`}>
-                      查看
-                    </Link>
+                    <div className="flex items-center gap-3">
+                      <Link className="text-primary underline" to={`/portfolios/${id}/runs/${run.id}`}>
+                        查看
+                      </Link>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="删除"
+                        onClick={() => { if (confirm('确认删除该次分析运行？')) del.mutate(run.id) }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}
