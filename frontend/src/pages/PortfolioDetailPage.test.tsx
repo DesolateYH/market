@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
@@ -150,6 +150,30 @@ describe('HoldingsTab', () => {
     expect(screen.getByText(/持有收益/)).toBeInTheDocument()
     expect(screen.getByText('+50')).toBeInTheDocument()
     expect(screen.getByText('+1.67%')).toBeInTheDocument()
+  })
+
+  it('sorts holdings by amount (desc then asc) when the 金额 header is clicked', () => {
+    render(
+      <HoldingsTab
+        holdings={[
+          { code: 'SMALL', name: '小', amount: 1000 },
+          { code: 'BIG', name: '大', amount: 3000 },
+        ]}
+      />,
+    )
+    // default = input order: SMALL first
+    let rows = screen.getAllByRole('row')
+    expect(rows[1]).toHaveTextContent('SMALL')
+
+    // first click → descending: BIG (3000) first
+    fireEvent.click(screen.getByRole('button', { name: /金额/ }))
+    rows = screen.getAllByRole('row')
+    expect(rows[1]).toHaveTextContent('BIG')
+
+    // second click → ascending: SMALL first again
+    fireEvent.click(screen.getByRole('button', { name: /金额/ }))
+    rows = screen.getAllByRole('row')
+    expect(rows[1]).toHaveTextContent('SMALL')
   })
 
   it('omits the return summary when no holding has cost data', () => {

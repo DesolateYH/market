@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
@@ -25,6 +25,7 @@ export function HoldingsTab({ holdings, quoteByCode }: {
   holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]
   quoteByCode?: Map<string, AssetQuote>
 }) {
+  const [sortDir, setSortDir] = useState<'none' | 'desc' | 'asc'>('none')
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
   const total = holdings.reduce((sum, h) => sum + h.amount, 0)
   // Cumulative return from the user-entered/imported cost basis (optional). Only
@@ -43,14 +44,20 @@ export function HoldingsTab({ holdings, quoteByCode }: {
   }
   const showDay = !!quoteByCode && quoteByCode.size > 0
   const totalDay = holdings.reduce((sum, h) => sum + (dayPnL(h) ?? 0), 0)
+  const rows =
+    sortDir === 'none'
+      ? holdings
+      : [...holdings].sort((a, b) => (sortDir === 'desc' ? b.amount - a.amount : a.amount - b.amount))
+  const cycleSort = () => setSortDir((d) => (d === 'none' ? 'desc' : d === 'desc' ? 'asc' : 'none'))
+  const sortArrow = sortDir === 'desc' ? ' ↓' : sortDir === 'asc' ? ' ↑' : ''
   return (
     <Card>
       <CardHeader><CardTitle>持仓 ({holdings.length})</CardTitle></CardHeader>
       <CardContent>
         <table className="w-full text-sm">
-          <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1">金额</th><th className="py-1">占比</th>{showDay && <th className="py-1">今日</th>}</tr></thead>
+          <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1"><button type="button" onClick={cycleSort} className="inline-flex items-center hover:text-foreground">金额{sortArrow}</button></th><th className="py-1">占比</th>{showDay && <th className="py-1">今日</th>}</tr></thead>
           <tbody>
-            {holdings.map((h) => {
+            {rows.map((h) => {
               const pnl = dayPnL(h)
               return (
                 <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5">{h.amount.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{weight(h.amount)}</td>{showDay && <td className="py-1.5">{pnl == null ? <span className="text-muted-foreground">—</span> : <Delta value={pnl} digits={0} />}</td>}</tr>
