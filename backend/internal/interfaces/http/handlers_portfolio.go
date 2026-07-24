@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"net/http"
@@ -164,19 +165,38 @@ func (h PortfolioHandler) Export(c *gin.Context) {
 	}
 	if c.Query("format") == "csv" {
 		var b strings.Builder
-		b.WriteString("code,name,amount,cost_amount\n")
+		w := csv.NewWriter(&b)
+		_ = w.Write([]string{"code", "name", "amount", "cost_amount"})
 		for _, hd := range p.Holdings {
-			b.WriteString(fmt.Sprintf("%s,%s,%s,%s\n",
-				hd.Code, strings.ReplaceAll(hd.Name, ",", " "),
+			_ = w.Write([]string{
+				csvSafeCell(hd.Code),
+				csvSafeCell(hd.Name),
 				strconv.FormatFloat(hd.Amount, 'f', -1, 64),
-				strconv.FormatFloat(hd.CostAmount, 'f', -1, 64)))
+				strconv.FormatFloat(hd.CostAmount, 'f', -1, 64),
+			})
 		}
+		w.Flush()
 		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", p.Name+".csv"))
 		c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(b.String()))
 		return
 	}
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", p.Name+".json"))
 	c.JSON(http.StatusOK, p)
+}
+
+// csvSafeCell neutralizes spreadsheet formula injection: a cell beginning with
+// =, +, -, @ or a control char is executed as a formula when the file is
+// reopened in Excel/Sheets, so prefix it with an apostrophe. Quoting/escaping
+// of commas, quotes and newlines is handled by encoding/csv.
+func csvSafeCell(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
 }
 
 func (h PortfolioHandler) Delete(c *gin.Context) {

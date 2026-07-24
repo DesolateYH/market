@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -208,6 +209,40 @@ func TestExportPortfolioCSV(t *testing.T) {
 	}
 	if !strings.Contains(body, "600519,贵州茅台,1000,900") {
 		t.Fatalf("expected csv row, got %s", body)
+	}
+}
+
+func TestExportPortfolioCSVEscapesAndNeutralizesFormulas(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{getResult: domain.Portfolio{
+		ID: "p1", Name: "核心组合", Holdings: []domain.Holding{
+			{Code: "600519", Name: "贵州茅台, 白酒\"A\"", Amount: 1000, CostAmount: 900},
+			{Code: "=cmd", Name: "@evil", Amount: 5, CostAmount: 5},
+		},
+	}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/p1/export?format=csv", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	records, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
+	if err != nil {
+		t.Fatalf("export is not valid CSV: %v\nbody=%s", err, rec.Body.String())
+	}
+	if len(records) != 3 {
+		t.Fatalf("expected header + 2 rows, got %d records: %+v", len(records), records)
+	}
+	// A name with comma and quotes must survive as a single, intact field.
+	if records[1][1] != "贵州茅台, 白酒\"A\"" {
+		t.Fatalf("name with comma/quote corrupted: %q", records[1][1])
+	}
+	// Formula-prefixed cells must be neutralized with a leading apostrophe.
+	if records[2][0] != "'=cmd" {
+		t.Fatalf("code formula not neutralized: %q", records[2][0])
+	}
+	if records[2][1] != "'@evil" {
+		t.Fatalf("name formula not neutralized: %q", records[2][1])
 	}
 }
 
