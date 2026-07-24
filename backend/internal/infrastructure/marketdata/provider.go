@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -281,18 +282,28 @@ func firstNonEmpty(value string, fallback string) string {
 func numberFromAny(value any) float64 {
 	switch v := value.(type) {
 	case float64:
-		return v
+		return finiteOrZero(v)
 	case json.Number:
 		if number, err := v.Float64(); err == nil {
-			return number
+			return finiteOrZero(number)
 		}
 		return 0
 	case string:
 		if number, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
-			return number
+			return finiteOrZero(number)
 		}
 		return 0
 	default:
 		return 0
 	}
+}
+
+// finiteOrZero collapses NaN/±Inf to 0. Third-party payloads can carry "NaN"/
+// "Infinity" strings or overflowing numbers, and encoding/json refuses to
+// marshal non-finite floats — so an unsanitized value would 500 the quote API.
+func finiteOrZero(n float64) float64 {
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0
+	}
+	return n
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"testing"
 
 	"market-backend/internal/domain"
@@ -173,6 +174,13 @@ func TestNumberFromAny(t *testing.T) {
 		{"nil is zero", nil, 0},
 		{"non-numeric string is zero", "n/a", 0},
 		{"bool is zero", true, 0},
+		{"NaN string is zero", "NaN", 0},
+		{"Inf string is zero", "Inf", 0},
+		{"Infinity string is zero", "Infinity", 0},
+		{"positive-infinity float is zero", math.Inf(1), 0},
+		{"negative-infinity float is zero", math.Inf(-1), 0},
+		{"NaN float is zero", math.NaN(), 0},
+		{"overflowing json.Number is zero", json.Number("1e400"), 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
