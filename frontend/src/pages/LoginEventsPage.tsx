@@ -4,6 +4,7 @@ import { listLoginEvents, type LoginEventType } from '@/lib/login-events-api'
 import { listAccounts } from '@/lib/accounts-api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { formatDateTime } from '@/lib/format-date'
 
 const PAGE_SIZE = 50
 
@@ -97,7 +98,7 @@ export function LoginEventsPage() {
               {items.map((e) => (
                 <tr key={e.id} className="border-b">
                   <td className="px-4 py-2 whitespace-nowrap">
-                    {new Date(e.createdAt).toLocaleString()}
+                    {formatDateTime(e.createdAt)}
                   </td>
                   <td className="px-4 py-2">
                     {e.userName ?? <span className="text-muted-foreground">匿名</span>}

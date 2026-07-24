@@ -14,6 +14,7 @@ import { getIndustryRun, listIndustries, listIndustryRuns, type IndustryFundPick
 import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
 import { fmtPct } from '@/lib/format-pct'
 import { copyReportMarkdown, downloadReportMarkdown } from '@/lib/report-export'
+import { formatDateTime } from '@/lib/format-date'
 
 export function FundDiscoveryPage() {
   const queryClient = useQueryClient()
@@ -132,7 +133,7 @@ export function FundDiscoveryPage() {
       {detail.data ? (
         <div className="space-y-4">
           <div className="text-sm text-muted-foreground">
-            {detail.data.industry_label} · {new Date(detail.data.created_at).toLocaleString()} · {detail.data.status}
+            {detail.data.industry_label} · {formatDateTime(detail.data.created_at)} · {detail.data.status}
           </div>
           {picks.map((pick) => (
             <Card key={pick.code}>
@@ -202,7 +203,7 @@ export function FundDiscoveryPage() {
                 className={cn('block w-full rounded-md border px-3 py-2 text-left text-sm', activeRunId === run.id ? 'border-primary bg-primary/5' : 'border-border')}
                 onClick={() => setRunId(run.id)}
               >
-                <div>{run.industry_label} · {new Date(run.created_at).toLocaleString()}</div>
+                <div>{run.industry_label} · {formatDateTime(run.created_at)}</div>
                 <div className="text-xs text-muted-foreground">{run.status} · {run.picks_count} 只</div>
               </button>
             ))}

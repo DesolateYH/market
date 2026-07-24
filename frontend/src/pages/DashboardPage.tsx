@@ -25,7 +25,7 @@ function DigestTeaser() {
       <CardContent className="space-y-1 text-sm">
         <p className="line-clamp-2 text-foreground">{d.summary.replace(/^#+\s*/gm, '')}</p>
         <p className="text-xs text-muted-foreground">
-          基于 {d.article_count} 篇 · {positives} 个行业利好 · {negatives} 个行业利空 · {new Date(d.created_at).toLocaleString()}
+          基于 {d.article_count} 篇 · {positives} 个行业利好 · {negatives} 个行业利空 · {formatDateTime(d.created_at)}
         </p>
         <Link to="/news" className="text-xs text-primary hover:underline">查看解读 →</Link>
       </CardContent>
@@ -112,7 +112,7 @@ export function DashboardPage() {
             {data.latest_notifications.map((n) => (
               <div key={n.id} className="border-b border-border pb-1">
                 <p className="text-foreground">{n.title}</p>
-                <p className="text-xs text-muted-foreground">{new Date(n.created_at).toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(n.created_at)}</p>
               </div>
             ))}
             <Link to="/notifications" className="text-xs text-primary hover:underline">查看全部 →</Link>
@@ -126,7 +126,7 @@ export function DashboardPage() {
             {data.recent_alert_events.map((e) => (
               <div key={e.id} className="border-b border-border pb-1">
                 <p className="text-foreground">{e.message}</p>
-                <p className="text-xs text-muted-foreground">{new Date(e.fired_at).toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(e.fired_at)}</p>
               </div>
             ))}
             <Link to="/alert-events" className="text-xs text-primary hover:underline">查看全部 →</Link>
@@ -140,7 +140,7 @@ export function DashboardPage() {
             {data.upcoming_jobs.map((j) => (
               <div key={j.id} className="border-b border-border pb-1">
                 <p className="text-foreground">{j.name}</p>
-                <p className="text-xs text-muted-foreground"><code>{j.cron_expr}</code>{j.next_run_at ? ` · 下次 ${new Date(j.next_run_at).toLocaleString()}` : ''}</p>
+                <p className="text-xs text-muted-foreground"><code>{j.cron_expr}</code>{j.next_run_at ? ` · 下次 ${formatDateTime(j.next_run_at)}` : ''}</p>
               </div>
             ))}
             <Link to="/schedules" className="text-xs text-primary hover:underline">查看全部 →</Link>

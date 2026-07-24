@@ -8,6 +8,7 @@ import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { getRun } from '@/lib/portfolio-api'
+import { formatDateTime } from '@/lib/format-date'
 
 export function AnalysisRunDetailPage() {
   const { id, runId } = useParams()
@@ -34,8 +35,8 @@ export function AnalysisRunDetailPage() {
         <CardContent className="space-y-1 text-sm">
           <p>状态：{run.status}</p>
           <p>触发方式：{run.triggered_by}</p>
-          <p>开始：{new Date(run.started_at).toLocaleString()}</p>
-          {run.completed_at && <p>完成：{new Date(run.completed_at).toLocaleString()}</p>}
+          <p>开始：{formatDateTime(run.started_at)}</p>
+          {run.completed_at && <p>完成：{formatDateTime(run.completed_at)}</p>}
           <p>总额：{run.summary.total_amount}</p>
           <p>持仓数：{run.summary.holdings_count}</p>
           {run.error_message && <p className="text-destructive">错误：{run.error_message}</p>}

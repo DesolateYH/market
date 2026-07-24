@@ -11,6 +11,7 @@ import {
   markAllRead,
   markRead,
 } from '@/lib/notification-api'
+import { formatDateTime } from '@/lib/format-date'
 
 export function NotificationsPage() {
   const queryClient = useQueryClient()
@@ -53,7 +54,7 @@ export function NotificationsPage() {
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">{n.body_md}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{new Date(n.created_at).toLocaleString()}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(n.created_at)}</p>
             </CardContent>
           </Card>
         ))}

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { deleteRun, listRuns } from '@/lib/portfolio-api'
+import { formatDateTime } from '@/lib/format-date'
 
 const statusLabels: Record<string, string> = {
   running: '进行中',
@@ -56,7 +57,7 @@ export function PortfolioHistoryPage() {
             <tbody>
               {data?.map((run) => (
                 <tr key={run.id} className="border-t border-border">
-                  <td className="py-1.5">{new Date(run.started_at).toLocaleString()}</td>
+                  <td className="py-1.5">{formatDateTime(run.started_at)}</td>
                   <td className="py-1.5">{statusLabels[run.status] ?? run.status}</td>
                   <td className="py-1.5">{run.triggered_by}</td>
                   <td className="py-1.5">{run.holdings_count}</td>

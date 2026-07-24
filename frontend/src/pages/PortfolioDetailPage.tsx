@@ -16,6 +16,7 @@ import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 import { getQuote } from '@/lib/quote-api'
 import { toQuoteDisplay } from '@/lib/quote-display'
 import type { AssetQuote } from '@/types'
+import { formatDateTime } from '@/lib/format-date'
 
 const TABS = ['overview', 'recommendations', 'performance', 'alerts', 'history'] as const
 type TabKey = (typeof TABS)[number]
@@ -154,7 +155,7 @@ function HistoryTab({ id }: { id: string }) {
       <CardContent className="space-y-2 text-sm">
         {data.map((r) => (
           <Link key={r.id} to={`/portfolios/${id}/runs/${r.id}`} className="flex items-center justify-between border-b border-border pb-1 hover:text-primary">
-            <span>{new Date(r.started_at).toLocaleString()} · {r.triggered_by}</span>
+            <span>{formatDateTime(r.started_at)} · {r.triggered_by}</span>
             <span className="text-xs text-muted-foreground">{r.status}</span>
           </Link>
         ))}

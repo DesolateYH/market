@@ -14,6 +14,7 @@ import {
   type RecommendationActionType,
 } from '@/lib/recommendation-api'
 import { diffRecommendationRuns } from '@/lib/recommendation-diff'
+import { formatDateTime } from '@/lib/format-date'
 
 const ACTION_LABEL: Record<RecommendationActionType, string> = {
   buy: '买入',
@@ -105,7 +106,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
                   className={`block w-full rounded-md border px-3 py-2 text-left text-sm ${activeId === run.id ? 'border-primary bg-primary/5' : 'border-border'}`}
                   onClick={() => setSelectedId(run.id)}
                 >
-                  <div>{new Date(run.created_at).toLocaleString()}</div>
+                  <div>{formatDateTime(run.created_at)}</div>
                   <div className="text-xs text-muted-foreground">{run.status} · {run.actions_count} 个动作</div>
                 </button>
               ))}

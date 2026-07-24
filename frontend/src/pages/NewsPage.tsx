@@ -13,6 +13,7 @@ import { useAuth } from '@/components/auth-context'
 import { cn } from '@/lib/utils'
 import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, type IndustryImpact } from '@/lib/news-api'
 import { relativeTime } from '@/lib/relative-time'
+import { formatDateTime } from '@/lib/format-date'
 
 const SENTIMENT_STYLE: Record<IndustryImpact['sentiment'], { label: string; cls: string }> = {
   positive: { label: '利好', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
@@ -61,7 +62,7 @@ function DigestPanel() {
               >
                 <option value="">最新解读</option>
                 {completedHistory.map((it) => (
-                  <option key={it.id} value={it.id}>{new Date(it.created_at).toLocaleString()}</option>
+                  <option key={it.id} value={it.id}>{formatDateTime(it.created_at)}</option>
                 ))}
               </select>
             )}

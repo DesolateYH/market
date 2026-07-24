@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns } from '@/lib/schedule-api'
+import { formatDateTime } from '@/lib/format-date'
 
 const statusLabels: Record<string, string> = { running: '进行中', completed: '完成', failed: '失败' }
 
@@ -53,8 +54,8 @@ export function ScheduleDetailPage() {
           <p>类型：{JOB_KIND_LABELS[job.kind] ?? job.kind}</p>
           <p>Cron：<code className="rounded bg-muted px-1">{job.cron_expr}</code></p>
           <p>状态：{job.enabled ? '已启用' : '已停用'}</p>
-          <p>上次运行：{job.last_run_at ? new Date(job.last_run_at).toLocaleString() : '—'}</p>
-          <p>下次运行：{job.next_run_at ? new Date(job.next_run_at).toLocaleString() : '—'}</p>
+          <p>上次运行：{job.last_run_at ? formatDateTime(job.last_run_at) : '—'}</p>
+          <p>下次运行：{job.next_run_at ? formatDateTime(job.next_run_at) : '—'}</p>
         </CardContent>
       </Card>
 
@@ -66,7 +67,7 @@ export function ScheduleDetailPage() {
             <tbody>
               {runs?.map((run) => (
                 <tr key={run.id} className="border-t border-border">
-                  <td className="py-1.5">{new Date(run.started_at).toLocaleString()}</td>
+                  <td className="py-1.5">{formatDateTime(run.started_at)}</td>
                   <td className="py-1.5">{statusLabels[run.status] ?? run.status}</td>
                   <td className="py-1.5 text-muted-foreground">{run.log}</td>
                 </tr>
