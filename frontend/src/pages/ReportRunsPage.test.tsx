@@ -7,9 +7,9 @@ import type { ReportRun } from '@/lib/report-api'
 
 vi.mock('@/lib/report-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/report-api')>('@/lib/report-api')
-  return { ...actual, listRuns: vi.fn() }
+  return { ...actual, listRuns: vi.fn(), listTemplates: vi.fn() }
 })
-import { listRuns } from '@/lib/report-api'
+import { listRuns, listTemplates } from '@/lib/report-api'
 
 const run: ReportRun = {
   id: 'r1',
@@ -34,6 +34,7 @@ function renderPage() {
 describe('ReportRunsPage', () => {
   beforeEach(() => {
     vi.mocked(listRuns).mockResolvedValue([run])
+    vi.mocked(listTemplates).mockResolvedValue([])
   })
   afterEach(() => cleanup())
 
@@ -42,6 +43,15 @@ describe('ReportRunsPage', () => {
     await waitFor(() => expect(screen.getByRole('cell', { name: '完成' })).toBeInTheDocument())
     expect(screen.getByText('最近生成')).toBeInTheDocument()
     expect(screen.getByText('下载')).toBeInTheDocument()
+  })
+
+  it('shows the template name for each run', async () => {
+    vi.mocked(listTemplates).mockResolvedValue([
+      { id: 't1', name: '周报', output_format: 'markdown', sections: [], portfolio_ids: [], email_recipients: [], created_at: '', updated_at: '' },
+    ])
+    renderPage()
+    await waitFor(() => expect(screen.getByRole('cell', { name: '完成' })).toBeInTheDocument())
+    expect(screen.getByText('周报')).toBeInTheDocument()
   })
 
   it('shows empty state without the table when there are no runs', async () => {

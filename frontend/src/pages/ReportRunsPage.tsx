@@ -4,13 +4,15 @@ import { Download } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
-import { downloadUrl, listRuns } from '@/lib/report-api'
+import { downloadUrl, listRuns, listTemplates } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 
 const statusLabels: Record<string, string> = { running: '生成中', completed: '完成', failed: '失败' }
 
 export function ReportRunsPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['report-runs'], queryFn: () => listRuns(undefined, 50), refetchInterval: 5000 })
+  const templates = useQuery({ queryKey: ['report-templates'], queryFn: listTemplates })
+  const templateName = new Map((templates.data ?? []).map((t) => [t.id, t.name]))
   const [status, setStatus] = useState('all')
   const filtered = (data ?? []).filter((run) => status === 'all' || run.status === status)
 
@@ -38,12 +40,13 @@ export function ReportRunsPage() {
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-muted-foreground"><th className="py-1">时间</th><th>格式</th><th>状态</th><th>触发</th><th></th></tr>
+                <tr className="text-left text-muted-foreground"><th className="py-1">时间</th><th>模板</th><th>格式</th><th>状态</th><th>触发</th><th></th></tr>
               </thead>
               <tbody>
                 {filtered.map((run) => (
                   <tr key={run.id} className="border-t border-border">
                     <td className="py-1.5">{formatDateTime(run.generated_at)}</td>
+                    <td className="py-1.5">{templateName.get(run.template_id) ?? '—'}</td>
                     <td className="py-1.5 uppercase">{run.output_format}</td>
                     <td className="py-1.5">{statusLabels[run.status] ?? run.status}{run.error_message ? `: ${run.error_message}` : ''}</td>
                     <td className="py-1.5">{run.triggered_by}</td>
