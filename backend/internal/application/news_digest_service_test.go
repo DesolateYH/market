@@ -229,23 +229,31 @@ func TestNewsDigestService_Generate_SkipsConcurrentRun(t *testing.T) {
 	news := fakeDigestNews{items: []domain.NewsItem{{Title: "x", PublishedAt: 9000}}}
 	repo := &fakeDigestRepo{}
 	notifier := &fakeDigestNotifier{}
-	ai := &blockingDigestAI{entered: make(chan struct{}, 2), release: make(chan struct{}), draft: domain.NewsDigestDraft{Summary: "s"}}
+	ai := &blockingDigestAI{entered: make(chan struct{}, 1), release: make(chan struct{}), draft: domain.NewsDigestDraft{Summary: "s"}}
 	svc := newDigestService(news, repo, ai, fakeDigestConfig{cfg: validDigestConfig()})
 	svc.users = fakeDigestUsers{users: []domain.User{{ID: "u1"}}}
 	svc.notifier = notifier
 
-	var wg sync.WaitGroup
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, _ = svc.Generate(context.Background())
-		}()
+	// Run A acquires the generation lock and parks inside Summarize.
+	done := make(chan struct{})
+	go func() {
+		_, _ = svc.Generate(context.Background())
+		close(done)
+	}()
+	<-ai.entered // A is now holding genMu, inside Summarize
+
+	// Run B fires while A is in flight; TryLock must fail so it skips entirely
+	// (empty id, no AI call, no insert) rather than producing a second digest.
+	id, err := svc.Generate(context.Background())
+	if err != nil {
+		t.Fatalf("concurrent Generate errored: %v", err)
 	}
-	// One run acquires the lock and enters Summarize; the other must skip.
-	<-ai.entered
-	close(ai.release)
-	wg.Wait()
+	if id != "" {
+		t.Errorf("concurrent Generate should skip and return an empty id, got %q", id)
+	}
+
+	close(ai.release) // let A finish
+	<-done
 
 	if len(repo.inserted) != 1 {
 		t.Fatalf("concurrent Generate must produce exactly 1 digest, got %d", len(repo.inserted))
