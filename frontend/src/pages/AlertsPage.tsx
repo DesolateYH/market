@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BellRing, Plus, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -26,7 +27,8 @@ export function AlertsPage() {
   const del = useMutation({ mutationFn: (id: string) => deleteAlert(id), onSuccess: invalidate })
   const test = useMutation({
     mutationFn: (id: string) => testAlert(id),
-    onSuccess: (res) => alert(`${res.would_trigger ? '会触发' : '不会触发'}\n${res.message}`),
+    onSuccess: (res) => toast(res.would_trigger ? '会触发' : '不会触发', { description: res.message }),
+    onError: (err) => toast.error(err instanceof Error ? err.message : '试跑失败'),
   })
 
   return (

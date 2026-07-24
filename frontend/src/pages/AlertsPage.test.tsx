@@ -4,11 +4,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AlertsPage } from './AlertsPage'
 
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/lib/alert-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/alert-api')>('@/lib/alert-api')
   return { ...actual, listAlerts: vi.fn(), updateAlert: vi.fn(), deleteAlert: vi.fn(), testAlert: vi.fn() }
 })
-import { listAlerts, deleteAlert } from '@/lib/alert-api'
+import { toast } from 'sonner'
+import { listAlerts, deleteAlert, testAlert } from '@/lib/alert-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -56,5 +58,15 @@ describe('AlertsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
     await waitFor(() => expect(vi.mocked(deleteAlert)).toHaveBeenCalledWith('a1'))
     confirmSpy.mockRestore()
+  })
+
+  it('shows the test-rule result as a toast, not a blocking alert', async () => {
+    vi.mocked(testAlert).mockResolvedValue({ would_trigger: true, message: '当前价低于阈值' } as never)
+    renderPage()
+    await waitFor(() => screen.getByText('drop'))
+    fireEvent.click(screen.getByRole('button', { name: '试跑' }))
+    await waitFor(() =>
+      expect(vi.mocked(toast)).toHaveBeenCalledWith('会触发', { description: '当前价低于阈值' }),
+    )
   })
 })

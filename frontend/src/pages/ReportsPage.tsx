@@ -4,6 +4,7 @@ import { FileText, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from 'sonner'
 import { EmptyState, ErrorState } from '@/components/states'
 import { FORMAT_LABELS, deleteTemplate, listTemplates, renderTemplate } from '@/lib/report-api'
 
@@ -15,8 +16,9 @@ export function ReportsPage() {
     mutationFn: (id: string) => renderTemplate(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['report-runs'] })
-      alert('已开始生成，稍后可在「生成记录」下载。')
+      toast.success('已开始生成，稍后可在「生成记录」下载。')
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '生成失败'),
   })
   const del = useMutation({
     mutationFn: (id: string) => deleteTemplate(id),
