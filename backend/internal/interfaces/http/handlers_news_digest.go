@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
+	"market-backend/internal/application"
 	"market-backend/internal/domain"
 
 	"github.com/gin-gonic/gin"
@@ -53,7 +55,11 @@ func (h NewsDigestHandler) List(c *gin.Context) {
 func (h NewsDigestHandler) Refresh(c *gin.Context) {
 	id, err := h.useCase.Generate(c.Request.Context())
 	if err != nil {
-		writeError(c, http.StatusBadGateway, "UPSTREAM_ERROR", err.Error())
+		if errors.Is(err, application.ErrDigestUpstream) {
+			writeError(c, http.StatusBadGateway, "UPSTREAM_ERROR", err.Error())
+		} else {
+			writeInternalError(c, err)
+		}
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"id": id, "skipped": id == ""})

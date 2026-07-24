@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -12,6 +13,11 @@ import (
 
 	"market-backend/internal/domain"
 )
+
+// ErrDigestUpstream marks a Generate failure that originated from the AI /
+// upstream call (not a local config or DB error), so the HTTP layer can map it
+// to 502 instead of a blanket 500.
+var ErrDigestUpstream = errors.New("news digest upstream failure")
 
 const (
 	digestMaxArticles  = 60             // 每次最多喂给模型的文章数
@@ -144,7 +150,7 @@ func (s *NewsDigestService) Generate(ctx context.Context) (string, error) {
 		if insErr := s.repo.Insert(ctx, failed); insErr != nil {
 			return "", fmt.Errorf("ai failed (%v); persist failed (%w)", aiErr, insErr)
 		}
-		return id, aiErr
+		return id, fmt.Errorf("%w: %v", ErrDigestUpstream, aiErr)
 	}
 
 	digest := domain.NewsDigest{

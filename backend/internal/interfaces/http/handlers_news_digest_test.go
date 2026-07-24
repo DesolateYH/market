@@ -3,11 +3,14 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"market-backend/internal/application"
 	"market-backend/internal/domain"
 
 	"github.com/gin-gonic/gin"
@@ -77,5 +80,40 @@ func TestNewsDigestHandler_GetLatest_Empty(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &resp)
 	if resp.Digest != nil {
 		t.Errorf("expected null digest, got %+v", resp.Digest)
+	}
+}
+
+type refreshDigestStub struct{ genErr error }
+
+func (refreshDigestStub) Latest(context.Context) (domain.NewsDigest, bool, error) {
+	return domain.NewsDigest{}, false, nil
+}
+func (refreshDigestStub) ListRecent(context.Context, int) ([]domain.NewsDigest, error) {
+	return nil, nil
+}
+func (s refreshDigestStub) Generate(context.Context) (string, error) { return "", s.genErr }
+
+func TestNewsDigestHandler_Refresh_MapsErrorKind(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		name       string
+		err        error
+		wantStatus int
+	}{
+		{"upstream AI error maps to 502", fmt.Errorf("%w: model timeout", application.ErrDigestUpstream), http.StatusBadGateway},
+		{"other (DB) error maps to 500", errors.New("db unavailable"), http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewNewsDigestHandler(refreshDigestStub{genErr: tc.err})
+			r := gin.New()
+			r.POST("/news/digest/refresh", h.Refresh)
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodPost, "/news/digest/refresh", nil)
+			r.ServeHTTP(w, req)
+			if w.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", w.Code, tc.wantStatus, w.Body.String())
+			}
+		})
 	}
 }
