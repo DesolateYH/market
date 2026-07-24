@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AlertEventsPage } from './AlertEventsPage'
@@ -36,6 +36,15 @@ describe('AlertEventsPage', () => {
     vi.mocked(listAlertEvents).mockResolvedValue([event])
   })
   afterEach(() => cleanup())
+
+  it('shows the observed value and threshold per event', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('AAPL 跌破阈值'))
+    expect(screen.getByText('观测值')).toBeInTheDocument()
+    const row = screen.getByText('AAPL 跌破阈值').closest('tr') as HTMLElement
+    expect(within(row).getByText('1')).toBeInTheDocument()
+    expect(within(row).getByText('2')).toBeInTheDocument()
+  })
 
   it('renders event rows', async () => {
     renderPage()
