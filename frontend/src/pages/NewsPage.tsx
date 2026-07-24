@@ -6,6 +6,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useAuth } from '@/components/auth-context'
@@ -123,6 +124,7 @@ function FilterChip({ active, onClick, children }: { active: boolean; onClick: (
 export function NewsPage() {
   const [source, setSource] = useState<string>('')
   const [category, setCategory] = useState<string>('')
+  const [keyword, setKeyword] = useState<string>('')
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -143,6 +145,13 @@ export function NewsPage() {
     },
     onError: () => toast.error('刷新失败，请稍后再试'),
   })
+
+  const kw = keyword.trim().toLowerCase()
+  const visible = kw
+    ? (news.data ?? []).filter(
+        (it) => it.title.toLowerCase().includes(kw) || (it.summary ?? '').toLowerCase().includes(kw),
+      )
+    : news.data ?? []
 
   return (
     <div className="space-y-6">
@@ -178,6 +187,14 @@ export function NewsPage() {
             <FilterChip key={c} active={category === c} onClick={() => setCategory(c)}>{c}</FilterChip>
           ))}
         </div>
+        <Input
+          type="search"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+          placeholder="搜索标题或摘要"
+          aria-label="搜索资讯"
+          className="max-w-xs"
+        />
       </div>
 
       {news.isLoading ? (
@@ -186,17 +203,19 @@ export function NewsPage() {
         </div>
       ) : null}
       {news.isError ? <ErrorState onRetry={() => news.refetch()} /> : null}
-      {news.data && news.data.length === 0 ? (
-        source || category ? (
+      {news.data && visible.length === 0 ? (
+        kw ? (
+          <EmptyState title="没有匹配的资讯" hint="换个关键词试试" />
+        ) : source || category ? (
           <EmptyState title="没有匹配的资讯" hint="换个来源或分类试试" />
         ) : (
           <EmptyState title="暂无资讯" hint="稍后再试，或等待下次自动抓取" />
         )
       ) : null}
 
-      {news.data && news.data.length > 0 ? (
+      {news.data && visible.length > 0 ? (
         <div className="space-y-3">
-          {news.data.map((item) => (
+          {visible.map((item) => (
             <Card key={item.id} className="transition-colors hover:bg-accent/40">
               <CardContent className="p-4">
                 <a href={item.url} target="_blank" rel="noopener noreferrer" className="group block space-y-1">

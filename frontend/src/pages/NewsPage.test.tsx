@@ -88,6 +88,18 @@ describe('NewsPage', () => {
     renderPage()
     expect(await screen.findByText(/筛选选项加载失败/)).toBeInTheDocument()
   })
+
+  it('filters the list by a title/summary keyword', async () => {
+    vi.mocked(listNews).mockResolvedValue([
+      { id: 'n1', title: '央行宣布降准', url: 'https://x/1', source_key: 'sina', source_label: '新浪财经', category: '宏观', published_at: 0, fetched_at: 0 },
+      { id: 'n2', title: '某科技公司发布财报', summary: '营收增长', url: 'https://x/2', source_key: 'sina', source_label: '新浪财经', category: '公司', published_at: 0, fetched_at: 0 },
+    ])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('央行宣布降准')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('搜索资讯'), { target: { value: '降准' } })
+    expect(screen.getByText('央行宣布降准')).toBeInTheDocument()
+    expect(screen.queryByText('某科技公司发布财报')).not.toBeInTheDocument()
+  })
 })
 
 describe('NewsPage digest panel', () => {
