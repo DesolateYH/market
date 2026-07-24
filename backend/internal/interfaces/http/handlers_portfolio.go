@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -176,12 +177,32 @@ func (h PortfolioHandler) Export(c *gin.Context) {
 			})
 		}
 		w.Flush()
-		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", p.Name+".csv"))
+		c.Header("Content-Disposition", attachmentDisposition(p.Name+".csv"))
 		c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(b.String()))
 		return
 	}
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", p.Name+".json"))
+	c.Header("Content-Disposition", attachmentDisposition(p.Name+".json"))
 	c.JSON(http.StatusOK, p)
+}
+
+// attachmentDisposition builds a Content-Disposition value with both an ASCII
+// fallback filename and an RFC 5987 filename* (UTF-8 percent-encoded), so
+// non-ASCII names like Chinese portfolio names download intact instead of being
+// dropped or garbled by clients.
+func attachmentDisposition(filename string) string {
+	ascii := make([]rune, 0, len(filename))
+	for _, r := range filename {
+		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' {
+			ascii = append(ascii, '_')
+		} else {
+			ascii = append(ascii, r)
+		}
+	}
+	fallback := string(ascii)
+	if fallback == "" {
+		fallback = "download"
+	}
+	return fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", fallback, url.PathEscape(filename))
 }
 
 // csvSafeCell neutralizes spreadsheet formula injection: a cell beginning with

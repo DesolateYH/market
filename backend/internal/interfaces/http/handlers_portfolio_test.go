@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -276,5 +277,21 @@ func TestListPortfoliosIncludesInvestedAmount(t *testing.T) {
 	}
 	if got := items[0]["invested_amount"]; got != float64(1000) {
 		t.Fatalf("expected invested_amount 1000, got %v", got)
+	}
+}
+
+func TestAttachmentDisposition(t *testing.T) {
+	got := attachmentDisposition("核心组合.csv")
+	if !strings.Contains(got, "filename*=UTF-8''") {
+		t.Fatalf("missing RFC 5987 filename*: %q", got)
+	}
+	if !strings.Contains(got, url.PathEscape("核心组合.csv")) {
+		t.Fatalf("filename* not percent-encoded: %q", got)
+	}
+	if !strings.Contains(got, `filename="`) {
+		t.Fatalf("missing ascii filename fallback: %q", got)
+	}
+	if empty := attachmentDisposition(""); !strings.Contains(empty, "download") {
+		t.Fatalf("empty name should fall back to a default: %q", empty)
 	}
 }
