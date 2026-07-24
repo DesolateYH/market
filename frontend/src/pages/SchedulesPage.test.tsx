@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { SchedulesPage } from './SchedulesPage'
@@ -14,7 +14,7 @@ vi.mock('@/lib/schedule-api', async () => {
     deleteSchedule: vi.fn(),
   }
 })
-import { listSchedules } from '@/lib/schedule-api'
+import { listSchedules, deleteSchedule } from '@/lib/schedule-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -48,5 +48,18 @@ describe('SchedulesPage', () => {
     renderPage()
     await waitFor(() => screen.getByText('daily'))
     expect(screen.getByText(/已启用/)).toBeInTheDocument()
+  })
+
+  it('confirms before deleting and skips the call when cancelled', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPage()
+    await waitFor(() => screen.getByText('daily'))
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    expect(vi.mocked(deleteSchedule)).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(vi.mocked(deleteSchedule)).toHaveBeenCalledWith('s1'))
+    confirmSpy.mockRestore()
   })
 })

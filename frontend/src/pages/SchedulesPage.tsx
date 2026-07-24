@@ -49,7 +49,7 @@ export function SchedulesPage() {
               <CardTitle>
                 <Link to={`/schedules/${s.id}`} className="hover:underline">{s.name}</Link>
               </CardTitle>
-              <Button variant="ghost" size="icon" onClick={() => del.mutate(s.id)}>
+              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该定时任务？')) del.mutate(s.id) }}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </CardHeader>

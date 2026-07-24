@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { ReportsPage } from './ReportsPage'
@@ -8,7 +8,7 @@ vi.mock('@/lib/report-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/report-api')>('@/lib/report-api')
   return { ...actual, listTemplates: vi.fn(), renderTemplate: vi.fn(), deleteTemplate: vi.fn() }
 })
-import { listTemplates } from '@/lib/report-api'
+import { listTemplates, deleteTemplate } from '@/lib/report-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -32,5 +32,18 @@ describe('ReportsPage', () => {
     await waitFor(() => expect(screen.getByText('周报')).toBeInTheDocument())
     expect(screen.getByText(/Excel/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '立即生成' })).toBeInTheDocument()
+  })
+
+  it('confirms before deleting and skips the call when cancelled', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPage()
+    await waitFor(() => screen.getByText('周报'))
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    expect(vi.mocked(deleteTemplate)).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(vi.mocked(deleteTemplate)).toHaveBeenCalledWith('t1'))
+    confirmSpy.mockRestore()
   })
 })

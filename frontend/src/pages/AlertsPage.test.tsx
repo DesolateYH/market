@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AlertsPage } from './AlertsPage'
@@ -8,7 +8,7 @@ vi.mock('@/lib/alert-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/alert-api')>('@/lib/alert-api')
   return { ...actual, listAlerts: vi.fn(), updateAlert: vi.fn(), deleteAlert: vi.fn(), testAlert: vi.fn() }
 })
-import { listAlerts } from '@/lib/alert-api'
+import { listAlerts, deleteAlert } from '@/lib/alert-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -42,5 +42,19 @@ describe('AlertsPage', () => {
     await waitFor(() => screen.getByText('drop'))
     expect(screen.getByText(/已启用/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '试跑' })).toBeInTheDocument()
+  })
+
+  it('confirms before deleting and skips the call when cancelled', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPage()
+    await waitFor(() => screen.getByText('drop'))
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(vi.mocked(deleteAlert)).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(vi.mocked(deleteAlert)).toHaveBeenCalledWith('a1'))
+    confirmSpy.mockRestore()
   })
 })

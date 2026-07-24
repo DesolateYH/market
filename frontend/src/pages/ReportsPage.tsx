@@ -44,7 +44,7 @@ export function ReportsPage() {
           <Card key={t.id}>
             <CardHeader className="flex-row items-center justify-between">
               <CardTitle><Link to={`/reports/${t.id}/edit`} className="hover:underline">{t.name}</Link></CardTitle>
-              <Button variant="ghost" size="icon" onClick={() => del.mutate(t.id)}><Trash2 className="h-4 w-4" /></Button>
+              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该报表模板？')) del.mutate(t.id) }}><Trash2 className="h-4 w-4" /></Button>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <p className="text-muted-foreground">{FORMAT_LABELS[t.output_format]} · {t.portfolio_ids.length} 个组合 · {t.sections.length} 个区块</p>

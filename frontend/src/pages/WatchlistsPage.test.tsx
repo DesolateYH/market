@@ -17,7 +17,7 @@ vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
   updatePortfolio: vi.fn(),
 }))
 
-import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
+import { listWatchlists, updateWatchlist, deleteWatchlist } from '@/lib/watchlist-api'
 import { listPortfolios, getPortfolio, updatePortfolio } from '@/lib/portfolio-api'
 import { getQuote } from '@/lib/quote-api'
 import { WatchlistsPage } from './WatchlistsPage'
@@ -170,5 +170,19 @@ describe('WatchlistsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '添加' }))
     await waitFor(() => expect(screen.getByPlaceholderText('添加代码')).toHaveValue(''))
     expect(updateWatchlist).not.toHaveBeenCalled()
+  })
+
+  it('confirms before deleting a whole watchlist and skips when cancelled', async () => {
+    vi.mocked(deleteWatchlist).mockResolvedValue()
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPage()
+    await waitFor(() => screen.getByText('科技股'))
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    expect(vi.mocked(deleteWatchlist)).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(vi.mocked(deleteWatchlist)).toHaveBeenCalledWith('w1'))
+    confirmSpy.mockRestore()
   })
 })

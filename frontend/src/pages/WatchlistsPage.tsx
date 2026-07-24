@@ -223,7 +223,7 @@ export function WatchlistsPage() {
           <Card key={wl.id}>
             <CardHeader className="flex-row items-center justify-between">
               <CardTitle>{wl.name}</CardTitle>
-              <Button variant="ghost" size="icon" onClick={() => del.mutate(wl.id)}>
+              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该观察名单？')) del.mutate(wl.id) }}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </CardHeader>

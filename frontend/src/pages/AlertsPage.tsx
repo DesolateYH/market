@@ -49,7 +49,7 @@ export function AlertsPage() {
               <CardTitle>
                 <Link to={`/alerts/${rule.id}/edit`} className="hover:underline">{rule.name}</Link>
               </CardTitle>
-              <Button variant="ghost" size="icon" onClick={() => del.mutate(rule.id)}>
+              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该告警规则？')) del.mutate(rule.id) }}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </CardHeader>
