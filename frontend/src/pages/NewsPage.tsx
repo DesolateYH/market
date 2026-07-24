@@ -12,19 +12,7 @@ import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useAuth } from '@/components/auth-context'
 import { cn } from '@/lib/utils'
 import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, type IndustryImpact } from '@/lib/news-api'
-
-function relativeTime(unixSeconds: number): string {
-  if (!unixSeconds) return ''
-  const diffMs = Date.now() - unixSeconds * 1000
-  const mins = Math.floor(diffMs / 60_000)
-  if (mins < 1) return '刚刚'
-  if (mins < 60) return `${mins} 分钟前`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours} 小时前`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days} 天前`
-  return new Date(unixSeconds * 1000).toLocaleDateString()
-}
+import { relativeTime } from '@/lib/relative-time'
 
 const SENTIMENT_STYLE: Record<IndustryImpact['sentiment'], { label: string; cls: string }> = {
   positive: { label: '利好', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
