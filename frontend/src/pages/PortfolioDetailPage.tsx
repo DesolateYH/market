@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { RecommendationTab } from '@/components/RecommendationTab'
-import { deletePortfolio, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
+import { createPortfolio, deletePortfolio, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 import { getQuote } from '@/lib/quote-api'
@@ -172,6 +172,23 @@ export function PortfolioDetailPage() {
     },
   })
 
+  const dup = useMutation({
+    mutationFn: () =>
+      createPortfolio({
+        name: `${data!.name} 副本`,
+        description: data!.description,
+        cash_amount: data!.cash_amount,
+        risk_profile: data!.risk_profile,
+        holdings: data!.holdings,
+      }),
+    onSuccess: (res) => {
+      toast.success('已复制组合')
+      queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+      navigate(`/portfolios/${res.id}`)
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '复制失败'),
+  })
+
   if (isLoading) return <div className="space-y-4"><Skeleton className="h-9 w-48" /><Skeleton className="h-40 w-full" /></div>
   if (isError || !data) return <ErrorState onRetry={() => refetch()} />
 
@@ -184,6 +201,7 @@ export function PortfolioDetailPage() {
           <>
             <Button asChild><Link to={`/portfolios/${id}/analyze`}>＋ 发起分析</Link></Button>
             <Button asChild variant="outline"><Link to={`/portfolios/${id}/edit`}>编辑</Link></Button>
+            <Button variant="outline" onClick={() => dup.mutate()} disabled={dup.isPending}>复制</Button>
             <Button asChild variant="outline"><a href={portfolioExportUrl(id!)} download>导出 JSON</a></Button>
             <Button asChild variant="outline"><a href={portfolioExportUrl(id!, 'csv')} download>导出 CSV</a></Button>
             <Button variant="destructive" onClick={() => { if (confirm('确认删除该组合及其所有历史？')) del.mutate() }}>删除</Button>

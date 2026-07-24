@@ -8,6 +8,7 @@ import { PortfolioDetailPage, HoldingsTab } from './PortfolioDetailPage'
 vi.mock('@/lib/portfolio-api', () => ({
   getPortfolio: vi.fn(),
   deletePortfolio: vi.fn(),
+  createPortfolio: vi.fn(),
   listRuns: vi.fn().mockResolvedValue([]),
   portfolioExportUrl: (id: string, format: 'json' | 'csv' = 'json') =>
     `/api/portfolios/${id}/export${format === 'csv' ? '?format=csv' : ''}`,
@@ -16,7 +17,7 @@ vi.mock('@/lib/performance-api', () => ({ getPerformance: vi.fn().mockResolvedVa
 vi.mock('@/lib/alert-api', async (importOriginal) => ({ ...(await importOriginal() as object), listAlerts: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/components/RecommendationTab', () => ({ RecommendationTab: () => <div>调仓建议内容</div> }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn().mockRejectedValue(new Error('no quote')) }))
-import { getPortfolio } from '@/lib/portfolio-api'
+import { getPortfolio, createPortfolio } from '@/lib/portfolio-api'
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -43,6 +44,22 @@ describe('PortfolioDetailPage workbench', () => {
     renderAt('/portfolios/p1')
     await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
     expect(screen.getByText('110011')).toBeInTheDocument()
+  })
+
+  it('duplicates the portfolio with a copied name and holdings', async () => {
+    vi.mocked(createPortfolio).mockResolvedValue({ id: 'p2' })
+    renderAt('/portfolios/p1')
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /复制/ }))
+    await waitFor(() =>
+      expect(createPortfolio).toHaveBeenCalledWith({
+        name: '核心组合 副本',
+        description: '长期',
+        cash_amount: 300,
+        risk_profile: 'balanced',
+        holdings: [{ code: '110011', amount: 1000 }, { code: '600519', amount: 2000 }],
+      }),
+    )
   })
 
   it('offers JSON and CSV export links', async () => {
