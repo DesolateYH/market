@@ -1,12 +1,12 @@
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, Trash2 } from 'lucide-react'
+import { Copy, FileText, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
 import { EmptyState, ErrorState } from '@/components/states'
-import { FORMAT_LABELS, deleteTemplate, listTemplates, renderTemplate } from '@/lib/report-api'
+import { FORMAT_LABELS, createTemplate, deleteTemplate, listTemplates, renderTemplate, type ReportTemplate } from '@/lib/report-api'
 
 export function ReportsPage() {
   const queryClient = useQueryClient()
@@ -23,6 +23,21 @@ export function ReportsPage() {
   const del = useMutation({
     mutationFn: (id: string) => deleteTemplate(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['report-templates'] }),
+  })
+  const dup = useMutation({
+    mutationFn: (t: ReportTemplate) =>
+      createTemplate({
+        name: `${t.name} 副本`,
+        output_format: t.output_format,
+        sections: t.sections,
+        portfolio_ids: t.portfolio_ids,
+        email_recipients: t.email_recipients,
+      }),
+    onSuccess: () => {
+      toast.success('已复制模板')
+      queryClient.invalidateQueries({ queryKey: ['report-templates'] })
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '复制失败'),
   })
 
   return (
@@ -51,7 +66,12 @@ export function ReportsPage() {
             <CardContent className="space-y-2 text-sm">
               <p className="text-muted-foreground">{FORMAT_LABELS[t.output_format]} · {t.portfolio_ids.length} 个组合 · {t.sections.length} 个区块</p>
               {t.email_recipients.length > 0 && <p className="text-xs text-muted-foreground">邮件: {t.email_recipients.join(', ')}</p>}
-              <Button size="sm" onClick={() => render.mutate(t.id)} disabled={render.isPending}>立即生成</Button>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => render.mutate(t.id)} disabled={render.isPending}>立即生成</Button>
+                <Button variant="outline" size="sm" onClick={() => dup.mutate(t)} disabled={dup.isPending}>
+                  <Copy className="h-4 w-4" /> 复制
+                </Button>
+              </div>
             </CardContent>
           </Card>
         ))}

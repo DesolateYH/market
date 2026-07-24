@@ -7,10 +7,10 @@ import { ReportsPage } from './ReportsPage'
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/lib/report-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/report-api')>('@/lib/report-api')
-  return { ...actual, listTemplates: vi.fn(), renderTemplate: vi.fn(), deleteTemplate: vi.fn() }
+  return { ...actual, listTemplates: vi.fn(), renderTemplate: vi.fn(), deleteTemplate: vi.fn(), createTemplate: vi.fn() }
 })
 import { toast } from 'sonner'
-import { listTemplates, deleteTemplate, renderTemplate } from '@/lib/report-api'
+import { listTemplates, deleteTemplate, renderTemplate, createTemplate } from '@/lib/report-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -47,6 +47,22 @@ describe('ReportsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
     await waitFor(() => expect(vi.mocked(deleteTemplate)).toHaveBeenCalledWith('t1'))
     confirmSpy.mockRestore()
+  })
+
+  it('duplicates a template with a copied name and the same config', async () => {
+    vi.mocked(createTemplate).mockResolvedValue({ id: 't2' })
+    renderPage()
+    await waitFor(() => screen.getByText('周报'))
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    await waitFor(() =>
+      expect(createTemplate).toHaveBeenCalledWith({
+        name: '周报 副本',
+        output_format: 'xlsx',
+        sections: ['performance'],
+        portfolio_ids: ['p1'],
+        email_recipients: [],
+      }),
+    )
   })
 
   it('toasts on render success instead of a blocking alert', async () => {
