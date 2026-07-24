@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Briefcase, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { Briefcase, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -125,6 +125,22 @@ export function WatchlistsPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : '删除失败'),
   })
 
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editName, setEditName] = useState('')
+  const rename = useMutation({
+    mutationFn: ({ wl, name }: { wl: Watchlist; name: string }) => updateWatchlist(wl.id, { name, items: wl.items }),
+    onSuccess: () => {
+      setEditingId(null)
+      queryClient.invalidateQueries({ queryKey: ['watchlists'] })
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '重命名失败'),
+  })
+  const submitRename = (wl: Watchlist) => {
+    const name = editName.trim()
+    if (name && name !== wl.name) rename.mutate({ wl, name })
+    else setEditingId(null)
+  }
+
   const [addInputs, setAddInputs] = useState<Record<string, string>>({})
   const updateItems = useMutation({
     mutationFn: ({ wl, items }: { wl: Watchlist; items: WatchlistItem[] }) =>
@@ -231,11 +247,37 @@ export function WatchlistsPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {data?.map((wl) => (
           <Card key={wl.id}>
-            <CardHeader className="flex-row items-center justify-between">
-              <CardTitle>{wl.name}</CardTitle>
-              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该观察名单？')) del.mutate(wl.id) }}>
-                <Trash2 className="h-4 w-4" />
-              </Button>
+            <CardHeader className="flex-row items-center justify-between gap-2">
+              {editingId === wl.id ? (
+                <Input
+                  aria-label="重命名观察名单"
+                  autoFocus
+                  className="h-8 max-w-[12rem]"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') submitRename(wl)
+                    else if (e.key === 'Escape') setEditingId(null)
+                  }}
+                />
+              ) : (
+                <CardTitle className="min-w-0 truncate">{wl.name}</CardTitle>
+              )}
+              <div className="flex shrink-0 items-center gap-1">
+                {editingId === wl.id ? (
+                  <>
+                    <Button size="sm" onClick={() => submitRename(wl)} disabled={rename.isPending}>保存</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>取消</Button>
+                  </>
+                ) : (
+                  <Button variant="ghost" size="icon" aria-label="重命名" onClick={() => { setEditingId(wl.id); setEditName(wl.name) }}>
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                )}
+                <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该观察名单？')) del.mutate(wl.id) }}>
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
               {wl.items.length === 0 ? (

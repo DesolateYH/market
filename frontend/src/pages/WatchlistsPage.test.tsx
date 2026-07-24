@@ -174,6 +174,21 @@ describe('WatchlistsPage', () => {
     expect(updateWatchlist).not.toHaveBeenCalled()
   })
 
+  it('renames a watchlist, preserving its items', async () => {
+    vi.mocked(updateWatchlist).mockResolvedValue()
+    renderPage()
+    await waitFor(() => screen.getByText('科技股'))
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+    fireEvent.change(screen.getByLabelText('重命名观察名单'), { target: { value: '成长股' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(updateWatchlist).toHaveBeenCalledWith('w1', {
+        name: '成长股',
+        items: [{ code: '600519', note: '' }, { code: 'NVDA', note: '' }],
+      }),
+    )
+  })
+
   it('shows the stored note (e.g. fund name) for a watched code', async () => {
     vi.mocked(listWatchlists).mockResolvedValue([
       { id: 'w1', name: '基金', items: [{ code: '161725', note: '招商中证白酒指数C' }], created_at: '', updated_at: '' },
