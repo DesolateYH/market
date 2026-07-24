@@ -174,6 +174,17 @@ describe('WatchlistsPage', () => {
     expect(updateWatchlist).not.toHaveBeenCalled()
   })
 
+  it('sorts items by daily change when toggled', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    // default order is insertion order: 600519 (no quote) first
+    fireEvent.click(screen.getByRole('button', { name: /涨跌幅/ }))
+    // after sorting, the item with a resolved quote (NVDA) ranks above the
+    // A-share row whose quote failed
+    const items = screen.getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('NVIDIA')
+  })
+
   it('renames a watchlist, preserving its items', async () => {
     vi.mocked(updateWatchlist).mockResolvedValue()
     renderPage()

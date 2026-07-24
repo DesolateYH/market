@@ -125,6 +125,16 @@ export function WatchlistsPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : '删除失败'),
   })
 
+  const [sortByChange, setSortByChange] = useState(false)
+  const pctOf = (code: string): number | null => {
+    const q = quoteByCode.get(code)
+    return q?.data ? toQuoteDisplay(q.data).changePct ?? null : null
+  }
+  const orderItems = (items: WatchlistItem[]): WatchlistItem[] =>
+    sortByChange
+      ? [...items].sort((a, b) => (pctOf(b.code) ?? -Infinity) - (pctOf(a.code) ?? -Infinity))
+      : items
+
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const rename = useMutation({
@@ -208,6 +218,13 @@ export function WatchlistsPage() {
             {portfolios.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <Button
+            variant={sortByChange ? 'secondary' : 'outline'}
+            size="sm"
+            onClick={() => setSortByChange((v) => !v)}
+          >
+            {sortByChange ? '默认排序' : '按涨跌幅排序'}
+          </Button>
+          <Button
             variant="outline"
             size="sm"
             onClick={() => queryClient.invalidateQueries({ queryKey: ['quote'] })}
@@ -284,7 +301,7 @@ export function WatchlistsPage() {
                 <span className="text-sm text-muted-foreground">无标的</span>
               ) : (
                 <ul className="divide-y divide-border">
-                  {wl.items.map((it) => (
+                  {orderItems(wl.items).map((it) => (
                     <li key={it.code} className="flex items-center gap-1">
                       <div
                         role="button"
