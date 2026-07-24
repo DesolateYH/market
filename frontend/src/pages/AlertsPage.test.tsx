@@ -46,6 +46,19 @@ describe('AlertsPage', () => {
     expect(screen.getByRole('button', { name: '试跑' })).toBeInTheDocument()
   })
 
+  it('shows when a rule last triggered', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      {
+        id: 'a1', portfolio_id: 'p1', name: 'drop', metric: 'holding_price_abs', comparator: 'lt',
+        threshold: 150, code: 'AAPL', severity: 'warning', channels: ['inapp'], cooldown_minutes: 60,
+        enabled: true, created_at: '', updated_at: '', last_triggered_at: '2026-01-02T03:04:05Z',
+      },
+    ])
+    renderPage()
+    await waitFor(() => screen.getByText('drop'))
+    expect(screen.getByText(/上次触发/)).toBeInTheDocument()
+  })
+
   it('confirms before deleting and skips the call when cancelled', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()

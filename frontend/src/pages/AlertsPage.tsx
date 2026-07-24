@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
+import { formatDateTime } from '@/lib/format-date'
 import {
   METRIC_LABELS,
   deleteAlert,
@@ -60,6 +61,9 @@ export function AlertsPage() {
                 {METRIC_LABELS[rule.metric]}{rule.code ? ` · ${rule.code}` : ''} · {rule.comparator === 'lt' ? '低于' : '高于'} {rule.threshold}
               </p>
               <p className="text-xs text-muted-foreground">渠道：{rule.channels.join(', ')} · 冷却 {rule.cooldown_minutes} 分钟</p>
+              {rule.last_triggered_at ? (
+                <p className="text-xs text-muted-foreground">上次触发 {formatDateTime(rule.last_triggered_at)}</p>
+              ) : null}
               <div className="flex gap-2">
                 <Button variant={rule.enabled ? 'secondary' : 'outline'} size="sm" onClick={() => toggle.mutate(rule)}>
                   {rule.enabled ? '已启用 · 停用' : '已停用 · 启用'}
