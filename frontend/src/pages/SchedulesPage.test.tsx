@@ -50,6 +50,12 @@ describe('SchedulesPage', () => {
     expect(screen.getByText(/已启用/)).toBeInTheDocument()
   })
 
+  it('shows the job-kind label on the card', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('daily'))
+    expect(screen.getByText('组合分析')).toBeInTheDocument()
+  })
+
   it('shows the next run time for an enabled schedule', async () => {
     vi.mocked(listSchedules).mockResolvedValue([
       {

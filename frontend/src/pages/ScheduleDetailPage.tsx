@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
-import { deleteSchedule, getSchedule, listJobRuns } from '@/lib/schedule-api'
+import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns } from '@/lib/schedule-api'
 
 const statusLabels: Record<string, string> = { running: '进行中', completed: '完成', failed: '失败' }
 
@@ -50,7 +50,7 @@ export function ScheduleDetailPage() {
       <Card>
         <CardHeader><CardTitle>配置</CardTitle></CardHeader>
         <CardContent className="space-y-1 text-sm">
-          <p>类型：{job.kind}</p>
+          <p>类型：{JOB_KIND_LABELS[job.kind] ?? job.kind}</p>
           <p>Cron：<code className="rounded bg-muted px-1">{job.cron_expr}</code></p>
           <p>状态：{job.enabled ? '已启用' : '已停用'}</p>
           <p>上次运行：{job.last_run_at ? new Date(job.last_run_at).toLocaleString() : '—'}</p>

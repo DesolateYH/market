@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 import {
+  JOB_KIND_LABELS,
   deleteSchedule,
   disableSchedule,
   enableSchedule,
@@ -56,6 +57,9 @@ export function SchedulesPage() {
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <p className="text-muted-foreground">
+                <span className="mr-2 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-foreground/80">
+                  {JOB_KIND_LABELS[s.kind] ?? s.kind}
+                </span>
                 <code className="rounded bg-muted px-1">{s.cron_expr}</code>
               </p>
               <p className="text-xs text-muted-foreground">
