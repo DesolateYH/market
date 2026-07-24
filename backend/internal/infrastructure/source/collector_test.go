@@ -111,3 +111,22 @@ func TestCollectorRefusesRedirectToPrivateHost(t *testing.T) {
 		t.Fatalf("expected redirect to a private host to fail, got %+v", results[0])
 	}
 }
+
+func TestSummarizeText(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		max  int
+		want string
+	}{
+		{"strips tags and collapses whitespace", "<p>hello   world</p>", 100, "hello world"},
+		{"unescapes html entities", "a &amp; b", 100, "a & b"},
+		{"truncates by rune with an ellipsis", "一二三四五", 3, "一二三..."},
+		{"empty stays empty", "", 10, ""},
+	}
+	for _, c := range cases {
+		if got := summarizeText(c.in, c.max); got != c.want {
+			t.Errorf("%s: summarizeText(%q, %d) = %q, want %q", c.name, c.in, c.max, got, c.want)
+		}
+	}
+}
