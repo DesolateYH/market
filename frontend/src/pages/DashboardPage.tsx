@@ -8,6 +8,7 @@ import { PageHeader, ErrorState } from '@/components/states'
 import { getOverview } from '@/lib/dashboard-api'
 import { getNewsDigest } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
+import { formatDateTime } from '@/lib/format-date'
 
 function DigestTeaser() {
   const digest = useQuery({ queryKey: ['news-digest'], queryFn: getNewsDigest, staleTime: 5 * 60_000 })
@@ -152,7 +153,7 @@ export function DashboardPage() {
             {data.recent_reports.length === 0 && <p className="text-muted-foreground">暂无</p>}
             {data.recent_reports.map((r) => (
               <div key={r.id} className="flex items-center justify-between border-b border-border pb-1">
-                <span className="text-foreground">{r.output_format.toUpperCase()} · {new Date(r.generated_at).toLocaleString()}</span>
+                <span className="text-foreground">{r.output_format.toUpperCase()} · {formatDateTime(r.generated_at)}</span>
                 {r.status === 'completed' && <a href={downloadUrl(r.id)} className="text-xs text-primary hover:underline">下载</a>}
               </div>
             ))}

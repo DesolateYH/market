@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { downloadUrl, listRuns } from '@/lib/report-api'
+import { formatDateTime } from '@/lib/format-date'
 
 const statusLabels: Record<string, string> = { running: '生成中', completed: '完成', failed: '失败' }
 
@@ -42,7 +43,7 @@ export function ReportRunsPage() {
               <tbody>
                 {filtered.map((run) => (
                   <tr key={run.id} className="border-t border-border">
-                    <td className="py-1.5">{new Date(run.generated_at).toLocaleString()}</td>
+                    <td className="py-1.5">{formatDateTime(run.generated_at)}</td>
                     <td className="py-1.5 uppercase">{run.output_format}</td>
                     <td className="py-1.5">{statusLabels[run.status] ?? run.status}{run.error_message ? `: ${run.error_message}` : ''}</td>
                     <td className="py-1.5">{run.triggered_by}</td>
