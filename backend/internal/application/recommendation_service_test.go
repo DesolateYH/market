@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"market-backend/internal/domain"
@@ -235,4 +236,71 @@ func TestRecommendationServiceExecuteCarriesActionName(t *testing.T) {
 	if existing.Name != "Fund A" {
 		t.Fatalf("existing holding name must be preserved, got %q", existing.Name)
 	}
+}
+
+func TestApplyRecommendationActions(t *testing.T) {
+	base := domain.Portfolio{
+		CashAmount: 1000,
+		Holdings:   []domain.Holding{{Code: "AAPL", Amount: 500}},
+	}
+
+	t.Run("buy within cash adds a new holding and debits cash", func(t *testing.T) {
+		got, err := applyRecommendationActions(base, []domain.RecommendationAction{
+			{Type: domain.RecommendationActionBuy, Code: "MSFT", Name: "微软", Amount: 300, Executable: true},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var msft *domain.Holding
+		for i := range got.Holdings {
+			if got.Holdings[i].Code == "MSFT" {
+				msft = &got.Holdings[i]
+			}
+		}
+		if msft == nil || msft.Amount != 300 {
+			t.Fatalf("expected new MSFT holding of 300, got %+v", got.Holdings)
+		}
+		if got.CashAmount != 700 {
+			t.Fatalf("expected cash 700 after buy, got %v", got.CashAmount)
+		}
+	})
+
+	t.Run("sell exceeding the holding is a conflict", func(t *testing.T) {
+		_, err := applyRecommendationActions(base, []domain.RecommendationAction{
+			{Type: domain.RecommendationActionSell, Code: "AAPL", Amount: 600, Executable: true},
+		})
+		if !errors.Is(err, ErrRecommendationConflict) {
+			t.Fatalf("expected ErrRecommendationConflict, got %v", err)
+		}
+	})
+
+	t.Run("buy exceeding cash is a conflict", func(t *testing.T) {
+		_, err := applyRecommendationActions(base, []domain.RecommendationAction{
+			{Type: domain.RecommendationActionBuy, Code: "MSFT", Amount: 5000, Executable: true},
+		})
+		if !errors.Is(err, ErrRecommendationConflict) {
+			t.Fatalf("expected ErrRecommendationConflict, got %v", err)
+		}
+	})
+
+	t.Run("a negative amount is rejected", func(t *testing.T) {
+		_, err := applyRecommendationActions(base, []domain.RecommendationAction{
+			{Type: domain.RecommendationActionBuy, Code: "MSFT", Amount: -10, Executable: true},
+		})
+		if !errors.Is(err, domain.ErrInvalidRecommendation) {
+			t.Fatalf("expected ErrInvalidRecommendation, got %v", err)
+		}
+	})
+
+	t.Run("non-executable actions are skipped", func(t *testing.T) {
+		got, err := applyRecommendationActions(base, []domain.RecommendationAction{
+			{Type: domain.RecommendationActionSell, Code: "AAPL", Amount: 100, Executable: false},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got.CashAmount != 1000 {
+			t.Fatalf("non-executable action must not move cash, got %v", got.CashAmount)
+		}
+	})
 }
