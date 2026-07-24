@@ -164,7 +164,7 @@ func (p Provider) fetchTuShare(ctx context.Context, code string, tushareToken st
 		SetContext(ctx).
 		SetHeader("Content-Type", "application/json").
 		SetBody(payload).
-		Post("http://api.tushare.pro")
+		Post("https://api.tushare.pro")
 	if err != nil {
 		return domain.AssetQuote{}, fmt.Errorf("TuShare request failed: %w", err)
 	}
