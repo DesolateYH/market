@@ -66,6 +66,13 @@ describe('RecommendationTab', () => {
     expect(screen.getByRole('button', { name: '标记已执行' })).toBeInTheDocument()
   })
 
+  it('shows the net cash impact of the plan', async () => {
+    renderTab()
+    await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
+    // buy 150, sell 100 -> net cash -50
+    expect(screen.getByText(/买入合计 ¥150 · 卖出合计 ¥100 · 净现金变动 ¥-50/)).toBeInTheDocument()
+  })
+
   it('enqueues a recommendation task on generate', async () => {
     const user = userEvent.setup()
     const { ctx } = renderTab()

@@ -117,6 +117,14 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
             {detail.isError ? <ErrorState onRetry={() => detail.refetch()} /> : null}
             {detail.data ? (
               <>
+                <p className="text-sm text-muted-foreground">
+                  {(() => {
+                    const buy = detail.data.actions.filter((a) => a.type === 'buy').reduce((s, a) => s + a.amount, 0)
+                    const sell = detail.data.actions.filter((a) => a.type === 'sell').reduce((s, a) => s + a.amount, 0)
+                    return `买入合计 ¥${buy.toLocaleString()} · 卖出合计 ¥${sell.toLocaleString()} · 净现金变动 ¥${(sell - buy).toLocaleString()}`
+                  })()}
+                </p>
+
                 <div className="flex flex-wrap gap-2">
                   {detail.data.status === 'completed' ? (
                     <Button variant="outline" onClick={() => execute.mutate(detail.data.id)} disabled={execute.isPending}>
