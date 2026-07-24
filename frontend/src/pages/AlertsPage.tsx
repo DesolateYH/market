@@ -16,6 +16,12 @@ import {
   type AlertRule,
 } from '@/lib/alert-api'
 
+const SEVERITY_STYLE: Record<string, { label: string; cls: string }> = {
+  info: { label: '信息', cls: 'border-border bg-muted text-muted-foreground' },
+  warning: { label: '警告', cls: 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400' },
+  critical: { label: '严重', cls: 'border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400' },
+}
+
 export function AlertsPage() {
   const queryClient = useQueryClient()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['alerts'], queryFn: () => listAlerts() })
@@ -57,6 +63,11 @@ export function AlertsPage() {
               </Button>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
+              {rule.severity ? (
+                <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${(SEVERITY_STYLE[rule.severity] ?? SEVERITY_STYLE.info).cls}`}>
+                  {(SEVERITY_STYLE[rule.severity] ?? SEVERITY_STYLE.info).label}
+                </span>
+              ) : null}
               <p className="text-muted-foreground">
                 {METRIC_LABELS[rule.metric]}{rule.code ? ` · ${rule.code}` : ''} · {rule.comparator === 'lt' ? '低于' : '高于'} {rule.threshold}
               </p>

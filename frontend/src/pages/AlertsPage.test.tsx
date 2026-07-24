@@ -46,6 +46,12 @@ describe('AlertsPage', () => {
     expect(screen.getByRole('button', { name: '试跑' })).toBeInTheDocument()
   })
 
+  it('shows the severity badge on a rule card', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('drop'))
+    expect(screen.getByText('警告')).toBeInTheDocument()
+  })
+
   it('shows when a rule last triggered', async () => {
     vi.mocked(listAlerts).mockResolvedValue([
       {
