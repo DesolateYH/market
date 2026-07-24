@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -72,6 +73,7 @@ type NewsDigestService struct {
 	notifier DigestNotifier
 	now      func() time.Time
 	idFunc   func() string
+	genMu    sync.Mutex // serializes Generate; a concurrent call is skipped
 }
 
 func NewNewsDigestService(args NewsDigestServiceArgs) *NewsDigestService {
@@ -92,6 +94,14 @@ func NewNewsDigestService(args NewsDigestServiceArgs) *NewsDigestService {
 
 // Generate 生成一份解读并落库。返回 digest ID；若因未配置或无新文章而跳过，返回空 ID 和 nil error。
 func (s *NewsDigestService) Generate(ctx context.Context) (string, error) {
+	// Only one generation may run at a time. The daily cron and the admin
+	// refresh endpoint can fire concurrently; without this guard both read the
+	// same window, both insert a digest and both notify every user.
+	if !s.genMu.TryLock() {
+		return "", nil
+	}
+	defer s.genMu.Unlock()
+
 	cfg, err := s.config.GetDigestAIConfig(ctx)
 	if err != nil {
 		return "", err

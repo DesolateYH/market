@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,12 +16,15 @@ func (f fakeDigestNews) RecentNews(_ context.Context, _ int) ([]domain.NewsItem,
 }
 
 type fakeDigestRepo struct {
+	mu              sync.Mutex
 	inserted        []domain.NewsDigest
 	latest          *domain.NewsDigest
 	latestCompleted *domain.NewsDigest
 }
 
 func (f *fakeDigestRepo) Insert(_ context.Context, d domain.NewsDigest) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.inserted = append(f.inserted, d)
 	return nil
 }
@@ -204,6 +208,50 @@ func TestNewsDigestService_Generate_NotifiesAllUsers(t *testing.T) {
 	}
 	if notifier.dispatched[0].Title == "" {
 		t.Error("expected a notification title")
+	}
+}
+
+// blockingDigestAI blocks inside Summarize until release is closed, and signals
+// each entry on entered — lets a test hold one Generate "in flight".
+type blockingDigestAI struct {
+	entered chan struct{}
+	release chan struct{}
+	draft   domain.NewsDigestDraft
+}
+
+func (a *blockingDigestAI) Summarize(_ context.Context, _ []domain.NewsItem, _ domain.AIConfig) (domain.NewsDigestDraft, error) {
+	a.entered <- struct{}{}
+	<-a.release
+	return a.draft, nil
+}
+
+func TestNewsDigestService_Generate_SkipsConcurrentRun(t *testing.T) {
+	news := fakeDigestNews{items: []domain.NewsItem{{Title: "x", PublishedAt: 9000}}}
+	repo := &fakeDigestRepo{}
+	notifier := &fakeDigestNotifier{}
+	ai := &blockingDigestAI{entered: make(chan struct{}, 2), release: make(chan struct{}), draft: domain.NewsDigestDraft{Summary: "s"}}
+	svc := newDigestService(news, repo, ai, fakeDigestConfig{cfg: validDigestConfig()})
+	svc.users = fakeDigestUsers{users: []domain.User{{ID: "u1"}}}
+	svc.notifier = notifier
+
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = svc.Generate(context.Background())
+		}()
+	}
+	// One run acquires the lock and enters Summarize; the other must skip.
+	<-ai.entered
+	close(ai.release)
+	wg.Wait()
+
+	if len(repo.inserted) != 1 {
+		t.Fatalf("concurrent Generate must produce exactly 1 digest, got %d", len(repo.inserted))
+	}
+	if len(notifier.dispatched) != 1 {
+		t.Fatalf("concurrent Generate must not double-notify users, got %d dispatches", len(notifier.dispatched))
 	}
 }
 
