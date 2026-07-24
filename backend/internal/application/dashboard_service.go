@@ -59,6 +59,7 @@ func NewDashboardService(args DashboardServiceArgs) *DashboardService {
 type Overview struct {
 	PortfolioCount      int                   `json:"portfolio_count"`
 	TotalInvested       float64               `json:"total_invested"`
+	TotalCash           float64               `json:"total_cash"`
 	RecentAnalysisCount int                   `json:"recent_analysis_count"`
 	UnreadNotifications int                   `json:"unread_notifications"`
 	LatestNotifications []domain.Notification `json:"latest_notifications"`
@@ -78,6 +79,7 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 	ov.PortfolioCount = len(portfolios)
 	weekAgo := time.Now().Add(-7 * 24 * time.Hour)
 	for _, p := range portfolios {
+		ov.TotalCash += p.CashAmount
 		for _, h := range p.Holdings {
 			ov.TotalInvested += h.Amount
 		}

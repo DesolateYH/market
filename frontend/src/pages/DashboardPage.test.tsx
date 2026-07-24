@@ -24,7 +24,7 @@ function renderPage() {
 describe('DashboardPage', () => {
   beforeEach(() => {
     vi.mocked(getOverview).mockResolvedValue({
-      portfolio_count: 2, total_invested: 300, recent_analysis_count: 4,
+      portfolio_count: 2, total_invested: 300, total_cash: 500, recent_analysis_count: 4,
       unread_notifications: 1,
       latest_notifications: [{ id: 'n1', title: 'AAPL 告警', severity: 'warning', created_at: '2026-06-03T00:00:00Z' }],
       active_alert_count: 1, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
@@ -59,6 +59,7 @@ describe('DashboardPage', () => {
     await waitFor(() => expect(screen.getByText('仪表盘')).toBeInTheDocument())
     expect(screen.getByText('近 7 天分析')).toBeInTheDocument()
     expect(screen.getByText('AAPL 告警')).toBeInTheDocument()
+    expect(screen.getByText(/现金 500/)).toBeInTheDocument()
   })
 
   it('shows a "需要关注" attention card with the unread count', async () => {

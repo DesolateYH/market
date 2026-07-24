@@ -71,8 +71,8 @@ func TestDashboard_GetOverview(t *testing.T) {
 	now := time.Now()
 	svc := NewDashboardService(DashboardServiceArgs{
 		Portfolios: &fakeDashPortfolios{items: []domain.Portfolio{
-			{ID: "p1", Name: "A", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}, {Code: "MSFT", Amount: 200}}},
-			{ID: "p2", Name: "B", Holdings: []domain.Holding{{Code: "TSLA", Amount: 50}}},
+			{ID: "p1", Name: "A", CashAmount: 300, Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}, {Code: "MSFT", Amount: 200}}},
+			{ID: "p2", Name: "B", CashAmount: 100, Holdings: []domain.Holding{{Code: "TSLA", Amount: 50}}},
 		}},
 		Runs: &fakeDashRuns{
 			portfolioID: "p1", // only p1 has runs
@@ -99,6 +99,9 @@ func TestDashboard_GetOverview(t *testing.T) {
 	}
 	if ov.TotalInvested != 350 {
 		t.Fatalf("expected total invested 350, got %v", ov.TotalInvested)
+	}
+	if ov.TotalCash != 400 {
+		t.Fatalf("expected total cash 400, got %v", ov.TotalCash)
 	}
 	if ov.RecentAnalysisCount != 1 {
 		t.Fatalf("expected 1 recent (7d) analysis, got %d", ov.RecentAnalysisCount)

@@ -10,6 +10,7 @@ export type DashReport = { id: string; status: string; output_format: string; ge
 export type Overview = {
   portfolio_count: number
   total_invested: number
+  total_cash: number
   recent_analysis_count: number
   unread_notifications: number
   latest_notifications: DashNotification[]

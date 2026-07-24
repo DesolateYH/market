@@ -76,7 +76,7 @@ export function DashboardPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="组合" hint={`总投入 ${data.total_invested.toLocaleString()}`}>{data.portfolio_count}</StatCard>
+        <StatCard title="组合" hint={`总投入 ${data.total_invested.toLocaleString()} · 现金 ${data.total_cash.toLocaleString()}`}>{data.portfolio_count}</StatCard>
         <StatCard title="近 7 天分析" hint="次">{data.recent_analysis_count}</StatCard>
         <StatCard title="未读通知">{data.unread_notifications}</StatCard>
         <StatCard title="活跃告警" hint="条规则">{data.active_alert_count}</StatCard>
