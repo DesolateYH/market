@@ -43,6 +43,19 @@ describe('PerformancePage', () => {
     await waitFor(() => expect(getPerformance).toHaveBeenCalledWith('p1', 'all'))
   })
 
+  it('shows the start and end nominal value when there is history', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: [
+        { t: '2026-01-01T00:00:00Z', value: 1000, cumulative_return_pct: 0, drawdown_pct: 0 },
+        { t: '2026-02-01T00:00:00Z', value: 1100, cumulative_return_pct: 10, drawdown_pct: 0 },
+      ],
+      cumulative_return_pct: 10, max_drawdown_pct: 0, start_value: 1000, end_value: 1100, count: 2,
+    } as never)
+    renderAt('/portfolios/p1/performance')
+    await waitFor(() => expect(screen.getByText('累计收益')).toBeInTheDocument())
+    expect(screen.getByText(/名义价值 ¥1,000 → ¥1,100/)).toBeInTheDocument()
+  })
+
   it('switches range when a range button is clicked', async () => {
     const user = userEvent.setup()
     renderAt('/portfolios/p1/performance')

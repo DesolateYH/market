@@ -62,6 +62,10 @@ export function PerformancePage() {
             <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">观测点</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-foreground">{data.count}</p></CardContent></Card>
           </div>
 
+          <p className="text-sm text-muted-foreground">
+            名义价值 ¥{data.start_value.toLocaleString()} → ¥{data.end_value.toLocaleString()}
+          </p>
+
           <Card>
             <CardHeader><CardTitle className="text-base">名义价值曲线</CardTitle></CardHeader>
             <CardContent>
