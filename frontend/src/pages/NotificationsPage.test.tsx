@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { NotificationsPage } from './NotificationsPage'
@@ -37,6 +37,13 @@ describe('NotificationsPage', () => {
     renderPage()
     await waitFor(() => screen.getByText('AAPL 告警'))
     expect(screen.getByRole('button', { name: '全部已读' })).toBeInTheDocument()
+  })
+
+  it('filters to unread only when the toggle is clicked', async () => {
+    renderPage()
+    await waitFor(() => expect(listNotifications).toHaveBeenLastCalledWith(false))
+    fireEvent.click(screen.getByRole('button', { name: /只看未读/ }))
+    await waitFor(() => expect(listNotifications).toHaveBeenLastCalledWith(true))
   })
 
   it('shows error state with retry when loading fails', async () => {

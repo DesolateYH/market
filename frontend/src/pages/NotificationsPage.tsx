@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -13,7 +14,11 @@ import {
 
 export function NotificationsPage() {
   const queryClient = useQueryClient()
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['notifications'], queryFn: () => listNotifications() })
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['notifications', unreadOnly],
+    queryFn: () => listNotifications(unreadOnly),
+  })
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['notifications'] })
     queryClient.invalidateQueries({ queryKey: ['unread-count'] })
@@ -26,7 +31,12 @@ export function NotificationsPage() {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-foreground">通知</h1>
-        <Button variant="outline" onClick={() => allRead.mutate()}>全部已读</Button>
+        <div className="flex gap-2">
+          <Button variant={unreadOnly ? 'secondary' : 'outline'} onClick={() => setUnreadOnly((v) => !v)}>
+            {unreadOnly ? '显示全部' : '只看未读'}
+          </Button>
+          <Button variant="outline" onClick={() => allRead.mutate()}>全部已读</Button>
+        </div>
       </div>
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
