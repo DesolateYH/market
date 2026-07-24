@@ -193,6 +193,13 @@ describe('HoldingsTab', () => {
     expect(rows[1]).toHaveTextContent('SMALL')
   })
 
+  it('shows cash and total assets when a cash amount is provided', () => {
+    render(<HoldingsTab holdings={[{ code: 'A', name: 'A', amount: 1000 }]} cash={500} />)
+    expect(screen.getByText(/现金/)).toBeInTheDocument()
+    // total assets = holdings 1000 + cash 500
+    expect(screen.getByText(/1,500/)).toBeInTheDocument()
+  })
+
   it('omits the return summary when no holding has cost data', () => {
     render(<HoldingsTab holdings={[{ code: 'AAPL', amount: 500 }]} />)
     expect(screen.queryByText(/持有收益/)).not.toBeInTheDocument()

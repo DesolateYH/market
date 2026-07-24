@@ -21,9 +21,10 @@ const TABS = ['overview', 'recommendations', 'performance', 'alerts', 'history']
 type TabKey = (typeof TABS)[number]
 const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', recommendations: '调仓建议', performance: '绩效', alerts: '告警', history: '历史' }
 
-export function HoldingsTab({ holdings, quoteByCode }: {
+export function HoldingsTab({ holdings, quoteByCode, cash }: {
   holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]
   quoteByCode?: Map<string, AssetQuote>
+  cash?: number
 }) {
   const [sortDir, setSortDir] = useState<'none' | 'desc' | 'asc'>('none')
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
@@ -77,6 +78,12 @@ export function HoldingsTab({ holdings, quoteByCode }: {
             <Delta value={totalCost > 0 ? (totalGain / totalCost) * 100 : NaN} percent />
           </p>
         ) : null}
+        {cash != null ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            现金 ¥{cash.toLocaleString()} · 含现金总资产 ¥{(total + cash).toLocaleString()}
+            {total + cash > 0 ? ` · 现金占比 ${((cash / (total + cash)) * 100).toFixed(1)}%` : ''}
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   )
@@ -84,7 +91,7 @@ export function HoldingsTab({ holdings, quoteByCode }: {
 
 // OverviewTab fetches a live quote per holding code (best-effort, no retry) and
 // hands the map to HoldingsTab so it can show each holding's estimated day P&L.
-function OverviewTab({ holdings }: { holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[] }) {
+function OverviewTab({ holdings, cash }: { holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]; cash?: number }) {
   const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
   const quoteQueries = useQueries({
     queries: codes.map((code) => ({
@@ -99,7 +106,7 @@ function OverviewTab({ holdings }: { holdings: { code: string; name?: string; am
     const q = quoteQueries[i] as UseQueryResult<AssetQuote>
     if (q.data) quoteByCode.set(code, q.data)
   })
-  return <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} />
+  return <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} />
 }
 
 function PerformanceTab({ id }: { id: string }) {
@@ -216,7 +223,7 @@ export function PortfolioDetailPage() {
         <TabsList>
           {TABS.map((t) => <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>)}
         </TabsList>
-        <TabsContent value="overview"><OverviewTab holdings={data.holdings} /></TabsContent>
+        <TabsContent value="overview"><OverviewTab holdings={data.holdings} cash={data.cash_amount} /></TabsContent>
         <TabsContent value="recommendations">{tab === 'recommendations' && <RecommendationTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="performance">{tab === 'performance' && <PerformanceTab id={id!} />}</TabsContent>
         <TabsContent value="alerts">{tab === 'alerts' && <AlertsTab id={id!} />}</TabsContent>
