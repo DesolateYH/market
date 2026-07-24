@@ -22,11 +22,16 @@ type TabKey = (typeof TABS)[number]
 const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', recommendations: '调仓建议', performance: '绩效', alerts: '告警', history: '历史' }
 
 export function HoldingsTab({ holdings, quoteByCode }: {
-  holdings: { code: string; name?: string; amount: number }[]
+  holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]
   quoteByCode?: Map<string, AssetQuote>
 }) {
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
   const total = holdings.reduce((sum, h) => sum + h.amount, 0)
+  // Cumulative return from the user-entered/imported cost basis (optional). Only
+  // shown when at least one holding carries cost data, to avoid an all-dash row.
+  const hasCost = holdings.some((h) => h.cost_amount != null && h.cost_amount > 0)
+  const totalCost = holdings.reduce((sum, h) => sum + (h.cost_amount ?? 0), 0)
+  const totalGain = holdings.reduce((sum, h) => sum + (h.holding_gain ?? 0), 0)
   const weight = (amount: number) => (total > 0 ? `${((amount / total) * 100).toFixed(1)}%` : '—')
   // Estimated day P&L: the holding's invested amount moved by the quote's day
   // change %. Null when no quote is available (e.g. an A-share without token).
@@ -56,6 +61,12 @@ export function HoldingsTab({ holdings, quoteByCode }: {
             <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5">{total.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{showDay && <td className="py-1.5"><Delta value={totalDay} digits={0} /></td>}</tr>
           </tfoot>
         </table>
+        {hasCost ? (
+          <p className="mt-3 text-sm text-muted-foreground">
+            持有收益 <Delta value={totalGain} digits={0} /> · 累计收益率{' '}
+            <Delta value={totalCost > 0 ? (totalGain / totalCost) * 100 : NaN} percent />
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   )
@@ -63,7 +74,7 @@ export function HoldingsTab({ holdings, quoteByCode }: {
 
 // OverviewTab fetches a live quote per holding code (best-effort, no retry) and
 // hands the map to HoldingsTab so it can show each holding's estimated day P&L.
-function OverviewTab({ holdings }: { holdings: { code: string; name?: string; amount: number }[] }) {
+function OverviewTab({ holdings }: { holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[] }) {
   const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
   const quoteQueries = useQueries({
     queries: codes.map((code) => ({

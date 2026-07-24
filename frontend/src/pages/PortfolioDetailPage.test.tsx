@@ -137,6 +137,26 @@ describe('HoldingsTab', () => {
     expect(screen.getByText('-10')).toBeInTheDocument() // portfolio total day P&L
   })
 
+  it('shows total holding gain and cumulative return when cost data is present', () => {
+    render(
+      <HoldingsTab
+        holdings={[
+          { code: '110011', name: '易方达', amount: 1000, cost_amount: 1000, holding_gain: 100 },
+          { code: '600519', name: '茅台', amount: 3000, cost_amount: 2000, holding_gain: -50 },
+        ]}
+      />,
+    )
+    // total gain = 100 + (-50) = 50; total cost = 3000; return = 50/3000 ≈ 1.67%
+    expect(screen.getByText(/持有收益/)).toBeInTheDocument()
+    expect(screen.getByText('+50')).toBeInTheDocument()
+    expect(screen.getByText('+1.67%')).toBeInTheDocument()
+  })
+
+  it('omits the return summary when no holding has cost data', () => {
+    render(<HoldingsTab holdings={[{ code: 'AAPL', amount: 500 }]} />)
+    expect(screen.queryByText(/持有收益/)).not.toBeInTheDocument()
+  })
+
   it('hides the day column entirely when no quotes resolved (empty map)', () => {
     render(
       <HoldingsTab
