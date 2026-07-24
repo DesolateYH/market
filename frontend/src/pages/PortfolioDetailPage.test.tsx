@@ -137,6 +137,18 @@ describe('HoldingsTab', () => {
     expect(screen.getByText('-10')).toBeInTheDocument() // portfolio total day P&L
   })
 
+  it('hides the day column entirely when no quotes resolved (empty map)', () => {
+    render(
+      <HoldingsTab
+        holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]}
+        quoteByCode={new Map() as never}
+      />,
+    )
+    // An empty map means every quote query failed; showing an all-dash "今日"
+    // column with a "0" total would imply a real zero P&L. Hide it instead.
+    expect(screen.queryByText('今日')).not.toBeInTheDocument()
+  })
+
   it('renders a dash in the day column when a holding has no quote', () => {
     const quotes = new Map([['110011', { code: '110011', pct_chg: 2 }]])
     render(

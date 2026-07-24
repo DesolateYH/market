@@ -36,7 +36,7 @@ export function HoldingsTab({ holdings, quoteByCode }: {
     const pct = toQuoteDisplay(quote).changePct
     return pct == null ? null : (h.amount * pct) / 100
   }
-  const showDay = !!quoteByCode
+  const showDay = !!quoteByCode && quoteByCode.size > 0
   const totalDay = holdings.reduce((sum, h) => sum + (dayPnL(h) ?? 0), 0)
   return (
     <Card>
