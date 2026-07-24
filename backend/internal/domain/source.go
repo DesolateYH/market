@@ -129,6 +129,11 @@ type SourceResult struct {
 	Error       string                `json:"error,omitempty"`
 }
 
+// ValidatePublicURL reports whether rawURL is an http(s) URL that does not
+// point at a private/loopback/link-local address. Exported so the fetch layer
+// can re-check redirect targets (not just the originally configured URL).
+func ValidatePublicURL(rawURL string) error { return validatePublicURL(rawURL) }
+
 func validatePublicURL(rawURL string) error {
 	parsedURL, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || parsedURL.Hostname() == "" {

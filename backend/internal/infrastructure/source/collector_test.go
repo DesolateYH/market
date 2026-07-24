@@ -2,6 +2,8 @@ package source
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -83,5 +85,29 @@ func TestFirstLine(t *testing.T) {
 		if got := firstLine(c.in); got != c.want {
 			t.Errorf("%s: firstLine(%q) = %q, want %q", c.name, c.in, got, c.want)
 		}
+	}
+}
+
+func TestCollectorRefusesRedirectToPrivateHost(t *testing.T) {
+	private := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("internal secret"))
+	}))
+	defer private.Close()
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, private.URL, http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	c := NewCollector(CollectorArgs{})
+	config := domain.SourceConfig{InformationSources: []domain.InformationSource{{
+		ID: "web", Name: "web", Type: domain.InformationSourceTypeWebURL, URL: redirector.URL, Enabled: true,
+	}}}
+	results := c.Collect(context.Background(), config, domain.AIConfig{}, nil)
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(results))
+	}
+	// A redirect to a private/loopback host must be refused, not followed and summarized.
+	if results[0].Status != domain.SourceResultStatusFailed {
+		t.Fatalf("expected redirect to a private host to fail, got %+v", results[0])
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"html"
+	"net/http"
 	"regexp"
 	"sort"
 	"strings"
@@ -14,6 +15,10 @@ import (
 
 	"github.com/go-resty/resty/v2"
 )
+
+// maxSourceBodyBytes caps how much of an upstream response the collector will
+// read, so a hostile/misbehaving source can't exhaust memory.
+const maxSourceBodyBytes = 5 << 20
 
 type WebSearcher interface {
 	Search(ctx context.Context, source domain.InformationSource, config domain.AIConfig, portfolioDescriptors []string) domain.SourceResult
@@ -44,7 +49,15 @@ func NewCollector(args CollectorArgs) Collector {
 	}
 	client := resty.New()
 	client.SetTimeout(timeout)
-	client.SetRedirectPolicy(resty.FlexibleRedirectPolicy(3))
+	client.SetResponseBodyLimit(maxSourceBodyBytes)
+	// Re-validate every redirect hop against the public-URL guard so a public
+	// source can't 3xx-redirect us into a private/loopback/link-local address.
+	client.SetRedirectPolicy(resty.RedirectPolicyFunc(func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return fmt.Errorf("stopped after 3 redirects")
+		}
+		return domain.ValidatePublicURL(req.URL.String())
+	}))
 
 	return Collector{
 		client:      client,
