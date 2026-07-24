@@ -210,6 +210,15 @@ describe('HoldingsTab', () => {
     expect(screen.queryByText('今日')).not.toBeInTheDocument()
   })
 
+  it('shows each holding day change percent alongside the ¥ P&L', () => {
+    const quotes = new Map([['110011', { code: '110011', pct_chg: 2 }]])
+    render(
+      <HoldingsTab holdings={[{ code: '110011', name: '易方达', amount: 1000 }]} quoteByCode={quotes as never} />,
+    )
+    expect(screen.getAllByText('+20').length).toBeGreaterThan(0) // 1000 × +2% in ¥
+    expect(screen.getByText('+2.00%')).toBeInTheDocument() // the underlying day change %
+  })
+
   it('renders a dash in the day column when a holding has no quote', () => {
     const quotes = new Map([['110011', { code: '110011', pct_chg: 2 }]])
     render(

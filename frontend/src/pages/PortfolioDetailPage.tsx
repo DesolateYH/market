@@ -36,10 +36,12 @@ export function HoldingsTab({ holdings, quoteByCode }: {
   const weight = (amount: number) => (total > 0 ? `${((amount / total) * 100).toFixed(1)}%` : '—')
   // Estimated day P&L: the holding's invested amount moved by the quote's day
   // change %. Null when no quote is available (e.g. an A-share without token).
-  const dayPnL = (h: { code: string; amount: number }): number | null => {
+  const dayPct = (h: { code: string }): number | null => {
     const quote = quoteByCode?.get(h.code)
-    if (!quote) return null
-    const pct = toQuoteDisplay(quote).changePct
+    return quote ? toQuoteDisplay(quote).changePct : null
+  }
+  const dayPnL = (h: { code: string; amount: number }): number | null => {
+    const pct = dayPct(h)
     return pct == null ? null : (h.amount * pct) / 100
   }
   const showDay = !!quoteByCode && quoteByCode.size > 0
@@ -59,8 +61,9 @@ export function HoldingsTab({ holdings, quoteByCode }: {
           <tbody>
             {rows.map((h) => {
               const pnl = dayPnL(h)
+              const pct = dayPct(h)
               return (
-                <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5">{h.amount.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{weight(h.amount)}</td>{showDay && <td className="py-1.5">{pnl == null ? <span className="text-muted-foreground">—</span> : <Delta value={pnl} digits={0} />}</td>}</tr>
+                <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5">{h.amount.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{weight(h.amount)}</td>{showDay && <td className="py-1.5">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}</tr>
               )
             })}
           </tbody>
