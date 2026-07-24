@@ -114,6 +114,7 @@ export function WatchlistsPage() {
   const del = useMutation({
     mutationFn: (id: string) => deleteWatchlist(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['watchlists'] }),
+    onError: (err) => toast.error(err instanceof Error ? err.message : '删除失败'),
   })
 
   const [addInputs, setAddInputs] = useState<Record<string, string>>({})
@@ -121,6 +122,7 @@ export function WatchlistsPage() {
     mutationFn: ({ wl, items }: { wl: Watchlist; items: WatchlistItem[] }) =>
       updateWatchlist(wl.id, { name: wl.name, items }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['watchlists'] }),
+    onError: (err) => toast.error(err instanceof Error ? err.message : '更新观察名单失败'),
   })
   const removeCode = (wl: Watchlist, code: string) =>
     updateItems.mutate({ wl, items: wl.items.filter((it) => it.code !== code) })

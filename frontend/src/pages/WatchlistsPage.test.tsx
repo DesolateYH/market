@@ -3,6 +3,7 @@ import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route, useSearchParams } from 'react-router-dom'
 
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/watchlist-api', () => ({
   listWatchlists: vi.fn(),
   createWatchlist: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
   updatePortfolio: vi.fn(),
 }))
 
+import { toast } from 'sonner'
 import { listWatchlists, updateWatchlist, deleteWatchlist } from '@/lib/watchlist-api'
 import { listPortfolios, getPortfolio, updatePortfolio } from '@/lib/portfolio-api'
 import { getQuote } from '@/lib/quote-api'
@@ -183,6 +185,16 @@ describe('WatchlistsPage', () => {
     confirmSpy.mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
     await waitFor(() => expect(vi.mocked(deleteWatchlist)).toHaveBeenCalledWith('w1'))
+    confirmSpy.mockRestore()
+  })
+
+  it('surfaces an error toast when deleting a watchlist fails', async () => {
+    vi.mocked(deleteWatchlist).mockRejectedValue(new Error('boom'))
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderPage()
+    await waitFor(() => screen.getByText('科技股'))
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled())
     confirmSpy.mockRestore()
   })
 })
