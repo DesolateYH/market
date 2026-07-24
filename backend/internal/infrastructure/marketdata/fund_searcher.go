@@ -107,9 +107,10 @@ func normalizeFundName(value string) string {
 	return strings.ToUpper(replacer.Replace(strings.TrimSpace(value)))
 }
 
+var shareClassSuffix = regexp.MustCompile(`(A|B|C|E|I|Y)$`)
+
 func stripShareClass(value string) string {
-	re := regexp.MustCompile(`(A|B|C|E|I|Y)$`)
-	return re.ReplaceAllString(value, "")
+	return shareClassSuffix.ReplaceAllString(value, "")
 }
 
 func commonRunePrefix(a string, b string) int {
