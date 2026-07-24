@@ -33,3 +33,11 @@ describe('HoldingsEditor name hint', () => {
     await waitFor(() => expect(screen.getByText('未识别')).toBeTruthy(), { timeout: 3000 })
   })
 })
+
+describe('HoldingsEditor accessibility', () => {
+  it('gives the code and amount inputs accessible labels', () => {
+    render(<Wrapper />)
+    expect(screen.getByLabelText('资产代码')).toBeTruthy()
+    expect(screen.getByLabelText('持仓金额')).toBeTruthy()
+  })
+})

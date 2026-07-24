@@ -42,6 +42,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
             <div className="min-w-0">
               <input
                 type="text"
+                aria-label="资产代码"
                 placeholder="代码，如 005827 / AAPL"
                 className="w-full min-w-0 rounded-md border border-input px-3 py-2 text-sm uppercase outline-none focus:border-ring"
                 value={holding.code}
@@ -51,6 +52,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
             </div>
             <input
               type="number"
+              aria-label="持仓金额"
               min="0"
               step="0.01"
               placeholder="金额"
