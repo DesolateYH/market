@@ -3,6 +3,7 @@ package ocr
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 
 	"market-backend/internal/application"
@@ -62,6 +63,9 @@ func (c liveTencentClient) GeneralBasicOCR(ctx context.Context, imageBase64 stri
 	response, err := client.GeneralBasicOCRWithContext(ctx, request)
 	if err != nil {
 		return nil, err
+	}
+	if response == nil || response.Response == nil {
+		return nil, errors.New("tencent ocr: empty response")
 	}
 	lines := make([]string, 0, len(response.Response.TextDetections))
 	for _, detection := range response.Response.TextDetections {
