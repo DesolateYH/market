@@ -174,6 +174,14 @@ describe('WatchlistsPage', () => {
     expect(updateWatchlist).not.toHaveBeenCalled()
   })
 
+  it('shows the stored note (e.g. fund name) for a watched code', async () => {
+    vi.mocked(listWatchlists).mockResolvedValue([
+      { id: 'w1', name: '基金', items: [{ code: '161725', note: '招商中证白酒指数C' }], created_at: '', updated_at: '' },
+    ])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('招商中证白酒指数C')).toBeInTheDocument())
+  })
+
   it('confirms before deleting a whole watchlist and skips when cancelled', async () => {
     vi.mocked(deleteWatchlist).mockResolvedValue()
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)

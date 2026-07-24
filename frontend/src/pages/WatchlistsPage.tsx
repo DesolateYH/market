@@ -24,17 +24,25 @@ import type { AssetQuote } from '@/types'
 
 function QuoteRow({
   code,
+  note,
   query,
   hasToken,
 }: {
   code: string
+  note?: string
   query?: UseQueryResult<AssetQuote>
   hasToken: boolean
 }) {
+  const label = (text: string, emphasize: boolean) => (
+    <span className="flex min-w-0 flex-col">
+      <span className={emphasize ? 'truncate text-sm font-medium text-foreground' : 'truncate text-sm'}>{text}</span>
+      {note ? <span className="truncate text-xs text-muted-foreground">{note}</span> : null}
+    </span>
+  )
   if (!query || query.isPending) {
     return (
       <>
-        <span className="min-w-0 truncate text-sm">{code}</span>
+        {label(code, false)}
         <span className="text-xs text-muted-foreground">加载中…</span>
       </>
     )
@@ -42,7 +50,7 @@ function QuoteRow({
   if (query.isError) {
     return (
       <>
-        <span className="min-w-0 truncate text-sm">{code}</span>
+        {label(code, false)}
         {!hasToken && looksLikeAShare(code) ? (
           <span className="text-xs text-muted-foreground">需配置 token（联系管理员）</span>
         ) : (
@@ -54,7 +62,7 @@ function QuoteRow({
   const display = toQuoteDisplay(query.data)
   return (
     <>
-      <span className="min-w-0 truncate text-sm font-medium text-foreground">{display.label}</span>
+      {label(display.label, true)}
       <span className="flex shrink-0 items-center gap-3 tabular-nums">
         {display.value && <span className="text-sm text-foreground">{display.value}</span>}
         {display.change != null && <Delta value={display.change} digits={2} className="text-xs" />}
@@ -248,7 +256,7 @@ export function WatchlistsPage() {
                         }}
                         className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent"
                       >
-                        <QuoteRow code={it.code} query={quoteByCode.get(it.code)} hasToken={!!token} />
+                        <QuoteRow code={it.code} note={it.note} query={quoteByCode.get(it.code)} hasToken={!!token} />
                       </div>
                       <Button
                         variant="ghost"
