@@ -15,6 +15,19 @@ export function ChangePassphraseDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent title="修改口令">
+        <h2 className="mb-4 mt-1 text-base font-semibold text-foreground">修改口令</h2>
+        {/* Mount the form only while open so its state (success/error/inputs)
+            starts fresh on every open — the dialog itself stays mounted. */}
+        {open ? <PassphraseForm /> : null}
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function PassphraseForm() {
   const [oldPassphrase, setOldPassphrase] = useState('')
   const [newPassphrase, setNewPassphrase] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -38,40 +51,35 @@ export function ChangePassphraseDialog({
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent title="修改口令">
-        <h2 className="mb-4 mt-1 text-base font-semibold text-foreground">修改口令</h2>
-        <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="old-passphrase">当前口令</Label>
-            <Input
-              id="old-passphrase"
-              type="password"
-              autoComplete="current-password"
-              value={oldPassphrase}
-              onChange={(e) => setOldPassphrase(e.target.value)}
-              required
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="new-passphrase">新口令</Label>
-            <Input
-              id="new-passphrase"
-              type="password"
-              autoComplete="new-password"
-              value={newPassphrase}
-              onChange={(e) => setNewPassphrase(e.target.value)}
-              required
-            />
-          </div>
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
-          {done ? <p className="text-sm text-emerald-600">口令已更新</p> : null}
-          <Button type="submit" disabled={submitting} className="mt-1">
-            {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            保存
-          </Button>
-        </form>
-      </SheetContent>
-    </Sheet>
+    <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="old-passphrase">当前口令</Label>
+        <Input
+          id="old-passphrase"
+          type="password"
+          autoComplete="current-password"
+          value={oldPassphrase}
+          onChange={(e) => setOldPassphrase(e.target.value)}
+          required
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="new-passphrase">新口令</Label>
+        <Input
+          id="new-passphrase"
+          type="password"
+          autoComplete="new-password"
+          value={newPassphrase}
+          onChange={(e) => setNewPassphrase(e.target.value)}
+          required
+        />
+      </div>
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {done ? <p className="text-sm text-emerald-600">口令已更新</p> : null}
+      <Button type="submit" disabled={submitting} className="mt-1">
+        {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+        保存
+      </Button>
+    </form>
   )
 }
