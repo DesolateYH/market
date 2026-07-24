@@ -5,7 +5,13 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
-import { listPortfolios } from '@/lib/portfolio-api'
+import { listPortfolios, type RiskProfile } from '@/lib/portfolio-api'
+
+const RISK_LABELS: Record<RiskProfile, string> = {
+  conservative: '保守',
+  balanced: '平衡',
+  aggressive: '进取',
+}
 
 export function PortfoliosPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
@@ -32,8 +38,13 @@ export function PortfoliosPage() {
         {data?.map((p) => (
           <Link key={p.id} to={`/portfolios/${p.id}`}>
             <Card className="transition-colors hover:border-border">
-              <CardHeader>
+              <CardHeader className="flex-row items-center justify-between gap-2">
                 <CardTitle>{p.name}</CardTitle>
+                {RISK_LABELS[p.risk_profile] ? (
+                  <span className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                    {RISK_LABELS[p.risk_profile]}
+                  </span>
+                ) : null}
               </CardHeader>
               <CardContent>
                 <p className="text-sm text-muted-foreground">{p.description || '无描述'}</p>

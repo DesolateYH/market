@@ -51,6 +51,12 @@ describe('PortfoliosPage', () => {
     expect(screen.getByText(/现金 ¥200/)).toBeInTheDocument()
   })
 
+  it('shows the risk-profile badge on the card', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+    expect(screen.getByText('平衡')).toBeInTheDocument()
+  })
+
   it('shows new-portfolio link', async () => {
     renderPage()
     await waitFor(() => screen.getByText('新建组合'))
