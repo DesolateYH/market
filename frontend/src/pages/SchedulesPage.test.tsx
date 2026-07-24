@@ -50,6 +50,19 @@ describe('SchedulesPage', () => {
     expect(screen.getByText(/已启用/)).toBeInTheDocument()
   })
 
+  it('shows the next run time for an enabled schedule', async () => {
+    vi.mocked(listSchedules).mockResolvedValue([
+      {
+        id: 's1', name: 'daily', kind: 'run_portfolio_analysis', cron_expr: '0 16 * * *',
+        payload: { portfolio_id: 'p1' }, enabled: true, created_at: '', updated_at: '',
+        next_run_at: '2026-07-25T08:00:00Z',
+      },
+    ])
+    renderPage()
+    await waitFor(() => screen.getByText('daily'))
+    expect(screen.getByText(/下次运行/)).toBeInTheDocument()
+  })
+
   it('confirms before deleting and skips the call when cancelled', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()

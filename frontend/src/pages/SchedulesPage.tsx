@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
+import { formatDateTime } from '@/lib/format-date'
 import {
   deleteSchedule,
   disableSchedule,
@@ -58,8 +59,11 @@ export function SchedulesPage() {
                 <code className="rounded bg-muted px-1">{s.cron_expr}</code>
               </p>
               <p className="text-xs text-muted-foreground">
-                {s.last_run_at ? `上次运行 ${new Date(s.last_run_at).toLocaleString()}` : '尚未运行'}
+                {s.last_run_at ? `上次运行 ${formatDateTime(s.last_run_at)}` : '尚未运行'}
               </p>
+              {s.enabled && s.next_run_at ? (
+                <p className="text-xs text-muted-foreground">下次运行 {formatDateTime(s.next_run_at)}</p>
+              ) : null}
               <Button
                 variant={s.enabled ? 'secondary' : 'outline'}
                 size="sm"
