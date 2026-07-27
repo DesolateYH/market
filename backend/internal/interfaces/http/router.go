@@ -138,6 +138,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.DELETE("/schedules/:id", args.ScheduleHandler.Delete)
 		api.POST("/schedules/:id/enable", args.ScheduleHandler.Enable)
 		api.POST("/schedules/:id/disable", args.ScheduleHandler.Disable)
+		api.POST("/schedules/:id/run", args.ScheduleHandler.RunNow)
 		api.GET("/schedules/:id/runs", args.ScheduleHandler.ListRuns)
 
 		api.GET("/alerts", args.AlertHandler.List)

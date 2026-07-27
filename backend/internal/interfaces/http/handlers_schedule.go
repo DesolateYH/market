@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 
 	"market-backend/internal/application"
@@ -21,6 +22,7 @@ type ScheduleUseCase interface {
 	Enable(ctx context.Context, userID, id string) error
 	Disable(ctx context.Context, userID, id string) error
 	Delete(ctx context.Context, userID, id string) error
+	RunNow(ctx context.Context, userID, id string) error
 }
 
 // JobRunReader reads execution history for a job.
@@ -117,6 +119,25 @@ func (h ScheduleHandler) Delete(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// RunNow triggers one immediate execution. Ownership is checked synchronously
+// (so an unknown job is a 404), then the job runs in the background: handlers
+// like the AI analysis take far longer than an HTTP request should. The outcome
+// lands in the job's run history.
+func (h ScheduleHandler) RunNow(c *gin.Context) {
+	userID := currentUserID(c)
+	id := c.Param("id")
+	if _, err := h.schedules.Get(c.Request.Context(), userID, id); err != nil {
+		writeScheduleError(c, err)
+		return
+	}
+	go func() {
+		if err := h.schedules.RunNow(context.Background(), userID, id); err != nil {
+			log.Printf("schedule run now %s: %v", id, err)
+		}
+	}()
+	c.Status(http.StatusAccepted)
 }
 
 func (h ScheduleHandler) ListRuns(c *gin.Context) {

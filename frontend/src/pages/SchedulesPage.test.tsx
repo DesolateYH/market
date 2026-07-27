@@ -12,9 +12,12 @@ vi.mock('@/lib/schedule-api', async () => {
     enableSchedule: vi.fn(),
     disableSchedule: vi.fn(),
     deleteSchedule: vi.fn(),
+    runScheduleNow: vi.fn(),
   }
 })
-import { listSchedules, deleteSchedule } from '@/lib/schedule-api'
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+import { listSchedules, deleteSchedule, runScheduleNow } from '@/lib/schedule-api'
+import { toast } from 'sonner'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -67,6 +70,23 @@ describe('SchedulesPage', () => {
     renderPage()
     await waitFor(() => screen.getByText('daily'))
     expect(screen.getByText(/下次运行/)).toBeInTheDocument()
+  })
+
+  it('runs a schedule immediately and reports it was queued', async () => {
+    vi.mocked(runScheduleNow).mockResolvedValue()
+    renderPage()
+    await waitFor(() => screen.getByText('daily'))
+    fireEvent.click(screen.getByRole('button', { name: '立即执行' }))
+    await waitFor(() => expect(vi.mocked(runScheduleNow)).toHaveBeenCalledWith('s1'))
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled())
+  })
+
+  it('surfaces a failure to trigger a run', async () => {
+    vi.mocked(runScheduleNow).mockRejectedValue(new Error('boom'))
+    renderPage()
+    await waitFor(() => screen.getByText('daily'))
+    fireEvent.click(screen.getByRole('button', { name: '立即执行' }))
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled())
   })
 
   it('confirms before deleting and skips the call when cancelled', async () => {

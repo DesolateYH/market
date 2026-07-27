@@ -129,6 +129,62 @@ func newScheduleServiceForTest() (*ScheduleService, *fakeScheduleRepo, *fakeJobR
 	return svc, sched, runs, cronm
 }
 
+func TestScheduleService_RunNowRunsEvenWhenDisabled(t *testing.T) {
+	svc, sched, runs, _ := newScheduleServiceForTest()
+	ctx := context.Background()
+	ran := 0
+	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) error {
+		ran++
+		return nil
+	})
+	id, err := svc.Create(ctx, testUserID, CreateScheduleCommand{
+		Name: "夜间分析", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "0 2 * * *", Enabled: false,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := svc.RunNow(ctx, testUserID, id); err != nil {
+		t.Fatalf("RunNow: %v", err)
+	}
+	if ran != 1 {
+		t.Fatalf("expected the handler to run once, ran=%d", ran)
+	}
+	if len(runs.created) != 1 || runs.finished[runs.created[0]] != domain.JobRunStatusCompleted {
+		t.Fatalf("expected one completed job run, got %+v", runs)
+	}
+	if !sched.marked[id] {
+		t.Fatalf("expected the run to update last/next run timestamps")
+	}
+}
+
+func TestScheduleService_RunNowUnknownJob(t *testing.T) {
+	svc, _, runs, _ := newScheduleServiceForTest()
+	if err := svc.RunNow(context.Background(), testUserID, "nope"); err == nil {
+		t.Fatal("expected an error for an unknown job")
+	}
+	if len(runs.created) != 0 {
+		t.Fatalf("expected no job run to be recorded, got %d", len(runs.created))
+	}
+}
+
+func TestScheduleService_RunNowRecordsMissingHandlerAsFailedRun(t *testing.T) {
+	svc, _, runs, _ := newScheduleServiceForTest()
+	ctx := context.Background()
+	id, err := svc.Create(ctx, testUserID, CreateScheduleCommand{
+		Name: "无处理器", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "0 2 * * *",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := svc.RunNow(ctx, testUserID, id); err != nil {
+		t.Fatalf("RunNow: %v", err)
+	}
+	if len(runs.created) != 1 || runs.finished[runs.created[0]] != domain.JobRunStatusFailed {
+		t.Fatalf("expected one failed job run, got %+v", runs)
+	}
+}
+
 func TestScheduleService_CreateValidatesAndSchedules(t *testing.T) {
 	svc, _, _, cronm := newScheduleServiceForTest()
 	ctx := context.Background()

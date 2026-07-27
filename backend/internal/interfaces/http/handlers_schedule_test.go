@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
 )
 
 type fakeScheduleUC struct {
@@ -20,6 +22,7 @@ type fakeScheduleUC struct {
 	enabled   string
 	disabled  string
 	deleted   string
+	ranNow    chan string
 }
 
 func (f *fakeScheduleUC) Create(_ context.Context, _ string, cmd application.CreateScheduleCommand) (string, error) {
@@ -41,6 +44,12 @@ func (f *fakeScheduleUC) Update(_ context.Context, _, _ string, _ application.Up
 func (f *fakeScheduleUC) Enable(_ context.Context, _, id string) error  { f.enabled = id; return nil }
 func (f *fakeScheduleUC) Disable(_ context.Context, _, id string) error { f.disabled = id; return nil }
 func (f *fakeScheduleUC) Delete(_ context.Context, _, id string) error  { f.deleted = id; return nil }
+func (f *fakeScheduleUC) RunNow(_ context.Context, _, id string) error {
+	if f.ranNow != nil {
+		f.ranNow <- id
+	}
+	return nil
+}
 
 type fakeJobRunReader struct {
 	runs []domain.JobRun
@@ -112,6 +121,45 @@ func TestEnableDisableSchedule(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || uc.disabled != "s1" {
 		t.Fatalf("disable failed: code=%d disabled=%q", rec.Code, uc.disabled)
+	}
+}
+
+func TestRunScheduleNowAcceptsAndDispatches(t *testing.T) {
+	uc := &fakeScheduleUC{ranNow: make(chan string, 1)}
+	r := newScheduleRouter(t, uc, &fakeJobRunReader{})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/schedules/s1/run", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	select {
+	case id := <-uc.ranNow:
+		if id != "s1" {
+			t.Fatalf("ran the wrong job: %q", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the job was never dispatched")
+	}
+}
+
+func TestRunScheduleNowUnknownJobIs404(t *testing.T) {
+	uc := &fakeScheduleUC{getErr: repository.ErrNotFound, ranNow: make(chan string, 1)}
+	r := newScheduleRouter(t, uc, &fakeJobRunReader{})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/schedules/nope/run", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+	select {
+	case id := <-uc.ranNow:
+		t.Fatalf("expected no dispatch, ran %q", id)
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 

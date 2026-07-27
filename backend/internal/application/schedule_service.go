@@ -191,9 +191,20 @@ func (s *ScheduleService) scheduleInCron(id, expr string) error {
 	})
 }
 
-// executeJob is invoked by the cron closure on each tick. It records a job_run,
-// dispatches by kind to the registered handler, then finishes the run and updates
-// the schedule's last/next run timestamps.
+// RunNow executes one occurrence immediately, even when the job is disabled —
+// the point is to try a schedule out without waiting for its next tick. The
+// execution is recorded exactly like a cron tick, so a missing handler or a
+// handler error shows up in the job's run history rather than in this error.
+func (s *ScheduleService) RunNow(ctx context.Context, userID, id string) error {
+	job, err := s.schedules.Get(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	s.runJob(ctx, job)
+	return nil
+}
+
+// executeJob is invoked by the cron closure on each tick.
 func (s *ScheduleService) executeJob(ctx context.Context, jobID string) {
 	job, err := s.schedules.GetForExecution(ctx, jobID)
 	if err != nil {
@@ -202,7 +213,13 @@ func (s *ScheduleService) executeJob(ctx context.Context, jobID string) {
 	if !job.Enabled {
 		return
 	}
+	s.runJob(ctx, job)
+}
 
+// runJob records a job_run, dispatches by kind to the registered handler, then
+// finishes the run and updates the schedule's last/next run timestamps.
+func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
+	jobID := job.ID
 	runID, err := s.jobRuns.Create(ctx, jobID)
 	if err != nil {
 		return

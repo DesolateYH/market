@@ -62,6 +62,10 @@ export async function enableSchedule(id: string): Promise<void> {
 export async function disableSchedule(id: string): Promise<void> {
   await client.post(`/schedules/${id}/disable`)
 }
+/** Queue one immediate execution; the outcome lands in the job's run history. */
+export async function runScheduleNow(id: string): Promise<void> {
+  await client.post(`/schedules/${id}/run`)
+}
 export async function listJobRuns(id: string, limit = 10): Promise<JobRun[]> {
   return (await client.get<JobRun[]>(`/schedules/${id}/runs`, { params: { limit } })).data
 }

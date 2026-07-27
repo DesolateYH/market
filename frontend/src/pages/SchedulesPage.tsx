@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
+import { toast } from 'sonner'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarClock, Plus, Trash2 } from 'lucide-react'
+import { CalendarClock, Play, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -12,6 +13,7 @@ import {
   disableSchedule,
   enableSchedule,
   listSchedules,
+  runScheduleNow,
 } from '@/lib/schedule-api'
 
 export function SchedulesPage() {
@@ -25,6 +27,11 @@ export function SchedulesPage() {
     onSuccess: invalidate,
   })
   const del = useMutation({ mutationFn: (id: string) => deleteSchedule(id), onSuccess: invalidate })
+  const runNow = useMutation({
+    mutationFn: (id: string) => runScheduleNow(id),
+    onSuccess: () => toast.success('已触发执行，稍后在详情页查看运行记录'),
+    onError: (err) => toast.error(err instanceof Error ? err.message : '触发失败'),
+  })
 
   return (
     <div className="space-y-5">
@@ -68,13 +75,18 @@ export function SchedulesPage() {
               {s.enabled && s.next_run_at ? (
                 <p className="text-xs text-muted-foreground">下次运行 {formatDateTime(s.next_run_at)}</p>
               ) : null}
-              <Button
-                variant={s.enabled ? 'secondary' : 'outline'}
-                size="sm"
-                onClick={() => toggle.mutate({ id: s.id, enabled: s.enabled })}
-              >
-                {s.enabled ? '已启用 · 点击停用' : '已停用 · 点击启用'}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant={s.enabled ? 'secondary' : 'outline'}
+                  size="sm"
+                  onClick={() => toggle.mutate({ id: s.id, enabled: s.enabled })}
+                >
+                  {s.enabled ? '已启用 · 点击停用' : '已停用 · 点击启用'}
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => runNow.mutate(s.id)} disabled={runNow.isPending}>
+                  <Play className="h-4 w-4" /> 立即执行
+                </Button>
+              </div>
             </CardContent>
           </Card>
         ))}
