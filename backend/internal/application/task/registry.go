@@ -5,6 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"log"
+	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
@@ -135,7 +138,7 @@ func (r *Registry) run(id string) {
 		r.broker.publish(Event{Task: v})
 	}
 
-	runID, err := r.exec(ctx, t.Spec, onProgress)
+	runID, err := r.safeExec(ctx, t.Spec, onProgress)
 
 	r.mu.Lock()
 	t.FinishedAt = r.now()
@@ -156,20 +159,47 @@ func (r *Registry) run(id string) {
 	r.fireTerminal(final)
 }
 
+// safeExec runs the executor with a recover: workers are bare goroutines, so a
+// panic inside an executor would otherwise take the whole backend down instead
+// of just failing one task.
+func (r *Registry) safeExec(ctx context.Context, spec Spec, onProgress func(domain.AnalysisProgress)) (runID string, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("task %s panicked: %v\n%s", spec.Type, rec, debug.Stack())
+			err = fmt.Errorf("任务执行异常：%v", rec)
+		}
+	}()
+	return r.exec(ctx, spec, onProgress)
+}
+
 func (r *Registry) exec(ctx context.Context, spec Spec, onProgress func(domain.AnalysisProgress)) (string, error) {
 	switch spec.Type {
 	case TypeQuickAnalysis:
+		if r.ex.QuickAnalysis == nil || spec.Quick == nil {
+			return "", unconfigured(spec.Type)
+		}
 		return r.ex.QuickAnalysis(ctx, spec.UserID, *spec.Quick, onProgress)
 	case TypePortfolioAnalysis:
+		if r.ex.PortfolioAnalysis == nil {
+			return "", unconfigured(spec.Type)
+		}
 		return r.ex.PortfolioAnalysis(ctx, spec.UserID, spec.PortfolioID, onProgress)
 	case TypeRecommendation:
+		if r.ex.Recommendation == nil {
+			return "", unconfigured(spec.Type)
+		}
 		return r.ex.Recommendation(ctx, spec.UserID, spec.PortfolioID)
 	case TypeIndustryRecommendation:
+		if r.ex.IndustryRecommendation == nil {
+			return "", unconfigured(spec.Type)
+		}
 		return r.ex.IndustryRecommendation(ctx, spec.UserID, spec.Industry)
 	default:
-		return "", nil
+		return "", fmt.Errorf("未知任务类型 %q", spec.Type)
 	}
 }
+
+func unconfigured(t Type) error { return fmt.Errorf("任务类型 %q 未配置执行器", t) }
 
 func (r *Registry) fireTerminal(v TaskView) {
 	if r.ex.OnTerminal != nil && isTerminal(v.Status) {

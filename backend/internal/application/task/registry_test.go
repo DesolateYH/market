@@ -2,6 +2,10 @@ package task
 
 import (
 	"context"
+	"errors"
+	"sync"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -179,4 +183,137 @@ func TestEnqueueIndustryRecommendationRuns(t *testing.T) {
 	if gotUser != "u-9" || gotIndustry != "baijiu" {
 		t.Fatalf("executor got user=%q industry=%q", gotUser, gotIndustry)
 	}
+}
+
+func TestCancelQueuedTaskNeverRunsIt(t *testing.T) {
+	release := make(chan struct{})
+	var executed int32
+	r := testRegistry(t, Executors{
+		PortfolioAnalysis: func(_ context.Context, _, portfolioID string, _ func(domain.AnalysisProgress)) (string, error) {
+			atomic.AddInt32(&executed, 1)
+			if portfolioID == "blocker" {
+				<-release
+			}
+			return "ok", nil
+		},
+	})
+	// Occupy both workers so the third task stays queued.
+	r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "blocker"})
+	r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "blocker"})
+	queued := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "third"})
+	waitFor(t, func() bool { return atomic.LoadInt32(&executed) == 2 })
+
+	r.Cancel(queued)
+	if got := r.get(queued).Status; got != StatusCanceled {
+		t.Fatalf("expected a queued task to go straight to canceled, got %q", got)
+	}
+	close(release)
+	waitFor(t, func() bool { return r.get(queued).FinishedAt != 0 })
+	if atomic.LoadInt32(&executed) != 2 {
+		t.Fatalf("the canceled task must never reach the executor, executed=%d", atomic.LoadInt32(&executed))
+	}
+}
+
+func TestRetryRejectsATaskThatSucceeded(t *testing.T) {
+	r := testRegistry(t, Executors{
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+			return "ok", nil
+		},
+	})
+	id := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p"})
+	waitFor(t, func() bool { return r.get(id).Status == StatusSucceeded })
+
+	if _, err := r.Retry(id); !errors.Is(err, ErrNotRetryable) {
+		t.Fatalf("expected ErrNotRetryable for a succeeded task, got %v", err)
+	}
+	if _, err := r.Retry("nope"); !errors.Is(err, ErrNotRetryable) {
+		t.Fatalf("expected ErrNotRetryable for an unknown task, got %v", err)
+	}
+}
+
+func TestSnapshotIsNewestFirst(t *testing.T) {
+	var clock int64 = 100
+	n := 0
+	r := New(Config{
+		Workers:   1,
+		Executors: Executors{},
+		NewID:     func() string { n++; return "s" + string(rune('0'+n)) },
+		Now:       func() int64 { clock++; return clock },
+	})
+	r.Start()
+	t.Cleanup(r.Stop)
+
+	first := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p1", Label: "早"})
+	second := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p2", Label: "晚"})
+	waitFor(t, func() bool { return len(r.Snapshot()) == 2 })
+
+	views := r.Snapshot()
+	if views[0].ID != second || views[1].ID != first {
+		t.Fatalf("expected newest first, got %+v", views)
+	}
+}
+
+func TestOnTerminalFiresOnceWithTheFinalView(t *testing.T) {
+	var mu sync.Mutex
+	var seen []TaskView
+	r := testRegistry(t, Executors{
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+			return "run-1", nil
+		},
+		OnTerminal: func(v TaskView) {
+			mu.Lock()
+			seen = append(seen, v)
+			mu.Unlock()
+		},
+	})
+	id := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p"})
+	waitFor(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(seen) == 1
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if seen[0].ID != id || seen[0].Status != StatusSucceeded || seen[0].ResultRunID != "run-1" {
+		t.Fatalf("unexpected terminal view: %+v", seen[0])
+	}
+}
+
+func TestUnconfiguredExecutorFailsTheTaskInsteadOfCrashing(t *testing.T) {
+	// Workers are bare goroutines: calling a nil executor used to panic and take
+	// the whole backend down with it.
+	r := testRegistry(t, Executors{})
+	id := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "p"})
+	waitFor(t, func() bool { return r.get(id).Status == StatusFailed })
+	if msg := r.get(id).Err; !strings.Contains(msg, "未配置执行器") {
+		t.Fatalf("expected a clear reason, got %q", msg)
+	}
+}
+
+func TestUnknownTaskTypeFails(t *testing.T) {
+	r := testRegistry(t, Executors{})
+	id := r.Enqueue(Spec{Type: Type("bogus")})
+	waitFor(t, func() bool { return r.get(id).Status == StatusFailed })
+	if msg := r.get(id).Err; !strings.Contains(msg, "未知任务类型") {
+		t.Fatalf("expected an unknown-type error, got %q", msg)
+	}
+}
+
+func TestPanickingExecutorFailsOnlyThatTask(t *testing.T) {
+	r := testRegistry(t, Executors{
+		PortfolioAnalysis: func(_ context.Context, _, portfolioID string, _ func(domain.AnalysisProgress)) (string, error) {
+			if portfolioID == "boom" {
+				panic("upstream client blew up")
+			}
+			return "ok", nil
+		},
+	})
+	bad := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "boom"})
+	waitFor(t, func() bool { return r.get(bad).Status == StatusFailed })
+	if msg := r.get(bad).Err; !strings.Contains(msg, "upstream client blew up") {
+		t.Fatalf("expected the panic value in the error, got %q", msg)
+	}
+	// The worker must still be alive for the next task.
+	good := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "fine"})
+	waitFor(t, func() bool { return r.get(good).Status == StatusSucceeded })
 }
