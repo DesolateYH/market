@@ -105,6 +105,7 @@ func TestAuthLoginCapturesForwardedIP(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"passphrase":"admin12345"}`))
 	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "10.0.0.1:44000" // the reverse proxy, not the client
 	req.Header.Set("X-Forwarded-For", "9.9.9.9, 10.0.0.1")
 	req.Header.Set("User-Agent", "test-agent")
 	rec := httptest.NewRecorder()
@@ -234,5 +235,46 @@ func TestChangePassphraseRequiresAuthentication(t *testing.T) {
 	})
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 without a token, got %d", rec.Code)
+	}
+}
+
+// nginx appends the peer address to whatever X-Forwarded-For the client sent,
+// so the left of the list is attacker-controlled: only the right-most address
+// outside the proxy network can be believed.
+func TestAuthLoginIgnoresSpoofedForwardedPrefix(t *testing.T) {
+	auth := newFakeAuth()
+	r := newRouterWithAuth(t, auth)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"passphrase":"admin12345"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "172.18.0.5:44000" // the docker-network address of nginx
+	req.Header.Set("X-Forwarded-For", "1.2.3.4, 203.0.113.9")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if auth.lastMeta.IP != "203.0.113.9" {
+		t.Fatalf("captured IP = %q, want 203.0.113.9 (the spoofed prefix must be ignored)", auth.lastMeta.IP)
+	}
+}
+
+func TestAuthLoginIgnoresForwardedHeaderFromAnUntrustedPeer(t *testing.T) {
+	auth := newFakeAuth()
+	r := newRouterWithAuth(t, auth)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"passphrase":"admin12345"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "203.0.113.77:44000" // straight to the API, no proxy in front
+	req.Header.Set("X-Forwarded-For", "1.2.3.4")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if auth.lastMeta.IP != "203.0.113.77" {
+		t.Fatalf("captured IP = %q, want 203.0.113.77 (the header must not be trusted)", auth.lastMeta.IP)
 	}
 }

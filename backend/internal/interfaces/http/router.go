@@ -49,8 +49,27 @@ type RouterArgs struct {
 	AllowedOrigins         []string
 }
 
+// trustedProxyCIDRs are the networks a reverse proxy may sit on (loopback,
+// RFC1918, link-local, IPv6 ULA). Gin trusts every proxy by default, which
+// makes X-Forwarded-For — and therefore the client IP behind the rate limiter
+// and the login audit log — whatever the caller says it is. Trusting only
+// private peers means the right-most public address in the chain wins.
+var trustedProxyCIDRs = []string{
+	"127.0.0.0/8",
+	"::1/128",
+	"10.0.0.0/8",
+	"172.16.0.0/12",
+	"192.168.0.0/16",
+	"169.254.0.0/16",
+	"fe80::/10",
+	"fc00::/7",
+}
+
 func NewRouter(args RouterArgs) *gin.Engine {
 	router := gin.New()
+	// The list is a compile-time constant; TestTrustedProxyCIDRsParse pins that
+	// it stays parseable.
+	_ = router.SetTrustedProxies(trustedProxyCIDRs)
 	router.Use(gin.Recovery())
 	router.Use(simpleRateLimit(60, time.Minute))
 	router.Use(cors.New(cors.Config{

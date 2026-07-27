@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -11,16 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// clientMeta 从请求提取审计元数据：IP 优先取 X-Forwarded-For 首段（部署在 nginx 之后），否则退回 ClientIP。
+// clientMeta 从请求提取审计元数据：IP 交给 gin 按可信代理网段解析
+// （见 trustedProxyCIDRs），X-Forwarded-For 首段是调用方可伪造的，不能直接用。
 func clientMeta(c *gin.Context) application.LoginContext {
-	ip := ""
-	if xff := c.GetHeader("X-Forwarded-For"); xff != "" {
-		ip = strings.TrimSpace(strings.Split(xff, ",")[0])
-	}
-	if ip == "" {
-		ip = c.ClientIP()
-	}
-	return application.LoginContext{IP: ip, UserAgent: c.Request.UserAgent()}
+	return application.LoginContext{IP: c.ClientIP(), UserAgent: c.Request.UserAgent()}
 }
 
 type AuthHandler struct {

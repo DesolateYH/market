@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestRateLimiterAllowsUpToTheLimitThenBlocks(t *testing.T) {
@@ -46,5 +48,11 @@ func TestRateLimiterEvictsIdleClients(t *testing.T) {
 
 	if got := limiter.size(); got > 1 {
 		t.Fatalf("stale buckets should be evicted, still holding %d", got)
+	}
+}
+
+func TestTrustedProxyCIDRsParse(t *testing.T) {
+	if err := gin.New().SetTrustedProxies(trustedProxyCIDRs); err != nil {
+		t.Fatalf("trustedProxyCIDRs must stay parseable: %v", err)
 	}
 }
