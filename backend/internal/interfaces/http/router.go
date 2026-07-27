@@ -23,6 +23,7 @@ type RouterArgs struct {
 	SettingsUseCase        SettingsUseCase
 	ACPProber              ACPProber
 	SMTPTester             SMTPTester
+	AIConfigTester         AIConfigTester
 	PortfolioHandler       PortfolioHandler
 	RecommendationHandler  RecommendationHandler
 	WatchlistHandler       WatchlistHandler
@@ -89,6 +90,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		accounts.DELETE("/:id", args.AccountHandler.Delete)
 		accounts.GET("/:id/ai-config", args.AccountAIHandler.Get)
 		accounts.PUT("/:id/ai-config", requireJSONContentType(), args.AccountAIHandler.Put)
+		accounts.POST("/:id/ai-config/test", args.AccountAIHandler.TestConfig(args.SettingsUseCase, args.AIConfigTester))
 
 		// 访问记录（仅管理员）
 		loginEvents := api.Group("/login-events")

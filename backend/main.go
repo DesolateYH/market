@@ -352,6 +352,7 @@ func main() {
 		SettingsUseCase:        settingsService,
 		ACPProber:              ai.NewCachingProber(ai.NewACPAnalyzer(), 600),
 		SMTPTester:             smtpChannel,
+		AIConfigTester:         ai.NewAnalyzerDispatcher(),
 		PortfolioHandler:       httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
 		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService),
 		IndustryFundHandler:    httpapi.NewIndustryFundHandler(industryFundService),

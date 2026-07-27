@@ -61,6 +61,43 @@ describe('AccountsPage', () => {
     expect(await screen.findByLabelText(/Model Name/i)).toHaveValue('gpt-4o')
   })
 
+  it('tests the account AI config and shows the model reply', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([{ id: 'a1', name: '小李', role: 'user' }])
+    vi.mocked(api.getAccountAIConfig).mockResolvedValue({
+      provider: 'openai_compatible', base_url: 'https://api.openai.com/v1', api_key: '', api_key_set: true,
+      model_name: 'gpt-4o', tushare_token: '', tushare_token_set: false,
+      acp_config: { agent: '', command: '', args: [], cwd: '', timeout_seconds: 120, auto_approve: false, model: '', thought_level: '' },
+    })
+    vi.mocked(api.testAccountAIConfig).mockResolvedValue({ ok: true, model: 'gpt-4o', reply: 'pong' })
+
+    renderPage()
+    await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '配置' }))
+    fireEvent.click(await screen.findByRole('button', { name: /测试连接/ }))
+
+    await waitFor(() => expect(api.testAccountAIConfig).toHaveBeenCalledWith('a1'))
+    expect(await screen.findByText(/pong/)).toBeInTheDocument()
+  })
+
+  it('shows why an AI config test failed', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([{ id: 'a1', name: '小李', role: 'user' }])
+    vi.mocked(api.getAccountAIConfig).mockResolvedValue({
+      provider: 'openai_compatible', base_url: '', api_key: '', api_key_set: false,
+      model_name: '', tushare_token: '', tushare_token_set: false,
+      acp_config: { agent: '', command: '', args: [], cwd: '', timeout_seconds: 120, auto_approve: false, model: '', thought_level: '' },
+    })
+    vi.mocked(api.testAccountAIConfig).mockRejectedValue(new Error('401 invalid api key'))
+
+    renderPage()
+    await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '配置' }))
+    fireEvent.click(await screen.findByRole('button', { name: /测试连接/ }))
+
+    await waitFor(() =>
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith(expect.stringContaining('401')),
+    )
+  })
+
   it('rejects a passphrase shorter than 6 chars before calling the API', async () => {
     vi.mocked(api.listAccounts).mockResolvedValue([])
     renderPage()

@@ -8,6 +8,7 @@ import {
   deleteAccount,
   getAccountAIConfig,
   updateAccountAIConfig,
+  testAccountAIConfig,
 } from '@/lib/accounts-api'
 import type { AIConfigUpdate } from '@/lib/settings-api'
 import { getApiErrorMessage } from '@/lib/api'
@@ -181,14 +182,33 @@ function AccountAIDrawer({ userId }: { userId: string }) {
     },
   })
 
+  // A saved config can still be wrong (bad key, unreachable base URL); this
+  // asks the model directly instead of waiting for an analysis to fail.
+  const probe = useMutation({
+    mutationFn: () => testAccountAIConfig(userId),
+    onSuccess: (res) => toast.success(`连接正常（${res.model}）`),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
+
   if (isLoading) return <p className="text-sm text-muted-foreground">加载中…</p>
   return (
-    <AIConfigForm
-      initial={data}
-      onSave={(update) => save.mutateAsync(update)}
-      saving={save.isPending}
-      saved={save.isSuccess}
-      saveError={save.isError}
-    />
+    <div className="space-y-4">
+      <AIConfigForm
+        initial={data}
+        onSave={(update) => save.mutateAsync(update)}
+        saving={save.isPending}
+        saved={save.isSuccess}
+        saveError={save.isError}
+      />
+      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+        <Button type="button" variant="outline" onClick={() => probe.mutate()} disabled={probe.isPending}>
+          {probe.isPending ? '测试中…' : '测试连接'}
+        </Button>
+        {probe.data ? (
+          <span className="text-sm text-muted-foreground">模型回复：{probe.data.reply || '（空）'}</span>
+        ) : null}
+        <span className="text-xs text-muted-foreground">测试使用已保存的配置，请先保存再测试。</span>
+      </div>
+    </div>
   )
 }

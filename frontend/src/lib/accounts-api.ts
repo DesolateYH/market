@@ -44,3 +44,10 @@ export async function getAccountAIConfig(id: string): Promise<AIConfigView> {
 export async function updateAccountAIConfig(id: string, body: AIConfigUpdate): Promise<void> {
   await client.put(`/accounts/${id}/ai-config`, body)
 }
+
+export type AIConfigTestResult = { ok: boolean; model: string; reply: string }
+
+/** Admin-only: run one tiny completion with the account's stored AI config. */
+export async function testAccountAIConfig(id: string): Promise<AIConfigTestResult> {
+  return (await client.post<AIConfigTestResult>(`/accounts/${id}/ai-config/test`)).data
+}
