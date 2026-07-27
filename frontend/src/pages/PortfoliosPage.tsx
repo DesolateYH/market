@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { useQueries, useQuery } from '@tanstack/react-query'
-import type { UseQueryResult } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Briefcase, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,9 +8,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { listPortfolios, type RiskProfile } from '@/lib/portfolio-api'
-import { getQuote } from '@/lib/quote-api'
 import { bookDayPnL } from '@/lib/day-pnl'
-import type { AssetQuote } from '@/types'
+import { useQuotesByCode } from '@/lib/use-quotes'
 
 const RISK_LABELS: Record<RiskProfile, string> = {
   conservative: '保守',
@@ -28,19 +26,7 @@ export function PortfoliosPage() {
     () => Array.from(new Set((data ?? []).flatMap((p) => p.holdings.map((h) => h.code)))),
     [data],
   )
-  const quoteQueries = useQueries({
-    queries: codes.map((code) => ({
-      queryKey: ['quote', code, ''],
-      queryFn: () => getQuote(code, ''),
-      staleTime: 30_000,
-      retry: false,
-    })),
-  })
-  const quoteByCode = new Map<string, AssetQuote>()
-  codes.forEach((code, i) => {
-    const q = quoteQueries[i] as UseQueryResult<AssetQuote>
-    if (q.data) quoteByCode.set(code, q.data)
-  })
+  const quoteByCode = useQuotesByCode(codes)
 
   return (
     <div className="space-y-5">

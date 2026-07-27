@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { UseQueryResult } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,9 +13,9 @@ import { RebalancePanel } from '@/components/RebalancePanel'
 import { createPortfolio, deletePortfolio, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
-import { getQuote } from '@/lib/quote-api'
 import { concentration } from '@/lib/concentration'
 import { holdingDayPnL } from '@/lib/day-pnl'
+import { useQuotesByCode } from '@/lib/use-quotes'
 import { toQuoteDisplay } from '@/lib/quote-display'
 import type { AssetQuote } from '@/types'
 import { formatDateTime } from '@/lib/format-date'
@@ -104,19 +103,7 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
 // hands the map to HoldingsTab so it can show each holding's estimated day P&L.
 function OverviewTab({ holdings, cash }: { holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]; cash?: number }) {
   const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
-  const quoteQueries = useQueries({
-    queries: codes.map((code) => ({
-      queryKey: ['quote', code, ''],
-      queryFn: () => getQuote(code, ''),
-      staleTime: 30_000,
-      retry: false,
-    })),
-  })
-  const quoteByCode = new Map<string, AssetQuote>()
-  codes.forEach((code, i) => {
-    const q = quoteQueries[i] as UseQueryResult<AssetQuote>
-    if (q.data) quoteByCode.set(code, q.data)
-  })
+  const quoteByCode = useQuotesByCode(codes)
   return (
     <div className="space-y-4">
       <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} />

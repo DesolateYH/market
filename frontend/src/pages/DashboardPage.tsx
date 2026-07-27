@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Bell, BellRing, Briefcase, CalendarClock, FileText, Newspaper, TrendingUp } from 'lucide-react'
@@ -5,7 +6,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState } from '@/components/states'
+import { Delta } from '@/components/Delta'
 import { getOverview } from '@/lib/dashboard-api'
+import { listPortfolios } from '@/lib/portfolio-api'
+import { bookDayPnL } from '@/lib/day-pnl'
+import { useQuotesByCode } from '@/lib/use-quotes'
 import { getNewsDigest } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
@@ -62,6 +67,16 @@ function DashboardSkeleton() {
 export function DashboardPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['dashboard'], queryFn: getOverview })
 
+  // Day P&L is priced client-side from live quotes, so it needs the holdings
+  // (the overview endpoint only carries totals).
+  const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+  const holdings = useMemo(
+    () => (portfolios.data ?? []).flatMap((p) => p.holdings),
+    [portfolios.data],
+  )
+  const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
+  const dayPnL = bookDayPnL(holdings, useQuotesByCode(codes))
+
   if (isLoading) return <DashboardSkeleton />
   if (isError || !data) return <ErrorState onRetry={() => refetch()} />
 
@@ -75,8 +90,11 @@ export function DashboardPage() {
         actions={<Button asChild><Link to="/quick-analyze"><TrendingUp className="h-4 w-4" /> 发起分析</Link></Button>}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard title="组合" hint={`总投入 ${data.total_invested.toLocaleString()} · 现金 ${data.total_cash.toLocaleString()}`}>{data.portfolio_count}</StatCard>
+        <StatCard title="今日盈亏" hint="按最新行情估算">
+          <Delta value={dayPnL ?? NaN} digits={0} />
+        </StatCard>
         <StatCard title="近 7 天分析" hint="次">{data.recent_analysis_count}</StatCard>
         <StatCard title="未读通知">{data.unread_notifications}</StatCard>
         <StatCard title="活跃告警" hint="条规则">{data.active_alert_count}</StatCard>

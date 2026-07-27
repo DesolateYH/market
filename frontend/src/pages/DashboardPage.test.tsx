@@ -9,8 +9,12 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
   getNewsDigest: vi.fn(),
 }))
+vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
+vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn() }))
 import { getOverview } from '@/lib/dashboard-api'
 import { getNewsDigest } from '@/lib/news-api'
+import { listPortfolios } from '@/lib/portfolio-api'
+import { getQuote } from '@/lib/quote-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -30,8 +34,13 @@ describe('DashboardPage', () => {
       active_alert_count: 1, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
     })
     vi.mocked(getNewsDigest).mockResolvedValue(null)
+    vi.mocked(listPortfolios).mockResolvedValue([])
+    vi.mocked(getQuote).mockRejectedValue(new Error('no quote'))
   })
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
 
   it('shows a digest teaser card linking to the news page', async () => {
     vi.mocked(getNewsDigest).mockResolvedValue({
@@ -65,6 +74,30 @@ describe('DashboardPage', () => {
   it('shows a "需要关注" attention card with the unread count', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('需要关注')).toBeInTheDocument())
+  })
+
+  it('sums today\'s P&L across every portfolio', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }] },
+      { id: 'p2', name: 'B', holdings: [{ code: '600519', amount: 2000 }] },
+    ] as never)
+    vi.mocked(getQuote).mockImplementation(async (code: string) =>
+      ({ code, name: code, pct_chg: code === 'AAPL' ? 3 : -1 }) as never,
+    )
+    renderPage()
+    // 1000 × +3% = +30, 2000 × -1% = -20 → +10
+    expect(await screen.findByText('今日盈亏')).toBeInTheDocument()
+    expect(await screen.findByText('+10')).toBeInTheDocument()
+  })
+
+  it('shows a dash for today\'s P&L when no quote is available', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }] },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('今日盈亏')).toBeInTheDocument())
+    await waitFor(() => expect(getQuote).toHaveBeenCalled())
+    expect(screen.getByText('—')).toBeInTheDocument()
   })
 
   it('shows a skeleton while loading', () => {
