@@ -62,6 +62,14 @@ export async function getNewsDigest(): Promise<NewsDigest | null> {
   return (await client.get<{ digest: NewsDigest | null }>('/news/digest')).data.digest
 }
 
+export type RefreshDigestResult = { id: string; skipped: boolean }
+
+/** Admin-only: generate a digest now. skipped=true when there was nothing to
+ * summarise (no new articles) or the global digest AI isn't configured. */
+export async function refreshNewsDigest(): Promise<RefreshDigestResult> {
+  return (await client.post<RefreshDigestResult>('/news/digest/refresh')).data
+}
+
 export async function listNewsDigests(limit = 20): Promise<NewsDigest[]> {
   return (await client.get<{ items: NewsDigest[] }>('/news/digests', { params: { limit } })).data.items
 }

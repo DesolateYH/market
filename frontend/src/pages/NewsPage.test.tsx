@@ -10,11 +10,14 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
   refreshNews: vi.fn(),
   getNewsDigest: vi.fn(),
   listNewsDigests: vi.fn(),
+  refreshNewsDigest: vi.fn(),
 }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 const mockUseAuth = vi.fn()
 vi.mock('@/components/auth-context', () => ({ useAuth: () => mockUseAuth() }))
 
-import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests } from '@/lib/news-api'
+import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, refreshNewsDigest } from '@/lib/news-api'
+import { toast } from 'sonner'
 
 const sampleDigest = {
   id: 'd1',
@@ -124,6 +127,38 @@ describe('NewsPage digest panel', () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  it('lets an admin generate a digest on demand', async () => {
+    vi.mocked(refreshNewsDigest).mockResolvedValue({ id: 'd2', skipped: false })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('半导体')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '生成解读' }))
+    await waitFor(() => expect(refreshNewsDigest).toHaveBeenCalled())
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled())
+  })
+
+  it('explains a skipped generation instead of claiming success', async () => {
+    vi.mocked(refreshNewsDigest).mockResolvedValue({ id: '', skipped: true })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('半导体')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '生成解读' }))
+    await waitFor(() => expect(vi.mocked(toast.info)).toHaveBeenCalled())
+    expect(vi.mocked(toast.success)).not.toHaveBeenCalled()
+  })
+
+  it('offers generation from the empty digest card too', async () => {
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+    renderPage()
+    await waitFor(() => expect(screen.getByText(/暂无资讯解读/)).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '生成解读' })).toBeInTheDocument()
+  })
+
+  it('hides the generate button from non-admins', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u2', username: 'user', role: 'member' }, status: 'authenticated' })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('半导体')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: '生成解读' })).not.toBeInTheDocument()
   })
 
   it('renders digest summary and industry impacts', async () => {

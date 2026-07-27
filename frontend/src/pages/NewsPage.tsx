@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, RefreshCw } from 'lucide-react'
+import { ExternalLink, RefreshCw, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useAuth } from '@/components/auth-context'
 import { cn } from '@/lib/utils'
-import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, type IndustryImpact } from '@/lib/news-api'
+import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, refreshNewsDigest, type IndustryImpact } from '@/lib/news-api'
 import { relativeTime } from '@/lib/relative-time'
 import { formatDateTime } from '@/lib/format-date'
 
@@ -25,6 +25,27 @@ function DigestPanel() {
   const digest = useQuery({ queryKey: ['news-digest'], queryFn: getNewsDigest, staleTime: 5 * 60_000 })
   const history = useQuery({ queryKey: ['news-digests'], queryFn: () => listNewsDigests(20), staleTime: 5 * 60_000 })
   const [selectedId, setSelectedId] = useState('')
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const generate = useMutation({
+    mutationFn: refreshNewsDigest,
+    onSuccess: (res) => {
+      if (res.skipped) {
+        toast.info('暂无新文章可解读，或未配置全局解读 AI')
+        return
+      }
+      toast.success('已生成新的资讯解读')
+      queryClient.invalidateQueries({ queryKey: ['news-digest'] })
+      queryClient.invalidateQueries({ queryKey: ['news-digests'] })
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '生成失败'),
+  })
+  const generateButton =
+    user?.role === 'admin' ? (
+      <Button variant="outline" size="sm" onClick={() => generate.mutate()} disabled={generate.isPending}>
+        <Sparkles className={cn('h-4 w-4', generate.isPending && 'animate-pulse')} /> 生成解读
+      </Button>
+    ) : null
   if (digest.isLoading) return null
   if (digest.isError) {
     return (
@@ -41,8 +62,9 @@ function DigestPanel() {
   if (!d || d.status !== 'completed') {
     return (
       <Card>
-        <CardContent className="p-4 text-sm text-muted-foreground">
-          暂无资讯解读，等待下次定时生成。
+        <CardContent className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-muted-foreground">
+          <span>暂无资讯解读，等待下次定时生成。</span>
+          {generateButton}
         </CardContent>
       </Card>
     )
@@ -69,6 +91,7 @@ function DigestPanel() {
             <span className="text-xs text-muted-foreground">
               更新于 {relativeTime(Math.floor(new Date(d.created_at).getTime() / 1000))} · 基于 {d.article_count} 篇
             </span>
+            {generateButton}
           </div>
         </div>
         <div className="prose prose-sm max-w-none dark:prose-invert">
