@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { UseQueryResult } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { Briefcase, Pencil, Plus, RefreshCw, StickyNote, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -10,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { getQuote } from '@/lib/quote-api'
+import { useQuotesByCode } from '@/lib/use-quotes'
 import { getPortfolio, listPortfolios, updatePortfolio } from '@/lib/portfolio-api'
 import { looksLikeAShare, toQuoteDisplay } from '@/lib/quote-display'
 import {
@@ -26,13 +25,13 @@ import type { AssetQuote } from '@/types'
 function QuoteRow({
   code,
   note,
-  query,
-  hasToken,
+  quote,
+  loading,
 }: {
   code: string
   note?: string
-  query?: UseQueryResult<AssetQuote>
-  hasToken: boolean
+  quote?: AssetQuote
+  loading: boolean
 }) {
   const label = (text: string, emphasize: boolean) => (
     <span className="flex min-w-0 flex-col">
@@ -40,7 +39,7 @@ function QuoteRow({
       {note ? <span className="truncate text-xs text-muted-foreground">{note}</span> : null}
     </span>
   )
-  if (!query || query.isPending) {
+  if (loading) {
     return (
       <>
         {label(code, false)}
@@ -48,19 +47,19 @@ function QuoteRow({
       </>
     )
   }
-  if (query.isError) {
+  if (!quote) {
     return (
       <>
         {label(code, false)}
-        {!hasToken && looksLikeAShare(code) ? (
-          <span className="text-xs text-muted-foreground">需配置 token（联系管理员）</span>
+        {looksLikeAShare(code) ? (
+          <span className="text-xs text-muted-foreground">获取失败（A 股需配置 TuShare token）</span>
         ) : (
           <span className="text-xs text-muted-foreground">获取失败</span>
         )}
       </>
     )
   }
-  const display = toQuoteDisplay(query.data)
+  const display = toQuoteDisplay(quote)
   return (
     <>
       {label(display.label, true)}
@@ -77,26 +76,13 @@ export function WatchlistsPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { data, isLoading } = useQuery({ queryKey: ['watchlists'], queryFn: listWatchlists })
-  // TuShare token is a server-side secret (never sent to the client); A-share
-  // quotes that need it are resolved by the backend from the user's config.
-  const token = ''
-
   const codes = useMemo(
     () => Array.from(new Set((data ?? []).flatMap((wl) => wl.items.map((it) => it.code)))),
     [data],
   )
-
-  const quoteQueries = useQueries({
-    queries: codes.map((code) => ({
-      queryKey: ['quote', code, token],
-      queryFn: () => getQuote(code, token),
-      staleTime: 30_000,
-      retry: false,
-    })),
-  })
-  const quoteByCode = new Map<string, UseQueryResult<AssetQuote>>(
-    codes.map((code, i) => [code, quoteQueries[i]]),
-  )
+  // One batched request for the whole page; the TuShare token stays server-side.
+  const quotes = useQuotesByCode(codes)
+  const quotesLoading = codes.length > 0 && quotes.size === 0
 
   const [name, setName] = useState('')
   const [codesInput, setCodesInput] = useState('')
@@ -128,8 +114,8 @@ export function WatchlistsPage() {
 
   const [sortByChange, setSortByChange] = useState(false)
   const pctOf = (code: string): number | null => {
-    const q = quoteByCode.get(code)
-    return q?.data ? toQuoteDisplay(q.data).changePct ?? null : null
+    const q = quotes.get(code)
+    return q ? toQuoteDisplay(q).changePct ?? null : null
   }
   const orderItems = (items: WatchlistItem[]): WatchlistItem[] =>
     sortByChange
@@ -332,7 +318,7 @@ export function WatchlistsPage() {
                         }}
                         className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent"
                       >
-                        <QuoteRow code={it.code} note={it.note} query={quoteByCode.get(it.code)} hasToken={!!token} />
+                        <QuoteRow code={it.code} note={it.note} quote={quotes.get(it.code)} loading={quotesLoading} />
                       </div>
                       {editingNote === `${wl.id}:${it.code}` ? (
                         <Input

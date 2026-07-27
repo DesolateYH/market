@@ -10,7 +10,7 @@ vi.mock('@/lib/watchlist-api', () => ({
   updateWatchlist: vi.fn(),
   deleteWatchlist: vi.fn(),
 }))
-vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn() }))
+vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn() }))
 vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
   listPortfolios: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
 import { toast } from 'sonner'
 import { listWatchlists, updateWatchlist, deleteWatchlist } from '@/lib/watchlist-api'
 import { listPortfolios, getPortfolio, updatePortfolio } from '@/lib/portfolio-api'
-import { getQuote } from '@/lib/quote-api'
+import { getQuotes } from '@/lib/quote-api'
 import { WatchlistsPage } from './WatchlistsPage'
 
 function AnalyzeStub() {
@@ -49,11 +49,10 @@ describe('WatchlistsPage', () => {
     vi.mocked(listWatchlists).mockResolvedValue([
       { id: 'w1', name: '科技股', items: [{ code: '600519', note: '' }, { code: 'NVDA', note: '' }], created_at: '', updated_at: '' },
     ])
-    vi.mocked(getQuote).mockImplementation((code: string) =>
-      code === 'NVDA'
-        ? Promise.resolve({ code: 'NVDA', name: 'NVIDIA', price: 120.5, close: 121, currency: 'USD' })
-        : Promise.reject(new Error('token required')),
-    )
+    // 600519 is deliberately missing: the server could not price it.
+    vi.mocked(getQuotes).mockResolvedValue({
+      NVDA: { code: 'NVDA', name: 'NVIDIA', price: 120.5, close: 121, currency: 'USD' },
+    } as never)
   })
   afterEach(() => {
     cleanup()
@@ -72,9 +71,9 @@ describe('WatchlistsPage', () => {
     expect(screen.getByText('-0.50')).toBeInTheDocument()
   })
 
-  it('shows a token hint for A-share rows when no token', async () => {
+  it('explains an unpriced A-share row', async () => {
     renderPage()
-    await waitFor(() => expect(screen.getByText(/需配置 token/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/A 股需配置 TuShare token/)).toBeInTheDocument())
   })
 
   it('navigates to quick-analyze with the code when a row is clicked', async () => {
