@@ -26,6 +26,12 @@ const ACTION_LABEL: Record<RecommendationActionType, string> = {
 
 const actionText = (t: RecommendationActionType | null) => (t ? ACTION_LABEL[t] : '无')
 
+const RUN_STATUS_LABEL: Record<string, string> = {
+  running: '生成中',
+  completed: '已完成',
+  failed: '失败',
+}
+
 export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
   const { enqueueRecommendation, getTask } = useTaskCenter()
@@ -108,7 +114,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
                   onClick={() => setSelectedId(run.id)}
                 >
                   <div>{formatDateTime(run.created_at)}</div>
-                  <div className="text-xs text-muted-foreground">{run.status} · {run.actions_count} 个动作</div>
+                  <div className="text-xs text-muted-foreground">{RUN_STATUS_LABEL[run.status] ?? run.status} · {run.actions_count} 个动作</div>
                 </button>
               ))}
             </CardContent>
@@ -117,7 +123,16 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
           <div className="space-y-4">
             {detail.isLoading ? <Skeleton className="h-48 w-full" /> : null}
             {detail.isError ? <ErrorState onRetry={() => detail.refetch()} /> : null}
-            {detail.data ? (
+            {detail.data?.status === 'failed' ? (
+              <Card className="border-destructive/30 bg-destructive/5">
+                <CardHeader className="pb-2"><CardTitle className="text-base">生成失败</CardTitle></CardHeader>
+                <CardContent className="space-y-2 text-sm text-muted-foreground">
+                  <p>{detail.data.error_message || '未记录失败原因，可在设置中检查 AI 配置后重试。'}</p>
+                  <Button size="sm" variant="outline" onClick={onGenerate} disabled={isGenerating}>重新生成</Button>
+                </CardContent>
+              </Card>
+            ) : null}
+            {detail.data && detail.data.status !== 'failed' ? (
               <>
                 <p className="text-sm text-muted-foreground">
                   {(() => {

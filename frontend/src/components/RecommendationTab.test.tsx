@@ -107,6 +107,28 @@ describe('RecommendationTab', () => {
     confirmSpy.mockRestore()
   })
 
+  it('explains a failed run and offers a regenerate', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.listRecommendations).mockResolvedValueOnce([
+      { id: 'r9', status: 'failed', actions_count: 0, warnings_count: 0, created_at: '2026-06-14T08:00:00Z', risk_profile: 'balanced', total_asset_amount: 0 },
+    ] as never)
+    vi.mocked(api.getRecommendationRun).mockResolvedValueOnce({
+      id: 'r9', portfolio_id: 'p1', status: 'failed', risk_profile: 'balanced', cash_amount: 0,
+      total_asset_amount: 0, actions: [], targets: [], report: '', warnings: [],
+      created_at: '2026-06-14T08:00:00Z', error_message: 'AI 返回了无法解析的内容',
+    } as never)
+    renderTab()
+    await waitFor(() => expect(screen.getByText('生成失败')).toBeInTheDocument())
+    expect(screen.getByText(/AI 返回了无法解析的内容/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '标记已执行' })).not.toBeInTheDocument()
+  })
+
+  it('labels run status in Chinese in the history list', async () => {
+    renderTab()
+    await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
+    expect(screen.getByText(/已完成 · 2 个动作/)).toBeInTheDocument()
+  })
+
   it('has no compare control when only one run exists', async () => {
     renderTab()
     await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
