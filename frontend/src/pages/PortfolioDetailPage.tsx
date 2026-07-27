@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { RecommendationTab } from '@/components/RecommendationTab'
+import { RebalancePanel } from '@/components/RebalancePanel'
 import { createPortfolio, deletePortfolio, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
@@ -117,7 +118,12 @@ function OverviewTab({ holdings, cash }: { holdings: { code: string; name?: stri
     const q = quoteQueries[i] as UseQueryResult<AssetQuote>
     if (q.data) quoteByCode.set(code, q.data)
   })
-  return <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} />
+  return (
+    <div className="space-y-4">
+      <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} />
+      <RebalancePanel holdings={holdings} cash={cash} />
+    </div>
+  )
 }
 
 function PerformanceTab({ id }: { id: string }) {
