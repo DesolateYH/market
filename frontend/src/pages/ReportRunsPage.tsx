@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { downloadUrl, listRuns, listTemplates } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
+import { triggerLabel } from '@/lib/run-labels'
 
 const statusLabels: Record<string, string> = { running: '生成中', completed: '完成', failed: '失败' }
 
@@ -49,7 +50,7 @@ export function ReportRunsPage() {
                     <td className="py-1.5">{templateName.get(run.template_id) ?? '—'}</td>
                     <td className="py-1.5 uppercase">{run.output_format}</td>
                     <td className="py-1.5">{statusLabels[run.status] ?? run.status}{run.error_message ? `: ${run.error_message}` : ''}</td>
-                    <td className="py-1.5">{run.triggered_by}</td>
+                    <td className="py-1.5">{triggerLabel(run.triggered_by)}</td>
                     <td className="py-1.5">
                       {run.status === 'completed' && (
                         <a href={downloadUrl(run.id)} className="inline-flex items-center gap-1 text-primary hover:underline">

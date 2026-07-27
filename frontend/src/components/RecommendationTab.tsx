@@ -16,6 +16,7 @@ import {
 import { diffRecommendationRuns } from '@/lib/recommendation-diff'
 import { copyTradeList, tradeListText } from '@/lib/recommendation-export'
 import { formatDateTime } from '@/lib/format-date'
+import { runStatusLabel } from '@/lib/run-labels'
 
 const ACTION_LABEL: Record<RecommendationActionType, string> = {
   buy: '买入',
@@ -25,12 +26,6 @@ const ACTION_LABEL: Record<RecommendationActionType, string> = {
 }
 
 const actionText = (t: RecommendationActionType | null) => (t ? ACTION_LABEL[t] : '无')
-
-const RUN_STATUS_LABEL: Record<string, string> = {
-  running: '生成中',
-  completed: '已完成',
-  failed: '失败',
-}
 
 export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
@@ -114,7 +109,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
                   onClick={() => setSelectedId(run.id)}
                 >
                   <div>{formatDateTime(run.created_at)}</div>
-                  <div className="text-xs text-muted-foreground">{RUN_STATUS_LABEL[run.status] ?? run.status} · {run.actions_count} 个动作</div>
+                  <div className="text-xs text-muted-foreground">{runStatusLabel(run.status)} · {run.actions_count} 个动作</div>
                 </button>
               ))}
             </CardContent>

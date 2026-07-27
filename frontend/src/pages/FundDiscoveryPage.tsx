@@ -16,12 +16,7 @@ import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
 import { fmtPct } from '@/lib/format-pct'
 import { copyReportMarkdown, downloadReportMarkdown } from '@/lib/report-export'
 import { formatDateTime } from '@/lib/format-date'
-
-const RUN_STATUS_LABEL: Record<string, string> = {
-  running: '进行中',
-  completed: '已完成',
-  failed: '失败',
-}
+import { runStatusLabel } from '@/lib/run-labels'
 
 export function FundDiscoveryPage() {
   const queryClient = useQueryClient()
@@ -140,7 +135,7 @@ export function FundDiscoveryPage() {
       {detail.data ? (
         <div className="space-y-4">
           <div className="text-sm text-muted-foreground">
-            {detail.data.industry_label} · {formatDateTime(detail.data.created_at)} · {RUN_STATUS_LABEL[detail.data.status] ?? detail.data.status}
+            {detail.data.industry_label} · {formatDateTime(detail.data.created_at)} · {runStatusLabel(detail.data.status)}
           </div>
           {detail.data.status === 'failed' ? (
             <Card className="border-destructive/30 bg-destructive/5">
@@ -225,7 +220,7 @@ export function FundDiscoveryPage() {
                 onClick={() => setRunId(run.id)}
               >
                 <div>{run.industry_label} · {formatDateTime(run.created_at)}</div>
-                <div className="text-xs text-muted-foreground">{run.status} · {run.picks_count} 只</div>
+                <div className="text-xs text-muted-foreground">{runStatusLabel(run.status)} · {run.picks_count} 只</div>
               </button>
             ))}
           </CardContent>

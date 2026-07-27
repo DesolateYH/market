@@ -13,11 +13,10 @@ import { useTaskCenter } from '@/components/task-center-context'
 import { getApiErrorMessage } from '@/lib/api'
 import { createPortfolio, getRun, listQuickRuns } from '@/lib/portfolio-api'
 import { formatDateTime } from '@/lib/format-date'
+import { runStatusLabel } from '@/lib/run-labels'
 import { getMyAIModel } from '@/lib/me-api'
 import { parseHoldingDrafts } from '@/lib/holdings'
 import type { AnalysisProgress, HoldingDraft } from '@/types'
-
-const RUN_STATUS_LABEL: Record<string, string> = { running: '进行中', completed: '已完成', failed: '失败' }
 
 export function QuickAnalyzePage() {
   const { data: aiModel, isSuccess: aiModelLoaded } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
@@ -145,7 +144,7 @@ export function QuickAnalyzePage() {
                   <div key={r.id} className="flex items-center justify-between border-b border-border pb-1">
                     <span className="text-muted-foreground">
                       {formatDateTime(r.started_at)} · {r.holdings_count} 个持仓
-                      {r.status !== 'completed' ? ` · ${RUN_STATUS_LABEL[r.status] ?? r.status}` : ''}
+                      {r.status !== 'completed' ? ` · ${runStatusLabel(r.status)}` : ''}
                     </span>
                     <Link to={`/runs/${r.id}`} className="shrink-0 text-primary hover:underline">查看 →</Link>
                   </div>

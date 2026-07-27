@@ -15,6 +15,7 @@ import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 import { concentration } from '@/lib/concentration'
 import { holdingDayPnL } from '@/lib/day-pnl'
+import { runStatusLabel, triggerLabel } from '@/lib/run-labels'
 import { useQuotesByCode } from '@/lib/use-quotes'
 import { toQuoteDisplay } from '@/lib/quote-display'
 import type { AssetQuote } from '@/types'
@@ -157,8 +158,8 @@ function HistoryTab({ id }: { id: string }) {
       <CardContent className="space-y-2 text-sm">
         {data.map((r) => (
           <Link key={r.id} to={`/portfolios/${id}/runs/${r.id}`} className="flex items-center justify-between border-b border-border pb-1 hover:text-primary">
-            <span>{formatDateTime(r.started_at)} · {r.triggered_by}</span>
-            <span className="text-xs text-muted-foreground">{r.status}</span>
+            <span>{formatDateTime(r.started_at)} · {triggerLabel(r.triggered_by)}</span>
+            <span className="text-xs text-muted-foreground">{runStatusLabel(r.status)}</span>
           </Link>
         ))}
       </CardContent>
