@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,11 +90,12 @@ func (f *fakeScheduleRepo) Delete(_ context.Context, _ string, id string) error 
 type fakeJobRunRepo struct {
 	created  []string
 	finished map[string]domain.JobRunStatus
+	logs     map[string]string
 	counter  int
 }
 
 func newFakeJobRunRepo() *fakeJobRunRepo {
-	return &fakeJobRunRepo{finished: map[string]domain.JobRunStatus{}}
+	return &fakeJobRunRepo{finished: map[string]domain.JobRunStatus{}, logs: map[string]string{}}
 }
 func (f *fakeJobRunRepo) Create(_ context.Context, jobID string) (string, error) {
 	f.counter++
@@ -101,8 +103,9 @@ func (f *fakeJobRunRepo) Create(_ context.Context, jobID string) (string, error)
 	f.created = append(f.created, id)
 	return id, nil
 }
-func (f *fakeJobRunRepo) Finish(_ context.Context, id string, status domain.JobRunStatus, _ string) error {
+func (f *fakeJobRunRepo) Finish(_ context.Context, id string, status domain.JobRunStatus, log string) error {
 	f.finished[id] = status
+	f.logs[id] = log
 	return nil
 }
 
@@ -354,5 +357,31 @@ func TestScheduleService_LoadAllSchedulesEnabled(t *testing.T) {
 	}
 	if _, ok := cronm.scheduled[idOn]; !ok {
 		t.Fatalf("LoadAll should schedule enabled job %s, got %v", idOn, cronm.scheduled)
+	}
+}
+
+func TestScheduleService_PanickingHandlerFailsTheRunNotTheProcess(t *testing.T) {
+	// robfig/cron runs jobs on its own goroutine with an empty wrapper chain, so
+	// an unrecovered panic in a handler would take the backend down.
+	svc, _, runs, _ := newScheduleServiceForTest()
+	ctx := context.Background()
+	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) error {
+		panic("handler blew up")
+	})
+	id, err := svc.Create(ctx, testUserID, CreateScheduleCommand{
+		Name: "会炸的任务", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "0 2 * * *",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := svc.RunNow(ctx, testUserID, id); err != nil {
+		t.Fatalf("RunNow: %v", err)
+	}
+	if len(runs.created) != 1 || runs.finished[runs.created[0]] != domain.JobRunStatusFailed {
+		t.Fatalf("expected the run recorded as failed, got %+v", runs)
+	}
+	if !strings.Contains(runs.logs[runs.created[0]], "handler blew up") {
+		t.Fatalf("expected the panic value in the run log, got %q", runs.logs[runs.created[0]])
 	}
 }

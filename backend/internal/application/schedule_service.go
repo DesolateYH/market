@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"runtime/debug"
 	"time"
 
 	"market-backend/internal/domain"
@@ -239,12 +241,12 @@ func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
 	}
 
 	status := domain.JobRunStatusCompleted
-	log := "ok"
-	if err := handler(ctx, job); err != nil {
+	logLine := "ok"
+	if err := runHandler(ctx, handler, job); err != nil {
 		status = domain.JobRunStatusFailed
-		log = err.Error()
+		logLine = err.Error()
 	}
-	_ = s.jobRuns.Finish(ctx, runID, status, log)
+	_ = s.jobRuns.Finish(ctx, runID, status, logLine)
 
 	lastRun := time.Now().Unix()
 	nextRun := lastRun
@@ -252,4 +254,17 @@ func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
 		nextRun = next.Unix()
 	}
 	_ = s.schedules.MarkRan(ctx, jobID, lastRun, nextRun)
+}
+
+// runHandler calls a job handler with a recover. Cron runs jobs on its own
+// goroutine with an empty wrapper chain, so an unrecovered panic in a handler
+// would take the whole backend down instead of failing one job run.
+func runHandler(ctx context.Context, handler JobHandler, job domain.ScheduledJob) (err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("scheduled job %s (%s) panicked: %v\n%s", job.ID, job.Kind, rec, debug.Stack())
+			err = fmt.Errorf("任务执行异常：%v", rec)
+		}
+	}()
+	return handler(ctx, job)
 }
