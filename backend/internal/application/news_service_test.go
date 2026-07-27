@@ -114,3 +114,36 @@ func TestNewsService_ListRelevantPropagatesErrors(t *testing.T) {
 		t.Fatal("expected the portfolio error to propagate")
 	}
 }
+
+func TestNewsService_ListRelevantScopedToOnePortfolio(t *testing.T) {
+	news := &fakeNewsRepo{items: []domain.NewsItem{
+		newsItem("a", "贵州茅台三季报", "", 3000),
+		newsItem("b", "易方达蓝筹调仓", "", 2000),
+	}}
+	portfolios := &fakeNewsPortfolios{items: []domain.Portfolio{
+		{ID: "p1", Holdings: []domain.Holding{{Code: "600519", Name: "贵州茅台"}}},
+		{ID: "p2", Holdings: []domain.Holding{{Code: "005827", Name: "易方达蓝筹"}}},
+	}}
+	svc := NewNewsService(NewsServiceArgs{Repo: news, Portfolios: portfolios})
+
+	got, err := svc.ListRelevantFor(context.Background(), "u1", "p2", 10)
+	if err != nil {
+		t.Fatalf("ListRelevantFor: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "b" {
+		t.Fatalf("expected only p2's holding news, got %+v", got)
+	}
+}
+
+func TestNewsService_ListRelevantForUnknownPortfolioIsEmpty(t *testing.T) {
+	news := &fakeNewsRepo{items: []domain.NewsItem{newsItem("a", "贵州茅台三季报", "", 3000)}}
+	portfolios := &fakeNewsPortfolios{items: []domain.Portfolio{
+		{ID: "p1", Holdings: []domain.Holding{{Code: "600519", Name: "贵州茅台"}}},
+	}}
+	svc := NewNewsService(NewsServiceArgs{Repo: news, Portfolios: portfolios})
+
+	got, err := svc.ListRelevantFor(context.Background(), "u1", "nope", 10)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("expected no matches for an unknown portfolio, got %+v err=%v", got, err)
+	}
+}

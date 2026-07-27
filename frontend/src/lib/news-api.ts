@@ -74,7 +74,9 @@ export async function listNewsDigests(limit = 20): Promise<NewsDigest[]> {
   return (await client.get<{ items: NewsDigest[] }>('/news/digests', { params: { limit } })).data.items
 }
 
-/** News mentioning one of the signed-in user's holdings, newest first. */
-export async function listRelevantNews(limit = 20): Promise<NewsItem[]> {
-  return (await client.get<{ items: NewsItem[] }>('/news/relevant', { params: { limit } })).data.items
+/** News mentioning one of the signed-in user's holdings, newest first.
+ * Pass a portfolio id to narrow it to that book. */
+export async function listRelevantNews(limit = 20, portfolioId?: string): Promise<NewsItem[]> {
+  const params = { limit, portfolio_id: portfolioId || undefined }
+  return (await client.get<{ items: NewsItem[] }>('/news/relevant', { params })).data.items
 }

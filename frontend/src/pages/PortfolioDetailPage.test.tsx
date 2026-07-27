@@ -17,7 +17,12 @@ vi.mock('@/lib/performance-api', () => ({ getPerformance: vi.fn().mockResolvedVa
 vi.mock('@/lib/alert-api', async (importOriginal) => ({ ...(await importOriginal() as object), listAlerts: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/components/RecommendationTab', () => ({ RecommendationTab: () => <div>调仓建议内容</div> }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn().mockRejectedValue(new Error('no quote')) }))
+vi.mock('@/lib/news-api', async (importOriginal) => ({
+  ...(await importOriginal() as object),
+  listRelevantNews: vi.fn().mockResolvedValue([]),
+}))
 import { getPortfolio, createPortfolio } from '@/lib/portfolio-api'
+import { listRelevantNews } from '@/lib/news-api'
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -271,5 +276,31 @@ describe('HoldingsTab', () => {
     expect(screen.getAllByText('+20').length).toBe(2)
     // AAPL has no quote → its day cell is a dash
     expect(screen.getAllByText('—').length).toBeGreaterThan(0)
+  })
+})
+
+describe('PortfolioDetailPage holdings news', () => {
+  afterEach(() => cleanup())
+
+  it('lists news mentioning this portfolio\'s holdings', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '600519', name: '贵州茅台', amount: 1000 }],
+    } as never)
+    vi.mocked(listRelevantNews).mockResolvedValue([
+      { id: 'n1', title: '贵州茅台三季报超预期', url: 'https://x/1', source_key: 'sina', source_label: '新浪财经', category: '公司', published_at: 0, fetched_at: 0 },
+    ])
+    renderAt('/portfolios/p1')
+    expect(await screen.findByText('相关资讯')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /贵州茅台三季报超预期/ })).toHaveAttribute('href', 'https://x/1')
+    expect(listRelevantNews).toHaveBeenCalledWith(5, 'p1')
+  })
+
+  it('hides the news card when nothing mentions the holdings', async () => {
+    vi.mocked(listRelevantNews).mockResolvedValue([])
+    renderAt('/portfolios/p1')
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    await waitFor(() => expect(listRelevantNews).toHaveBeenCalled())
+    expect(screen.queryByText('相关资讯')).not.toBeInTheDocument()
   })
 })

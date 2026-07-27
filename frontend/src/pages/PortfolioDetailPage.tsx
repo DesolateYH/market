@@ -14,6 +14,7 @@ import { createPortfolio, deletePortfolio, getPortfolio, listRuns, portfolioExpo
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 import { concentration } from '@/lib/concentration'
+import { listRelevantNews } from '@/lib/news-api'
 import { holdingDayPnL } from '@/lib/day-pnl'
 import { runStatusLabel, triggerLabel } from '@/lib/run-labels'
 import { useQuotesByCode } from '@/lib/use-quotes'
@@ -102,14 +103,46 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
 
 // OverviewTab fetches a live quote per holding code (best-effort, no retry) and
 // hands the map to HoldingsTab so it can show each holding's estimated day P&L.
-function OverviewTab({ holdings, cash }: { holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]; cash?: number }) {
+function OverviewTab({ holdings, cash, portfolioId }: { holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]; cash?: number; portfolioId: string }) {
   const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
   const quoteByCode = useQuotesByCode(codes)
   return (
     <div className="space-y-4">
       <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} />
       <RebalancePanel holdings={holdings} cash={cash} />
+      <HoldingNews portfolioId={portfolioId} />
     </div>
+  )
+}
+
+// Recent news naming one of this portfolio's holdings. Hidden when nothing
+// matches, so an unnamed book doesn't show an empty card.
+function HoldingNews({ portfolioId }: { portfolioId: string }) {
+  const { data } = useQuery({
+    queryKey: ['news-relevant', portfolioId],
+    queryFn: () => listRelevantNews(5, portfolioId),
+    staleTime: 5 * 60_000,
+  })
+  if (!data || data.length === 0) return null
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">相关资讯</CardTitle></CardHeader>
+      <CardContent className="space-y-1 text-sm">
+        {data.map((item) => (
+          <div key={item.id} className="flex items-center justify-between gap-2 border-b border-border pb-1">
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-w-0 truncate text-foreground hover:text-primary"
+            >
+              {item.title}
+            </a>
+            <span className="shrink-0 text-xs text-muted-foreground">{item.source_label}</span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -227,7 +260,7 @@ export function PortfolioDetailPage() {
         <TabsList>
           {TABS.map((t) => <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>)}
         </TabsList>
-        <TabsContent value="overview"><OverviewTab holdings={data.holdings} cash={data.cash_amount} /></TabsContent>
+        <TabsContent value="overview"><OverviewTab holdings={data.holdings} cash={data.cash_amount} portfolioId={id!} /></TabsContent>
         <TabsContent value="recommendations">{tab === 'recommendations' && <RecommendationTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="performance">{tab === 'performance' && <PerformanceTab id={id!} />}</TabsContent>
         <TabsContent value="alerts">{tab === 'alerts' && <AlertsTab id={id!} />}</TabsContent>

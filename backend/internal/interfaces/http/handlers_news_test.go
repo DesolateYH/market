@@ -12,17 +12,18 @@ import (
 )
 
 type fakeNewsUC struct {
-	items       []domain.NewsItem
-	listSource  string
-	listCat     string
-	listKeyword   string
-	relevantLimit int
-	refreshed     bool
-	err           error
+	items             []domain.NewsItem
+	listSource        string
+	listCat           string
+	listKeyword       string
+	relevantLimit     int
+	relevantPortfolio string
+	refreshed         bool
+	err               error
 }
 
-func (f *fakeNewsUC) ListRelevant(_ context.Context, _ string, limit int) ([]domain.NewsItem, error) {
-	f.relevantLimit = limit
+func (f *fakeNewsUC) ListRelevantFor(_ context.Context, _, portfolioID string, limit int) ([]domain.NewsItem, error) {
+	f.relevantLimit, f.relevantPortfolio = limit, portfolioID
 	return f.items, f.err
 }
 
@@ -142,6 +143,17 @@ func TestListRelevantNewsForwardsTheLimit(t *testing.T) {
 	}
 	if nuc.relevantLimit != 5 {
 		t.Fatalf("limit not forwarded, got %d", nuc.relevantLimit)
+	}
+}
+
+func TestListRelevantNewsForwardsThePortfolioFilter(t *testing.T) {
+	nuc := &fakeNewsUC{}
+	r := newNewsRouter(t, nuc)
+	req := httptest.NewRequest(http.MethodGet, "/api/news/relevant?portfolio_id=p7", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || nuc.relevantPortfolio != "p7" {
+		t.Fatalf("status=%d portfolio=%q", rec.Code, nuc.relevantPortfolio)
 	}
 }
 

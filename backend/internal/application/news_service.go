@@ -80,6 +80,12 @@ const relevantScanPool = 200
 // name, newest first. Names shorter than two characters are skipped: a
 // one-character token matches half the feed. Empty when nothing is configured.
 func (s *NewsService) ListRelevant(ctx context.Context, userID string, limit int) ([]domain.NewsItem, error) {
+	return s.ListRelevantFor(ctx, userID, "", limit)
+}
+
+// ListRelevantFor narrows ListRelevant to a single portfolio's holdings; an
+// empty portfolioID means "all of the user's portfolios".
+func (s *NewsService) ListRelevantFor(ctx context.Context, userID, portfolioID string, limit int) ([]domain.NewsItem, error) {
 	if s.portfolios == nil {
 		return []domain.NewsItem{}, nil
 	}
@@ -93,6 +99,9 @@ func (s *NewsService) ListRelevant(ctx context.Context, userID string, limit int
 	seen := map[string]bool{}
 	tokens := make([]string, 0, 16)
 	for _, p := range portfolios {
+		if portfolioID != "" && p.ID != portfolioID {
+			continue
+		}
 		for _, h := range p.Holdings {
 			name := strings.TrimSpace(h.Name)
 			if len([]rune(name)) < 2 || seen[name] {
