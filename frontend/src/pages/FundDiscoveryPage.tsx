@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -15,6 +16,12 @@ import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
 import { fmtPct } from '@/lib/format-pct'
 import { copyReportMarkdown, downloadReportMarkdown } from '@/lib/report-export'
 import { formatDateTime } from '@/lib/format-date'
+
+const RUN_STATUS_LABEL: Record<string, string> = {
+  running: '进行中',
+  completed: '已完成',
+  failed: '失败',
+}
 
 export function FundDiscoveryPage() {
   const queryClient = useQueryClient()
@@ -133,8 +140,17 @@ export function FundDiscoveryPage() {
       {detail.data ? (
         <div className="space-y-4">
           <div className="text-sm text-muted-foreground">
-            {detail.data.industry_label} · {formatDateTime(detail.data.created_at)} · {detail.data.status}
+            {detail.data.industry_label} · {formatDateTime(detail.data.created_at)} · {RUN_STATUS_LABEL[detail.data.status] ?? detail.data.status}
           </div>
+          {detail.data.status === 'failed' ? (
+            <Card className="border-destructive/30 bg-destructive/5">
+              <CardHeader className="pb-2"><CardTitle className="text-base">生成失败</CardTitle></CardHeader>
+              <CardContent className="space-y-2 text-sm text-muted-foreground">
+                <p>{detail.data.error_message || '未记录失败原因，可在设置中检查 AI 配置后重试。'}</p>
+                <Button size="sm" variant="outline" onClick={onGenerate} disabled={isGenerating}>重新生成</Button>
+              </CardContent>
+            </Card>
+          ) : null}
           {picks.map((pick) => (
             <Card key={pick.code}>
               <CardHeader className="flex flex-row items-start justify-between gap-2">
@@ -142,7 +158,12 @@ export function FundDiscoveryPage() {
                   {pick.name}
                   <span className="ml-2 text-xs text-muted-foreground">{pick.code}{pick.fund_type ? ` · ${pick.fund_type}` : ''}</span>
                 </CardTitle>
-                <Button variant="outline" size="sm" onClick={() => onAddToWatchlist(pick)}>加入自选</Button>
+                <div className="flex shrink-0 gap-2">
+                  <Button asChild variant="ghost" size="sm">
+                    <Link to={`/quick-analyze?code=${encodeURIComponent(pick.code)}`}>快速分析</Link>
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => onAddToWatchlist(pick)}>加入自选</Button>
+                </div>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
                 <div className="grid grid-cols-2 gap-1 text-muted-foreground md:grid-cols-4">

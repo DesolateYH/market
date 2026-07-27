@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { FundDiscoveryPage } from './FundDiscoveryPage'
 import { TaskCenterContext, type TaskCenterValue } from '@/components/task-center-context'
 import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
@@ -43,7 +44,7 @@ function renderPage(value?: Partial<TaskCenterValue>) {
     ...render(
       <QueryClientProvider client={qc}>
         <TaskCenterContext.Provider value={ctx}>
-          <FundDiscoveryPage />
+          <MemoryRouter><FundDiscoveryPage /></MemoryRouter>
         </TaskCenterContext.Provider>
       </QueryClientProvider>,
     ),
@@ -57,6 +58,31 @@ describe('FundDiscoveryPage', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('招商中证白酒指数C')).toBeInTheDocument())
     expect(screen.getByText('龙头集中度高')).toBeInTheDocument()
+  })
+
+  it('explains a failed run instead of showing a bare "failed"', async () => {
+    const api = await import('@/lib/industry-api')
+    vi.mocked(api.getIndustryRun).mockResolvedValueOnce({
+      id: 'ir2', industry_key: 'baijiu', industry_label: '食品饮料/白酒', status: 'failed',
+      report: '', warnings: [], picks: [], created_at: '2026-06-27T00:00:00Z',
+      error_message: 'upstream 502',
+    } as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('生成失败')).toBeInTheDocument())
+    expect(screen.getByText(/upstream 502/)).toBeInTheDocument()
+    expect(screen.queryByText(/· failed/)).not.toBeInTheDocument()
+  })
+
+  it('labels the run status in Chinese', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('招商中证白酒指数C')).toBeInTheDocument())
+    expect(screen.getByText(/· 已完成/)).toBeInTheDocument()
+  })
+
+  it('links each pick to a quick analysis', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('招商中证白酒指数C')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: '快速分析' })).toHaveAttribute('href', '/quick-analyze?code=161725')
   })
 
   it('enqueues an industry recommendation when an industry is chosen', async () => {
