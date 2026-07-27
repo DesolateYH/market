@@ -79,8 +79,9 @@ func (f *fakeUserStore) seed(t *testing.T, id, name, passphrase string, role dom
 }
 
 type fakeSessionStore struct {
-	byHash map[string]domain.Session
-	byID   map[string]domain.Session
+	byHash  map[string]domain.Session
+	byID    map[string]domain.Session
+	touches int
 }
 
 func newFakeSessionStore() *fakeSessionStore {
@@ -96,6 +97,7 @@ func (f *fakeSessionStore) GetByTokenHash(_ context.Context, h string) (domain.S
 	return s, ok, nil
 }
 func (f *fakeSessionStore) Touch(_ context.Context, id string, lastSeen, expiresAt time.Time) error {
+	f.touches++
 	s := f.byID[id]
 	s.LastSeenAt = lastSeen
 	s.ExpiresAt = expiresAt
@@ -227,6 +229,86 @@ func TestAuthService_AuthenticateExpired(t *testing.T) {
 	})
 	if _, err := svc.Authenticate(ctx, raw); !errors.Is(err, domain.ErrSessionExpired) {
 		t.Fatalf("expected ErrSessionExpired, got %v", err)
+	}
+}
+
+func TestAuthService_AuthenticateSlidesExpiryOnlyPastTheThrottle(t *testing.T) {
+	svc, us, ss := newAuthServiceForTest()
+	ctx := context.Background()
+	us.seed(t, "u1", "甲", "secret-xx", domain.RoleUser)
+	now := time.Now()
+
+	// Seen a minute ago: renewing on every request would write on each call.
+	fresh := "tok-fresh"
+	_ = ss.Create(ctx, domain.Session{
+		ID: "s-fresh", TokenHash: HashToken(fresh), UserID: "u1",
+		CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(sessionTTL), LastSeenAt: now.Add(-time.Minute),
+	})
+	if _, err := svc.Authenticate(ctx, fresh); err != nil {
+		t.Fatalf("Authenticate fresh: %v", err)
+	}
+	if ss.touches != 0 {
+		t.Fatalf("expected no write for a recently-seen session, got %d", ss.touches)
+	}
+
+	// Seen two hours ago: past the throttle, so the session slides forward.
+	stale := "tok-stale"
+	oldExpiry := now.Add(time.Hour)
+	_ = ss.Create(ctx, domain.Session{
+		ID: "s-stale", TokenHash: HashToken(stale), UserID: "u1",
+		CreatedAt: now.Add(-48 * time.Hour), ExpiresAt: oldExpiry, LastSeenAt: now.Add(-2 * time.Hour),
+	})
+	user, err := svc.Authenticate(ctx, stale)
+	if err != nil {
+		t.Fatalf("Authenticate stale: %v", err)
+	}
+	if ss.touches != 1 {
+		t.Fatalf("expected exactly one renewal write, got %d", ss.touches)
+	}
+	if got := ss.byID["s-stale"].ExpiresAt; !got.After(oldExpiry) {
+		t.Fatalf("expiry not extended: %v", got)
+	}
+	if user.PasswordHash != "" {
+		t.Fatalf("password hash leaked from Authenticate")
+	}
+}
+
+func TestAuthService_AuthenticateRejectsEmptyTokenAndOrphanSession(t *testing.T) {
+	svc, us, ss := newAuthServiceForTest()
+	ctx := context.Background()
+	us.seed(t, "u1", "甲", "secret-xx", domain.RoleUser)
+
+	if _, err := svc.Authenticate(ctx, ""); !errors.Is(err, domain.ErrSessionNotFound) {
+		t.Fatalf("expected ErrSessionNotFound for an empty token, got %v", err)
+	}
+
+	// A live session whose account was deleted must not authenticate.
+	raw := "tok-orphan"
+	now := time.Now()
+	_ = ss.Create(ctx, domain.Session{
+		ID: "s1", TokenHash: HashToken(raw), UserID: "u1",
+		CreatedAt: now, ExpiresAt: now.Add(sessionTTL), LastSeenAt: now,
+	})
+	_ = us.Delete(ctx, "u1")
+	if _, err := svc.Authenticate(ctx, raw); !errors.Is(err, domain.ErrSessionNotFound) {
+		t.Fatalf("expected ErrSessionNotFound for a deleted account, got %v", err)
+	}
+}
+
+func TestAuthService_AuthenticateDropsTheExpiredSessionRow(t *testing.T) {
+	svc, us, ss := newAuthServiceForTest()
+	ctx := context.Background()
+	us.seed(t, "u1", "甲", "secret-xx", domain.RoleUser)
+	raw := "tok-expired"
+	_ = ss.Create(ctx, domain.Session{
+		ID: "s1", TokenHash: HashToken(raw), UserID: "u1",
+		CreatedAt: time.Now().Add(-48 * time.Hour), ExpiresAt: time.Now().Add(-time.Hour), LastSeenAt: time.Now().Add(-48 * time.Hour),
+	})
+	if _, err := svc.Authenticate(ctx, raw); !errors.Is(err, domain.ErrSessionExpired) {
+		t.Fatalf("expected ErrSessionExpired, got %v", err)
+	}
+	if _, found, _ := ss.GetByTokenHash(ctx, HashToken(raw)); found {
+		t.Fatal("expected the expired session to be deleted")
 	}
 }
 
