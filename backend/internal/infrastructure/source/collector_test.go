@@ -2,10 +2,12 @@ package source
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 )
@@ -128,5 +130,112 @@ func TestSummarizeText(t *testing.T) {
 		if got := summarizeText(c.in, c.max); got != c.want {
 			t.Errorf("%s: summarizeText(%q, %d) = %q, want %q", c.name, c.in, c.max, got, c.want)
 		}
+	}
+}
+
+func TestFetchWebURL_SummarisesTheBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "  央行降准点评\n\n正文第一段，讲了很多内容。  ")
+	}))
+	defer srv.Close()
+
+	c := NewCollector(CollectorArgs{Timeout: 2 * time.Second})
+	src := domain.InformationSource{ID: "s1", Name: "网页", Type: domain.InformationSourceTypeWebURL, URL: srv.URL}
+	got := c.fetchWebURL(context.Background(), src, domain.SourceResult{ID: src.ID})
+
+	if got.Status != domain.SourceResultStatusSuccess {
+		t.Fatalf("status=%q err=%q", got.Status, got.Error)
+	}
+	if !strings.Contains(got.Summary, "央行降准点评") || got.Title == "" {
+		t.Fatalf("unexpected result: %+v", got)
+	}
+}
+
+func TestFetchWebURL_ReportsAnUpstreamStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	c := NewCollector(CollectorArgs{Timeout: 2 * time.Second})
+	src := domain.InformationSource{ID: "s1", Type: domain.InformationSourceTypeWebURL, URL: srv.URL}
+	got := c.fetchWebURL(context.Background(), src, domain.SourceResult{ID: src.ID})
+
+	if got.Status != domain.SourceResultStatusFailed || !strings.Contains(got.Error, "403") {
+		t.Fatalf("expected a failed result naming the status, got %+v", got)
+	}
+}
+
+func TestFetchWebURL_ReportsAnUnreachableHost(t *testing.T) {
+	c := NewCollector(CollectorArgs{Timeout: time.Second})
+	src := domain.InformationSource{ID: "s1", Type: domain.InformationSourceTypeWebURL, URL: "http://127.0.0.1:1/nope"}
+	got := c.fetchWebURL(context.Background(), src, domain.SourceResult{ID: src.ID})
+
+	if got.Status != domain.SourceResultStatusFailed || got.Error == "" {
+		t.Fatalf("expected a failed result with a reason, got %+v", got)
+	}
+}
+
+func TestFetchRSS_TakesTheFirstItemsAndTheirDescriptions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `<?xml version="1.0"?><rss><channel><title>某财经 RSS</title>
+			<item><title>第一条</title><description>描述一</description></item>
+			<item><title>第二条</title><description>描述二</description></item>
+			<item><title>第三条</title><description>描述三</description></item>
+		</channel></rss>`)
+	}))
+	defer srv.Close()
+
+	c := NewCollector(CollectorArgs{Timeout: 2 * time.Second})
+	src := domain.InformationSource{ID: "s1", Type: domain.InformationSourceTypeRSSFeed, URL: srv.URL, MaxItems: 2}
+	got := c.fetchRSS(context.Background(), src, domain.SourceResult{ID: src.ID})
+
+	if got.Status != domain.SourceResultStatusSuccess || got.Title != "某财经 RSS" {
+		t.Fatalf("unexpected result: %+v", got)
+	}
+	if !strings.Contains(got.Summary, "第一条: 描述一") || !strings.Contains(got.Summary, "第二条") {
+		t.Fatalf("expected the first two items, got %q", got.Summary)
+	}
+	if strings.Contains(got.Summary, "第三条") {
+		t.Fatalf("max_items not honoured: %q", got.Summary)
+	}
+}
+
+func TestFetchRSS_ReportsAParseFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "definitely not xml <<<")
+	}))
+	defer srv.Close()
+
+	c := NewCollector(CollectorArgs{Timeout: 2 * time.Second})
+	src := domain.InformationSource{ID: "s1", Type: domain.InformationSourceTypeRSSFeed, URL: srv.URL}
+	got := c.fetchRSS(context.Background(), src, domain.SourceResult{ID: src.ID})
+
+	if got.Status != domain.SourceResultStatusFailed || !strings.Contains(got.Error, "RSS 解析失败") {
+		t.Fatalf("expected a parse failure, got %+v", got)
+	}
+}
+
+func TestCollectOne_RejectsAnInvalidSourceBeforeFetching(t *testing.T) {
+	c := NewCollector(CollectorArgs{Timeout: time.Second})
+	// A web source with no URL never reaches the network.
+	src := domain.InformationSource{ID: "s1", Name: "网页", Type: domain.InformationSourceTypeWebURL, Enabled: true}
+	got := c.collectOne(context.Background(), src, domain.AIConfig{}, nil, nil)
+
+	if got.Status != domain.SourceResultStatusFailed || got.Error == "" {
+		t.Fatalf("expected validation to fail the source, got %+v", got)
+	}
+}
+
+func TestCollectOne_SkipsWebSearchWithoutASearcher(t *testing.T) {
+	c := NewCollector(CollectorArgs{Timeout: time.Second})
+	src := domain.InformationSource{
+		ID: "s1", Name: "联网搜索", Type: domain.InformationSourceTypeOpenAIWebSearch,
+		Enabled: true, Query: "持仓相关动态",
+	}
+	got := c.collectOne(context.Background(), src, domain.AIConfig{}, nil, nil)
+
+	if got.Status != domain.SourceResultStatusSkipped || !strings.Contains(got.Error, "未配置") {
+		t.Fatalf("expected a skipped result, got %+v", got)
 	}
 }
