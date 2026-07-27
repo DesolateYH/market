@@ -180,6 +180,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/industry-recommendation-runs/:id", args.IndustryFundHandler.Get)
 
 		api.GET("/news", args.NewsHandler.List)
+		api.GET("/news/relevant", args.NewsHandler.ListRelevant)
 		api.GET("/news/sources", args.NewsHandler.Sources)
 		api.GET("/news/digest", args.NewsDigestHandler.GetLatest)
 		api.GET("/news/digests", args.NewsDigestHandler.List)

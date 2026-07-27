@@ -18,6 +18,7 @@ const maxNewsKeywordLen = 64
 // NewsUseCase serves the global financial-news feed.
 type NewsUseCase interface {
 	List(ctx context.Context, source, category, keyword string, limit int) ([]domain.NewsItem, error)
+	ListRelevant(ctx context.Context, userID string, limit int) ([]domain.NewsItem, error)
 	Sources() ([]domain.NewsSource, []string)
 	RefreshAll(ctx context.Context) (int, []string, error)
 }
@@ -40,6 +41,17 @@ func (h NewsHandler) List(c *gin.Context) {
 		return
 	}
 	items, err := h.useCase.List(c.Request.Context(), c.Query("source"), c.Query("category"), keyword, limit)
+	if err != nil {
+		writeInternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// ListRelevant returns cached news mentioning one of the caller's holdings.
+func (h NewsHandler) ListRelevant(c *gin.Context) {
+	limit := parseLimit(c.Query("limit"), 20)
+	items, err := h.useCase.ListRelevant(c.Request.Context(), currentUserID(c), limit)
 	if err != nil {
 		writeInternalError(c, err)
 		return

@@ -149,8 +149,9 @@ func main() {
 	})
 
 	newsService := application.NewNewsService(application.NewsServiceArgs{
-		Fetcher: news.NewFetcher(10 * time.Second),
-		Repo:    newsRepo,
+		Fetcher:    news.NewFetcher(10 * time.Second),
+		Repo:       newsRepo,
+		Portfolios: portfolioRepo,
 	})
 
 	newsDigestService := application.NewNewsDigestService(application.NewsDigestServiceArgs{

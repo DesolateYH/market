@@ -11,12 +11,13 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
   getNewsDigest: vi.fn(),
   listNewsDigests: vi.fn(),
   refreshNewsDigest: vi.fn(),
+  listRelevantNews: vi.fn().mockResolvedValue([]),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 const mockUseAuth = vi.fn()
 vi.mock('@/components/auth-context', () => ({ useAuth: () => mockUseAuth() }))
 
-import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, refreshNewsDigest } from '@/lib/news-api'
+import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, refreshNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { toast } from 'sonner'
 
 const sampleDigest = {
@@ -84,6 +85,29 @@ describe('NewsPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '新浪财经' })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '新浪财经' }))
     expect(await screen.findByText('没有匹配的资讯')).toBeInTheDocument()
+  })
+
+  it('switches to holdings-related news and back', async () => {
+    vi.mocked(listRelevantNews).mockResolvedValue([
+      { id: 'n9', title: '贵州茅台三季报', url: 'https://x/9', source_key: 'sina', source_label: '新浪财经', category: '公司', published_at: 0, fetched_at: 0 },
+    ])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('央行宣布降准')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '与我持仓相关' }))
+    expect(await screen.findByText('贵州茅台三季报')).toBeInTheDocument()
+    expect(screen.queryByText('央行宣布降准')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '全部资讯' }))
+    expect(await screen.findByText('央行宣布降准')).toBeInTheDocument()
+  })
+
+  it('explains an empty holdings-related list', async () => {
+    vi.mocked(listRelevantNews).mockResolvedValue([])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('央行宣布降准')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '与我持仓相关' }))
+    expect(await screen.findByText('暂无与持仓相关的资讯')).toBeInTheDocument()
   })
 
   it('notes when the filter options fail to load', async () => {

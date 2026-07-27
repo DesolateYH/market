@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useAuth } from '@/components/auth-context'
 import { cn } from '@/lib/utils'
-import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, refreshNewsDigest, type IndustryImpact } from '@/lib/news-api'
+import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, refreshNewsDigest, listRelevantNews, type IndustryImpact } from '@/lib/news-api'
 import { relativeTime } from '@/lib/relative-time'
 import { formatDateTime } from '@/lib/format-date'
 
@@ -155,6 +155,16 @@ export function NewsPage() {
     return () => clearTimeout(timer)
   }, [keyword])
 
+  // "Mine" swaps the whole feed for items mentioning one of the user's
+  // holdings; the source/category/keyword filters don't apply to it.
+  const [scope, setScope] = useState<'all' | 'mine'>('all')
+  const relevant = useQuery({
+    queryKey: ['news-relevant'],
+    queryFn: () => listRelevantNews(40),
+    enabled: scope === 'mine',
+    staleTime: 5 * 60_000,
+  })
+
   const filters = useQuery({ queryKey: ['news-filters'], queryFn: listNewsFilters })
   const news = useQuery({
     queryKey: ['news', source, category, query],
@@ -173,7 +183,9 @@ export function NewsPage() {
     onError: () => toast.error('刷新失败，请稍后再试'),
   })
 
-  const visible = news.data ?? []
+  // One of the two feeds drives the list, depending on the scope chip.
+  const active = scope === 'mine' ? relevant : news
+  const visible = active.data ?? []
 
   return (
     <div className="space-y-6">
@@ -196,13 +208,18 @@ export function NewsPage() {
           <p className="text-xs text-muted-foreground">筛选选项加载失败，仅显示全部资讯。</p>
         )}
         <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">范围</span>
+          <FilterChip active={scope === 'all'} onClick={() => setScope('all')}>全部资讯</FilterChip>
+          <FilterChip active={scope === 'mine'} onClick={() => setScope('mine')}>与我持仓相关</FilterChip>
+        </div>
+        <div className={cn('flex flex-wrap items-center gap-2', scope === 'mine' && 'hidden')}>
           <span className="text-xs text-muted-foreground">来源</span>
           <FilterChip active={source === ''} onClick={() => setSource('')}>全部</FilterChip>
           {filters.data?.sources.map((s) => (
             <FilterChip key={s.key} active={source === s.key} onClick={() => setSource(s.key)}>{s.label}</FilterChip>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={cn('flex flex-wrap items-center gap-2', scope === 'mine' && 'hidden')}>
           <span className="text-xs text-muted-foreground">分类</span>
           <FilterChip active={category === ''} onClick={() => setCategory('')}>全部</FilterChip>
           {filters.data?.categories.map((c) => (
@@ -215,18 +232,20 @@ export function NewsPage() {
           onChange={(e) => setKeyword(e.target.value)}
           placeholder="搜索标题或摘要"
           aria-label="搜索资讯"
-          className="max-w-xs"
+          className={cn('max-w-xs', scope === 'mine' && 'hidden')}
         />
       </div>
 
-      {news.isLoading ? (
+      {active.isLoading ? (
         <div className="space-y-3">
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-24 w-full" />)}
         </div>
       ) : null}
-      {news.isError ? <ErrorState onRetry={() => news.refetch()} /> : null}
-      {news.data && visible.length === 0 ? (
-        query ? (
+      {active.isError ? <ErrorState onRetry={() => active.refetch()} /> : null}
+      {active.data && visible.length === 0 ? (
+        scope === 'mine' ? (
+          <EmptyState title="暂无与持仓相关的资讯" hint="资讯里还没提到你的持仓；补全持仓中文名可以提高匹配率" />
+        ) : query ? (
           <EmptyState title="没有匹配的资讯" hint="换个关键词试试" />
         ) : source || category ? (
           <EmptyState title="没有匹配的资讯" hint="换个来源或分类试试" />
@@ -235,7 +254,7 @@ export function NewsPage() {
         )
       ) : null}
 
-      {news.data && visible.length > 0 ? (
+      {active.data && visible.length > 0 ? (
         <div className="space-y-3">
           {visible.map((item) => (
             <Card key={item.id} className="transition-colors hover:bg-accent/40">

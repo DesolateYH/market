@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
 
 	"market-backend/internal/domain"
@@ -28,18 +29,21 @@ type NewsRepo interface {
 // NewsService aggregates financial news from external feeds into the local
 // cache and serves it. The data is global/public (no per-user scoping).
 type NewsService struct {
-	fetcher NewsFetcher
-	repo    NewsRepo
-	now     func() time.Time
+	fetcher    NewsFetcher
+	repo       NewsRepo
+	portfolios PortfolioRepo
+	now        func() time.Time
 }
 
 type NewsServiceArgs struct {
 	Fetcher NewsFetcher
 	Repo    NewsRepo
+	// Optional: enables ListRelevant (news mentioning the user's holdings).
+	Portfolios PortfolioRepo
 }
 
 func NewNewsService(args NewsServiceArgs) *NewsService {
-	return &NewsService{fetcher: args.Fetcher, repo: args.Repo, now: time.Now}
+	return &NewsService{fetcher: args.Fetcher, repo: args.Repo, portfolios: args.Portfolios, now: time.Now}
 }
 
 // RefreshAll fetches every feed, stores new items, and prunes stale ones.
@@ -65,4 +69,59 @@ func (s *NewsService) List(ctx context.Context, source, category, keyword string
 // Sources returns the available source and category filter options.
 func (s *NewsService) Sources() ([]domain.NewsSource, []string) {
 	return domain.NewsSources(), domain.NewsCategories()
+}
+
+// relevantScanPool is how deep into the cached feed ListRelevant looks. A
+// holding may be mentioned well below the first page, but the cache only keeps
+// a week, so this stays cheap.
+const relevantScanPool = 200
+
+// ListRelevant returns cached news mentioning any of the user's holdings by
+// name, newest first. Names shorter than two characters are skipped: a
+// one-character token matches half the feed. Empty when nothing is configured.
+func (s *NewsService) ListRelevant(ctx context.Context, userID string, limit int) ([]domain.NewsItem, error) {
+	if s.portfolios == nil {
+		return []domain.NewsItem{}, nil
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	portfolios, err := s.portfolios.List(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	tokens := make([]string, 0, 16)
+	for _, p := range portfolios {
+		for _, h := range p.Holdings {
+			name := strings.TrimSpace(h.Name)
+			if len([]rune(name)) < 2 || seen[name] {
+				continue
+			}
+			seen[name] = true
+			tokens = append(tokens, name)
+		}
+	}
+	if len(tokens) == 0 {
+		return []domain.NewsItem{}, nil
+	}
+
+	items, err := s.repo.ListRecent(ctx, repository.NewsFilter{Limit: relevantScanPool})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.NewsItem, 0, limit)
+	for _, it := range items {
+		if len(out) >= limit {
+			break
+		}
+		haystack := it.Title + " " + it.Summary
+		for _, token := range tokens {
+			if strings.Contains(haystack, token) {
+				out = append(out, it)
+				break
+			}
+		}
+	}
+	return out, nil
 }

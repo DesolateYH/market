@@ -15,9 +15,15 @@ type fakeNewsUC struct {
 	items       []domain.NewsItem
 	listSource  string
 	listCat     string
-	listKeyword string
-	refreshed   bool
-	err         error
+	listKeyword   string
+	relevantLimit int
+	refreshed     bool
+	err           error
+}
+
+func (f *fakeNewsUC) ListRelevant(_ context.Context, _ string, limit int) ([]domain.NewsItem, error) {
+	f.relevantLimit = limit
+	return f.items, f.err
 }
 
 func (f *fakeNewsUC) List(_ context.Context, source, category, keyword string, _ int) ([]domain.NewsItem, error) {
@@ -121,5 +127,31 @@ func TestNewsRefresh(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "one warning") {
 		t.Fatalf("expected warnings in body, got %s", rec.Body.String())
+	}
+}
+
+func TestListRelevantNewsForwardsTheLimit(t *testing.T) {
+	nuc := &fakeNewsUC{items: []domain.NewsItem{{ID: "n1", Title: "贵州茅台三季报"}}}
+	r := newNewsRouter(t, nuc)
+	req := httptest.NewRequest(http.MethodGet, "/api/news/relevant?limit=5", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "贵州茅台三季报") {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if nuc.relevantLimit != 5 {
+		t.Fatalf("limit not forwarded, got %d", nuc.relevantLimit)
+	}
+}
+
+func TestListRelevantNewsInternalErrorIsGeneric(t *testing.T) {
+	nuc := &fakeNewsUC{err: errors.New("sql: secret detail")}
+	r := newNewsRouter(t, nuc)
+	req := httptest.NewRequest(http.MethodGet, "/api/news/relevant", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "secret") {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

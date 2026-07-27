@@ -73,3 +73,8 @@ export async function refreshNewsDigest(): Promise<RefreshDigestResult> {
 export async function listNewsDigests(limit = 20): Promise<NewsDigest[]> {
   return (await client.get<{ items: NewsDigest[] }>('/news/digests', { params: { limit } })).data.items
 }
+
+/** News mentioning one of the signed-in user's holdings, newest first. */
+export async function listRelevantNews(limit = 20): Promise<NewsItem[]> {
+  return (await client.get<{ items: NewsItem[] }>('/news/relevant', { params: { limit } })).data.items
+}
