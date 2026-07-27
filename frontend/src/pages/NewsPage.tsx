@@ -60,10 +60,21 @@ function DigestPanel() {
   const completedHistory = (history.data ?? []).filter((it) => it.status === 'completed')
   const d = (selectedId && completedHistory.find((it) => it.id === selectedId)) || digest.data
   if (!d || d.status !== 'completed') {
+    // /news/digest only returns completed digests, so a failed nightly run is
+    // only visible through the history list — say so instead of implying that
+    // nothing has run yet.
+    const lastFailure = (history.data ?? []).find((it) => it.status === 'failed')
     return (
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-muted-foreground">
-          <span>暂无资讯解读，等待下次定时生成。</span>
+          {lastFailure ? (
+            <span>
+              上次生成失败（{formatDateTime(lastFailure.created_at)}）：
+              {lastFailure.error_message || '未记录原因'}
+            </span>
+          ) : (
+            <span>暂无资讯解读，等待下次定时生成。</span>
+          )}
           {generateButton}
         </CardContent>
       </Card>

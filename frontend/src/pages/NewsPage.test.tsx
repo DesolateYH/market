@@ -201,6 +201,26 @@ describe('NewsPage digest panel', () => {
     expect(screen.queryByText(/暂无资讯解读/)).not.toBeInTheDocument()
   })
 
+  it('shows why the last generation failed', async () => {
+    // /news/digest only returns completed digests, so a failed nightly run is
+    // only visible through the history list.
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+    vi.mocked(listNewsDigests).mockResolvedValue([
+      { ...sampleDigest, id: 'dfail', status: 'failed', error_message: 'AI 返回超时', created_at: '2026-06-29T09:00:00Z' },
+    ])
+    renderPage()
+    expect(await screen.findByText(/上次生成失败/)).toBeInTheDocument()
+    expect(screen.getByText(/AI 返回超时/)).toBeInTheDocument()
+  })
+
+  it('keeps the plain empty state when nothing was ever generated', async () => {
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+    vi.mocked(listNewsDigests).mockResolvedValue([])
+    renderPage()
+    expect(await screen.findByText(/暂无资讯解读/)).toBeInTheDocument()
+    expect(screen.queryByText(/上次生成失败/)).not.toBeInTheDocument()
+  })
+
   it('shows the empty state when the latest digest failed', async () => {
     vi.mocked(getNewsDigest).mockResolvedValue({ ...sampleDigest, status: 'failed' })
     renderPage()
