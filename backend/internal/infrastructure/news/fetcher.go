@@ -23,6 +23,8 @@ const fetchConcurrency = 4
 type Fetcher struct {
 	client *resty.Client
 	now    func() time.Time
+	// feeds is the registry to fetch; tests point it at a local server.
+	feeds func() []domain.NewsFeed
 }
 
 // NewFetcher builds a Fetcher with the given per-request timeout (0 → 10s),
@@ -34,7 +36,7 @@ func NewFetcher(timeout time.Duration) *Fetcher {
 	client := resty.New()
 	client.SetTimeout(timeout)
 	client.SetHeader("User-Agent", userAgent)
-	return &Fetcher{client: client, now: time.Now}
+	return &Fetcher{client: client, now: time.Now, feeds: domain.Feeds}
 }
 
 // FetchResult is the outcome of one FetchAll pass.
@@ -47,7 +49,7 @@ type FetchResult struct {
 // de-dupes by item ID (URL hash). A single feed failing only adds a warning;
 // other feeds still contribute. Items come back sorted newest-first.
 func (f *Fetcher) FetchAll(ctx context.Context) FetchResult {
-	feeds := domain.Feeds()
+	feeds := f.feeds()
 	fetchedAt := f.now().Unix()
 
 	type feedOut struct {
