@@ -6,15 +6,21 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
 )
 
 type fakeAlertUC struct {
 	created        domain.AlertRule
 	createErr      error
+	getErr         error
+	updated        *domain.AlertRule
+	deleted        string
+	listPortfolio  string
 	testRes        application.TestResult
 	eventsSeverity string
 }
@@ -27,15 +33,23 @@ func (f *fakeAlertUC) CreateRule(_ context.Context, _ string, rule domain.AlertR
 	return "alert-1", nil
 }
 func (f *fakeAlertUC) GetRule(_ context.Context, _, _ string) (domain.AlertRule, error) {
+	if f.getErr != nil {
+		return domain.AlertRule{}, f.getErr
+	}
 	return domain.AlertRule{ID: "a1", Name: "r"}, nil
 }
-func (f *fakeAlertUC) ListRules(_ context.Context, _, _ string) ([]domain.AlertRule, error) {
+func (f *fakeAlertUC) ListRules(_ context.Context, _, portfolioID string) ([]domain.AlertRule, error) {
+	f.listPortfolio = portfolioID
 	return []domain.AlertRule{{ID: "a1", Name: "r"}}, nil
 }
-func (f *fakeAlertUC) UpdateRule(_ context.Context, _, _ string, _ domain.AlertRule) error {
+func (f *fakeAlertUC) UpdateRule(_ context.Context, _, _ string, rule domain.AlertRule) error {
+	f.updated = &rule
 	return nil
 }
-func (f *fakeAlertUC) DeleteRule(_ context.Context, _, _ string) error { return nil }
+func (f *fakeAlertUC) DeleteRule(_ context.Context, _, id string) error {
+	f.deleted = id
+	return nil
+}
 func (f *fakeAlertUC) TestRule(_ context.Context, _, _ string) (application.TestResult, error) {
 	return f.testRes, nil
 }
@@ -160,5 +174,54 @@ func TestListAlertEventsRejectsInvalidSeverity(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for invalid severity, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAlertRuleCRUDRoutes(t *testing.T) {
+	uc := &fakeAlertUC{}
+	r := newAlertRouter(t, uc)
+
+	// list, scoped to a portfolio
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/alerts?portfolio_id=p9", nil))
+	if rec.Code != http.StatusOK || uc.listPortfolio != "p9" {
+		t.Fatalf("list: status=%d portfolio=%q", rec.Code, uc.listPortfolio)
+	}
+
+	// get one
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/alerts/a1", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"a1"`) {
+		t.Fatalf("get: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// update
+	body, _ := json.Marshal(map[string]any{
+		"portfolio_id": "p1", "name": "改名", "metric": "holding_price_abs",
+		"comparator": "gt", "threshold": 12.5, "code": "AAPL", "enabled": true,
+	})
+	req := httptest.NewRequest(http.MethodPut, "/api/alerts/a1", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || uc.updated == nil || uc.updated.Name != "改名" || uc.updated.Threshold != 12.5 {
+		t.Fatalf("update: status=%d rule=%+v", rec.Code, uc.updated)
+	}
+
+	// delete
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/alerts/a1", nil))
+	if rec.Code != http.StatusNoContent || uc.deleted != "a1" {
+		t.Fatalf("delete: status=%d deleted=%q", rec.Code, uc.deleted)
+	}
+}
+
+func TestGetAlertRuleNotFoundIs404(t *testing.T) {
+	uc := &fakeAlertUC{getErr: repository.ErrNotFound}
+	r := newAlertRouter(t, uc)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/alerts/missing", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
 	}
 }

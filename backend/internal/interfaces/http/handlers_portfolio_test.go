@@ -417,3 +417,53 @@ func TestAttachmentDisposition(t *testing.T) {
 		t.Fatalf("empty name should fall back to a default: %q", empty)
 	}
 }
+
+func TestUpdateAndDeletePortfolioRoutes(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{getResult: domain.Portfolio{ID: "p1", Name: "核心组合"}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+
+	body, _ := json.Marshal(map[string]any{
+		"name": "改名", "description": "d", "cash_amount": 100, "risk_profile": "conservative",
+		"holdings": []map[string]any{{"code": "AAPL", "amount": 1}},
+	})
+	req := httptest.NewRequest(http.MethodPut, "/api/portfolios/p1", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/portfolios/p1", nil))
+	if rec.Code != http.StatusNoContent || mgmt.deleted != "p1" {
+		t.Fatalf("delete status=%d deleted=%q", rec.Code, mgmt.deleted)
+	}
+}
+
+func TestGetAndDeleteAnalysisRunRoutes(t *testing.T) {
+	hist := &fakeHistory{run: domain.AnalysisRun{ID: "r1", Report: "# 报告"}}
+	r := newPortfolioRouter(t, &fakePortfolioMgmt{}, &fakeAnalysisUC{}, hist)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/analysis-runs/r1", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "报告") {
+		t.Fatalf("get run: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/analysis-runs/r1", nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete run: status=%d", rec.Code)
+	}
+}
+
+func TestGetAnalysisRunNotFoundIs404(t *testing.T) {
+	hist := &fakeHistory{getErr: repository.ErrNotFound}
+	r := newPortfolioRouter(t, &fakePortfolioMgmt{}, &fakeAnalysisUC{}, hist)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/analysis-runs/nope", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+}
