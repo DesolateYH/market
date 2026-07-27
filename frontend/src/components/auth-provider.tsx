@@ -12,30 +12,36 @@ type Validated = { token: string; user: AuthUser }
 export function AuthProvider({ children }: { children: ReactNode }) {
   const token = useAuthToken()
   const [validated, setValidated] = useState<Validated | null>(null)
+  // Token whose validation failed. Without this the status stays 'loading'
+  // forever on a non-401 failure (the token survives, so the effect never
+  // re-runs) and the app sits on a spinner with no way out.
+  const [rejected, setRejected] = useState<string | null>(null)
 
   // 仅在 token 出现且尚未校验时调用 /auth/me；setState 都发生在异步回调里。
   useEffect(() => {
-    if (!token || validated?.token === token) return
+    if (!token || validated?.token === token || rejected === token) return
     let cancelled = false
     fetchMe()
       .then((user) => {
         if (!cancelled) setValidated({ token, user })
       })
       .catch(() => {
-        // 401 已被拦截器清掉 token；其它错误也按未登录处理。
-        if (!cancelled) setValidated(null)
+        // 401 已被拦截器清掉 token；其它错误按未登录处理，让用户重新登录，
+        // 而不是停在加载态。
+        if (!cancelled) setRejected(token)
       })
     return () => {
       cancelled = true
     }
-  }, [token, validated])
+  }, [token, validated, rejected])
 
   // user / status 均由 token 与校验结果派生，避免在 effect 中同步 setState。
   const user = token && validated?.token === token ? validated.user : null
-  const status: AuthStatus = !token ? 'unauthenticated' : user ? 'authenticated' : 'loading'
+  const status: AuthStatus = !token || rejected === token ? 'unauthenticated' : user ? 'authenticated' : 'loading'
 
   const login = useCallback(async (passphrase: string) => {
     const res = await loginApi(passphrase)
+    setRejected(null)
     setValidated({ token: res.token, user: res.account })
     setToken(res.token)
   }, [])
