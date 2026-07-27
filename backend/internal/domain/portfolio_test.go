@@ -162,3 +162,30 @@ func TestAIConfigModelLabel(t *testing.T) {
 		})
 	}
 }
+
+func TestAIConfigValidateMessagesAreActionable(t *testing.T) {
+	// These strings reach the user verbatim: the task centre, the job run log
+	// and the settings page all render them.
+	cases := []struct {
+		name string
+		cfg  domain.AIConfig
+		want string
+	}{
+		{"missing key", domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, BaseURL: "https://x"}, "API Key"},
+		{"missing base url", domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, APIKey: "sk"}, "Base URL"},
+		{"missing acp command", domain.AIConfig{Provider: domain.AIProviderACP}, "ACP 启动命令"},
+		{"bad provider", domain.AIConfig{Provider: "bogus"}, "provider"},
+	}
+	for _, tc := range cases {
+		err := tc.cfg.Validate()
+		if err == nil {
+			t.Fatalf("%s: expected an error", tc.name)
+		}
+		if !errors.Is(err, domain.ErrInvalidAIConfig) {
+			t.Fatalf("%s: expected ErrInvalidAIConfig, got %v", tc.name, err)
+		}
+		if !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: expected the message to mention %q, got %q", tc.name, tc.want, err.Error())
+		}
+	}
+}

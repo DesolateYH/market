@@ -10,7 +10,7 @@ import (
 
 var (
 	ErrInvalidHolding   = errors.New("invalid holding")
-	ErrInvalidAIConfig  = errors.New("invalid ai config")
+	ErrInvalidAIConfig  = errors.New("AI 配置无效")
 	ErrUnrecognizedCode = errors.New("unrecognized code")
 )
 
@@ -185,18 +185,18 @@ func (c AIConfig) Validate() error {
 	switch c.NormalizedProvider() {
 	case AIProviderOpenAICompatible:
 		if strings.TrimSpace(c.APIKey) == "" {
-			return fmt.Errorf("%w: api_key is required", ErrInvalidAIConfig)
+			return fmt.Errorf("%w：缺少 API Key（请在账号管理 → 配置中填写）", ErrInvalidAIConfig)
 		}
 		if strings.TrimSpace(c.BaseURL) == "" {
-			return fmt.Errorf("%w: base_url is required", ErrInvalidAIConfig)
+			return fmt.Errorf("%w：缺少 Base URL（请在账号管理 → 配置中填写）", ErrInvalidAIConfig)
 		}
 	case AIProviderACP:
 		command, _ := c.ACPConfig.CommandLine()
 		if strings.TrimSpace(command) == "" {
-			return fmt.Errorf("%w: acp command is required", ErrInvalidAIConfig)
+			return fmt.Errorf("%w：缺少 ACP 启动命令（请在账号管理 → 配置中选择 agent 或填写自定义命令）", ErrInvalidAIConfig)
 		}
 	default:
-		return fmt.Errorf("%w: unsupported provider %q", ErrInvalidAIConfig, c.Provider)
+		return fmt.Errorf("%w：不支持的 provider %q", ErrInvalidAIConfig, c.Provider)
 	}
 	return nil
 }
