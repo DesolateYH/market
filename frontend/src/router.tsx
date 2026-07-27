@@ -5,6 +5,7 @@ import { RequireAuth } from '@/components/RequireAuth'
 import { RequireAdmin } from '@/components/RequireAdmin'
 import { setUnauthorizedHandler } from '@/lib/http'
 import { RedirectToTab } from '@/components/RedirectToTab'
+import { RouteError } from '@/components/RouteError'
 // Login and the dashboard are the two first-paint targets, so they stay in the
 // entry bundle; every other page is a separate chunk fetched on navigation.
 import { LoginPage } from '@/pages/LoginPage'
@@ -40,9 +41,12 @@ const AccountsPage = lazyPage(() => import('@/pages/AccountsPage'), 'AccountsPag
 const LoginEventsPage = lazyPage(() => import('@/pages/LoginEventsPage'), 'LoginEventsPage')
 
 export const router = createBrowserRouter([
-  { path: '/login', element: <LoginPage /> },
+  { path: '/login', element: <LoginPage />, errorElement: <RouteError /> },
   {
     path: '/',
+    // A render error anywhere below unmounts the tree; without this the user
+    // is left staring at a blank page.
+    errorElement: <RouteError />,
     element: (
       <RequireAuth>
         <AppLayout />
