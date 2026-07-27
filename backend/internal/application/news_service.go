@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"log"
+	"regexp"
 	"strings"
 	"time"
 
@@ -103,12 +104,13 @@ func (s *NewsService) ListRelevantFor(ctx context.Context, userID, portfolioID s
 			continue
 		}
 		for _, h := range p.Holdings {
-			name := strings.TrimSpace(h.Name)
-			if len([]rune(name)) < 2 || seen[name] {
-				continue
+			for _, token := range relevanceTokens(h) {
+				if seen[token] {
+					continue
+				}
+				seen[token] = true
+				tokens = append(tokens, token)
 			}
-			seen[name] = true
-			tokens = append(tokens, name)
 		}
 	}
 	if len(tokens) == 0 {
@@ -133,4 +135,57 @@ func (s *NewsService) ListRelevantFor(ctx context.Context, userID, portfolioID s
 		}
 	}
 	return out, nil
+}
+
+// relevanceTokens is what a holding can be called in a headline: its full
+// registered name, the same name without the parenthesised suffix and trailing
+// share-class letter (funds are registered as "易方达优质精选混合(QDII)" but
+// written about as "易方达优质精选混合"), and its code. One-character names and
+// short tickers are dropped — they match half the feed.
+func relevanceTokens(h domain.Holding) []string {
+	tokens := make([]string, 0, 3)
+	name := strings.TrimSpace(h.Name)
+	if len([]rune(name)) >= 2 {
+		tokens = append(tokens, name)
+		base := baseSecurityName(name)
+		if base != name && len([]rune(base)) >= 3 {
+			tokens = append(tokens, base)
+		}
+		// News usually drops the product-type word as well.
+		if core := trimFundTypeWord(base); core != base && len([]rune(core)) >= 3 {
+			tokens = append(tokens, core)
+		}
+	}
+	if code := strings.TrimSpace(h.Code); len(code) >= 4 {
+		tokens = append(tokens, code)
+	}
+	return tokens
+}
+
+var parenSuffix = regexp.MustCompile(`[(（][^)）]*[)）]\s*$`)
+
+// fundTypeWords are the product-type suffixes registered fund names carry and
+// headlines usually leave out.
+var fundTypeWords = []string{"混合", "股票", "指数", "债券", "联接", "增强", "ETF"}
+
+func trimFundTypeWord(name string) string {
+	for _, w := range fundTypeWords {
+		if strings.HasSuffix(name, w) {
+			return strings.TrimSpace(strings.TrimSuffix(name, w))
+		}
+	}
+	return name
+}
+
+// baseSecurityName strips the parenthesised suffix and a trailing share-class
+// letter from a registered fund name.
+func baseSecurityName(name string) string {
+	base := strings.TrimSpace(parenSuffix.ReplaceAllString(name, ""))
+	if runes := []rune(base); len(runes) > 1 {
+		switch runes[len(runes)-1] {
+		case 'A', 'B', 'C', 'E', 'I', 'Y':
+			base = strings.TrimSpace(string(runes[:len(runes)-1]))
+		}
+	}
+	return base
 }

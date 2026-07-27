@@ -147,3 +147,73 @@ func TestNewsService_ListRelevantForUnknownPortfolioIsEmpty(t *testing.T) {
 		t.Fatalf("expected no matches for an unknown portfolio, got %+v err=%v", got, err)
 	}
 }
+
+func TestNewsService_ListRelevantMatchesAFundByItsBaseName(t *testing.T) {
+	// Real holdings carry the full registered name; news writes the short one.
+	news := &fakeNewsRepo{items: []domain.NewsItem{
+		newsItem("a", "易方达优质精选年内回撤扩大", "", 3000),
+		newsItem("b", "无关新闻", "", 2000),
+	}}
+	svc := NewNewsService(NewsServiceArgs{Repo: news, Portfolios: &fakeNewsPortfolios{items: []domain.Portfolio{
+		{Holdings: []domain.Holding{{Code: "110011", Name: "易方达优质精选混合(QDII)"}}},
+	}}})
+
+	got, err := svc.ListRelevant(context.Background(), "u1", 10)
+	if err != nil {
+		t.Fatalf("ListRelevant: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "a" {
+		t.Fatalf("expected the base-name match, got %+v", got)
+	}
+}
+
+func TestNewsService_ListRelevantMatchesByCode(t *testing.T) {
+	news := &fakeNewsRepo{items: []domain.NewsItem{
+		newsItem("a", "贵州茅台(600519)三季报点评", "", 3000),
+	}}
+	svc := NewNewsService(NewsServiceArgs{Repo: news, Portfolios: &fakeNewsPortfolios{items: []domain.Portfolio{
+		{Holdings: []domain.Holding{{Code: "600519", Name: ""}}},
+	}}})
+
+	got, _ := svc.ListRelevant(context.Background(), "u1", 10)
+	if len(got) != 1 {
+		t.Fatalf("expected the code to match, got %+v", got)
+	}
+}
+
+func TestNewsService_ListRelevantIgnoresShortCodes(t *testing.T) {
+	// A two-letter ticker would match half the feed.
+	news := &fakeNewsRepo{items: []domain.NewsItem{newsItem("a", "GDP 数据公布", "", 3000)}}
+	svc := NewNewsService(NewsServiceArgs{Repo: news, Portfolios: &fakeNewsPortfolios{items: []domain.Portfolio{
+		{Holdings: []domain.Holding{{Code: "GD", Name: ""}}},
+	}}})
+
+	got, _ := svc.ListRelevant(context.Background(), "u1", 10)
+	if len(got) != 0 {
+		t.Fatalf("expected no match for a 2-char code, got %+v", got)
+	}
+}
+
+func TestRelevanceTokens(t *testing.T) {
+	cases := []struct {
+		name, code string
+		want       []string
+	}{
+		{"易方达优质精选混合(QDII)", "110011", []string{"易方达优质精选混合(QDII)", "易方达优质精选混合", "易方达优质精选", "110011"}},
+		{"招商中证白酒指数C", "161725", []string{"招商中证白酒指数C", "招商中证白酒指数", "招商中证白酒", "161725"}},
+		{"贵州茅台", "600519", []string{"贵州茅台", "600519"}},
+		{"", "AAPL", []string{"AAPL"}},
+		{"A", "X1", nil},
+	}
+	for _, tc := range cases {
+		got := relevanceTokens(domain.Holding{Code: tc.code, Name: tc.name})
+		if len(got) != len(tc.want) {
+			t.Fatalf("%q/%q: got %v want %v", tc.name, tc.code, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("%q/%q: got %v want %v", tc.name, tc.code, got, tc.want)
+			}
+		}
+	}
+}
