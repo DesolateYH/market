@@ -97,3 +97,40 @@ func TestParseYahooQuoteDoesNotClaimAnUnrecognizedCode(t *testing.T) {
 		t.Fatalf("parse errors should not be ErrUnrecognizedCode: %v", err)
 	}
 }
+
+func TestParseYahooQuoteCarriesPreviousCloseAndDisplayName(t *testing.T) {
+	// Without the previous close nothing downstream can compute a day change,
+	// and the symbol is a poor display name next to Chinese holdings.
+	body := []byte(`{"chart":{"result":[{"meta":{
+		"symbol":"AAPL","shortName":"Apple Inc.","longName":"Apple Incorporated",
+		"regularMarketPrice":333.02,"chartPreviousClose":321.66,"currency":"USD","instrumentType":"EQUITY"}}]}}`)
+	q, err := parseYahooQuote(body, "AAPL")
+	if err != nil {
+		t.Fatalf("parseYahooQuote: %v", err)
+	}
+	if q.Close != 321.66 {
+		t.Fatalf("previous close not carried: %+v", q)
+	}
+	if q.Name != "Apple Inc." {
+		t.Fatalf("expected the short name, got %q", q.Name)
+	}
+}
+
+func TestParseYahooQuotePrefersPreviousCloseOverTheChartOne(t *testing.T) {
+	body := []byte(`{"chart":{"result":[{"meta":{"symbol":"NVDA","regularMarketPrice":10,"previousClose":9,"chartPreviousClose":8}}]}}`)
+	q, _ := parseYahooQuote(body, "NVDA")
+	if q.Close != 9 {
+		t.Fatalf("expected previousClose to win, got %v", q.Close)
+	}
+}
+
+func TestParseYahooQuoteFallsBackThroughTheNameFields(t *testing.T) {
+	longOnly := []byte(`{"chart":{"result":[{"meta":{"symbol":"TSM","longName":"Taiwan Semiconductor","regularMarketPrice":1}}]}}`)
+	if q, _ := parseYahooQuote(longOnly, "TSM"); q.Name != "Taiwan Semiconductor" {
+		t.Fatalf("expected the long name, got %q", q.Name)
+	}
+	symbolOnly := []byte(`{"chart":{"result":[{"meta":{"symbol":"TSM","regularMarketPrice":1}}]}}`)
+	if q, _ := parseYahooQuote(symbolOnly, "TSM"); q.Name != "TSM" {
+		t.Fatalf("expected the symbol, got %q", q.Name)
+	}
+}

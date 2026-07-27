@@ -144,11 +144,18 @@ func parseYahooQuote(body []byte, code string) (domain.AssetQuote, error) {
 	}
 
 	meta := data.Chart.Result[0].Meta
+	// previousClose is what makes a day change computable; Yahoo only fills
+	// chartPreviousClose on some responses, so accept either.
+	close := meta.PreviousClose
+	if close == 0 {
+		close = meta.ChartPreviousClose
+	}
 	return domain.AssetQuote{
 		Source:   "YahooFinance",
 		Code:     code,
-		Name:     firstNonEmpty(meta.Symbol, code),
+		Name:     firstNonEmpty(meta.ShortName, firstNonEmpty(meta.LongName, firstNonEmpty(meta.Symbol, code))),
 		Price:    meta.RegularMarketPrice,
+		Close:    finiteOrZero(close),
 		Currency: meta.Currency,
 		Type:     meta.InstrumentType,
 	}, nil
@@ -254,7 +261,11 @@ type yahooChartResponse struct {
 		Result []struct {
 			Meta struct {
 				Symbol             string  `json:"symbol"`
+				ShortName          string  `json:"shortName"`
+				LongName           string  `json:"longName"`
 				RegularMarketPrice float64 `json:"regularMarketPrice"`
+				PreviousClose      float64 `json:"previousClose"`
+				ChartPreviousClose float64 `json:"chartPreviousClose"`
 				Currency           string  `json:"currency"`
 				InstrumentType     string  `json:"instrumentType"`
 			} `json:"meta"`
