@@ -20,11 +20,13 @@ func NewNewsRepository(conn *sqlx.DB) *NewsRepository {
 	return &NewsRepository{db: conn}
 }
 
-// NewsFilter narrows a ListRecent query. Empty Source/Category means "all".
+// NewsFilter narrows a ListRecent query. Empty Source/Category/Keyword means "all".
 type NewsFilter struct {
 	Source   string
 	Category string
-	Limit    int
+	// Keyword matches the title or summary, case-insensitively for ASCII.
+	Keyword string
+	Limit   int
 }
 
 // Upsert inserts items, ignoring any whose ID (URL hash) already exists, so
@@ -68,6 +70,11 @@ func (r *NewsRepository) ListRecent(ctx context.Context, filter NewsFilter) ([]d
 		where = append(where, "category = ?")
 		args = append(args, c)
 	}
+	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
+		pattern := "%" + escapeLike(strings.ToLower(kw)) + "%"
+		where = append(where, `(LOWER(title) LIKE ? ESCAPE '\' OR LOWER(summary) LIKE ? ESCAPE '\')`)
+		args = append(args, pattern, pattern)
+	}
 	query := `SELECT news_item_id, title, summary, url, source_key, source_label, category, published_at, fetched_at FROM news_item`
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
@@ -84,6 +91,12 @@ func (r *NewsRepository) ListRecent(ctx context.Context, filter NewsFilter) ([]d
 		out = append(out, domain.NewsItem(row))
 	}
 	return out, nil
+}
+
+// escapeLike neutralises the LIKE wildcards so a user's search text is matched
+// literally (paired with ESCAPE '\' in the query).
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // RecentNews returns the most-recent items across all sources/categories, for

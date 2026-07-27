@@ -18,7 +18,7 @@ export type NewsSource = { key: string; label: string }
 
 export type NewsFilters = { sources: NewsSource[]; categories: string[] }
 
-export type ListNewsParams = { source?: string; category?: string; limit?: number }
+export type ListNewsParams = { source?: string; category?: string; q?: string; limit?: number }
 
 export async function listNews(params: ListNewsParams = {}): Promise<NewsItem[]> {
   return (await client.get<{ items: NewsItem[] }>('/news', { params })).data.items

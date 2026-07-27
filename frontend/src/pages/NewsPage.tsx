@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
@@ -124,10 +124,18 @@ export function NewsPage() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
+  // The keyword is matched server-side across the whole cached feed, so debounce
+  // the input instead of firing a query per keystroke.
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(keyword.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [keyword])
+
   const filters = useQuery({ queryKey: ['news-filters'], queryFn: listNewsFilters })
   const news = useQuery({
-    queryKey: ['news', source, category],
-    queryFn: () => listNews({ source: source || undefined, category: category || undefined, limit: 80 }),
+    queryKey: ['news', source, category, query],
+    queryFn: () => listNews({ source: source || undefined, category: category || undefined, q: query || undefined, limit: 80 }),
     staleTime: 5 * 60_000,
     // The backend fetcher runs every ~20 min; keep an open page in sync.
     refetchInterval: 5 * 60_000,
@@ -142,12 +150,7 @@ export function NewsPage() {
     onError: () => toast.error('刷新失败，请稍后再试'),
   })
 
-  const kw = keyword.trim().toLowerCase()
-  const visible = kw
-    ? (news.data ?? []).filter(
-        (it) => it.title.toLowerCase().includes(kw) || (it.summary ?? '').toLowerCase().includes(kw),
-      )
-    : news.data ?? []
+  const visible = news.data ?? []
 
   return (
     <div className="space-y-6">
@@ -200,7 +203,7 @@ export function NewsPage() {
       ) : null}
       {news.isError ? <ErrorState onRetry={() => news.refetch()} /> : null}
       {news.data && visible.length === 0 ? (
-        kw ? (
+        query ? (
           <EmptyState title="没有匹配的资讯" hint="换个关键词试试" />
         ) : source || category ? (
           <EmptyState title="没有匹配的资讯" hint="换个来源或分类试试" />

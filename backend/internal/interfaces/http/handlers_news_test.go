@@ -12,15 +12,16 @@ import (
 )
 
 type fakeNewsUC struct {
-	items      []domain.NewsItem
-	listSource string
-	listCat    string
-	refreshed  bool
-	err        error
+	items       []domain.NewsItem
+	listSource  string
+	listCat     string
+	listKeyword string
+	refreshed   bool
+	err         error
 }
 
-func (f *fakeNewsUC) List(_ context.Context, source, category string, _ int) ([]domain.NewsItem, error) {
-	f.listSource, f.listCat = source, category
+func (f *fakeNewsUC) List(_ context.Context, source, category, keyword string, _ int) ([]domain.NewsItem, error) {
+	f.listSource, f.listCat, f.listKeyword = source, category, keyword
 	return f.items, f.err
 }
 func (f *fakeNewsUC) Sources() ([]domain.NewsSource, []string) {
@@ -54,6 +55,34 @@ func TestListNewsForwardsFilters(t *testing.T) {
 	}
 	if nuc.listSource != "sina" || nuc.listCat != "macro" {
 		t.Fatalf("filters not forwarded: source=%q category=%q", nuc.listSource, nuc.listCat)
+	}
+}
+
+func TestListNewsForwardsTrimmedKeyword(t *testing.T) {
+	nuc := &fakeNewsUC{}
+	r := newNewsRouter(t, nuc)
+	req := httptest.NewRequest(http.MethodGet, "/api/news?q=%20%E5%85%89%E4%BC%8F%20", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if nuc.listKeyword != "光伏" {
+		t.Fatalf("keyword not forwarded/trimmed: %q", nuc.listKeyword)
+	}
+}
+
+func TestListNewsRejectsOverlongKeyword(t *testing.T) {
+	nuc := &fakeNewsUC{}
+	r := newNewsRouter(t, nuc)
+	req := httptest.NewRequest(http.MethodGet, "/api/news?q="+strings.Repeat("a", 65), nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if nuc.listKeyword != "" {
+		t.Fatalf("expected no downstream call, got keyword %q", nuc.listKeyword)
 	}
 }
 

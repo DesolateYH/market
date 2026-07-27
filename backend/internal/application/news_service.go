@@ -57,9 +57,9 @@ func (s *NewsService) RefreshAll(ctx context.Context) (int, []string, error) {
 	return len(result.Items), result.Warnings, nil
 }
 
-// List returns cached news, optionally filtered by source/category.
-func (s *NewsService) List(ctx context.Context, source, category string, limit int) ([]domain.NewsItem, error) {
-	return s.repo.ListRecent(ctx, repository.NewsFilter{Source: source, Category: category, Limit: limit})
+// List returns cached news, optionally filtered by source/category/keyword.
+func (s *NewsService) List(ctx context.Context, source, category, keyword string, limit int) ([]domain.NewsItem, error) {
+	return s.repo.ListRecent(ctx, repository.NewsFilter{Source: source, Category: category, Keyword: keyword, Limit: limit})
 }
 
 // Sources returns the available source and category filter options.

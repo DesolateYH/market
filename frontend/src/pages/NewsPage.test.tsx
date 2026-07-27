@@ -89,16 +89,26 @@ describe('NewsPage', () => {
     expect(await screen.findByText(/筛选选项加载失败/)).toBeInTheDocument()
   })
 
-  it('filters the list by a title/summary keyword', async () => {
-    vi.mocked(listNews).mockResolvedValue([
-      { id: 'n1', title: '央行宣布降准', url: 'https://x/1', source_key: 'sina', source_label: '新浪财经', category: '宏观', published_at: 0, fetched_at: 0 },
-      { id: 'n2', title: '某科技公司发布财报', summary: '营收增长', url: 'https://x/2', source_key: 'sina', source_label: '新浪财经', category: '公司', published_at: 0, fetched_at: 0 },
-    ])
+  it('searches the whole feed server-side with a debounced keyword', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('央行宣布降准')).toBeInTheDocument())
-    fireEvent.change(screen.getByLabelText('搜索资讯'), { target: { value: '降准' } })
-    expect(screen.getByText('央行宣布降准')).toBeInTheDocument()
-    expect(screen.queryByText('某科技公司发布财报')).not.toBeInTheDocument()
+    vi.mocked(listNews).mockResolvedValue([
+      { id: 'n2', title: '某科技公司发布财报', summary: '营收增长', url: 'https://x/2', source_key: 'sina', source_label: '新浪财经', category: '公司', published_at: 0, fetched_at: 0 },
+    ])
+    fireEvent.change(screen.getByLabelText('搜索资讯'), { target: { value: ' 财报 ' } })
+    await waitFor(
+      () => expect(listNews).toHaveBeenCalledWith(expect.objectContaining({ q: '财报' })),
+      { timeout: 2000 },
+    )
+    expect(await screen.findByText('某科技公司发布财报')).toBeInTheDocument()
+  })
+
+  it('tailors the empty state to the searched keyword', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('央行宣布降准')).toBeInTheDocument())
+    vi.mocked(listNews).mockResolvedValue([])
+    fireEvent.change(screen.getByLabelText('搜索资讯'), { target: { value: '不存在的词' } })
+    expect(await screen.findByText('换个关键词试试', undefined, { timeout: 2000 })).toBeInTheDocument()
   })
 })
 

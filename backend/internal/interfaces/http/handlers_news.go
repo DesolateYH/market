@@ -3,15 +3,21 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"market-backend/internal/domain"
 
 	"github.com/gin-gonic/gin"
 )
 
+// maxNewsKeywordLen caps the search text so a pathological pattern can't be
+// pushed into the LIKE scan.
+const maxNewsKeywordLen = 64
+
 // NewsUseCase serves the global financial-news feed.
 type NewsUseCase interface {
-	List(ctx context.Context, source, category string, limit int) ([]domain.NewsItem, error)
+	List(ctx context.Context, source, category, keyword string, limit int) ([]domain.NewsItem, error)
 	Sources() ([]domain.NewsSource, []string)
 	RefreshAll(ctx context.Context) (int, []string, error)
 }
@@ -24,10 +30,16 @@ func NewNewsHandler(useCase NewsUseCase) NewsHandler {
 	return NewsHandler{useCase: useCase}
 }
 
-// List returns cached news, optionally filtered by ?source= and ?category=.
+// List returns cached news, optionally filtered by ?source=, ?category= and a
+// ?q= keyword matched against the title and summary.
 func (h NewsHandler) List(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
-	items, err := h.useCase.List(c.Request.Context(), c.Query("source"), c.Query("category"), limit)
+	keyword := strings.TrimSpace(c.Query("q"))
+	if utf8.RuneCountInString(keyword) > maxNewsKeywordLen {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "keyword too long")
+		return
+	}
+	items, err := h.useCase.List(c.Request.Context(), c.Query("source"), c.Query("category"), keyword, limit)
 	if err != nil {
 		writeInternalError(c, err)
 		return

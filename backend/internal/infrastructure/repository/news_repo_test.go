@@ -77,6 +77,69 @@ func TestNewsRepository_ListRecentFilterAndOrder(t *testing.T) {
 	}
 }
 
+func mkTitled(id, title, summary string, publishedAt int64) domain.NewsItem {
+	return domain.NewsItem{
+		ID: id, Title: title, Summary: summary, URL: "https://x/" + id,
+		SourceKey: "sina", SourceLabel: "新浪", Category: "要闻",
+		PublishedAt: publishedAt, FetchedAt: publishedAt,
+	}
+}
+
+func TestNewsRepository_ListRecentFiltersByKeyword(t *testing.T) {
+	repo, ctx := newNewsRepo(t)
+	_ = repo.Upsert(ctx, []domain.NewsItem{
+		mkTitled("a", "光伏板块大涨", "行业景气回升", 3000),
+		mkTitled("b", "Tesla 财报超预期", "美股走强", 2000),
+		mkTitled("c", "债市回顾", "多家光伏企业发债", 1000),
+	})
+
+	// Title or summary hit, newest first.
+	hits, err := repo.ListRecent(ctx, NewsFilter{Keyword: "光伏"})
+	if err != nil {
+		t.Fatalf("ListRecent: %v", err)
+	}
+	if len(hits) != 2 || hits[0].ID != "a" || hits[1].ID != "c" {
+		t.Fatalf("expected a,c for 光伏, got %+v", hits)
+	}
+
+	// ASCII matching ignores case.
+	lower, _ := repo.ListRecent(ctx, NewsFilter{Keyword: "tesla"})
+	if len(lower) != 1 || lower[0].ID != "b" {
+		t.Fatalf("expected b for tesla, got %+v", lower)
+	}
+
+	// Keyword combines with the other filters.
+	none, _ := repo.ListRecent(ctx, NewsFilter{Keyword: "光伏", Category: "宏观"})
+	if len(none) != 0 {
+		t.Fatalf("expected no rows for 光伏+宏观, got %+v", none)
+	}
+}
+
+func TestNewsRepository_ListRecentKeywordEscapesWildcards(t *testing.T) {
+	repo, ctx := newNewsRepo(t)
+	_ = repo.Upsert(ctx, []domain.NewsItem{
+		mkTitled("pct", "涨幅 100% 的基金", "", 3000),
+		mkTitled("plain", "涨幅 1000 点", "", 2000),
+		mkTitled("under", "A_B 指数调整", "", 1000),
+		mkTitled("any", "AXB 指数调整", "", 500),
+	})
+
+	// '%' is a literal, not "match anything".
+	pct, err := repo.ListRecent(ctx, NewsFilter{Keyword: "100%"})
+	if err != nil {
+		t.Fatalf("ListRecent: %v", err)
+	}
+	if len(pct) != 1 || pct[0].ID != "pct" {
+		t.Fatalf("expected only the literal 100%% row, got %+v", pct)
+	}
+
+	// '_' is a literal, not "match one character".
+	under, _ := repo.ListRecent(ctx, NewsFilter{Keyword: "A_B"})
+	if len(under) != 1 || under[0].ID != "under" {
+		t.Fatalf("expected only the literal A_B row, got %+v", under)
+	}
+}
+
 func TestNewsRepository_Prune(t *testing.T) {
 	repo, ctx := newNewsRepo(t)
 	_ = repo.Upsert(ctx, []domain.NewsItem{
