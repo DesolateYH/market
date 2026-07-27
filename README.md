@@ -97,7 +97,7 @@ OCR 截图导入：
 - 导出：JSON（可直接回灌 `PUT /api/portfolios/:id`）与 CSV（代码/名称/金额/成本/持有收益/权重，带 UTF-8 BOM 便于 Excel 直接打开）。
 - 支持「观察名单」（watchlist）跟踪不持有但关注的标的，可给每条加备注、一键加入组合或发起快速分析。
 - 对组合执行分析会自动存档为一次「分析运行」（analysis run），记录输入、报告、数据源与警告，可在历史中回看。
-- 新增接口：`/api/portfolios`、`/api/portfolios/:id/analyze`、`/api/portfolios/:id/runs`、`/api/analysis-runs/:id`、`/api/watchlists`。
+- 新增接口：`/api/portfolios`、`/api/portfolios/:id/analyze`、`/api/portfolios/:id/runs`、`/api/analysis-runs`（快速分析历史）、`/api/analysis-runs/:id`、`/api/watchlists`。
 - 原有的无状态 `POST /api/portfolio/analyze` 接口保留不变。
 
 ## 定时调度 (Phase 2)
@@ -159,6 +159,14 @@ OCR 截图导入：
 - 管理员可在「账号管理」增删改账号（管理员 / 普通用户两种角色），并为单个账号覆盖 AI 配置；「访问记录」可查看登录成功、失败与登出事件。
 - 组合、观察名单、告警、调度、报表等数据全部按账号隔离；资讯与资讯解读是全局共享的。
 - 接口：`/api/auth/login|logout|me|change-passphrase`、`/api/accounts`（admin）、`/api/accounts/:id/ai-config`（admin）、`/api/login-events`（admin）。
+
+## 配置自检
+
+配置错了不用等任务失败才发现，三处都能当场验证（均为管理员接口，失败时原样返回上游报错）：
+
+- AI：账号管理 →「配置」抽屉里的「测试连接」，用该账号已保存的配置发一次极短对话（`POST /api/accounts/:id/ai-config/test`，30 秒超时）。
+- 资讯解读 AI：设置页「资讯解读 AI 配置」卡片的「测试连接」（`POST /api/settings/digest-ai/test`）。
+- 邮件：设置页 SMTP 卡片的「发送测试邮件」，走真实通道发一封固定内容的测试邮件（`POST /api/settings/smtp/test`）。
 
 ## 财经资讯与 AI 解读
 
