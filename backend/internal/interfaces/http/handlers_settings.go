@@ -24,9 +24,17 @@ type ACPProber interface {
 	ProbeOptions(ctx context.Context, config domain.AIConfig) ([]domain.ACPProbedOption, error)
 }
 
+// SMTPTester delivers one notification over the configured SMTP transport
+// (notifier.SMTPChannel satisfies it), so an admin can verify the settings
+// without waiting for a real alert to fire.
+type SMTPTester interface {
+	Send(ctx context.Context, n domain.Notification) error
+}
+
 type SettingsHandler struct {
 	useCase SettingsUseCase
 	prober  ACPProber
+	smtp    SMTPTester
 }
 
 type myAIModelResponse struct {
@@ -116,6 +124,27 @@ type probeACPRequest struct {
 
 type probeACPResponse struct {
 	Options []domain.ACPProbedOption `json:"options"`
+}
+
+// SendTestEmail delivers a fixed test notification through the stored SMTP
+// config and reports the upstream failure verbatim — a wrong host or password
+// is otherwise only discoverable when a real alert silently fails to arrive.
+func (h SettingsHandler) SendTestEmail(c *gin.Context) {
+	if h.smtp == nil {
+		writeError(c, http.StatusServiceUnavailable, "SMTP_UNAVAILABLE", "邮件通道未启用")
+		return
+	}
+	err := h.smtp.Send(c.Request.Context(), domain.Notification{
+		Kind:     domain.NotificationKindSystem,
+		Severity: domain.SeverityInfo,
+		Title:    "SMTP 测试邮件",
+		BodyMD:   "这是一封来自 AI 基金分析系统的测试邮件。收到它说明邮件通道配置正确。",
+	})
+	if err != nil {
+		writeError(c, http.StatusBadGateway, "SMTP_SEND_FAILED", err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"sent": true})
 }
 
 func (h SettingsHandler) ProbeACP(c *gin.Context) {

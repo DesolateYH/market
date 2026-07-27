@@ -129,6 +129,11 @@ export type ACPProbeRequest = {
   cwd?: string
 }
 
+/** Admin-only: send a fixed test message over the stored SMTP config. */
+export async function sendTestEmail(): Promise<void> {
+  await client.post('/settings/smtp/test')
+}
+
 export async function probeACPOptions(req: ACPProbeRequest): Promise<ACPProbedOption[]> {
   const res = await client.post<{ options: ACPProbedOption[] }>('/settings/acp/probe', req)
   return res.data.options ?? []

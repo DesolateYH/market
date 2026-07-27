@@ -22,6 +22,7 @@ type RouterArgs struct {
 	PortfolioUseCase       PortfolioUseCase
 	SettingsUseCase        SettingsUseCase
 	ACPProber              ACPProber
+	SMTPTester             SMTPTester
 	PortfolioHandler       PortfolioHandler
 	RecommendationHandler  RecommendationHandler
 	WatchlistHandler       WatchlistHandler
@@ -63,7 +64,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		portfolioUseCase: args.PortfolioUseCase,
 		settingsUseCase:  args.SettingsUseCase,
 	}
-	settings := SettingsHandler{useCase: args.SettingsUseCase, prober: args.ACPProber}
+	settings := SettingsHandler{useCase: args.SettingsUseCase, prober: args.ACPProber, smtp: args.SMTPTester}
 
 	api := router.Group("/api")
 	{
@@ -109,6 +110,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		adminSettings.GET("", settings.Get)
 		adminSettings.PUT("", requireJSONContentType(), settings.Put)
 		adminSettings.POST("/acp/probe", requireJSONContentType(), settings.ProbeACP)
+		adminSettings.POST("/smtp/test", settings.SendTestEmail)
 
 		api.GET("/portfolios", args.PortfolioHandler.List)
 		api.POST("/portfolios", requireJSONContentType(), args.PortfolioHandler.Create)

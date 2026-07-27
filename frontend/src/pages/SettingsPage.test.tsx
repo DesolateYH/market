@@ -8,9 +8,12 @@ import { SettingsPage } from './SettingsPage'
 vi.mock('@/lib/settings-api', () => ({
   fetchSettings: vi.fn(),
   updateSettings: vi.fn(),
+  sendTestEmail: vi.fn(),
 }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-import { fetchSettings, updateSettings } from '@/lib/settings-api'
+import { fetchSettings, updateSettings, sendTestEmail } from '@/lib/settings-api'
+import { toast } from 'sonner'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -61,6 +64,27 @@ describe('SettingsPage (global settings only)', () => {
     renderPage()
     await waitFor(() => expect(screen.getByLabelText('Region')).toHaveValue('ap-guangzhou'))
     expect(screen.getByLabelText('SMTP 主机')).toHaveValue('smtp.example.com')
+  })
+
+  it('sends a test email and reports the result', async () => {
+    vi.mocked(sendTestEmail).mockResolvedValue()
+    const user = userEvent.setup()
+    renderPage()
+    await waitFor(() => screen.getByLabelText('SMTP 主机'))
+    await user.click(screen.getByRole('button', { name: /发送测试邮件/ }))
+    await waitFor(() => expect(sendTestEmail).toHaveBeenCalled())
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled())
+  })
+
+  it('surfaces why a test email failed', async () => {
+    vi.mocked(sendTestEmail).mockRejectedValue(new Error('535 authentication failed'))
+    const user = userEvent.setup()
+    renderPage()
+    await waitFor(() => screen.getByLabelText('SMTP 主机'))
+    await user.click(screen.getByRole('button', { name: /发送测试邮件/ }))
+    await waitFor(() =>
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith(expect.stringContaining('535')),
+    )
   })
 
   it('submits an OCR config update', async () => {

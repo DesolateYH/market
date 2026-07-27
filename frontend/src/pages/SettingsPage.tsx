@@ -4,13 +4,15 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { fetchSettings, updateSettings, type SettingsView } from '@/lib/settings-api'
+import { fetchSettings, sendTestEmail, updateSettings, type SettingsView } from '@/lib/settings-api'
+import { getApiErrorMessage } from '@/lib/api'
 import type { InformationSource, InformationSourceType, SourceConfig } from '@/types'
 
 const smtpFormSchema = z.object({
@@ -245,6 +247,14 @@ export function SettingsPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
   })
 
+  // Verifies host/auth/from end to end; the upstream reason is what makes a
+  // misconfiguration fixable, so surface it verbatim.
+  const testEmailMutation = useMutation({
+    mutationFn: sendTestEmail,
+    onSuccess: () => toast.success('测试邮件已发送，请查收收件人邮箱'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
+
   const ocrMutation = useMutation({
     mutationFn: (values: OCRFormValues) =>
       updateSettings({
@@ -442,6 +452,14 @@ export function SettingsPage() {
             <div className="md:col-span-2 flex items-center gap-3">
               <Button type="submit" disabled={smtpMutation.isPending}>
                 {smtpMutation.isPending ? '提交中…' : '提交 SMTP 配置'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => testEmailMutation.mutate()}
+                disabled={testEmailMutation.isPending}
+              >
+                {testEmailMutation.isPending ? '发送中…' : '发送测试邮件'}
               </Button>
               {smtpMutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
               {smtpMutation.isError && <span className="text-sm text-destructive">保存失败</span>}

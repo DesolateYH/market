@@ -205,6 +205,69 @@ func TestProbeACPMapsProberErrorTo502(t *testing.T) {
 	}
 }
 
+type stubSMTPTester struct {
+	err  error
+	sent domain.Notification
+}
+
+func (s *stubSMTPTester) Send(_ context.Context, n domain.Notification) error {
+	s.sent = n
+	return s.err
+}
+
+func TestSendTestEmailUsesTheConfiguredChannel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tester := &stubSMTPTester{}
+	h := SettingsHandler{smtp: tester}
+	r := gin.New()
+	r.POST("/settings/smtp/test", h.SendTestEmail)
+
+	req := httptest.NewRequest(http.MethodPost, "/settings/smtp/test", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	if tester.sent.Title == "" || tester.sent.BodyMD == "" {
+		t.Fatalf("expected a test notification to be sent, got %+v", tester.sent)
+	}
+}
+
+func TestSendTestEmailMapsFailureTo502(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := SettingsHandler{smtp: &stubSMTPTester{err: errors.New("535 authentication failed")}}
+	r := gin.New()
+	r.POST("/settings/smtp/test", h.SendTestEmail)
+
+	req := httptest.NewRequest(http.MethodPost, "/settings/smtp/test", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502, got %d", w.Code)
+	}
+	// The admin needs the upstream reason to fix the config.
+	if !strings.Contains(w.Body.String(), "535") {
+		t.Fatalf("expected the upstream error in the body, got %s", w.Body.String())
+	}
+}
+
+func TestSendTestEmailWithoutAChannelIs503(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := SettingsHandler{}
+	r := gin.New()
+	r.POST("/settings/smtp/test", h.SendTestEmail)
+
+	req := httptest.NewRequest(http.MethodPost, "/settings/smtp/test", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503, got %d", w.Code)
+	}
+}
+
 func TestMyAIModelReturnsLabelForRegularUser(t *testing.T) {
 	fake := &fakeSettings{aiConfig: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, ModelName: "gpt-4o-mini"}}
 	auth := newTestAuth("u-user", "user")
