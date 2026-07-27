@@ -3,37 +3,56 @@ import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
-import { listAlertEvents } from '@/lib/alert-api'
+import { listAlertEvents, listAlerts } from '@/lib/alert-api'
+import { listPortfolios } from '@/lib/portfolio-api'
+import { formatDateTime } from '@/lib/format-date'
 
 const severityLabels: Record<string, string> = { info: '信息', warning: '警告', critical: '严重' }
 
 export function AlertEventsPage() {
   const [severity, setSeverity] = useState('all')
+  const [portfolioId, setPortfolioId] = useState('')
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['alert-events', severity],
-    queryFn: () => listAlertEvents(undefined, 50, severity === 'all' ? undefined : severity),
+    queryKey: ['alert-events', portfolioId, severity],
+    queryFn: () => listAlertEvents(portfolioId || undefined, 50, severity === 'all' ? undefined : severity),
   })
+  // Events carry a rule_id only; the rule list gives each one a readable name.
+  const rules = useQuery({ queryKey: ['alerts', 'all'], queryFn: () => listAlerts() })
+  const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+  const ruleName = (ruleID: string) => rules.data?.find((r) => r.id === ruleID)?.name ?? '—'
   const filtered = data ?? []
+  const unfiltered = severity === 'all' && !portfolioId
 
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold text-foreground">告警事件</h1>
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
-      {data && data.length === 0 && severity === 'all' && <EmptyState title="还没有触发记录。" />}
-      {data && (data.length > 0 || severity !== 'all') && (
+      {data && data.length === 0 && unfiltered && <EmptyState title="还没有触发记录。" />}
+      {data && (data.length > 0 || !unfiltered) && (
         <Card>
-          <CardHeader className="flex-row items-center justify-between">
+          <CardHeader className="flex-row items-center justify-between gap-2">
             <CardTitle>最近触发</CardTitle>
-            <select
-              className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
-              value={severity}
-              onChange={(e) => setSeverity(e.target.value)}
-              aria-label="严重级别筛选"
-            >
-              <option value="all">全部级别</option>
-              {Object.entries(severityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+            <div className="flex items-center gap-2">
+              <select
+                className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+                value={portfolioId}
+                onChange={(e) => setPortfolioId(e.target.value)}
+                aria-label="组合筛选"
+              >
+                <option value="">全部组合</option>
+                {portfolios.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <select
+                className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+                value={severity}
+                onChange={(e) => setSeverity(e.target.value)}
+                aria-label="严重级别筛选"
+              >
+                <option value="all">全部级别</option>
+                {Object.entries(severityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </div>
           </CardHeader>
           <CardContent>
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
@@ -42,6 +61,7 @@ export function AlertEventsPage() {
                 <tr className="text-left text-muted-foreground">
                   <th className="py-1 font-normal">时间</th>
                   <th className="py-1 font-normal">级别</th>
+                  <th className="py-1 font-normal">规则</th>
                   <th className="py-1 font-normal">消息</th>
                   <th className="py-1 font-normal">观测值</th>
                   <th className="py-1 font-normal">阈值</th>
@@ -50,8 +70,9 @@ export function AlertEventsPage() {
               <tbody>
                 {filtered.map((ev) => (
                   <tr key={ev.id} className="border-t border-border">
-                    <td className="py-1.5 whitespace-nowrap">{new Date(ev.fired_at).toLocaleString()}</td>
+                    <td className="py-1.5 whitespace-nowrap">{formatDateTime(ev.fired_at)}</td>
                     <td className="py-1.5">{severityLabels[ev.severity] ?? ev.severity}</td>
+                    <td className="py-1.5">{ruleName(ev.rule_id)}</td>
                     <td className="py-1.5 text-muted-foreground">{ev.message}</td>
                     <td className="py-1.5 tabular-nums">{ev.observed_value}</td>
                     <td className="py-1.5 tabular-nums text-muted-foreground">{ev.threshold}</td>

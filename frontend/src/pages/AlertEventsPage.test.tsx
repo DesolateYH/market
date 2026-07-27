@@ -7,9 +7,11 @@ import type { AlertEvent } from '@/lib/alert-api'
 
 vi.mock('@/lib/alert-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/alert-api')>('@/lib/alert-api')
-  return { ...actual, listAlertEvents: vi.fn() }
+  return { ...actual, listAlertEvents: vi.fn(), listAlerts: vi.fn() }
 })
-import { listAlertEvents } from '@/lib/alert-api'
+vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
+import { listAlertEvents, listAlerts } from '@/lib/alert-api'
+import { listPortfolios } from '@/lib/portfolio-api'
 
 const event: AlertEvent = {
   id: 'e1',
@@ -34,8 +36,38 @@ function renderPage() {
 describe('AlertEventsPage', () => {
   beforeEach(() => {
     vi.mocked(listAlertEvents).mockResolvedValue([event])
+    vi.mocked(listAlerts).mockResolvedValue([{ id: 'a1', name: '茅台跌破 1600' }] as never)
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '核心组合' },
+      { id: 'p2', name: '卫星组合' },
+    ] as never)
   })
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('names the rule behind each event', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    const row = screen.getByText('AAPL 跌破阈值').closest('tr') as HTMLElement
+    expect(within(row).getByText('茅台跌破 1600')).toBeInTheDocument()
+  })
+
+  it('falls back to a dash for an event whose rule is gone', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    const row = screen.getByText('AAPL 跌破阈值').closest('tr') as HTMLElement
+    expect(within(row).getByText('—')).toBeInTheDocument()
+  })
+
+  it('filters events by portfolio on the server', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('组合筛选'), { target: { value: 'p2' } })
+    await waitFor(() => expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith('p2', 50, undefined))
+  })
 
   it('shows the observed value and threshold per event', async () => {
     renderPage()
