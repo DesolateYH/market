@@ -7,10 +7,13 @@ import { AlertsPage } from './AlertsPage'
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/lib/alert-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/alert-api')>('@/lib/alert-api')
-  return { ...actual, listAlerts: vi.fn(), updateAlert: vi.fn(), deleteAlert: vi.fn(), testAlert: vi.fn() }
+  return {
+    ...actual,
+    listAlerts: vi.fn(), updateAlert: vi.fn(), deleteAlert: vi.fn(), testAlert: vi.fn(), createAlert: vi.fn(),
+  }
 })
 import { toast } from 'sonner'
-import { listAlerts, deleteAlert, testAlert } from '@/lib/alert-api'
+import { listAlerts, deleteAlert, testAlert, createAlert } from '@/lib/alert-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -32,6 +35,36 @@ describe('AlertsPage', () => {
     ])
   })
   afterEach(() => cleanup())
+
+  it('duplicates a rule as a disabled copy', async () => {
+    vi.mocked(createAlert).mockResolvedValue({ id: 'a2' })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('drop')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    await waitFor(() =>
+      expect(createAlert).toHaveBeenCalledWith({
+        portfolio_id: 'p1',
+        name: 'drop 副本',
+        metric: 'holding_price_abs',
+        comparator: 'lt',
+        threshold: 150,
+        code: 'AAPL',
+        severity: 'warning',
+        channels: ['inapp'],
+        cooldown_minutes: 60,
+        // A copy starts disabled so an unedited duplicate can't fire.
+        enabled: false,
+      }),
+    )
+  })
+
+  it('reports a failed duplicate', async () => {
+    vi.mocked(createAlert).mockRejectedValue(new Error('boom'))
+    renderPage()
+    await waitFor(() => expect(screen.getByText('drop')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled())
+  })
 
   it('renders alert rule cards', async () => {
     renderPage()

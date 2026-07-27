@@ -9,6 +9,7 @@ import { EmptyState, ErrorState } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 import {
   METRIC_LABELS,
+  createAlert,
   deleteAlert,
   listAlerts,
   testAlert,
@@ -27,6 +28,28 @@ export function AlertsPage() {
     onSuccess: invalidate,
   })
   const del = useMutation({ mutationFn: (id: string) => deleteAlert(id), onSuccess: invalidate })
+  // A copy lands disabled: an untouched duplicate of a live rule would double
+  // every notification it produces.
+  const duplicate = useMutation({
+    mutationFn: (rule: AlertRule) =>
+      createAlert({
+        portfolio_id: rule.portfolio_id,
+        name: `${rule.name} 副本`,
+        metric: rule.metric,
+        comparator: rule.comparator,
+        threshold: rule.threshold,
+        code: rule.code,
+        severity: rule.severity,
+        channels: rule.channels,
+        cooldown_minutes: rule.cooldown_minutes,
+        enabled: false,
+      }),
+    onSuccess: () => {
+      toast.success('已复制告警规则（默认停用）')
+      invalidate()
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '复制失败'),
+  })
   const test = useMutation({
     mutationFn: (id: string) => testAlert(id),
     onSuccess: (res) => toast(res.would_trigger ? '会触发' : '不会触发', { description: res.message }),
@@ -75,6 +98,7 @@ export function AlertsPage() {
                   {rule.enabled ? '已启用 · 停用' : '已停用 · 启用'}
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => test.mutate(rule.id)} disabled={test.isPending}>试跑</Button>
+                <Button variant="ghost" size="sm" onClick={() => duplicate.mutate(rule)} disabled={duplicate.isPending}>复制</Button>
               </div>
             </CardContent>
           </Card>
