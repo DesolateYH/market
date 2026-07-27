@@ -128,8 +128,12 @@ func (p Provider) fetchYahoo(ctx context.Context, code string) (domain.AssetQuot
 		return domain.AssetQuote{}, fmt.Errorf("Yahoo Finance returned status %d", resp.StatusCode())
 	}
 
+	return parseYahooQuote(resp.Body(), code)
+}
+
+func parseYahooQuote(body []byte, code string) (domain.AssetQuote, error) {
 	var data yahooChartResponse
-	if err := json.Unmarshal(resp.Body(), &data); err != nil {
+	if err := json.Unmarshal(body, &data); err != nil {
 		return domain.AssetQuote{}, fmt.Errorf("Yahoo Finance response parse failed: %w", err)
 	}
 	if data.Chart.Error != nil {
@@ -172,8 +176,12 @@ func (p Provider) fetchTuShare(ctx context.Context, code string, tushareToken st
 		return domain.AssetQuote{}, fmt.Errorf("TuShare returned status %d", resp.StatusCode())
 	}
 
+	return parseTuShareQuote(resp.Body())
+}
+
+func parseTuShareQuote(body []byte) (domain.AssetQuote, error) {
 	var data tushareResponse
-	if err := json.Unmarshal(resp.Body(), &data); err != nil {
+	if err := json.Unmarshal(body, &data); err != nil {
 		return domain.AssetQuote{}, fmt.Errorf("TuShare response parse failed: %w", err)
 	}
 	if data.Code != 0 {
