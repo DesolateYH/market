@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Newspaper, Settings as SettingsIcon, TrendingUp, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -10,6 +10,7 @@ import { NotificationBell } from '@/components/NotificationBell'
 import { TaskCenter } from '@/components/TaskCenter'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Sheet, SheetContent, SheetClose, SheetTrigger } from '@/components/ui/sheet'
+import { Skeleton } from '@/components/ui/skeleton'
 
 const navItems = [
   { to: '/', label: '仪表盘', icon: LayoutDashboard },
@@ -148,7 +149,10 @@ export function AppLayout() {
 
         <main className="flex-1 px-4 py-6 md:px-8 md:pt-4">
           <div className="mx-auto max-w-6xl">
-            <Outlet />
+            {/* Pages are code-split; show a placeholder while a chunk loads. */}
+            <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

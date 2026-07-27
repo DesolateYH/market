@@ -1,34 +1,43 @@
+import { lazy, type ComponentType } from 'react'
 import { createBrowserRouter } from 'react-router-dom'
 import { AppLayout } from '@/layouts/AppLayout'
 import { RequireAuth } from '@/components/RequireAuth'
 import { RequireAdmin } from '@/components/RequireAdmin'
 import { setUnauthorizedHandler } from '@/lib/http'
-import { LoginPage } from '@/pages/LoginPage'
 import { RedirectToTab } from '@/components/RedirectToTab'
+// Login and the dashboard are the two first-paint targets, so they stay in the
+// entry bundle; every other page is a separate chunk fetched on navigation.
+import { LoginPage } from '@/pages/LoginPage'
 import { DashboardPage } from '@/pages/DashboardPage'
-import { PerformancePage } from '@/pages/PerformancePage'
-import { QuickAnalyzePage } from '@/pages/QuickAnalyzePage'
-import { FundDiscoveryPage } from '@/pages/FundDiscoveryPage'
-import { NewsPage } from '@/pages/NewsPage'
-import { SettingsPage } from '@/pages/SettingsPage'
-import { PortfoliosPage } from '@/pages/PortfoliosPage'
-import { PortfolioFormPage } from '@/pages/PortfolioFormPage'
-import { PortfolioDetailPage } from '@/pages/PortfolioDetailPage'
-import { PortfolioAnalyzePage } from '@/pages/PortfolioAnalyzePage'
-import { AnalysisRunDetailPage } from '@/pages/AnalysisRunDetailPage'
-import { WatchlistsPage } from '@/pages/WatchlistsPage'
-import { SchedulesPage } from '@/pages/SchedulesPage'
-import { ScheduleFormPage } from '@/pages/ScheduleFormPage'
-import { ScheduleDetailPage } from '@/pages/ScheduleDetailPage'
-import { AlertsPage } from '@/pages/AlertsPage'
-import { AlertFormPage } from '@/pages/AlertFormPage'
-import { AlertEventsPage } from '@/pages/AlertEventsPage'
-import { NotificationsPage } from '@/pages/NotificationsPage'
-import { ReportsPage } from '@/pages/ReportsPage'
-import { ReportFormPage } from '@/pages/ReportFormPage'
-import { ReportRunsPage } from '@/pages/ReportRunsPage'
-import { AccountsPage } from '@/pages/AccountsPage'
-import { LoginEventsPage } from '@/pages/LoginEventsPage'
+
+/** Lazily load a page module that exports its component by name. */
+function lazyPage(load: () => Promise<Record<string, unknown>>, name: string) {
+  return lazy(async () => ({ default: (await load())[name] as ComponentType }))
+}
+
+const PerformancePage = lazyPage(() => import('@/pages/PerformancePage'), 'PerformancePage')
+const QuickAnalyzePage = lazyPage(() => import('@/pages/QuickAnalyzePage'), 'QuickAnalyzePage')
+const FundDiscoveryPage = lazyPage(() => import('@/pages/FundDiscoveryPage'), 'FundDiscoveryPage')
+const NewsPage = lazyPage(() => import('@/pages/NewsPage'), 'NewsPage')
+const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage')
+const PortfoliosPage = lazyPage(() => import('@/pages/PortfoliosPage'), 'PortfoliosPage')
+const PortfolioFormPage = lazyPage(() => import('@/pages/PortfolioFormPage'), 'PortfolioFormPage')
+const PortfolioDetailPage = lazyPage(() => import('@/pages/PortfolioDetailPage'), 'PortfolioDetailPage')
+const PortfolioAnalyzePage = lazyPage(() => import('@/pages/PortfolioAnalyzePage'), 'PortfolioAnalyzePage')
+const AnalysisRunDetailPage = lazyPage(() => import('@/pages/AnalysisRunDetailPage'), 'AnalysisRunDetailPage')
+const WatchlistsPage = lazyPage(() => import('@/pages/WatchlistsPage'), 'WatchlistsPage')
+const SchedulesPage = lazyPage(() => import('@/pages/SchedulesPage'), 'SchedulesPage')
+const ScheduleFormPage = lazyPage(() => import('@/pages/ScheduleFormPage'), 'ScheduleFormPage')
+const ScheduleDetailPage = lazyPage(() => import('@/pages/ScheduleDetailPage'), 'ScheduleDetailPage')
+const AlertsPage = lazyPage(() => import('@/pages/AlertsPage'), 'AlertsPage')
+const AlertFormPage = lazyPage(() => import('@/pages/AlertFormPage'), 'AlertFormPage')
+const AlertEventsPage = lazyPage(() => import('@/pages/AlertEventsPage'), 'AlertEventsPage')
+const NotificationsPage = lazyPage(() => import('@/pages/NotificationsPage'), 'NotificationsPage')
+const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage')
+const ReportFormPage = lazyPage(() => import('@/pages/ReportFormPage'), 'ReportFormPage')
+const ReportRunsPage = lazyPage(() => import('@/pages/ReportRunsPage'), 'ReportRunsPage')
+const AccountsPage = lazyPage(() => import('@/pages/AccountsPage'), 'AccountsPage')
+const LoginEventsPage = lazyPage(() => import('@/pages/LoginEventsPage'), 'LoginEventsPage')
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },

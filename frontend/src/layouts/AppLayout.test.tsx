@@ -1,4 +1,5 @@
 import { describe, expect, it, afterEach, vi } from 'vitest'
+import { lazy, type ReactNode } from 'react'
 import { render, screen, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -24,7 +25,7 @@ const taskCenterStub: TaskCenterValue = {
   clearFinished: vi.fn(),
 } as unknown as TaskCenterValue
 
-function renderLayout(role: 'user' | 'admin') {
+function renderLayout(role: 'user' | 'admin', child: ReactNode = <div>home-content</div>) {
   const authStub: AuthContextValue = {
     user: { id: 'u1', name: 'tester', role },
     status: 'authenticated',
@@ -40,7 +41,7 @@ function renderLayout(role: 'user' | 'admin') {
             <MemoryRouter initialEntries={['/']}>
               <Routes>
                 <Route path="/" element={<AppLayout />}>
-                  <Route index element={<div>home-content</div>} />
+                  <Route index element={child} />
                 </Route>
               </Routes>
             </MemoryRouter>
@@ -57,6 +58,15 @@ describe('AppLayout', () => {
   it('renders nav and outlet', () => {
     renderLayout('user')
     expect(screen.getByText('home-content')).toBeInTheDocument()
+    expect(screen.getAllByText('仪表盘').length).toBeGreaterThan(0)
+  })
+
+  it('shows a placeholder while a code-split page is still loading', () => {
+    // Routes are lazily imported; the layout must render a skeleton in the
+    // content area instead of blanking out (or throwing) while a chunk arrives.
+    const NeverResolves = lazy(() => new Promise<never>(() => {}))
+    const { container } = renderLayout('user', <NeverResolves />)
+    expect(container.querySelector('.animate-pulse')).not.toBeNull()
     expect(screen.getAllByText('仪表盘').length).toBeGreaterThan(0)
   })
 
