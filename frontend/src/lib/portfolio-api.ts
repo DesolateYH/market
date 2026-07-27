@@ -100,6 +100,10 @@ export async function deletePortfolio(id: string): Promise<void> {
 export async function analyzePortfolioById(id: string): Promise<{ run_id: string }> {
   return (await client.post<{ run_id: string }>(`/portfolios/${id}/analyze`)).data
 }
+/** Portfolio-less (quick) analyses for the signed-in user, newest first. */
+export async function listQuickRuns(limit = 20): Promise<RunSummary[]> {
+  return (await client.get<RunSummary[]>('/analysis-runs', { params: { limit } })).data
+}
 export async function listRuns(id: string, limit = 50): Promise<RunSummary[]> {
   return (await client.get<RunSummary[]>(`/portfolios/${id}/runs`, { params: { limit } })).data
 }

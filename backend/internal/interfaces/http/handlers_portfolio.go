@@ -33,6 +33,7 @@ type AnalysisUseCase interface {
 // AnalysisHistoryReader reads persisted runs.
 type AnalysisHistoryReader interface {
 	ListByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]repository.RunSummary, error)
+	ListQuick(ctx context.Context, userID string, limit int) ([]repository.RunSummary, error)
 	Get(ctx context.Context, userID, id string) (domain.AnalysisRun, error)
 	Delete(ctx context.Context, userID, id string) error
 }
@@ -264,6 +265,19 @@ func (h PortfolioHandler) Analyze(c *gin.Context) {
 func (h PortfolioHandler) ListRuns(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
 	runs, err := h.history.ListByPortfolio(c.Request.Context(), currentUserID(c), c.Param("id"), limit)
+	if err != nil {
+		writeInternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, runs)
+}
+
+// ListQuickRuns returns the user's portfolio-less (quick) analyses. They are
+// archived like any run but, without a portfolio to hang off, had no way back
+// into the UI once the page was left.
+func (h PortfolioHandler) ListQuickRuns(c *gin.Context) {
+	limit := parseLimit(c.Query("limit"), 20)
+	runs, err := h.history.ListQuick(c.Request.Context(), currentUserID(c), limit)
 	if err != nil {
 		writeInternalError(c, err)
 		return

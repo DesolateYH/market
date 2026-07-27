@@ -1,19 +1,23 @@
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Save } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { HoldingsEditor } from '@/components/HoldingsEditor'
 import { ReportPanel } from '@/components/ReportPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { useTaskCenter } from '@/components/task-center-context'
 import { getApiErrorMessage } from '@/lib/api'
-import { createPortfolio, getRun } from '@/lib/portfolio-api'
+import { createPortfolio, getRun, listQuickRuns } from '@/lib/portfolio-api'
+import { formatDateTime } from '@/lib/format-date'
 import { getMyAIModel } from '@/lib/me-api'
 import { parseHoldingDrafts } from '@/lib/holdings'
 import type { AnalysisProgress, HoldingDraft } from '@/types'
+
+const RUN_STATUS_LABEL: Record<string, string> = { running: '进行中', completed: '已完成', failed: '失败' }
 
 export function QuickAnalyzePage() {
   const { data: aiModel, isSuccess: aiModelLoaded } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
@@ -43,6 +47,9 @@ export function QuickAnalyzePage() {
     : null
   const runId = task?.status === 'succeeded' ? task.result_run_id ?? null : null
   const { data: run } = useQuery({ queryKey: ['run', runId], queryFn: () => getRun(runId!), enabled: !!runId })
+  // Quick analyses are archived like any run; without this list the only way
+  // back to one was to have kept its URL. Re-read once a run finishes.
+  const quickRuns = useQuery({ queryKey: ['quick-runs', runId], queryFn: () => listQuickRuns() })
 
   const save = useMutation({
     mutationFn: (input: { name: string; holdings: ReturnType<typeof parseHoldingDrafts>['holdings'] }) =>
@@ -105,7 +112,7 @@ export function QuickAnalyzePage() {
         <div>
           <h1 className="text-2xl font-bold tracking-normal text-foreground md:text-3xl">快速分析</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            单次组合分析（不会保存历史）。满意的话可以把持仓保存为正式组合。
+            单次组合分析，结果会存档在下方「最近的快速分析」。满意的话可以把持仓保存为正式组合。
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={handleSaveAsPortfolio} disabled={save.isPending}>
@@ -130,6 +137,22 @@ export function QuickAnalyzePage() {
         <div className="space-y-5">
           {run ? <SourceResultsPanel sourceResults={run.source_results} /> : null}
           <ReportPanel report={run?.report ?? ''} isAnalyzing={isAnalyzing} progress={progress} />
+          {quickRuns.data && quickRuns.data.length > 0 ? (
+            <Card>
+              <CardHeader><CardTitle className="text-base">最近的快速分析</CardTitle></CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {quickRuns.data.map((r) => (
+                  <div key={r.id} className="flex items-center justify-between border-b border-border pb-1">
+                    <span className="text-muted-foreground">
+                      {formatDateTime(r.started_at)} · {r.holdings_count} 个持仓
+                      {r.status !== 'completed' ? ` · ${RUN_STATUS_LABEL[r.status] ?? r.status}` : ''}
+                    </span>
+                    <Link to={`/runs/${r.id}`} className="shrink-0 text-primary hover:underline">查看 →</Link>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
         </div>
       </div>
     </div>

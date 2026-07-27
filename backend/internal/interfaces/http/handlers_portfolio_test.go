@@ -69,9 +69,16 @@ func (f *fakeAnalysisUC) RunAndPersist(_ context.Context, _ string, _ string, _ 
 }
 
 type fakeHistory struct {
-	summaries []repository.RunSummary
-	run       domain.AnalysisRun
-	getErr    error
+	summaries  []repository.RunSummary
+	quick      []repository.RunSummary
+	quickLimit int
+	run        domain.AnalysisRun
+	getErr     error
+}
+
+func (f *fakeHistory) ListQuick(_ context.Context, _ string, limit int) ([]repository.RunSummary, error) {
+	f.quickLimit = limit
+	return f.quick, nil
 }
 
 func (f *fakeHistory) ListByPortfolio(_ context.Context, _ string, _ string, _ int) ([]repository.RunSummary, error) {
@@ -168,6 +175,29 @@ func TestListRuns(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &runs)
 	if len(runs) != 1 || runs[0].ID != "r1" {
 		t.Fatalf("unexpected runs: %+v", runs)
+	}
+}
+
+func TestListQuickRuns(t *testing.T) {
+	hist := &fakeHistory{quick: []repository.RunSummary{{ID: "q1", Status: domain.RunStatusCompleted, HoldingsCount: 2}}}
+	r := newPortfolioRouter(t, &fakePortfolioMgmt{}, &fakeAnalysisUC{}, hist)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/analysis-runs?limit=10", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var runs []repository.RunSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &runs); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(runs) != 1 || runs[0].ID != "q1" {
+		t.Fatalf("unexpected runs: %+v", runs)
+	}
+	if hist.quickLimit != 10 {
+		t.Fatalf("limit not forwarded, got %d", hist.quickLimit)
 	}
 }
 

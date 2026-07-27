@@ -13,11 +13,12 @@ vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
   getRun: vi.fn(),
   createPortfolio: vi.fn(),
+  listQuickRuns: vi.fn().mockResolvedValue([]),
 }))
 
 import { QuickAnalyzePage } from './QuickAnalyzePage'
 import { getMyAIModel } from '@/lib/me-api'
-import { createPortfolio } from '@/lib/portfolio-api'
+import { createPortfolio, listQuickRuns } from '@/lib/portfolio-api'
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -40,6 +41,26 @@ describe('QuickAnalyzePage', () => {
   it('leaves the code input empty without a query param', () => {
     renderAt('/quick-analyze')
     expect(screen.getByPlaceholderText(/代码/)).toHaveValue('')
+  })
+
+  it('lists recent quick analyses with a link back into each run', async () => {
+    vi.mocked(listQuickRuns).mockResolvedValue([
+      {
+        id: 'q1', portfolio_id: '', triggered_by: 'manual', status: 'completed',
+        started_at: '2026-07-25T02:00:00Z', holdings_count: 3, warnings_count: 0, error_message: '',
+      },
+    ])
+    renderAt('/quick-analyze')
+    expect(await screen.findByText('最近的快速分析')).toBeInTheDocument()
+    expect(screen.getByText(/3 个持仓/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /查看/ })).toHaveAttribute('href', '/runs/q1')
+  })
+
+  it('hides the history card when there are no quick analyses yet', async () => {
+    vi.mocked(listQuickRuns).mockResolvedValue([])
+    renderAt('/quick-analyze')
+    await waitFor(() => expect(listQuickRuns).toHaveBeenCalled())
+    expect(screen.queryByText('最近的快速分析')).not.toBeInTheDocument()
   })
 
   it('does not flash the not-configured banner while the AI model is loading', () => {

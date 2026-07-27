@@ -151,6 +151,27 @@ func (r *AnalysisRunRepository) ListByPortfolio(ctx context.Context, userID, por
 		FROM analysis_run WHERE portfolio_id = ? AND user_id = ? ORDER BY started_at DESC LIMIT ?`, portfolioID, userID, limit); err != nil {
 		return nil, fmt.Errorf("analysis run list: %w", err)
 	}
+	return rowsToSummaries(rows), nil
+}
+
+// ListQuick returns the user's portfolio-less runs (quick analyses), newest first.
+func (r *AnalysisRunRepository) ListQuick(ctx context.Context, userID string, limit int) ([]RunSummary, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	var rows []runRow
+	if err := r.db.SelectContext(ctx, &rows, `
+		SELECT id, portfolio_id, triggered_by, status, started_at, completed_at,
+		       source_config_json, holdings_json, summary_json, report_md,
+		       warnings_json, source_results_json, data_sources_json, error_message
+		FROM analysis_run WHERE user_id = ? AND portfolio_id IS NULL
+		ORDER BY started_at DESC LIMIT ?`, userID, limit); err != nil {
+		return nil, fmt.Errorf("analysis run list quick: %w", err)
+	}
+	return rowsToSummaries(rows), nil
+}
+
+func rowsToSummaries(rows []runRow) []RunSummary {
 	out := make([]RunSummary, 0, len(rows))
 	for _, row := range rows {
 		run := rowToRun(row)
@@ -166,7 +187,7 @@ func (r *AnalysisRunRepository) ListByPortfolio(ctx context.Context, userID, por
 			ErrorMessage:  run.ErrorMessage,
 		})
 	}
-	return out, nil
+	return out
 }
 
 // CountSince counts the user's runs started at or after the given unix time,

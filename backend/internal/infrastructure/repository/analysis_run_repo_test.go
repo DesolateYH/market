@@ -191,6 +191,42 @@ func TestAnalysisRunRepository_GetLatestCompleted(t *testing.T) {
 	}
 }
 
+func TestAnalysisRunRepository_ListQuick(t *testing.T) {
+	runRepo, pRepo := newRunRepoForTest(t)
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, "u1", domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	if _, err := runRepo.Create(ctx, "u1", pid, domain.TriggeredByManual); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	quickID, err := runRepo.CreateQuick(ctx, "u1", domain.TriggeredByManual)
+	if err != nil {
+		t.Fatalf("CreateQuick: %v", err)
+	}
+	if err := runRepo.Complete(ctx, quickID, domain.AnalysisRun{
+		Holdings: []domain.AnalyzedHolding{{Code: "AAPL", Amount: 100}}, Report: "# quick",
+	}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if _, err := runRepo.CreateQuick(ctx, "u2", domain.TriggeredByManual); err != nil {
+		t.Fatalf("CreateQuick for u2: %v", err)
+	}
+
+	got, err := runRepo.ListQuick(ctx, "u1", 10)
+	if err != nil {
+		t.Fatalf("ListQuick: %v", err)
+	}
+	// Only u1's portfolio-less run: the portfolio run and u2's run are excluded.
+	if len(got) != 1 || got[0].ID != quickID {
+		t.Fatalf("expected only u1's quick run, got %+v", got)
+	}
+	if got[0].Status != domain.RunStatusCompleted || got[0].HoldingsCount != 1 {
+		t.Fatalf("summary not filled in: %+v", got[0])
+	}
+	if got[0].PortfolioID != "" {
+		t.Fatalf("expected an empty portfolio id, got %q", got[0].PortfolioID)
+	}
+}
+
 func TestAnalysisRunRepository_CountSince(t *testing.T) {
 	runRepo, pRepo := newRunRepoForTest(t)
 	ctx := context.Background()
