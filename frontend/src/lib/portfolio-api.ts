@@ -23,6 +23,7 @@ export type PortfolioListItem = {
   risk_profile: RiskProfile
   holdings_count: number
   invested_amount: number
+  holdings: { code: string; amount: number }[]
   created_at: number
   updated_at: number
 }

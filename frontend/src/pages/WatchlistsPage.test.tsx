@@ -118,7 +118,7 @@ describe('WatchlistsPage', () => {
 
   it('adds a watched code into the selected portfolio', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
-      { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 0, created_at: 0, updated_at: 0 },
+      { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0 },
     ])
     vi.mocked(getPortfolio).mockResolvedValue({
       id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced',
@@ -147,7 +147,7 @@ describe('WatchlistsPage', () => {
 
   it('refuses to add a code the portfolio already holds', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
-      { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 0, created_at: 0, updated_at: 0 },
+      { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0 },
     ])
     vi.mocked(getPortfolio).mockResolvedValue({
       id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced',

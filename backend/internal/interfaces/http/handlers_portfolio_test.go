@@ -280,6 +280,45 @@ func TestListPortfoliosIncludesInvestedAmount(t *testing.T) {
 	}
 }
 
+func TestListPortfoliosIncludesHoldingCodesAndAmounts(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{listResult: []domain.Portfolio{
+		{ID: "p1", Name: "核心组合", Holdings: []domain.Holding{{Code: "AAPL", Name: "苹果", Amount: 300}}},
+	}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var items []struct {
+		Holdings []struct {
+			Code   string  `json:"code"`
+			Amount float64 `json:"amount"`
+		} `json:"holdings"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(items) != 1 || len(items[0].Holdings) != 1 {
+		t.Fatalf("expected one portfolio with one holding, got %+v", items)
+	}
+	if items[0].Holdings[0].Code != "AAPL" || items[0].Holdings[0].Amount != 300 {
+		t.Fatalf("unexpected holding: %+v", items[0].Holdings[0])
+	}
+}
+
+func TestListPortfoliosHoldingsIsAlwaysAnArray(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{listResult: []domain.Portfolio{{ID: "p1", Name: "空组合"}}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `"holdings":[]`) {
+		t.Fatalf("expected an empty array, got %s", rec.Body.String())
+	}
+}
+
 func TestAttachmentDisposition(t *testing.T) {
 	got := attachmentDisposition("核心组合.csv")
 	if !strings.Contains(got, "filename*=UTF-8''") {

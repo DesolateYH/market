@@ -16,6 +16,7 @@ import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 import { getQuote } from '@/lib/quote-api'
 import { concentration } from '@/lib/concentration'
+import { holdingDayPnL } from '@/lib/day-pnl'
 import { toQuoteDisplay } from '@/lib/quote-display'
 import type { AssetQuote } from '@/types'
 import { formatDateTime } from '@/lib/format-date'
@@ -44,10 +45,8 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
     const quote = quoteByCode?.get(h.code)
     return quote ? toQuoteDisplay(quote).changePct : null
   }
-  const dayPnL = (h: { code: string; amount: number }): number | null => {
-    const pct = dayPct(h)
-    return pct == null ? null : (h.amount * pct) / 100
-  }
+  const dayPnL = (h: { code: string; amount: number }): number | null =>
+    holdingDayPnL(h.amount, quoteByCode?.get(h.code))
   const showDay = !!quoteByCode && quoteByCode.size > 0
   const totalDay = holdings.reduce((sum, h) => sum + (dayPnL(h) ?? 0), 0)
   // Concentration only says something useful once there is more than one

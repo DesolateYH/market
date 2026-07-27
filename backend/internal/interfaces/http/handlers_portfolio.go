@@ -77,16 +77,24 @@ func toDomainHoldings(in []holdingPayload) []domain.Holding {
 	return out
 }
 
+// portfolioListHolding is the slim holding shape the list needs: enough for the
+// client to price the book (day P&L) without pulling every portfolio detail.
+type portfolioListHolding struct {
+	Code   string  `json:"code"`
+	Amount float64 `json:"amount"`
+}
+
 type portfolioListItem struct {
-	ID             string  `json:"id"`
-	Name           string  `json:"name"`
-	Description    string  `json:"description"`
-	CashAmount     float64 `json:"cash_amount"`
-	RiskProfile    string  `json:"risk_profile"`
-	HoldingsCount  int     `json:"holdings_count"`
-	InvestedAmount float64 `json:"invested_amount"`
-	CreatedAt      int64   `json:"created_at"`
-	UpdatedAt      int64   `json:"updated_at"`
+	ID             string                 `json:"id"`
+	Name           string                 `json:"name"`
+	Description    string                 `json:"description"`
+	CashAmount     float64                `json:"cash_amount"`
+	RiskProfile    string                 `json:"risk_profile"`
+	HoldingsCount  int                    `json:"holdings_count"`
+	InvestedAmount float64                `json:"invested_amount"`
+	Holdings       []portfolioListHolding `json:"holdings"`
+	CreatedAt      int64                  `json:"created_at"`
+	UpdatedAt      int64                  `json:"updated_at"`
 }
 
 func (h PortfolioHandler) List(c *gin.Context) {
@@ -99,13 +107,15 @@ func (h PortfolioHandler) List(c *gin.Context) {
 	out := make([]portfolioListItem, 0, len(items))
 	for _, p := range items {
 		var invested float64
+		holdings := make([]portfolioListHolding, 0, len(p.Holdings))
 		for _, h := range p.Holdings {
 			invested += h.Amount
+			holdings = append(holdings, portfolioListHolding{Code: h.Code, Amount: h.Amount})
 		}
 		out = append(out, portfolioListItem{
 			ID: p.ID, Name: p.Name, Description: p.Description,
 			CashAmount: p.CashAmount, RiskProfile: string(p.RiskProfile.Normalized()),
-			HoldingsCount: len(p.Holdings), InvestedAmount: invested,
+			HoldingsCount: len(p.Holdings), InvestedAmount: invested, Holdings: holdings,
 			CreatedAt: p.CreatedAt.Unix(), UpdatedAt: p.UpdatedAt.Unix(),
 		})
 	}
