@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/repository"
@@ -40,6 +41,7 @@ type fakeRecommendationRepo struct {
 	store    map[string]domain.RecommendationRun
 	executed domain.Portfolio
 	counter  int
+	markErr  error
 }
 
 func newFakeRecommendationRepo() *fakeRecommendationRepo {
@@ -78,6 +80,9 @@ func (f *fakeRecommendationRepo) ListByPortfolio(_ context.Context, _ string, _ 
 	return []repository.RecommendationRunSummary{}, nil
 }
 func (f *fakeRecommendationRepo) MarkExecuted(_ context.Context, _ string, id string, portfolio domain.Portfolio) error {
+	if f.markErr != nil {
+		return f.markErr
+	}
 	run := f.store[id]
 	run.Status = domain.RecommendationRunExecuted
 	f.store[id] = run
@@ -303,4 +308,73 @@ func TestApplyRecommendationActions(t *testing.T) {
 			t.Fatalf("non-executable action must not move cash, got %v", got.CashAmount)
 		}
 	})
+}
+
+func TestRecommendationServiceExecuteRefusesAnAlreadyExecutedRun(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRecommendationRepo()
+	portfolios := &fakeRecommendationPortfolioRepo{portfolio: domain.Portfolio{
+		ID: "p1", CashAmount: 200, Holdings: []domain.Holding{{Code: "110011", Amount: 1000}},
+	}}
+	executedAt := time.Unix(1717203600, 0)
+	repo.store["r1"] = domain.RecommendationRun{
+		ID: "r1", PortfolioID: "p1", Status: domain.RecommendationRunExecuted, ExecutedAt: &executedAt,
+		Actions: []domain.RecommendationAction{
+			{Type: domain.RecommendationActionSell, Code: "110011", Amount: 100, Executable: true},
+		},
+	}
+	svc := NewRecommendationService(RecommendationServiceArgs{Portfolios: portfolios, Runs: repo})
+
+	// Applying the same plan twice would sell twice.
+	if err := svc.Execute(ctx, testUserID, "r1"); !errors.Is(err, ErrRecommendationConflict) {
+		t.Fatalf("expected ErrRecommendationConflict, got %v", err)
+	}
+	if repo.executed.ID != "" {
+		t.Fatalf("expected no portfolio write, got %+v", repo.executed)
+	}
+}
+
+func TestRecommendationServiceExecuteRefusesAnUnfinishedRun(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRecommendationRepo()
+	repo.store["r1"] = domain.RecommendationRun{ID: "r1", PortfolioID: "p1", Status: domain.RecommendationRunRunning}
+	svc := NewRecommendationService(RecommendationServiceArgs{
+		Portfolios: &fakeRecommendationPortfolioRepo{portfolio: domain.Portfolio{ID: "p1"}},
+		Runs:       repo,
+	})
+	if err := svc.Execute(ctx, testUserID, "r1"); !errors.Is(err, ErrRecommendationConflict) {
+		t.Fatalf("expected ErrRecommendationConflict for a running run, got %v", err)
+	}
+}
+
+func TestRecommendationServiceExecuteMapsAStorageConflict(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRecommendationRepo()
+	repo.markErr = repository.ErrConflict
+	repo.store["r1"] = domain.RecommendationRun{
+		ID: "r1", PortfolioID: "p1", Status: domain.RecommendationRunCompleted,
+		Actions: []domain.RecommendationAction{
+			{Type: domain.RecommendationActionSell, Code: "110011", Amount: 100, Executable: true},
+		},
+	}
+	svc := NewRecommendationService(RecommendationServiceArgs{
+		Portfolios: &fakeRecommendationPortfolioRepo{portfolio: domain.Portfolio{
+			ID: "p1", CashAmount: 0, Holdings: []domain.Holding{{Code: "110011", Amount: 1000}},
+		}},
+		Runs: repo,
+	})
+	// Two clients racing to execute: the loser must see a conflict, not a 500.
+	if err := svc.Execute(ctx, testUserID, "r1"); !errors.Is(err, ErrRecommendationConflict) {
+		t.Fatalf("expected ErrRecommendationConflict, got %v", err)
+	}
+}
+
+func TestRecommendationServiceExecuteUnknownRun(t *testing.T) {
+	svc := NewRecommendationService(RecommendationServiceArgs{
+		Portfolios: &fakeRecommendationPortfolioRepo{},
+		Runs:       newFakeRecommendationRepo(),
+	})
+	if err := svc.Execute(context.Background(), testUserID, "nope"); err == nil {
+		t.Fatal("expected an error for an unknown run")
+	}
 }
