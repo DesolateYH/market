@@ -1,0 +1,105 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { AlertFormPage } from './AlertFormPage'
+
+vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
+vi.mock('@/lib/alert-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/alert-api')>('@/lib/alert-api')
+  return { ...actual, createAlert: vi.fn(), updateAlert: vi.fn(), getAlert: vi.fn() }
+})
+import { listPortfolios } from '@/lib/portfolio-api'
+import { createAlert } from '@/lib/alert-api'
+
+function renderNew() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/alerts/new']}>
+        <Routes>
+          <Route path="/alerts/new" element={<AlertFormPage />} />
+          <Route path="/alerts" element={<div>ALERTS LIST</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('AlertFormPage', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([{ id: 'p1', name: '核心组合' }] as never)
+    vi.mocked(createAlert).mockResolvedValue({ id: 'a1' })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('creates a price-threshold rule and returns to the list', async () => {
+    renderNew()
+    await waitFor(() => expect(screen.getByRole('option', { name: '核心组合' })).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('组合'), { target: { value: 'p1' } })
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '茅台跌破' } })
+    fireEvent.change(screen.getByLabelText('标的代码'), { target: { value: '600519' } })
+    fireEvent.change(screen.getByLabelText(/阈值/), { target: { value: '1600' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          portfolio_id: 'p1',
+          name: '茅台跌破',
+          metric: 'holding_price_abs',
+          comparator: 'lt',
+          threshold: 1600,
+          code: '600519',
+          channels: ['inapp'],
+          cooldown_minutes: 60,
+          enabled: true,
+        }),
+      ),
+    )
+    await waitFor(() => expect(screen.getByText('ALERTS LIST')).toBeInTheDocument())
+  })
+
+  it('requires a portfolio, a name, a numeric threshold and a code', async () => {
+    renderNew()
+    await waitFor(() => expect(screen.getByRole('option', { name: '核心组合' })).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('请选择组合')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('组合'), { target: { value: 'p1' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('请填写名称')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: 'x' } })
+    fireEvent.change(screen.getByLabelText(/阈值/), { target: { value: '不是数字' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('阈值必须是数字')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/阈值/), { target: { value: '10' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('该指标需要填写标的代码')).toBeInTheDocument()
+    expect(createAlert).not.toHaveBeenCalled()
+  })
+
+  it('hides the code field for portfolio-wide metrics and sends an empty code', async () => {
+    renderNew()
+    await waitFor(() => expect(screen.getByRole('option', { name: '核心组合' })).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'portfolio_drawdown_pct' } })
+    expect(screen.queryByLabelText('标的代码')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('组合'), { target: { value: 'p1' } })
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '回撤告警' } })
+    fireEvent.change(screen.getByLabelText(/阈值/), { target: { value: '15' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ metric: 'portfolio_drawdown_pct', code: '' }),
+      ),
+    )
+  })
+})
