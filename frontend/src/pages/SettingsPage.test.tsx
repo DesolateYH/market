@@ -9,6 +9,7 @@ vi.mock('@/lib/settings-api', () => ({
   fetchSettings: vi.fn(),
   updateSettings: vi.fn(),
   sendTestEmail: vi.fn(),
+  testDigestAI: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 

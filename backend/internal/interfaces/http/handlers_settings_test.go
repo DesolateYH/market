@@ -22,6 +22,7 @@ type fakeSettings struct {
 	lastSourceUpdate   *domain.SourceConfig
 	lastOCRUpdate      *application.OCRConfigUpdate
 	lastDigestAIUpdate *application.AIConfigUpdate
+	digestAIConfig     domain.AIConfig
 }
 
 func (f *fakeSettings) View(_ context.Context) (application.SettingsView, error) {
@@ -38,6 +39,9 @@ func (f *fakeSettings) UpdateOCRConfig(_ context.Context, patch application.OCRC
 func (f *fakeSettings) UpdateDigestAIConfig(_ context.Context, patch application.AIConfigUpdate) error {
 	f.lastDigestAIUpdate = &patch
 	return nil
+}
+func (f *fakeSettings) GetDigestAIConfig(_ context.Context) (domain.AIConfig, error) {
+	return f.digestAIConfig, nil
 }
 func (f *fakeSettings) GetAIConfig(_ context.Context, _ string) (domain.AIConfig, error) {
 	return f.aiConfig, nil
@@ -265,6 +269,50 @@ func TestSendTestEmailWithoutAChannelIs503(t *testing.T) {
 
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503, got %d", w.Code)
+	}
+}
+
+func TestTestDigestAIProbesTheGlobalConfig(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	gen := &stubGenerator{reply: "pong"}
+	fake := &fakeSettings{digestAIConfig: domain.AIConfig{
+		Provider: domain.AIProviderOpenAICompatible, BaseURL: "https://api.x", APIKey: "sk-secret", ModelName: "gpt-4o-mini",
+	}}
+	h := SettingsHandler{useCase: fake, aiTester: gen}
+	r := gin.New()
+	r.POST("/settings/digest-ai/test", h.TestDigestAI)
+
+	req := httptest.NewRequest(http.MethodPost, "/settings/digest-ai/test", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	if gen.config.ModelName != "gpt-4o-mini" {
+		t.Fatalf("probed the wrong config: %+v", gen.config)
+	}
+	if strings.Contains(w.Body.String(), "sk-secret") {
+		t.Fatalf("api key leaked: %s", w.Body.String())
+	}
+}
+
+func TestTestDigestAIRejectsAnUnconfiguredGlobalAI(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	gen := &stubGenerator{reply: "pong"}
+	h := SettingsHandler{useCase: &fakeSettings{}, aiTester: gen}
+	r := gin.New()
+	r.POST("/settings/digest-ai/test", h.TestDigestAI)
+
+	req := httptest.NewRequest(http.MethodPost, "/settings/digest-ai/test", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d body=%s", w.Code, w.Body.String())
+	}
+	if gen.calls != 0 {
+		t.Fatal("expected no upstream call for an unconfigured global AI")
 	}
 }
 

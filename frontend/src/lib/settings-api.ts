@@ -138,3 +138,10 @@ export async function probeACPOptions(req: ACPProbeRequest): Promise<ACPProbedOp
   const res = await client.post<{ options: ACPProbedOption[] }>('/settings/acp/probe', req)
   return res.data.options ?? []
 }
+
+export type AITestResult = { ok: boolean; model: string; reply: string }
+
+/** Admin-only: probe the global 资讯解读 AI config with a tiny completion. */
+export async function testDigestAI(): Promise<AITestResult> {
+  return (await client.post<AITestResult>('/settings/digest-ai/test')).data
+}

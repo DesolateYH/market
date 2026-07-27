@@ -65,7 +65,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		portfolioUseCase: args.PortfolioUseCase,
 		settingsUseCase:  args.SettingsUseCase,
 	}
-	settings := SettingsHandler{useCase: args.SettingsUseCase, prober: args.ACPProber, smtp: args.SMTPTester}
+	settings := SettingsHandler{useCase: args.SettingsUseCase, prober: args.ACPProber, smtp: args.SMTPTester, aiTester: args.AIConfigTester}
 
 	api := router.Group("/api")
 	{
@@ -113,6 +113,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		adminSettings.PUT("", requireJSONContentType(), settings.Put)
 		adminSettings.POST("/acp/probe", requireJSONContentType(), settings.ProbeACP)
 		adminSettings.POST("/smtp/test", settings.SendTestEmail)
+		adminSettings.POST("/digest-ai/test", settings.TestDigestAI)
 
 		api.GET("/portfolios", args.PortfolioHandler.List)
 		api.POST("/portfolios", requireJSONContentType(), args.PortfolioHandler.Create)

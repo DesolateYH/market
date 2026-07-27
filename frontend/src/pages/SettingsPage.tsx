@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { fetchSettings, sendTestEmail, updateSettings, type SettingsView } from '@/lib/settings-api'
+import { fetchSettings, sendTestEmail, testDigestAI, updateSettings, type SettingsView } from '@/lib/settings-api'
 import { getApiErrorMessage } from '@/lib/api'
 import type { InformationSource, InformationSourceType, SourceConfig } from '@/types'
 
@@ -249,6 +249,14 @@ export function SettingsPage() {
 
   // Verifies host/auth/from end to end; the upstream reason is what makes a
   // misconfiguration fixable, so surface it verbatim.
+  // The digest runs on cron, so a broken global AI config is otherwise only
+  // visible as digests that never show up.
+  const digestTestMutation = useMutation({
+    mutationFn: testDigestAI,
+    onSuccess: (res) => toast.success(`解读 AI 连接正常（${res.model}）`),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
+
   const testEmailMutation = useMutation({
     mutationFn: sendTestEmail,
     onSuccess: () => toast.success('测试邮件已发送，请查收收件人邮箱'),
@@ -390,11 +398,22 @@ export function SettingsPage() {
                 {...digestForm.register('api_key')}
               />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button type="submit" disabled={digestMutation.isPending}>
                 {digestMutation.isPending ? '提交中…' : '提交解读配置'}
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => digestTestMutation.mutate()}
+                disabled={digestTestMutation.isPending}
+              >
+                {digestTestMutation.isPending ? '测试中…' : '测试连接'}
+              </Button>
               {digestMutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
+              {digestTestMutation.data ? (
+                <span className="text-sm text-muted-foreground">模型回复：{digestTestMutation.data.reply || '（空）'}</span>
+              ) : null}
             </div>
           </form>
         </CardContent>

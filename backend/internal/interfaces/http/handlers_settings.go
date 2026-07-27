@@ -16,6 +16,7 @@ type SettingsUseCase interface {
 	UpdateSourceConfig(ctx context.Context, cfg domain.SourceConfig) error
 	UpdateOCRConfig(ctx context.Context, patch application.OCRConfigUpdate) error
 	UpdateDigestAIConfig(ctx context.Context, patch application.AIConfigUpdate) error
+	GetDigestAIConfig(ctx context.Context) (domain.AIConfig, error)
 	GetAIConfig(ctx context.Context, userID string) (domain.AIConfig, error)
 	GetSourceConfig(ctx context.Context) (domain.SourceConfig, error)
 }
@@ -32,9 +33,10 @@ type SMTPTester interface {
 }
 
 type SettingsHandler struct {
-	useCase SettingsUseCase
-	prober  ACPProber
-	smtp    SMTPTester
+	useCase  SettingsUseCase
+	prober   ACPProber
+	smtp     SMTPTester
+	aiTester AIConfigTester
 }
 
 type myAIModelResponse struct {
@@ -145,6 +147,17 @@ func (h SettingsHandler) SendTestEmail(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"sent": true})
+}
+
+// TestDigestAI probes the global 资讯解读 AI config. The digest runs on cron,
+// so a broken config is otherwise only visible as digests that never appear.
+func (h SettingsHandler) TestDigestAI(c *gin.Context) {
+	cfg, err := h.useCase.GetDigestAIConfig(c.Request.Context())
+	if err != nil {
+		writeInternalError(c, err)
+		return
+	}
+	writeAIProbeResult(c, h.aiTester, cfg)
 }
 
 func (h SettingsHandler) ProbeACP(c *gin.Context) {
