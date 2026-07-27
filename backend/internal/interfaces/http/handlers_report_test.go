@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/repository"
@@ -192,6 +194,28 @@ func TestDownloadReportServesTheGeneratedFile(t *testing.T) {
 	}
 	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, "attachment") {
 		t.Fatalf("expected an attachment disposition, got %q", cd)
+	}
+}
+
+func TestDownloadReportNamesTheFileAfterTheTemplate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "9f0c-uuid.xlsx")
+	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	generated := time.Date(2026, 7, 27, 8, 30, 0, 0, time.UTC)
+	uc := &fakeReportUC{run: &domain.ReportRun{
+		ID: "r1", TemplateID: "t1", Status: domain.ReportRunCompleted, FilePath: path, GeneratedAt: generated,
+	}}
+	r := newReportRouter(t, uc)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/report-runs/r1/download", nil))
+
+	// A folder of UUID-named files is unusable; name it after the template.
+	cd := rec.Header().Get("Content-Disposition")
+	if !strings.Contains(cd, url.PathEscape("W-2026-07-27.xlsx")) {
+		t.Fatalf("expected a template-and-date filename, got %q", cd)
 	}
 }
 

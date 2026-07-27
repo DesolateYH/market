@@ -3,8 +3,11 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -136,8 +139,22 @@ func (h ReportHandler) Download(c *gin.Context) {
 		writeError(c, http.StatusConflict, "NOT_READY", "report is not ready for download")
 		return
 	}
-	filename := filepath.Base(run.FilePath)
-	c.FileAttachment(run.FilePath, filename)
+	c.FileAttachment(run.FilePath, h.downloadName(c, run))
+}
+
+// downloadName prefers "<template>-<date>.<ext>" over the stored UUID filename,
+// so a folder of downloads stays readable. Falls back to the file's own name.
+func (h ReportHandler) downloadName(c *gin.Context, run domain.ReportRun) string {
+	base := filepath.Base(run.FilePath)
+	tpl, err := h.reports.GetTemplate(c.Request.Context(), currentUserID(c), run.TemplateID)
+	if err != nil || strings.TrimSpace(tpl.Name) == "" {
+		return base
+	}
+	stamp := run.GeneratedAt
+	if stamp.IsZero() {
+		stamp = time.Now()
+	}
+	return fmt.Sprintf("%s-%s%s", strings.TrimSpace(tpl.Name), stamp.Format("2006-01-02"), filepath.Ext(base))
 }
 
 func writeReportError(c *gin.Context, err error) {
