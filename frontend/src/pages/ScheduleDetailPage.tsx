@@ -1,10 +1,12 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { toast } from 'sonner'
+import { Play } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
-import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns } from '@/lib/schedule-api'
+import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns, runScheduleNow } from '@/lib/schedule-api'
 import { formatDateTime } from '@/lib/format-date'
 
 const statusLabels: Record<string, string> = { running: '进行中', completed: '完成', failed: '失败' }
@@ -26,6 +28,16 @@ export function ScheduleDetailPage() {
     refetchInterval: 5000,
   })
 
+  // Triggering from here pairs with the run table below, which polls every 5s.
+  const runNow = useMutation({
+    mutationFn: () => runScheduleNow(id!),
+    onSuccess: () => {
+      toast.success('已触发执行，运行记录稍后刷新')
+      queryClient.invalidateQueries({ queryKey: ['jobRuns', id] })
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '触发失败'),
+  })
+
   const del = useMutation({
     mutationFn: () => deleteSchedule(id!),
     onSuccess: () => {
@@ -41,7 +53,10 @@ export function ScheduleDetailPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-foreground">{job.name}</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => runNow.mutate()} disabled={runNow.isPending}>
+            <Play className="h-4 w-4" /> 立即执行
+          </Button>
           <Button asChild variant="outline"><Link to={`/schedules/${id}/edit`}>编辑</Link></Button>
           <Button asChild variant="outline"><Link to="/schedules">返回</Link></Button>
           <Button variant="destructive" onClick={() => { if (confirm('确认删除该调度？')) del.mutate() }}>删除</Button>
