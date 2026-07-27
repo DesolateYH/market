@@ -7,9 +7,9 @@ import { PortfoliosPage } from './PortfoliosPage'
 vi.mock('@/lib/portfolio-api', () => ({
   listPortfolios: vi.fn(),
 }))
-vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn() }))
+vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn() }))
 import { listPortfolios } from '@/lib/portfolio-api'
-import { getQuote } from '@/lib/quote-api'
+import { getQuotes } from '@/lib/quote-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -38,7 +38,7 @@ describe('PortfoliosPage', () => {
         updated_at: 0,
       },
     ] as never)
-    vi.mocked(getQuote).mockRejectedValue(new Error('no quote'))
+    vi.mocked(getQuotes).mockResolvedValue({})
   })
   afterEach(() => {
     cleanup()
@@ -65,9 +65,10 @@ describe('PortfoliosPage', () => {
   })
 
   it('shows the estimated day P&L once quotes resolve', async () => {
-    vi.mocked(getQuote).mockImplementation(async (code: string) =>
-      ({ code, name: code, pct_chg: code === 'AAPL' ? 2 : -1 }) as never,
-    )
+    vi.mocked(getQuotes).mockResolvedValue({
+      AAPL: { code: 'AAPL', name: 'AAPL', pct_chg: 2 },
+      '600519': { code: '600519', name: '600519', pct_chg: -1 },
+    } as never)
     renderPage()
     // 600 × +2% = +12, 400 × -1% = -4 → +8
     expect(await screen.findByText('+8')).toBeInTheDocument()
@@ -76,7 +77,7 @@ describe('PortfoliosPage', () => {
   it('omits the day P&L when no quote could be fetched', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
-    await waitFor(() => expect(getQuote).toHaveBeenCalled())
+    await waitFor(() => expect(getQuotes).toHaveBeenCalled())
     expect(screen.queryByText(/今日/)).not.toBeInTheDocument()
   })
 

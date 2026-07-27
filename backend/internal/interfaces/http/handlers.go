@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
+	"strings"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -121,4 +123,23 @@ func (h Handler) AnalyzePortfolio(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, analysis)
+}
+
+// QuoteBatchUseCase resolves several quotes in one call (application.QuoteBatchService).
+type QuoteBatchUseCase interface {
+	Quotes(ctx context.Context, userID string, codes []string) (map[string]domain.AssetQuote, []string)
+}
+
+type QuoteBatchHandler struct {
+	useCase QuoteBatchUseCase
+}
+
+func NewQuoteBatchHandler(u QuoteBatchUseCase) QuoteBatchHandler { return QuoteBatchHandler{useCase: u} }
+
+// List resolves ?codes=a,b,c in one round trip, sharing the market cache. The
+// per-code endpoint stays for single lookups.
+func (h QuoteBatchHandler) List(c *gin.Context) {
+	raw := strings.Split(c.Query("codes"), ",")
+	quotes, failed := h.useCase.Quotes(c.Request.Context(), currentUserID(c), raw)
+	c.JSON(http.StatusOK, gin.H{"quotes": quotes, "failed": failed})
 }

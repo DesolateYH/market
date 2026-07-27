@@ -11,11 +11,11 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
   getNewsDigest: vi.fn(),
   listRelevantNews: vi.fn().mockResolvedValue([]),
 }))
-vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn() }))
+vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn() }))
 import { getOverview } from '@/lib/dashboard-api'
 import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { listPortfolios } from '@/lib/portfolio-api'
-import { getQuote } from '@/lib/quote-api'
+import { getQuotes } from '@/lib/quote-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -36,7 +36,7 @@ describe('DashboardPage', () => {
     })
     vi.mocked(getNewsDigest).mockResolvedValue(null)
     vi.mocked(listPortfolios).mockResolvedValue([])
-    vi.mocked(getQuote).mockRejectedValue(new Error('no quote'))
+    vi.mocked(getQuotes).mockResolvedValue({})
   })
   afterEach(() => {
     cleanup()
@@ -82,9 +82,10 @@ describe('DashboardPage', () => {
       { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }] },
       { id: 'p2', name: 'B', holdings: [{ code: '600519', amount: 2000 }] },
     ] as never)
-    vi.mocked(getQuote).mockImplementation(async (code: string) =>
-      ({ code, name: code, pct_chg: code === 'AAPL' ? 3 : -1 }) as never,
-    )
+    vi.mocked(getQuotes).mockResolvedValue({
+      AAPL: { code: 'AAPL', name: 'AAPL', pct_chg: 3 },
+      '600519': { code: '600519', name: '600519', pct_chg: -1 },
+    } as never)
     renderPage()
     // 1000 × +3% = +30, 2000 × -1% = -20 → +10
     expect(await screen.findByText('今日盈亏')).toBeInTheDocument()
@@ -97,7 +98,7 @@ describe('DashboardPage', () => {
     ] as never)
     renderPage()
     await waitFor(() => expect(screen.getByText('今日盈亏')).toBeInTheDocument())
-    await waitFor(() => expect(getQuote).toHaveBeenCalled())
+    await waitFor(() => expect(getQuotes).toHaveBeenCalled())
     expect(screen.getByText('—')).toBeInTheDocument()
   })
 
@@ -105,9 +106,10 @@ describe('DashboardPage', () => {
     vi.mocked(listPortfolios).mockResolvedValue([
       { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }, { code: '600519', amount: 2000 }] },
     ] as never)
-    vi.mocked(getQuote).mockImplementation(async (code: string) =>
-      ({ code, name: code === 'AAPL' ? '苹果' : '茅台', pct_chg: code === 'AAPL' ? 3 : -1.5 }) as never,
-    )
+    vi.mocked(getQuotes).mockResolvedValue({
+      AAPL: { code: 'AAPL', name: '苹果', pct_chg: 3 },
+      '600519': { code: '600519', name: '茅台', pct_chg: -1.5 },
+    } as never)
     renderPage()
     expect(await screen.findByText('今日异动')).toBeInTheDocument()
     expect(await screen.findByText('苹果')).toBeInTheDocument()
@@ -120,7 +122,7 @@ describe('DashboardPage', () => {
       { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }] },
     ] as never)
     renderPage()
-    await waitFor(() => expect(getQuote).toHaveBeenCalled())
+    await waitFor(() => expect(getQuotes).toHaveBeenCalled())
     expect(screen.queryByText('今日异动')).not.toBeInTheDocument()
   })
 

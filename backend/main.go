@@ -183,6 +183,12 @@ func main() {
 		Performance:   performanceService,
 	})
 
+	quoteBatchService := application.NewQuoteBatchService(application.QuoteBatchServiceArgs{
+		Quotes: marketProvider,
+		Cache:  marketCacheRepo,
+		Config: settingsService,
+	})
+
 	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo, nameResolver)
 	watchlistService := application.NewWatchlistService(watchlistRepo)
 	orchestrator := application.NewAnalysisOrchestrator(application.AnalysisOrchestratorArgs{
@@ -360,6 +366,7 @@ func main() {
 		PortfolioUseCase:       portfolioService,
 		SettingsUseCase:        settingsService,
 		ACPProber:              ai.NewCachingProber(ai.NewACPAnalyzer(), 600),
+		QuoteBatchHandler:      httpapi.NewQuoteBatchHandler(quoteBatchService),
 		SMTPTester:             smtpChannel,
 		AIConfigTester:         ai.NewAnalyzerDispatcher(),
 		PortfolioHandler:       httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),

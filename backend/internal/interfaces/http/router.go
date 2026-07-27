@@ -22,6 +22,7 @@ type RouterArgs struct {
 	PortfolioUseCase       PortfolioUseCase
 	SettingsUseCase        SettingsUseCase
 	ACPProber              ACPProber
+	QuoteBatchHandler      QuoteBatchHandler
 	SMTPTester             SMTPTester
 	AIConfigTester         AIConfigTester
 	PortfolioHandler       PortfolioHandler
@@ -100,6 +101,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
 		api.Use(requestSizeLimit(1 << 20))
 		api.GET("/assets/quote", handler.GetQuote)
+		api.GET("/assets/quotes", args.QuoteBatchHandler.List)
 		api.GET("/securities/resolve-name", args.SecurityNameHandler.Resolve)
 		api.GET("/fund/info", handler.GetQuote)
 		api.POST("/portfolio/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
