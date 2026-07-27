@@ -116,6 +116,42 @@ describe('WatchlistsPage', () => {
     )
   })
 
+  it('edits an item note inline and saves it', async () => {
+    vi.mocked(updateWatchlist).mockResolvedValue()
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.click(screen.getByRole('button', { name: '编辑备注 NVDA' }))
+    const input = screen.getByLabelText('备注 NVDA')
+    fireEvent.change(input, { target: { value: '等回调再买' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() =>
+      expect(updateWatchlist).toHaveBeenCalledWith('w1', {
+        name: '科技股',
+        items: [
+          { code: '600519', note: '' },
+          { code: 'NVDA', note: '等回调再买' },
+        ],
+      }),
+    )
+  })
+
+  it('discards a note edit on Escape', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.click(screen.getByRole('button', { name: '编辑备注 NVDA' }))
+    const input = screen.getByLabelText('备注 NVDA')
+    fireEvent.change(input, { target: { value: '算了' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByLabelText('备注 NVDA')).not.toBeInTheDocument()
+    expect(updateWatchlist).not.toHaveBeenCalled()
+  })
+
+  it('shows an empty state when there are no watchlists', async () => {
+    vi.mocked(listWatchlists).mockResolvedValue([])
+    renderPage()
+    expect(await screen.findByText('还没有观察名单')).toBeInTheDocument()
+  })
+
   it('adds a watched code into the selected portfolio', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
       { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0 },

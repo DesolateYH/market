@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Briefcase, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { Briefcase, Pencil, Plus, RefreshCw, StickyNote, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { getQuote } from '@/lib/quote-api'
 import { getPortfolio, listPortfolios, updatePortfolio } from '@/lib/portfolio-api'
@@ -151,6 +152,11 @@ export function WatchlistsPage() {
     else setEditingId(null)
   }
 
+  // Inline note editing, keyed by "<watchlist id>:<code>" so only one row is
+  // open at a time across all cards.
+  const [editingNote, setEditingNote] = useState<string | null>(null)
+  const [noteDraft, setNoteDraft] = useState('')
+
   const [addInputs, setAddInputs] = useState<Record<string, string>>({})
   const updateItems = useMutation({
     mutationFn: ({ wl, items }: { wl: Watchlist; items: WatchlistItem[] }) =>
@@ -160,6 +166,13 @@ export function WatchlistsPage() {
   })
   const removeCode = (wl: Watchlist, code: string) =>
     updateItems.mutate({ wl, items: wl.items.filter((it) => it.code !== code) })
+  const saveNote = (wl: Watchlist, code: string) => {
+    const note = noteDraft.trim()
+    setEditingNote(null)
+    const current = wl.items.find((it) => it.code === code)
+    if (!current || current.note === note) return
+    updateItems.mutate({ wl, items: wl.items.map((it) => (it.code === code ? { ...it, note } : it)) })
+  }
   const addCode = (wl: Watchlist) => {
     const code = (addInputs[wl.id] ?? '').trim()
     setAddInputs((prev) => ({ ...prev, [wl.id]: '' }))
@@ -261,6 +274,10 @@ export function WatchlistsPage() {
 
       {isLoading && <Skeleton className="h-32 w-full" />}
 
+      {data && data.length === 0 && (
+        <EmptyState title="还没有观察名单" hint="用上面的表单建一个，把关注的代码放进来" />
+      )}
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {data?.map((wl) => (
           <Card key={wl.id}>
@@ -317,6 +334,33 @@ export function WatchlistsPage() {
                       >
                         <QuoteRow code={it.code} note={it.note} query={quoteByCode.get(it.code)} hasToken={!!token} />
                       </div>
+                      {editingNote === `${wl.id}:${it.code}` ? (
+                        <Input
+                          aria-label={`备注 ${it.code}`}
+                          autoFocus
+                          className="h-8 max-w-[10rem] shrink-0"
+                          value={noteDraft}
+                          onChange={(e) => setNoteDraft(e.target.value)}
+                          onBlur={() => saveNote(wl, it.code)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') saveNote(wl, it.code)
+                            else if (e.key === 'Escape') setEditingNote(null)
+                          }}
+                        />
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`编辑备注 ${it.code}`}
+                          className="shrink-0 text-muted-foreground hover:text-primary"
+                          onClick={() => {
+                            setEditingNote(`${wl.id}:${it.code}`)
+                            setNoteDraft(it.note ?? '')
+                          }}
+                        >
+                          <StickyNote className="h-4 w-4" />
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
