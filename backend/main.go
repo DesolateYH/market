@@ -256,51 +256,63 @@ func main() {
 		JobRuns:   jobRunRepo,
 		Cron:      cronManager,
 	})
-	scheduleService.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(ctx context.Context, job domain.ScheduledJob) error {
+	scheduleService.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(ctx context.Context, job domain.ScheduledJob) (string, error) {
 		var p domain.RunPortfolioAnalysisPayload
 		if err := json.Unmarshal(job.Payload, &p); err != nil {
-			return fmt.Errorf("bad payload: %w", err)
+			return "", fmt.Errorf("bad payload: %w", err)
 		}
 		if p.PortfolioID == "" {
-			return fmt.Errorf("payload missing portfolio_id")
+			return "", fmt.Errorf("payload missing portfolio_id")
 		}
-		_, err := orchestrator.RunAndPersist(ctx, job.UserID, p.PortfolioID, domain.TriggeredByScheduled)
-		return err
+		runID, err := orchestrator.RunAndPersist(ctx, job.UserID, p.PortfolioID, domain.TriggeredByScheduled)
+		if err != nil {
+			return "", err
+		}
+		return "分析完成，运行 " + runID, nil
 	})
-	scheduleService.RegisterHandler(domain.JobKindEvaluateAlerts, func(ctx context.Context, job domain.ScheduledJob) error {
+	scheduleService.RegisterHandler(domain.JobKindEvaluateAlerts, func(ctx context.Context, job domain.ScheduledJob) (string, error) {
 		var p domain.RunPortfolioAnalysisPayload
 		if err := json.Unmarshal(job.Payload, &p); err != nil {
-			return fmt.Errorf("bad payload: %w", err)
+			return "", fmt.Errorf("bad payload: %w", err)
 		}
 		if p.PortfolioID == "" {
-			return fmt.Errorf("payload missing portfolio_id")
+			return "", fmt.Errorf("payload missing portfolio_id")
 		}
-		return alertService.RefreshAndEvaluate(ctx, job.UserID, p.PortfolioID)
+		if err := alertService.RefreshAndEvaluate(ctx, job.UserID, p.PortfolioID); err != nil {
+			return "", err
+		}
+		return "已刷新行情并评估该组合的告警", nil
 	})
-	scheduleService.RegisterHandler(domain.JobKindGenerateReport, func(ctx context.Context, job domain.ScheduledJob) error {
+	scheduleService.RegisterHandler(domain.JobKindGenerateReport, func(ctx context.Context, job domain.ScheduledJob) (string, error) {
 		var p domain.GenerateReportPayload
 		if err := json.Unmarshal(job.Payload, &p); err != nil {
-			return fmt.Errorf("bad payload: %w", err)
+			return "", fmt.Errorf("bad payload: %w", err)
 		}
 		if p.TemplateID == "" {
-			return fmt.Errorf("payload missing template_id")
+			return "", fmt.Errorf("payload missing template_id")
 		}
-		_, err := reportService.Render(ctx, job.UserID, p.TemplateID, "scheduled")
-		return err
+		runID, err := reportService.Render(ctx, job.UserID, p.TemplateID, "scheduled")
+		if err != nil {
+			return "", err
+		}
+		return "已生成报表，运行 " + runID, nil
 	})
-	scheduleService.RegisterHandler(domain.JobKindGenerateRecommendation, func(ctx context.Context, job domain.ScheduledJob) error {
+	scheduleService.RegisterHandler(domain.JobKindGenerateRecommendation, func(ctx context.Context, job domain.ScheduledJob) (string, error) {
 		var p domain.GenerateRecommendationPayload
 		if err := json.Unmarshal(job.Payload, &p); err != nil {
-			return fmt.Errorf("bad payload: %w", err)
+			return "", fmt.Errorf("bad payload: %w", err)
 		}
 		if p.PortfolioID == "" {
-			return fmt.Errorf("payload missing portfolio_id")
+			return "", fmt.Errorf("payload missing portfolio_id")
 		}
-		_, err := recommendationService.Generate(ctx, job.UserID, application.GenerateRecommendationArgs{
+		runID, err := recommendationService.Generate(ctx, job.UserID, application.GenerateRecommendationArgs{
 			PortfolioID: p.PortfolioID,
 			TriggeredBy: domain.TriggeredByScheduled,
 		})
-		return err
+		if err != nil {
+			return "", err
+		}
+		return "已生成调仓建议，运行 " + runID, nil
 	})
 	if err := scheduleService.LoadAll(context.Background()); err != nil {
 		log.Fatalf("scheduler load: %v", err)

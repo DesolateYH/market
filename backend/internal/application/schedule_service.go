@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"market-backend/internal/domain"
@@ -45,8 +46,9 @@ type CronManager interface {
 	NextRun(expr string) (time.Time, error)
 }
 
-// JobHandler executes one occurrence of a job kind.
-type JobHandler func(ctx context.Context, job domain.ScheduledJob) error
+// JobHandler executes one occurrence of a job kind and returns a short line
+// describing what it produced (empty means "ok"), which lands in the run log.
+type JobHandler func(ctx context.Context, job domain.ScheduledJob) (string, error)
 
 type ScheduleServiceArgs struct {
 	Schedules ScheduleRepo
@@ -242,9 +244,13 @@ func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
 
 	status := domain.JobRunStatusCompleted
 	logLine := "ok"
-	if err := runHandler(ctx, handler, job); err != nil {
+	summary, err := runHandler(ctx, handler, job)
+	switch {
+	case err != nil:
 		status = domain.JobRunStatusFailed
 		logLine = err.Error()
+	case strings.TrimSpace(summary) != "":
+		logLine = summary
 	}
 	_ = s.jobRuns.Finish(ctx, runID, status, logLine)
 
@@ -259,7 +265,7 @@ func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
 // runHandler calls a job handler with a recover. Cron runs jobs on its own
 // goroutine with an empty wrapper chain, so an unrecovered panic in a handler
 // would take the whole backend down instead of failing one job run.
-func runHandler(ctx context.Context, handler JobHandler, job domain.ScheduledJob) (err error) {
+func runHandler(ctx context.Context, handler JobHandler, job domain.ScheduledJob) (summary string, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			log.Printf("scheduled job %s (%s) panicked: %v\n%s", job.ID, job.Kind, rec, debug.Stack())

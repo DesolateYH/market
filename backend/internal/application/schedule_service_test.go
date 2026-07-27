@@ -136,9 +136,9 @@ func TestScheduleService_RunNowRunsEvenWhenDisabled(t *testing.T) {
 	svc, sched, runs, _ := newScheduleServiceForTest()
 	ctx := context.Background()
 	ran := 0
-	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) error {
+	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) (string, error) {
 		ran++
-		return nil
+		return "分析完成，运行 r1", nil
 	})
 	id, err := svc.Create(ctx, testUserID, CreateScheduleCommand{
 		Name: "夜间分析", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "0 2 * * *", Enabled: false,
@@ -279,9 +279,9 @@ func TestScheduleService_ExecuteJobDispatchesHandler(t *testing.T) {
 	})
 
 	var gotJob domain.ScheduledJob
-	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, job domain.ScheduledJob) error {
+	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, job domain.ScheduledJob) (string, error) {
 		gotJob = job
-		return nil
+		return "", nil
 	})
 
 	svc.executeJob(ctx, id)
@@ -303,8 +303,8 @@ func TestScheduleService_ExecuteJobHandlerErrorMarksFailed(t *testing.T) {
 	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{
 		Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: true,
 	})
-	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) error {
-		return errors.New("handler boom")
+	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) (string, error) {
+		return "", errors.New("handler boom")
 	})
 
 	svc.executeJob(ctx, id)
@@ -336,7 +336,7 @@ func TestScheduleService_ExecuteJobSkipsDisabled(t *testing.T) {
 	svc, _, runs, _ := newScheduleServiceForTest()
 	ctx := context.Background()
 	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{Name: "j", Kind: domain.JobKindRunPortfolioAnalysis, CronExpr: "* * * * *", Enabled: false})
-	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) error { return nil })
+	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) (string, error) { return "", nil })
 
 	svc.executeJob(ctx, id)
 
@@ -365,7 +365,7 @@ func TestScheduleService_PanickingHandlerFailsTheRunNotTheProcess(t *testing.T) 
 	// an unrecovered panic in a handler would take the backend down.
 	svc, _, runs, _ := newScheduleServiceForTest()
 	ctx := context.Background()
-	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) error {
+	svc.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(_ context.Context, _ domain.ScheduledJob) (string, error) {
 		panic("handler blew up")
 	})
 	id, err := svc.Create(ctx, testUserID, CreateScheduleCommand{
@@ -383,5 +383,42 @@ func TestScheduleService_PanickingHandlerFailsTheRunNotTheProcess(t *testing.T) 
 	}
 	if !strings.Contains(runs.logs[runs.created[0]], "handler blew up") {
 		t.Fatalf("expected the panic value in the run log, got %q", runs.logs[runs.created[0]])
+	}
+}
+
+func TestScheduleService_RunLogCarriesTheHandlerSummary(t *testing.T) {
+	// "ok" tells the reader nothing; a run should say what it produced.
+	svc, _, runs, _ := newScheduleServiceForTest()
+	ctx := context.Background()
+	svc.RegisterHandler(domain.JobKindGenerateReport, func(_ context.Context, _ domain.ScheduledJob) (string, error) {
+		return "已生成报表，运行 rr-7", nil
+	})
+	id, err := svc.Create(ctx, testUserID, CreateScheduleCommand{
+		Name: "周报", Kind: domain.JobKindGenerateReport, CronExpr: "0 9 * * 1",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := svc.RunNow(ctx, testUserID, id); err != nil {
+		t.Fatalf("RunNow: %v", err)
+	}
+	if got := runs.logs[runs.created[0]]; got != "已生成报表，运行 rr-7" {
+		t.Fatalf("summary not recorded, got %q", got)
+	}
+}
+
+func TestScheduleService_RunLogFallsBackToOK(t *testing.T) {
+	svc, _, runs, _ := newScheduleServiceForTest()
+	ctx := context.Background()
+	svc.RegisterHandler(domain.JobKindEvaluateAlerts, func(_ context.Context, _ domain.ScheduledJob) (string, error) {
+		return "   ", nil
+	})
+	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{
+		Name: "告警检查", Kind: domain.JobKindEvaluateAlerts, CronExpr: "0 9 * * 1",
+	})
+	_ = svc.RunNow(ctx, testUserID, id)
+	if got := runs.logs[runs.created[0]]; got != "ok" {
+		t.Fatalf("expected the ok fallback, got %q", got)
 	}
 }
