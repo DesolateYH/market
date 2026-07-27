@@ -226,6 +226,36 @@ describe('HoldingsTab', () => {
     expect(screen.getByText('+2.00%')).toBeInTheDocument() // the underlying day change %
   })
 
+  it('summarises concentration and flags a dominant holding', () => {
+    render(
+      <HoldingsTab
+        holdings={[
+          { code: 'BIG', name: '大', amount: 7000 },
+          { code: 'MID', name: '中', amount: 2000 },
+          { code: 'SMALL', name: '小', amount: 1000 },
+        ]}
+      />,
+    )
+    expect(screen.getByText(/最大持仓 BIG 70.0%/)).toBeInTheDocument()
+    expect(screen.getByText(/有效持仓数 1.9/)).toBeInTheDocument()
+    expect(screen.getByText('集中度偏高')).toBeInTheDocument()
+  })
+
+  it('shows no concentration warning for an evenly spread book', () => {
+    render(
+      <HoldingsTab
+        holdings={['A', 'B', 'C', 'D', 'E'].map((code) => ({ code, name: code, amount: 1000 }))}
+      />,
+    )
+    expect(screen.getByText(/最大持仓 A 20.0%/)).toBeInTheDocument()
+    expect(screen.queryByText('集中度偏高')).not.toBeInTheDocument()
+  })
+
+  it('omits the concentration line for a single holding', () => {
+    render(<HoldingsTab holdings={[{ code: 'ONLY', name: '独', amount: 1000 }]} />)
+    expect(screen.queryByText(/最大持仓/)).not.toBeInTheDocument()
+  })
+
   it('renders a dash in the day column when a holding has no quote', () => {
     const quotes = new Map([['110011', { code: '110011', pct_chg: 2 }]])
     render(

@@ -14,6 +14,7 @@ import { createPortfolio, deletePortfolio, getPortfolio, listRuns, portfolioExpo
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 import { getQuote } from '@/lib/quote-api'
+import { concentration } from '@/lib/concentration'
 import { toQuoteDisplay } from '@/lib/quote-display'
 import type { AssetQuote } from '@/types'
 import { formatDateTime } from '@/lib/format-date'
@@ -48,6 +49,9 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
   }
   const showDay = !!quoteByCode && quoteByCode.size > 0
   const totalDay = holdings.reduce((sum, h) => sum + (dayPnL(h) ?? 0), 0)
+  // Concentration only says something useful once there is more than one
+  // position — a single holding is trivially 100%.
+  const conc = holdings.length >= 2 ? concentration(holdings) : null
   const rows =
     sortDir === 'none'
       ? holdings
@@ -77,6 +81,12 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
           <p className="mt-3 text-sm text-muted-foreground">
             持有收益 <Delta value={totalGain} digits={0} /> · 累计收益率{' '}
             <Delta value={totalCost > 0 ? (totalGain / totalCost) * 100 : NaN} percent />
+          </p>
+        ) : null}
+        {conc ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            {`集中度 最大持仓 ${conc.top.code} ${conc.top.weight.toFixed(1)}% · 前三大 ${conc.topThreeWeight.toFixed(1)}% · 有效持仓数 ${conc.effectiveCount.toFixed(1)}`}
+            {conc.level === 'high' ? <span className="ml-2 text-destructive">集中度偏高</span> : null}
           </p>
         ) : null}
         {cash != null ? (
