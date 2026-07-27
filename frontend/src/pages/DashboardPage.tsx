@@ -10,6 +10,7 @@ import { Delta } from '@/components/Delta'
 import { getOverview } from '@/lib/dashboard-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { bookDayPnL } from '@/lib/day-pnl'
+import { dayMovers } from '@/lib/movers'
 import { useQuotesByCode } from '@/lib/use-quotes'
 import { getNewsDigest } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
@@ -75,7 +76,10 @@ export function DashboardPage() {
     [portfolios.data],
   )
   const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
-  const dayPnL = bookDayPnL(holdings, useQuotesByCode(codes))
+  const quoteByCode = useQuotesByCode(codes)
+  const dayPnL = bookDayPnL(holdings, quoteByCode)
+  const movers = dayMovers(holdings, quoteByCode, 3)
+  const quoteName = (code: string) => quoteByCode.get(code)?.name?.trim() || code
 
   if (isLoading) return <DashboardSkeleton />
   if (isError || !data) return <ErrorState onRetry={() => refetch()} />
@@ -119,6 +123,35 @@ export function DashboardPage() {
           )}
         </CardContent>
       </Card>
+
+      {movers.gainers.length > 0 || movers.losers.length > 0 ? (
+        <Card>
+          <CardHeader className="pb-2 flex-row items-center gap-2">
+            <TrendingUp className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-base">今日异动</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+            {([['领涨', movers.gainers], ['领跌', movers.losers]] as const).map(([label, list]) => (
+              <div key={label} className="space-y-1">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                {list.length === 0 ? <p className="text-muted-foreground">—</p> : null}
+                {list.map((m) => (
+                  <div key={m.code} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-foreground">
+                      {quoteName(m.code)}
+                      <span className="ml-1 text-xs text-muted-foreground">{m.code}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <Delta value={m.pnl} digits={0} />
+                      <Delta value={m.pct} percent className="text-xs" />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <DigestTeaser />
 

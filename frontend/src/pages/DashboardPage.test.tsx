@@ -100,6 +100,29 @@ describe('DashboardPage', () => {
     expect(screen.getByText('—')).toBeInTheDocument()
   })
 
+  it('ranks the day\'s biggest movers across portfolios', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }, { code: '600519', amount: 2000 }] },
+    ] as never)
+    vi.mocked(getQuote).mockImplementation(async (code: string) =>
+      ({ code, name: code === 'AAPL' ? '苹果' : '茅台', pct_chg: code === 'AAPL' ? 3 : -1.5 }) as never,
+    )
+    renderPage()
+    expect(await screen.findByText('今日异动')).toBeInTheDocument()
+    expect(await screen.findByText('苹果')).toBeInTheDocument()
+    expect(screen.getByText('+3.00%')).toBeInTheDocument()
+    expect(screen.getByText('-1.50%')).toBeInTheDocument()
+  })
+
+  it('hides the movers card when nothing could be priced', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }] },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(getQuote).toHaveBeenCalled())
+    expect(screen.queryByText('今日异动')).not.toBeInTheDocument()
+  })
+
   it('shows a skeleton while loading', () => {
     vi.mocked(getOverview).mockReturnValue(new Promise(() => {}))
     const { container } = renderPage()
