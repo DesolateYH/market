@@ -68,3 +68,27 @@ func TestManager_ValidateAndNextRun(t *testing.T) {
 		t.Fatal("expected a non-zero next run time")
 	}
 }
+
+func TestRecoveredKeepsAPanickingJobFromKillingTheProcess(t *testing.T) {
+	// cron.New() installs an empty wrapper chain, so every scheduled closure
+	// must be wrapped before it reaches cron's goroutine.
+	ran := false
+	recovered("boom", func() { panic("job blew up") })() // must not propagate
+	recovered("ok", func() { ran = true })()
+	if !ran {
+		t.Fatal("a healthy job must still run through the wrapper")
+	}
+}
+
+func TestScheduleWrapsThePanickingClosure(t *testing.T) {
+	m := NewManager()
+	if err := m.Schedule("boom", "* * * * *", func() { panic("nope") }); err != nil {
+		t.Fatalf("Schedule: %v", err)
+	}
+	entries := m.cron.Entries()
+	if len(entries) != 1 {
+		t.Fatalf("expected one entry, got %d", len(entries))
+	}
+	// Running the stored job directly stands in for a cron tick; it must return.
+	entries[0].Job.Run()
+}

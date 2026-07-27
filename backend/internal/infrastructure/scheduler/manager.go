@@ -3,6 +3,8 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"log"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -34,12 +36,26 @@ func (m *Manager) Schedule(jobID, expr string, fn func()) error {
 		m.cron.Remove(old)
 		delete(m.entries, jobID)
 	}
-	id, err := m.cron.AddFunc(expr, fn)
+	id, err := m.cron.AddFunc(expr, recovered(jobID, fn))
 	if err != nil {
 		return fmt.Errorf("scheduler: schedule %s: %w", jobID, err)
 	}
 	m.entries[jobID] = id
 	return nil
+}
+
+// recovered wraps a job closure so a panic is logged instead of propagating out
+// of cron's goroutine and killing the process (cron.New uses an empty chain, so
+// nothing else recovers here).
+func recovered(jobID string, fn func()) func() {
+	return func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("scheduler: job %s panicked: %v\n%s", jobID, rec, debug.Stack())
+			}
+		}()
+		fn()
+	}
 }
 
 // Unschedule removes jobID's entry if present (no-op otherwise).

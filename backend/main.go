@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -327,6 +328,13 @@ func main() {
 	defer stopNews()
 	go func() {
 		refresh := func() {
+			// This loop is a bare goroutine: an unrecovered panic in a feed
+			// parser would take the whole backend down with it.
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("news refresh panicked: %v\n%s", rec, debug.Stack())
+				}
+			}()
 			n, warnings, err := newsService.RefreshAll(newsCtx)
 			if err != nil {
 				log.Printf("news refresh: %v", err)
