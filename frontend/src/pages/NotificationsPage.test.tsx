@@ -33,6 +33,37 @@ describe('NotificationsPage', () => {
     expect(screen.getByText('价格跌破阈值')).toBeInTheDocument()
   })
 
+  it('badges the severity and links an alert to its portfolio', async () => {
+    vi.mocked(listNotifications).mockResolvedValue([
+      {
+        id: 'n1', kind: 'alert', severity: 'critical', title: 'AAPL 告警', body_md: '价格跌破阈值',
+        created_at: '2026-06-02T00:00:00Z', payload: { portfolio_id: 'p1', rule_id: 'a1' },
+      },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 告警')).toBeInTheDocument())
+    expect(screen.getByText('严重')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /查看详情/ })).toHaveAttribute('href', '/portfolios/p1?tab=alerts')
+  })
+
+  it('links an alert without a portfolio to the event list, and a digest to the news page', async () => {
+    vi.mocked(listNotifications).mockResolvedValue([
+      { id: 'n1', kind: 'alert', severity: 'warning', title: '组合告警', body_md: '', created_at: '2026-06-02T00:00:00Z' },
+      { id: 'n2', kind: 'system', severity: 'info', title: '资讯解读已更新', body_md: '', created_at: '2026-06-02T00:00:00Z', payload: { digest_id: 'd1' } },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('组合告警')).toBeInTheDocument())
+    const links = screen.getAllByRole('link', { name: /查看详情/ })
+    expect(links[0]).toHaveAttribute('href', '/alert-events')
+    expect(links[1]).toHaveAttribute('href', '/news')
+  })
+
+  it('gives the delete button an accessible name', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 告警')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '删除通知' })).toBeInTheDocument()
+  })
+
   it('shows mark-all-read button', async () => {
     renderPage()
     await waitFor(() => screen.getByText('AAPL 告警'))

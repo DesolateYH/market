@@ -8,6 +8,8 @@ export type Notification = {
   severity: 'info' | 'warning' | 'critical'
   title: string
   body_md: string
+  /** Producer-specific context (rule/portfolio/digest ids) used for deep links. */
+  payload?: { portfolio_id?: string; rule_id?: string; digest_id?: string }
   read_at?: string
   created_at: string
 }

@@ -15,12 +15,7 @@ import {
   updateAlert,
   type AlertRule,
 } from '@/lib/alert-api'
-
-const SEVERITY_STYLE: Record<string, { label: string; cls: string }> = {
-  info: { label: '信息', cls: 'border-border bg-muted text-muted-foreground' },
-  warning: { label: '警告', cls: 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400' },
-  critical: { label: '严重', cls: 'border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400' },
-}
+import { severityStyle } from '@/lib/severity'
 
 export function AlertsPage() {
   const queryClient = useQueryClient()
@@ -64,8 +59,8 @@ export function AlertsPage() {
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               {rule.severity ? (
-                <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${(SEVERITY_STYLE[rule.severity] ?? SEVERITY_STYLE.info).cls}`}>
-                  {(SEVERITY_STYLE[rule.severity] ?? SEVERITY_STYLE.info).label}
+                <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${severityStyle(rule.severity).cls}`}>
+                  {severityStyle(rule.severity).label}
                 </span>
               ) : null}
               <p className="text-muted-foreground">
