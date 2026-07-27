@@ -213,6 +213,59 @@ func TestExportPortfolioCSV(t *testing.T) {
 	}
 }
 
+func TestExportPortfolioCSVIsExcelReadableWithGainAndWeight(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{getResult: domain.Portfolio{
+		ID: "p1", Name: "核心组合", Holdings: []domain.Holding{
+			{Code: "600519", Name: "贵州茅台", Amount: 1000, CostAmount: 900, HoldingGain: 100},
+			{Code: "000001", Name: "平安银行", Amount: 3000, CostAmount: 3200, HoldingGain: -200},
+		},
+	}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/p1/export?format=csv", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	// Excel only reads a UTF-8 CSV correctly when it starts with a BOM;
+	// without it Chinese names come out as mojibake.
+	if !strings.HasPrefix(body, "\ufeff") {
+		t.Fatalf("expected a UTF-8 BOM, got %q", body[:min(12, len(body))])
+	}
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatalf("export is not valid CSV: %v\nbody=%s", err, body)
+	}
+	want := []string{"code", "name", "amount", "cost_amount", "holding_gain", "weight_pct"}
+	if len(records) != 3 || strings.Join(records[0], ",") != strings.Join(want, ",") {
+		t.Fatalf("unexpected header/rows: %+v", records)
+	}
+	if records[1][4] != "100" || records[1][5] != "25.00" {
+		t.Fatalf("unexpected gain/weight for 茅台: %+v", records[1])
+	}
+	if records[2][4] != "-200" || records[2][5] != "75.00" {
+		t.Fatalf("unexpected gain/weight for 平安: %+v", records[2])
+	}
+}
+
+func TestExportPortfolioCSVWeightIsZeroForAnEmptyBook(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{getResult: domain.Portfolio{
+		ID: "p1", Name: "空组合", Holdings: []domain.Holding{{Code: "X", Name: "零", Amount: 0}},
+	}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/p1/export?format=csv", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(rec.Body.String(), "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatalf("export is not valid CSV: %v", err)
+	}
+	if records[1][5] != "0.00" {
+		t.Fatalf("expected a 0.00 weight, not NaN: %q", records[1][5])
+	}
+}
+
 func TestExportPortfolioCSVEscapesAndNeutralizesFormulas(t *testing.T) {
 	mgmt := &fakePortfolioMgmt{getResult: domain.Portfolio{
 		ID: "p1", Name: "核心组合", Holdings: []domain.Holding{

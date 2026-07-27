@@ -166,8 +166,9 @@ func (h PortfolioHandler) Update(c *gin.Context) {
 }
 
 // Export downloads the portfolio's holdings as an attachment.
-// ?format=csv returns code,name,amount,cost_amount rows; default is the
-// portfolio JSON (round-trippable back into PUT /portfolios/:id).
+// ?format=csv returns BOM-prefixed code,name,amount,cost_amount,holding_gain,
+// weight_pct rows; default is the portfolio JSON (round-trippable back into
+// PUT /portfolios/:id).
 func (h PortfolioHandler) Export(c *gin.Context) {
 	p, err := h.portfolios.Get(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {
@@ -175,15 +176,28 @@ func (h PortfolioHandler) Export(c *gin.Context) {
 		return
 	}
 	if c.Query("format") == "csv" {
-		var b strings.Builder
-		w := csv.NewWriter(&b)
-		_ = w.Write([]string{"code", "name", "amount", "cost_amount"})
+		var total float64
 		for _, hd := range p.Holdings {
+			total += hd.Amount
+		}
+		var b strings.Builder
+		// Excel assumes the system codepage unless the file starts with a BOM,
+		// which turns Chinese names into mojibake on open.
+		b.WriteString("\ufeff")
+		w := csv.NewWriter(&b)
+		_ = w.Write([]string{"code", "name", "amount", "cost_amount", "holding_gain", "weight_pct"})
+		for _, hd := range p.Holdings {
+			weight := 0.0
+			if total > 0 {
+				weight = hd.Amount / total * 100
+			}
 			_ = w.Write([]string{
 				csvSafeCell(hd.Code),
 				csvSafeCell(hd.Name),
 				strconv.FormatFloat(hd.Amount, 'f', -1, 64),
 				strconv.FormatFloat(hd.CostAmount, 'f', -1, 64),
+				strconv.FormatFloat(hd.HoldingGain, 'f', -1, 64),
+				strconv.FormatFloat(weight, 'f', 2, 64),
 			})
 		}
 		w.Flush()
