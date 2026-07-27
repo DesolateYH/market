@@ -173,7 +173,8 @@ OCR 截图导入：
 - 后端每 20 分钟抓取东方财富、新浪财经、华尔街见闻的多个频道，按 URL 哈希去重后入库，只保留最近 7 天；单个源失败只记 warning，不影响其他源。
 - `/news` 页支持按来源、分类筛选；关键词由后端在整库检索（标题 + 摘要，参数化 LIKE，通配符已转义），不再只搜当前页。
 - 「资讯解读」每天 08:30 / 12:30 / 15:30（Asia/Shanghai）用全局解读 AI 汇总窗口内文章，产出主线摘要与行业影响（利好 / 利空 / 中性）及例证标题；管理员可在页面上点「生成解读」立刻触发一次。解读生成后给所有账号发一条站内通知。
-- 接口：`/api/news`、`/api/news/sources`、`/api/news/refresh`（admin）、`/api/news/digest`、`/api/news/digests`、`/api/news/digest/refresh`（admin）。
+- 「与我持仓相关」：按持仓中文名（≥2 字）在最近一周的缓存资讯里筛出提到自己标的的条目；资讯页有范围切换，仪表盘也会显示前 5 条。
+- 接口：`/api/news`、`/api/news/relevant`、`/api/news/sources`、`/api/news/refresh`（admin）、`/api/news/digest`、`/api/news/digests`、`/api/news/digest/refresh`（admin）。
 
 ## 基金发现
 

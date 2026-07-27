@@ -12,7 +12,7 @@ import { listPortfolios } from '@/lib/portfolio-api'
 import { bookDayPnL } from '@/lib/day-pnl'
 import { dayMovers } from '@/lib/movers'
 import { useQuotesByCode } from '@/lib/use-quotes'
-import { getNewsDigest } from '@/lib/news-api'
+import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 
@@ -34,6 +34,41 @@ function DigestTeaser() {
           基于 {d.article_count} 篇 · {positives} 个行业利好 · {negatives} 个行业利空 · {formatDateTime(d.created_at)}
         </p>
         <Link to="/news" className="text-xs text-primary hover:underline">查看解读 →</Link>
+      </CardContent>
+    </Card>
+  )
+}
+
+// News that names one of the user's holdings — the part of the feed worth
+// reading first. Hidden entirely when nothing matches.
+function HoldingNewsCard() {
+  const { data } = useQuery({
+    queryKey: ['news-relevant', 'dashboard'],
+    queryFn: () => listRelevantNews(5),
+    staleTime: 5 * 60_000,
+  })
+  if (!data || data.length === 0) return null
+  return (
+    <Card>
+      <CardHeader className="pb-2 flex-row items-center gap-2">
+        <Newspaper className="h-4 w-4 text-muted-foreground" />
+        <CardTitle className="text-base">持仓相关资讯</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-1 text-sm">
+        {data.map((item) => (
+          <div key={item.id} className="flex items-center justify-between gap-2 border-b border-border pb-1">
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-w-0 truncate text-foreground hover:text-primary"
+            >
+              {item.title}
+            </a>
+            <span className="shrink-0 text-xs text-muted-foreground">{item.source_label}</span>
+          </div>
+        ))}
+        <Link to="/news" className="text-xs text-primary hover:underline">查看全部资讯 →</Link>
       </CardContent>
     </Card>
   )
@@ -152,6 +187,8 @@ export function DashboardPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      <HoldingNewsCard />
 
       <DigestTeaser />
 

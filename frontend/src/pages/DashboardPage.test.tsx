@@ -5,14 +5,15 @@ import { MemoryRouter } from 'react-router-dom'
 import { DashboardPage } from './DashboardPage'
 
 vi.mock('@/lib/dashboard-api', () => ({ getOverview: vi.fn() }))
+vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
 vi.mock('@/lib/news-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
   getNewsDigest: vi.fn(),
+  listRelevantNews: vi.fn().mockResolvedValue([]),
 }))
-vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn() }))
 import { getOverview } from '@/lib/dashboard-api'
-import { getNewsDigest } from '@/lib/news-api'
+import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getQuote } from '@/lib/quote-api'
 
@@ -121,6 +122,23 @@ describe('DashboardPage', () => {
     renderPage()
     await waitFor(() => expect(getQuote).toHaveBeenCalled())
     expect(screen.queryByText('今日异动')).not.toBeInTheDocument()
+  })
+
+  it('surfaces news mentioning the holdings', async () => {
+    vi.mocked(listRelevantNews).mockResolvedValue([
+      { id: 'n9', title: '贵州茅台三季报超预期', url: 'https://x/9', source_key: 'sina', source_label: '新浪财经', category: '公司', published_at: 0, fetched_at: 0 },
+    ])
+    renderPage()
+    expect(await screen.findByText('持仓相关资讯')).toBeInTheDocument()
+    const link = await screen.findByRole('link', { name: /贵州茅台三季报超预期/ })
+    expect(link).toHaveAttribute('href', 'https://x/9')
+  })
+
+  it('hides the holdings-news card when nothing matches', async () => {
+    vi.mocked(listRelevantNews).mockResolvedValue([])
+    renderPage()
+    await waitFor(() => expect(listRelevantNews).toHaveBeenCalled())
+    expect(screen.queryByText('持仓相关资讯')).not.toBeInTheDocument()
   })
 
   it('shows a skeleton while loading', () => {
