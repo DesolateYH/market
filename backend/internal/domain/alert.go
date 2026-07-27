@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var ErrInvalidAlert = errors.New("invalid alert")
+var ErrInvalidAlert = errors.New("告警规则无效")
 
 type AlertMetric string
 
@@ -100,22 +100,22 @@ type AlertEvent struct {
 
 func ValidateAlertRule(r AlertRule) error {
 	if strings.TrimSpace(r.Name) == "" {
-		return fmt.Errorf("%w: name is required", ErrInvalidAlert)
+		return fmt.Errorf("%w：请填写规则名称", ErrInvalidAlert)
 	}
 	if strings.TrimSpace(r.PortfolioID) == "" {
-		return fmt.Errorf("%w: portfolio_id is required", ErrInvalidAlert)
+		return fmt.Errorf("%w：请选择组合", ErrInvalidAlert)
 	}
 	if !r.Metric.Valid() {
-		return fmt.Errorf("%w: unknown metric %q", ErrInvalidAlert, r.Metric)
+		return fmt.Errorf("%w：未知指标 %q", ErrInvalidAlert, r.Metric)
 	}
 	if !r.Comparator.Valid() {
-		return fmt.Errorf("%w: unknown comparator %q", ErrInvalidAlert, r.Comparator)
+		return fmt.Errorf("%w：未知比较方式 %q", ErrInvalidAlert, r.Comparator)
 	}
 	if r.Metric.RequiresCode() && strings.TrimSpace(r.Code) == "" {
-		return fmt.Errorf("%w: metric %q requires a code", ErrInvalidAlert, r.Metric)
+		return fmt.Errorf("%w：指标 %q 需要填写标的代码", ErrInvalidAlert, r.Metric)
 	}
 	if r.Severity != "" && !r.Severity.Valid() {
-		return fmt.Errorf("%w: unknown severity %q", ErrInvalidAlert, r.Severity)
+		return fmt.Errorf("%w：未知严重级别 %q", ErrInvalidAlert, r.Severity)
 	}
 	return nil
 }

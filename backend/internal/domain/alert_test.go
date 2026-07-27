@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestAlertMetricValid(t *testing.T) {
 	for _, m := range []AlertMetric{MetricHoldingPriceAbs, MetricHoldingPricePct, MetricPortfolioPricePct, MetricPortfolioDrawdownPct} {
@@ -71,5 +74,23 @@ func TestQuotePrice(t *testing.T) {
 	}
 	if _, ok := QuotePrice(AssetQuote{}); ok {
 		t.Fatal("empty quote should have no price")
+	}
+}
+
+func TestValidateAlertRuleMessagesAreInTheUILanguage(t *testing.T) {
+	// The alert form renders these verbatim next to Chinese labels.
+	cases := []struct {
+		rule AlertRule
+		want string
+	}{
+		{AlertRule{PortfolioID: "p1", Metric: MetricPortfolioPricePct, Comparator: ComparatorLT}, "请填写规则名称"},
+		{AlertRule{Name: "r", Metric: MetricPortfolioPricePct, Comparator: ComparatorLT}, "请选择组合"},
+		{AlertRule{Name: "r", PortfolioID: "p1", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT}, "需要填写标的代码"},
+	}
+	for _, tc := range cases {
+		err := ValidateAlertRule(tc.rule)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("expected %q, got %v", tc.want, err)
+		}
 	}
 }

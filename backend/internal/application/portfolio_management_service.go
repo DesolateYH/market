@@ -54,7 +54,7 @@ func validateHoldings(in []domain.Holding) ([]domain.Holding, error) {
 			return nil, err
 		}
 		if seen[nh.Code] {
-			return nil, fmt.Errorf("%w: duplicate holding code %q", domain.ErrInvalidPortfolio, nh.Code)
+			return nil, fmt.Errorf("%w：持仓 %q 重复", domain.ErrInvalidPortfolio, nh.Code)
 		}
 		seen[nh.Code] = true
 		out = append(out, nh)
@@ -64,10 +64,10 @@ func validateHoldings(in []domain.Holding) ([]domain.Holding, error) {
 
 func validatePortfolioFinancials(cashAmount float64, riskProfile domain.RiskProfile) error {
 	if cashAmount < 0 {
-		return fmt.Errorf("%w: cash_amount must be non-negative", domain.ErrInvalidPortfolio)
+		return fmt.Errorf("%w：可用现金不能为负", domain.ErrInvalidPortfolio)
 	}
 	if !riskProfile.Valid() {
-		return fmt.Errorf("%w: invalid risk_profile", domain.ErrInvalidPortfolio)
+		return fmt.Errorf("%w：风险档位无效", domain.ErrInvalidPortfolio)
 	}
 	return nil
 }

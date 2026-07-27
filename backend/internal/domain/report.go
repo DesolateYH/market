@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var ErrInvalidReport = errors.New("invalid report")
+var ErrInvalidReport = errors.New("报表模板无效")
 
 type ReportFormat string
 
@@ -88,20 +88,20 @@ type ReportRun struct {
 
 func ValidateReportTemplate(t ReportTemplate) error {
 	if strings.TrimSpace(t.Name) == "" {
-		return fmt.Errorf("%w: name is required", ErrInvalidReport)
+		return fmt.Errorf("%w：请填写模板名称", ErrInvalidReport)
 	}
 	if !t.OutputFormat.Valid() {
-		return fmt.Errorf("%w: unknown output_format %q", ErrInvalidReport, t.OutputFormat)
+		return fmt.Errorf("%w：未知输出格式 %q", ErrInvalidReport, t.OutputFormat)
 	}
 	if len(t.PortfolioIDs) == 0 {
-		return fmt.Errorf("%w: at least one portfolio is required", ErrInvalidReport)
+		return fmt.Errorf("%w：请至少选择一个组合", ErrInvalidReport)
 	}
 	if len(t.Sections) == 0 {
-		return fmt.Errorf("%w: at least one section is required", ErrInvalidReport)
+		return fmt.Errorf("%w：请至少选择一个区块", ErrInvalidReport)
 	}
 	for _, s := range t.Sections {
 		if !ReportSection(s).Valid() {
-			return fmt.Errorf("%w: unknown section %q", ErrInvalidReport, s)
+			return fmt.Errorf("%w：未知区块 %q", ErrInvalidReport, s)
 		}
 	}
 	return nil

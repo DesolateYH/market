@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var ErrInvalidSchedule = errors.New("invalid schedule")
+var ErrInvalidSchedule = errors.New("调度配置无效")
 
 type JobKind string
 
@@ -85,10 +85,10 @@ type GenerateRecommendationPayload struct {
 
 func ValidateScheduledJob(name string, kind JobKind) error {
 	if strings.TrimSpace(name) == "" {
-		return fmt.Errorf("%w: name is required", ErrInvalidSchedule)
+		return fmt.Errorf("%w：请填写任务名称", ErrInvalidSchedule)
 	}
 	if !kind.Valid() {
-		return fmt.Errorf("%w: unknown kind %q", ErrInvalidSchedule, kind)
+		return fmt.Errorf("%w：未知任务类型 %q", ErrInvalidSchedule, kind)
 	}
 	return nil
 }

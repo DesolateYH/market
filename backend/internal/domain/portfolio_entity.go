@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var ErrInvalidPortfolio = errors.New("invalid portfolio")
+var ErrInvalidPortfolio = errors.New("组合数据无效")
 
 // Portfolio is a named, persisted set of holdings.
 type Portfolio struct {
@@ -87,7 +87,7 @@ type AnalysisRun struct {
 
 func ValidatePortfolioName(name string) error {
 	if strings.TrimSpace(name) == "" {
-		return fmt.Errorf("%w: name is required", ErrInvalidPortfolio)
+		return fmt.Errorf("%w：请填写组合名称", ErrInvalidPortfolio)
 	}
 	return nil
 }

@@ -87,10 +87,10 @@ func (s *RecommendationService) Generate(ctx context.Context, userID string, arg
 		return "", err
 	}
 	if len(portfolio.Holdings) == 0 && portfolio.CashAmount <= 0 {
-		return "", fmt.Errorf("%w: portfolio has no holdings or cash", domain.ErrInvalidPortfolio)
+		return "", fmt.Errorf("%w：组合既没有持仓也没有现金", domain.ErrInvalidPortfolio)
 	}
 	if !portfolio.RiskProfile.Valid() {
-		return "", fmt.Errorf("%w: invalid risk_profile", domain.ErrInvalidPortfolio)
+		return "", fmt.Errorf("%w：风险档位无效", domain.ErrInvalidPortfolio)
 	}
 	aiConfig, err := s.config.GetAIConfig(ctx, userID)
 	if err != nil {
