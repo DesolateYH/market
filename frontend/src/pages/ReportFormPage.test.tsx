@@ -1,0 +1,98 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { ReportFormPage } from './ReportFormPage'
+
+vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
+vi.mock('@/lib/report-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/report-api')>('@/lib/report-api')
+  return { ...actual, createTemplate: vi.fn(), updateTemplate: vi.fn(), getTemplate: vi.fn() }
+})
+import { listPortfolios } from '@/lib/portfolio-api'
+import { createTemplate, updateTemplate, getTemplate } from '@/lib/report-api'
+
+function renderAt(path: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/reports/new" element={<ReportFormPage />} />
+          <Route path="/reports/:id/edit" element={<ReportFormPage />} />
+          <Route path="/reports" element={<div>REPORTS LIST</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('ReportFormPage', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '核心组合' },
+      { id: 'p2', name: '卫星组合' },
+    ] as never)
+    vi.mocked(createTemplate).mockResolvedValue({ id: 't1' })
+    vi.mocked(updateTemplate).mockResolvedValue()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('creates a template with the picked sections, portfolios and recipients', async () => {
+    renderAt('/reports/new')
+    await waitFor(() => expect(screen.getByLabelText('核心组合')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '周报' } })
+    fireEvent.change(screen.getByLabelText('输出格式'), { target: { value: 'html' } })
+    fireEvent.click(screen.getByLabelText('核心组合'))
+    fireEvent.click(screen.getByLabelText('AI 分析摘要'))
+    fireEvent.change(screen.getByLabelText(/邮件收件人/), { target: { value: 'a@x.com, b@x.com' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(createTemplate).toHaveBeenCalledWith({
+        name: '周报',
+        output_format: 'html',
+        // the two defaults plus the one just ticked
+        sections: ['portfolio_overview', 'performance', 'ai_summary'],
+        portfolio_ids: ['p1'],
+        email_recipients: ['a@x.com', 'b@x.com'],
+      }),
+    )
+    await waitFor(() => expect(screen.getByText('REPORTS LIST')).toBeInTheDocument())
+  })
+
+  it('refuses to save without a name or without a portfolio', async () => {
+    renderAt('/reports/new')
+    await waitFor(() => expect(screen.getByLabelText('核心组合')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('请填写名称')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '周报' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('请至少选择一个组合')).toBeInTheDocument()
+    expect(createTemplate).not.toHaveBeenCalled()
+  })
+
+  it('loads an existing template and updates it in place', async () => {
+    vi.mocked(getTemplate).mockResolvedValue({
+      id: 't9', name: '月报', output_format: 'xlsx',
+      sections: ['portfolio_overview'], portfolio_ids: ['p2'],
+      email_recipients: ['me@x.com'], created_at: '', updated_at: '',
+    } as never)
+    renderAt('/reports/t9/edit')
+
+    await waitFor(() => expect(screen.getByLabelText('名称')).toHaveValue('月报'))
+    await waitFor(() => expect(screen.getByLabelText('卫星组合')).toBeChecked())
+    expect(screen.getByLabelText(/邮件收件人/)).toHaveValue('me@x.com')
+
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '月报 v2' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(updateTemplate).toHaveBeenCalledWith('t9', expect.objectContaining({ name: '月报 v2', portfolio_ids: ['p2'] })),
+    )
+  })
+})
