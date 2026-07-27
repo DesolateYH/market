@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -155,5 +155,38 @@ describe('PortfolioForm Chinese name', () => {
     await waitFor(() => expect(createPortfolio).toHaveBeenCalled())
     const arg = vi.mocked(createPortfolio).mock.calls[0][0]
     expect(arg.holdings[0]).toMatchObject({ code: '600519', name: '贵州茅台', amount: 1000 })
+  })
+})
+
+describe('PortfolioFormPage CSV import', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  function csvFile(text: string) {
+    return new File([text], 'holdings.csv', { type: 'text/csv' })
+  }
+
+  it('replaces the holdings with the rows in the file', async () => {
+    renderNewForm()
+    const input = screen.getByLabelText('导入 CSV')
+    fireEvent.change(input, {
+      target: { files: [csvFile('code,name,amount,cost_amount\n600519,贵州茅台,1000,900\nAAPL,苹果,500,\n')] },
+    })
+    await waitFor(() => expect(screen.getAllByPlaceholderText('代码')).toHaveLength(2))
+    expect((screen.getAllByPlaceholderText('代码')[0] as HTMLInputElement).value).toBe('600519')
+    expect((screen.getAllByPlaceholderText('中文名')[0] as HTMLInputElement).value).toBe('贵州茅台')
+    expect((screen.getAllByPlaceholderText('成本')[0] as HTMLInputElement).value).toBe('900')
+  })
+
+  it('reports a malformed file and changes nothing', async () => {
+    renderNewForm()
+    const before = screen.getAllByPlaceholderText('代码').length
+    fireEvent.change(screen.getByLabelText('导入 CSV'), {
+      target: { files: [csvFile('name,amount\n贵州茅台,1000\n')] },
+    })
+    expect(await screen.findByText(/缺少 code 列/)).toBeInTheDocument()
+    expect(screen.getAllByPlaceholderText('代码')).toHaveLength(before)
   })
 })

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { PortfolioScreenshotImport } from '@/components/PortfolioScreenshotImport'
+import { parseHoldingsCSV } from '@/lib/csv-holdings'
 import {
   createPortfolio,
   getPortfolio,
@@ -142,6 +143,20 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
   const updateHolding = (idx: number, patch: Partial<HoldingDraft>) =>
     setHoldings((hs) => hs.map((h, i) => (i === idx ? { ...h, ...patch } : h)))
 
+  // Pairs with the CSV export: edit the sheet in Excel, bring it back.
+  const onCSVSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = '' // let the same file be picked again after a fix
+    if (!file) return
+    const { holdings: imported, error: parseError } = parseHoldingsCSV(await file.text())
+    if (parseError) {
+      setError(parseError)
+      return
+    }
+    setError('')
+    applyImportedHoldings(imported, 'replace')
+  }
+
   const applyImportedHoldings = (imported: HoldingInput[], mode: 'append' | 'replace') => {
     if (mode === 'replace') {
       setHoldings(toHoldingDrafts(imported))
@@ -214,6 +229,20 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
           </div>
 
           <PortfolioScreenshotImport mode={isEdit ? 'edit' : 'create'} onApply={applyImportedHoldings} />
+
+          <div className="space-y-1">
+            <Label htmlFor="csv-import">导入 CSV</Label>
+            <input
+              id="csv-import"
+              type="file"
+              accept=".csv,text/csv"
+              className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-sm"
+              onChange={onCSVSelected}
+            />
+            <p className="text-xs text-muted-foreground">
+              支持本应用导出的 CSV（code,name,amount,cost_amount…），也支持只有 code 和 amount 两列的表格；导入会替换下方持仓。
+            </p>
+          </div>
 
           <div className="space-y-2">
             <Label>持仓</Label>
