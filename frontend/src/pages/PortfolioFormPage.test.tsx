@@ -78,6 +78,37 @@ describe('PortfolioFormPage', () => {
     await waitFor(() => expect(screen.getByText(/成本必须为数字/)).toBeInTheDocument())
     expect(createPortfolio).not.toHaveBeenCalled()
   })
+
+  it('rejects the same code entered twice before hitting the API', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByLabelText('名称'), 'P')
+    await user.click(screen.getByRole('button', { name: /添加持仓/ }))
+    const codes = screen.getAllByPlaceholderText('代码')
+    const amounts = screen.getAllByPlaceholderText('金额')
+    await user.type(codes[0], '510300')
+    await user.type(amounts[0], '1000')
+    await user.type(codes[1], '510300')
+    await user.type(amounts[1], '500')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.getByText(/510300 重复/)).toBeInTheDocument())
+    expect(createPortfolio).not.toHaveBeenCalled()
+  })
+
+  it('totals the holdings and cash as they are typed', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.clear(screen.getByLabelText('可用现金'))
+    await user.type(screen.getByLabelText('可用现金'), '500')
+    await user.type(screen.getByPlaceholderText('代码'), '510300')
+    await user.type(screen.getByPlaceholderText('金额'), '1000')
+    expect(screen.getByText(/持仓合计 ¥1,000 · 含现金 ¥1,500/)).toBeInTheDocument()
+  })
+
+  it('names the row delete button for screen readers', async () => {
+    renderNewForm()
+    expect(await screen.findByRole('button', { name: /删除第 1 行持仓/ })).toBeInTheDocument()
+  })
 })
 
 function renderNamedForm() {

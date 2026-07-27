@@ -86,6 +86,7 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
         return n
       }
       const parsed: HoldingInput[] = []
+      const seen = new Set<string>()
       for (const h of holdings) {
         const code = h.code.trim()
         const amount = Number(h.amount)
@@ -93,6 +94,12 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
         if (!Number.isFinite(amount) || amount <= 0) {
           throw new Error(`持仓 ${code} 的金额必须为正数`)
         }
+        // The backend rejects duplicates too, but in English and only after a
+        // round trip; say it here, in the same words as the rest of the form.
+        if (seen.has(code.toUpperCase())) {
+          throw new Error(`持仓 ${code} 重复，请合并为一行`)
+        }
+        seen.add(code.toUpperCase())
         parsed.push({
           code,
           name: h.name.trim() || undefined,
@@ -125,6 +132,12 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
     },
     onError: (err) => setError(err instanceof Error ? err.message : '保存失败'),
   })
+
+  // Live totals of what is currently typed in, so the numbers can be checked
+  // against the brokerage app before saving. Unparsable rows count as 0.
+  const num = (raw: string) => (Number.isFinite(Number(raw)) ? Number(raw) : 0)
+  const draftTotal = holdings.reduce((sum, h) => sum + num(h.amount), 0)
+  const draftCash = num(cashAmount)
 
   const updateHolding = (idx: number, patch: Partial<HoldingDraft>) =>
     setHoldings((hs) => hs.map((h, i) => (i === idx ? { ...h, ...patch } : h)))
@@ -240,12 +253,16 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
                   type="button"
                   variant="ghost"
                   size="icon"
+                  aria-label={`删除第 ${idx + 1} 行持仓`}
                   onClick={() => setHoldings((hs) => hs.filter((_, i) => i !== idx))}
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
             ))}
+            <p className="text-xs text-muted-foreground">
+              {`持仓合计 ¥${draftTotal.toLocaleString('en-US')} · 含现金 ¥${(draftTotal + draftCash).toLocaleString('en-US')}`}
+            </p>
             <Button
               type="button"
               variant="outline"
