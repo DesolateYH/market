@@ -18,6 +18,11 @@ export const queryClient = new QueryClient({
     onError: (error) => toast.error(messageOf(error)),
   }),
   mutationCache: new MutationCache({
-    onError: (error) => toast.error(messageOf(error)),
+    // Safety net for mutations that don't report failures themselves; the ones
+    // that do would otherwise raise two identical toasts for one failure.
+    onError: (error, _variables, _onMutateResult, mutation) => {
+      if (mutation.options.onError) return
+      toast.error(messageOf(error))
+    },
   }),
 })
