@@ -1,6 +1,6 @@
 # AI 基金智能分析系统
 
-单用户本地投资组合分析工作台。前端输入持仓和 AI 配置，后端聚合行情数据，并通过 OpenAI-compatible Chat Completion API 或 ACP 本地 agent 生成 Markdown 分析报告。
+自托管的投资组合分析工作台。前端录入持仓和 AI 配置，后端聚合行情与资讯数据，并通过 OpenAI-compatible Chat Completion API 或 ACP 本地 agent 生成 Markdown 分析报告。支持多账号（管理员 / 普通用户），数据按账号隔离。
 
 ## 功能
 
@@ -92,7 +92,10 @@ OCR 截图导入：
 
 - 支持创建多个命名「组合」（portfolio），每个组合包含若干持仓。
 - 支持在新建/编辑组合时上传持仓截图，生成可确认的持仓草稿；确认后可覆盖或追加到当前组合。
-- 支持「观察名单」（watchlist）跟踪不持有但关注的标的。
+- 组合概览按最新行情估算每笔持仓和整体的当日盈亏，并给出集中度（最大持仓、前三大合计、有效持仓数），单一持仓过重时标注提示。
+- 「再平衡测算」按目标权重（等权预设或手填，可选纳入现金）算出每个标的该买卖多少，纯本地计算、不落库。
+- 导出：JSON（可直接回灌 `PUT /api/portfolios/:id`）与 CSV（代码/名称/金额/成本/持有收益/权重，带 UTF-8 BOM 便于 Excel 直接打开）。
+- 支持「观察名单」（watchlist）跟踪不持有但关注的标的，可给每条加备注、一键加入组合或发起快速分析。
 - 对组合执行分析会自动存档为一次「分析运行」（analysis run），记录输入、报告、数据源与警告，可在历史中回看。
 - 新增接口：`/api/portfolios`、`/api/portfolios/:id/analyze`、`/api/portfolios/:id/runs`、`/api/analysis-runs/:id`、`/api/watchlists`。
 - 原有的无状态 `POST /api/portfolio/analyze` 接口保留不变。
@@ -102,7 +105,8 @@ OCR 截图导入：
 - 支持为组合创建「定时分析」任务：用 cron 表达式（如每日 16:00 `0 16 * * *`）让后端自动触发分析。
 - 调度由后端进程内的 cron 调度器驱动（`robfig/cron`）。后端启动时自动加载所有已启用的任务；关闭时停止调度。
 - 每次执行记录一条 `job_run`；分析类任务会产生一条 `triggered_by=scheduled` 的 `analysis_run`，可在组合历史中回看。
-- 新增接口：`/api/schedules`（CRUD）、`/api/schedules/:id/enable`、`/api/schedules/:id/disable`、`/api/schedules/:id/runs`。
+- 支持「立即执行一次」：不等 cron 触发就跑一遍（停用的任务也能试跑），结果照常写入运行记录。
+- 新增接口：`/api/schedules`（CRUD）、`/api/schedules/:id/enable`、`/api/schedules/:id/disable`、`/api/schedules/:id/run`、`/api/schedules/:id/runs`。
 - 注意：调度依赖后端进程常驻；进程未运行期间的任务不会补跑（单用户本地工具的固有限制）。
 
 ## 告警与通知 (Phase 3)
@@ -127,7 +131,8 @@ OCR 截图导入：
 - 支持为组合配置可用现金和风险档位（保守 / 平衡 / 进取）。
 - 系统可手动或定时生成基金/ETF 调仓建议，输出目标仓位、买入、卖出、持有和观察项。
 - AI 只生成目标仓位和理由；后端按现金、最小交易金额、单标的上限和单日最大调仓比例计算可执行金额。
-- 可将建议标记为已执行，系统会按金额近似更新本地组合和现金。
+- 可把建议复制成买入/卖出交易清单，粘贴到券商 App 下单；「标记已执行」需二次确认，确认后按金额近似更新本地组合和现金。
+- 可与上一份建议对比，只看动作发生变化的标的。
 - 不接券商真实下单，不做份额级成交、费用或税费模拟；输出仅供研究参考，不构成投资建议。
 
 ## 报表系统 (Phase 5)
@@ -147,6 +152,31 @@ OCR 截图导入：
 - 金融语义色统一为**红涨绿跌**（`<Delta>` 组件 + `--up`/`--down` token）。
 - 三个高频流程重构：仪表盘（决策驾驶舱）、组合详情（标签化工作台，旧 URL 自动重定向到对应标签）、发起/快速分析（信息源可折叠、报告排版优化）。
 - 纯前端改造，无后端/接口变更。
+
+## 多账号与访问审计
+
+- 口令登录：口令用 bcrypt 存储，会话写在服务端会话表（有效期 30 天，活跃时滑动续期），token 只在客户端保存原文。
+- 管理员可在「账号管理」增删改账号（管理员 / 普通用户两种角色），并为单个账号覆盖 AI 配置；「访问记录」可查看登录成功、失败与登出事件。
+- 组合、观察名单、告警、调度、报表等数据全部按账号隔离；资讯与资讯解读是全局共享的。
+- 接口：`/api/auth/login|logout|me|change-passphrase`、`/api/accounts`（admin）、`/api/accounts/:id/ai-config`（admin）、`/api/login-events`（admin）。
+
+## 财经资讯与 AI 解读
+
+- 后端每 20 分钟抓取东方财富、新浪财经、华尔街见闻的多个频道，按 URL 哈希去重后入库，只保留最近 7 天；单个源失败只记 warning，不影响其他源。
+- `/news` 页支持按来源、分类筛选；关键词由后端在整库检索（标题 + 摘要，参数化 LIKE，通配符已转义），不再只搜当前页。
+- 「资讯解读」每天 08:30 / 12:30 / 15:30（Asia/Shanghai）用全局解读 AI 汇总窗口内文章，产出主线摘要与行业影响（利好 / 利空 / 中性）及例证标题；管理员可在页面上点「生成解读」立刻触发一次。解读生成后给所有账号发一条站内通知。
+- 接口：`/api/news`、`/api/news/sources`、`/api/news/refresh`（admin）、`/api/news/digest`、`/api/news/digests`、`/api/news/digest/refresh`（admin）。
+
+## 基金发现
+
+- 选定一个行业，AI 从真实候选池里挑选基金，给出近 1/3/6/12 月收益、基金经理、同类排名、规模、推荐理由与风险提示。
+- 每条推荐可一键加入观察名单，或跳到快速分析进一步看；历史推荐可回看，失败的运行会显示失败原因并可重试。
+- 接口：`/api/industries`、`/api/industry-recommendations/async`、`/api/industry-recommendation-runs`。
+
+## 任务中心
+
+- 组合分析、调仓建议、基金发现等耗时操作走异步任务：入队后立即返回，任务中心通过 SSE 推送阶段进度，可取消、重试、清理已完成。
+- 接口：`/api/tasks`、`/api/tasks/stream`（SSE）、`/api/tasks/:id/cancel`、`/api/tasks/:id/retry`、`/api/tasks/clear-finished`。
 
 ## 风险提示
 
