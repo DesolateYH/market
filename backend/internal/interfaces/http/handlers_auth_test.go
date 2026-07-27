@@ -18,6 +18,10 @@ type fakeAuth struct {
 	byPassphrase map[string]domain.User
 	tokens       map[string]domain.User
 	lastMeta     application.LoginContext
+	changedFor   string
+	changedOld   string
+	changedNew   string
+	changeErr    error
 }
 
 func newFakeAuth() *fakeAuth {
@@ -47,7 +51,10 @@ func (f *fakeAuth) Logout(_ context.Context, token string, meta application.Logi
 	delete(f.tokens, token)
 	return nil
 }
-func (f *fakeAuth) ChangePassphrase(_ context.Context, _, _, _ string) error { return nil }
+func (f *fakeAuth) ChangePassphrase(_ context.Context, userID, old, next string) error {
+	f.changedFor, f.changedOld, f.changedNew = userID, old, next
+	return f.changeErr
+}
 
 func newRouterWithAuth(t *testing.T, auth AuthUseCase) http.Handler {
 	t.Helper()
@@ -144,5 +151,88 @@ func TestProtectedRouteRequiresToken(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 with token, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestLogoutInvalidatesTheToken(t *testing.T) {
+	auth := newFakeAuth()
+	r := newRouterWithAuth(t, auth)
+	login := postJSON(t, r, "/api/auth/login", "", map[string]string{"passphrase": "admin12345"})
+	var body authResponse
+	if err := json.Unmarshal(login.Body.Bytes(), &body); err != nil {
+		t.Fatalf("login body: %v", err)
+	}
+
+	rec := postJSON(t, r, "/api/auth/logout", body.Token, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("logout status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	// The same token must no longer authenticate.
+	me := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	me.Header.Set("Authorization", "Bearer "+body.Token)
+	after := httptest.NewRecorder()
+	r.ServeHTTP(after, me)
+	if after.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after logout, got %d", after.Code)
+	}
+}
+
+func TestChangePassphraseForwardsTheCurrentUser(t *testing.T) {
+	auth := newFakeAuth()
+	r := newRouterWithAuth(t, auth)
+	login := postJSON(t, r, "/api/auth/login", "", map[string]string{"passphrase": "admin12345"})
+	var body authResponse
+	_ = json.Unmarshal(login.Body.Bytes(), &body)
+
+	rec := postJSON(t, r, "/api/auth/change-passphrase", body.Token, map[string]string{
+		"old_passphrase": "admin12345", "new_passphrase": "new-secret-1",
+	})
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if auth.changedFor != "a1" || auth.changedOld != "admin12345" || auth.changedNew != "new-secret-1" {
+		t.Fatalf("not forwarded: for=%q old=%q new=%q", auth.changedFor, auth.changedOld, auth.changedNew)
+	}
+}
+
+func TestChangePassphraseWithAWrongOldOneIs401(t *testing.T) {
+	auth := newFakeAuth()
+	auth.changeErr = domain.ErrInvalidCredentials
+	r := newRouterWithAuth(t, auth)
+	login := postJSON(t, r, "/api/auth/login", "", map[string]string{"passphrase": "admin12345"})
+	var body authResponse
+	_ = json.Unmarshal(login.Body.Bytes(), &body)
+
+	rec := postJSON(t, r, "/api/auth/change-passphrase", body.Token, map[string]string{
+		"old_passphrase": "wrong", "new_passphrase": "new-secret-1",
+	})
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestChangePassphraseRejectsAWeakNewOne(t *testing.T) {
+	auth := newFakeAuth()
+	auth.changeErr = domain.ErrInvalidPassphrase
+	r := newRouterWithAuth(t, auth)
+	login := postJSON(t, r, "/api/auth/login", "", map[string]string{"passphrase": "admin12345"})
+	var body authResponse
+	_ = json.Unmarshal(login.Body.Bytes(), &body)
+
+	rec := postJSON(t, r, "/api/auth/change-passphrase", body.Token, map[string]string{
+		"old_passphrase": "admin12345", "new_passphrase": "123",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", rec.Code)
+	}
+}
+
+func TestChangePassphraseRequiresAuthentication(t *testing.T) {
+	r := newRouterWithAuth(t, newFakeAuth())
+	rec := postJSON(t, r, "/api/auth/change-passphrase", "", map[string]string{
+		"old_passphrase": "x", "new_passphrase": "y",
+	})
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without a token, got %d", rec.Code)
 	}
 }
