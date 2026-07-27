@@ -82,6 +82,7 @@ func toDomainHoldings(in []holdingPayload) []domain.Holding {
 // client to price the book (day P&L) without pulling every portfolio detail.
 type portfolioListHolding struct {
 	Code   string  `json:"code"`
+	Name   string  `json:"name,omitempty"`
 	Amount float64 `json:"amount"`
 }
 
@@ -111,7 +112,7 @@ func (h PortfolioHandler) List(c *gin.Context) {
 		holdings := make([]portfolioListHolding, 0, len(p.Holdings))
 		for _, h := range p.Holdings {
 			invested += h.Amount
-			holdings = append(holdings, portfolioListHolding{Code: h.Code, Amount: h.Amount})
+			holdings = append(holdings, portfolioListHolding{Code: h.Code, Name: h.Name, Amount: h.Amount})
 		}
 		out = append(out, portfolioListItem{
 			ID: p.ID, Name: p.Name, Description: p.Description,

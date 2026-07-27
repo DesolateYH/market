@@ -377,6 +377,7 @@ func TestListPortfoliosIncludesHoldingCodesAndAmounts(t *testing.T) {
 	var items []struct {
 		Holdings []struct {
 			Code   string  `json:"code"`
+			Name   string  `json:"name"`
 			Amount float64 `json:"amount"`
 		} `json:"holdings"`
 	}
@@ -388,6 +389,11 @@ func TestListPortfoliosIncludesHoldingCodesAndAmounts(t *testing.T) {
 	}
 	if items[0].Holdings[0].Code != "AAPL" || items[0].Holdings[0].Amount != 300 {
 		t.Fatalf("unexpected holding: %+v", items[0].Holdings[0])
+	}
+	// The name travels too: quotes for US/A-shares come back with the ticker as
+	// their name, so the list is the only place a readable name exists.
+	if items[0].Holdings[0].Name != "苹果" {
+		t.Fatalf("expected the stored name, got %q", items[0].Holdings[0].Name)
 	}
 }
 

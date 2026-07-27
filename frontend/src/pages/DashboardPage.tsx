@@ -114,7 +114,10 @@ export function DashboardPage() {
   const quoteByCode = useQuotesByCode(codes)
   const dayPnL = bookDayPnL(holdings, quoteByCode)
   const movers = dayMovers(holdings, quoteByCode, 3)
-  const quoteName = (code: string) => quoteByCode.get(code)?.name?.trim() || code
+  // Quotes for US/A-shares come back with the ticker as their name, so prefer
+  // the name stored on the holding.
+  const nameByCode = new Map(holdings.filter((h) => h.name?.trim()).map((h) => [h.code, h.name!.trim()]))
+  const quoteName = (code: string) => nameByCode.get(code) || quoteByCode.get(code)?.name?.trim() || code
 
   if (isLoading) return <DashboardSkeleton />
   if (isError || !data) return <ErrorState onRetry={() => refetch()} />

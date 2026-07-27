@@ -104,10 +104,11 @@ describe('DashboardPage', () => {
 
   it('ranks the day\'s biggest movers across portfolios', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
-      { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }, { code: '600519', amount: 2000 }] },
+      { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', name: '苹果', amount: 1000 }, { code: '600519', amount: 2000 }] },
     ] as never)
+    // AAPL's quote only carries the ticker; the stored holding name wins.
     vi.mocked(getQuotes).mockResolvedValue({
-      AAPL: { code: 'AAPL', name: '苹果', pct_chg: 3 },
+      AAPL: { code: 'AAPL', name: 'AAPL', pct_chg: 3 },
       '600519': { code: '600519', name: '茅台', pct_chg: -1.5 },
     } as never)
     renderPage()
