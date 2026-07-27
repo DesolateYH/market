@@ -2,18 +2,16 @@ package application
 
 import (
 	"context"
-	"sort"
 	"time"
 
 	"market-backend/internal/domain"
-	"market-backend/internal/infrastructure/repository"
 )
 
 type DashPortfolioReader interface {
 	List(ctx context.Context, userID string) ([]domain.Portfolio, error)
 }
 type DashRunReader interface {
-	ListByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]repository.RunSummary, error)
+	CountSince(ctx context.Context, userID string, sinceUnix int64) (int, error)
 }
 type DashNotificationReader interface {
 	UnreadCount(ctx context.Context, userID string) (int, error)
@@ -21,7 +19,7 @@ type DashNotificationReader interface {
 }
 type DashAlertReader interface {
 	ListRules(ctx context.Context, userID string) ([]domain.AlertRule, error)
-	ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
+	ListEvents(ctx context.Context, userID, severity string, limit int) ([]domain.AlertEvent, error)
 }
 type DashScheduleReader interface {
 	ListEnabledByUser(ctx context.Context, userID string) ([]domain.ScheduledJob, error)
@@ -77,27 +75,28 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		return ov, err
 	}
 	ov.PortfolioCount = len(portfolios)
-	weekAgo := time.Now().Add(-7 * 24 * time.Hour)
 	for _, p := range portfolios {
 		ov.TotalCash += p.CashAmount
 		for _, h := range p.Holdings {
 			ov.TotalInvested += h.Amount
 		}
-		runs, err := s.runs.ListByPortfolio(ctx, userID, p.ID, 100)
-		if err != nil {
-			return ov, err
-		}
-		for _, r := range runs {
-			if r.StartedAt.After(weekAgo) {
-				ov.RecentAnalysisCount++
-			}
-		}
-		events, err := s.alerts.ListEventsByPortfolio(ctx, userID, p.ID, 5)
-		if err != nil {
-			return ov, err
-		}
-		ov.RecentAlertEvents = append(ov.RecentAlertEvents, events...)
 	}
+
+	// Counted user-wide (quick analyses included), not per portfolio, so the
+	// overview costs the same whether there is one portfolio or fifty.
+	weekAgo := time.Now().Add(-7 * 24 * time.Hour)
+	recentRuns, err := s.runs.CountSince(ctx, userID, weekAgo.Unix())
+	if err != nil {
+		return ov, err
+	}
+	ov.RecentAnalysisCount = recentRuns
+
+	// Already ordered newest-first and limited by the repository.
+	events, err := s.alerts.ListEvents(ctx, userID, "", 5)
+	if err != nil {
+		return ov, err
+	}
+	ov.RecentAlertEvents = events
 
 	unread, err := s.notifications.UnreadCount(ctx, userID)
 	if err != nil {
@@ -137,14 +136,6 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		ov.RecentReports = []domain.ReportRun{}
 	}
 
-	// Events are collected per portfolio; sort by fired time across portfolios
-	// before keeping the 5 most recent overall.
-	sort.SliceStable(ov.RecentAlertEvents, func(i, j int) bool {
-		return ov.RecentAlertEvents[i].FiredAt.After(ov.RecentAlertEvents[j].FiredAt)
-	})
-	if len(ov.RecentAlertEvents) > 5 {
-		ov.RecentAlertEvents = ov.RecentAlertEvents[:5]
-	}
 	if ov.LatestNotifications == nil {
 		ov.LatestNotifications = []domain.Notification{}
 	}

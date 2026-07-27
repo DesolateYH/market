@@ -169,6 +169,17 @@ func (r *AnalysisRunRepository) ListByPortfolio(ctx context.Context, userID, por
 	return out, nil
 }
 
+// CountSince counts the user's runs started at or after the given unix time,
+// across every portfolio plus portfolio-less quick analyses.
+func (r *AnalysisRunRepository) CountSince(ctx context.Context, userID string, sinceUnix int64) (int, error) {
+	var n int
+	if err := r.db.GetContext(ctx, &n,
+		`SELECT COUNT(*) FROM analysis_run WHERE user_id = ? AND started_at >= ?`, userID, sinceUnix); err != nil {
+		return 0, fmt.Errorf("analysis run count since: %w", err)
+	}
+	return n, nil
+}
+
 func (r *AnalysisRunRepository) Delete(ctx context.Context, userID, id string) error {
 	res, err := r.db.ExecContext(ctx, `DELETE FROM analysis_run WHERE id = ? AND user_id = ?`, id, userID)
 	if err != nil {

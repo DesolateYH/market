@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"market-backend/internal/domain"
-	"market-backend/internal/infrastructure/repository"
 )
 
 type fakeDashPortfolios struct{ items []domain.Portfolio }
@@ -16,15 +15,16 @@ func (f *fakeDashPortfolios) List(_ context.Context, _ string) ([]domain.Portfol
 }
 
 type fakeDashRuns struct {
-	summaries   []repository.RunSummary
-	portfolioID string // if non-empty, only return summaries for this portfolio
+	count  int
+	calls  int
+	since  int64
+	failed error
 }
 
-func (f *fakeDashRuns) ListByPortfolio(_ context.Context, _ string, portfolioID string, _ int) ([]repository.RunSummary, error) {
-	if f.portfolioID != "" && portfolioID != f.portfolioID {
-		return nil, nil
-	}
-	return f.summaries, nil
+func (f *fakeDashRuns) CountSince(_ context.Context, _ string, sinceUnix int64) (int, error) {
+	f.calls++
+	f.since = sinceUnix
+	return f.count, f.failed
 }
 
 type fakeDashNotifications struct {
@@ -40,18 +40,18 @@ func (f *fakeDashNotifications) List(_ context.Context, _ string, _ bool, _ int)
 }
 
 type fakeDashAlerts struct {
-	rules       []domain.AlertRule
-	events      []domain.AlertEvent
-	eventsByPid map[string][]domain.AlertEvent
+	rules      []domain.AlertRule
+	events     []domain.AlertEvent
+	eventCalls int
+	eventLimit int
 }
 
 func (f *fakeDashAlerts) ListRules(_ context.Context, _ string) ([]domain.AlertRule, error) {
 	return f.rules, nil
 }
-func (f *fakeDashAlerts) ListEventsByPortfolio(_ context.Context, _ string, portfolioID string, _ int) ([]domain.AlertEvent, error) {
-	if f.eventsByPid != nil {
-		return f.eventsByPid[portfolioID], nil
-	}
+func (f *fakeDashAlerts) ListEvents(_ context.Context, _ string, _ string, limit int) ([]domain.AlertEvent, error) {
+	f.eventCalls++
+	f.eventLimit = limit
 	return f.events, nil
 }
 
@@ -68,19 +68,12 @@ func (f *fakeDashReports) ListRecentRuns(_ context.Context, _ string, _ int) ([]
 }
 
 func TestDashboard_GetOverview(t *testing.T) {
-	now := time.Now()
 	svc := NewDashboardService(DashboardServiceArgs{
 		Portfolios: &fakeDashPortfolios{items: []domain.Portfolio{
 			{ID: "p1", Name: "A", CashAmount: 300, Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}, {Code: "MSFT", Amount: 200}}},
 			{ID: "p2", Name: "B", CashAmount: 100, Holdings: []domain.Holding{{Code: "TSLA", Amount: 50}}},
 		}},
-		Runs: &fakeDashRuns{
-			portfolioID: "p1", // only p1 has runs
-			summaries: []repository.RunSummary{
-				{ID: "r1", StartedAt: now.Add(-1 * time.Hour)},
-				{ID: "r2", StartedAt: now.Add(-200 * time.Hour)}, // older than 7d
-			},
-		},
+		Runs:          &fakeDashRuns{count: 1},
 		Notifications: &fakeDashNotifications{unread: 3, latest: []domain.Notification{{ID: "n1", Title: "hi"}}},
 		Alerts: &fakeDashAlerts{
 			rules:  []domain.AlertRule{{ID: "a1", Enabled: true}, {ID: "a2", Enabled: false}},
@@ -120,42 +113,43 @@ func TestDashboard_GetOverview(t *testing.T) {
 	}
 }
 
-func TestDashboard_RecentAlertEventsSortedAcrossPortfolios(t *testing.T) {
+func TestDashboard_ReadsRunsAndEventsOncePerOverview(t *testing.T) {
+	// The counters must not scale with the number of portfolios: the runs count
+	// and the recent-event page are each a single user-scoped query.
 	now := time.Now()
-	// p1 has 5 (older) events; p2 has the single most-recent event overall.
-	// A naive per-portfolio append + [:5] truncation would keep p1's 5 and
-	// drop p2's newer event; the overview must show the 5 most recent overall.
+	runs := &fakeDashRuns{count: 7}
+	alerts := &fakeDashAlerts{events: []domain.AlertEvent{
+		{ID: "e-newest", FiredAt: now.Add(-1 * time.Hour)},
+		{ID: "e-older", FiredAt: now.Add(-6 * time.Hour)},
+	}}
 	svc := NewDashboardService(DashboardServiceArgs{
-		Portfolios:    &fakeDashPortfolios{items: []domain.Portfolio{{ID: "p1"}, {ID: "p2"}}},
-		Runs:          &fakeDashRuns{},
-		Notifications: &fakeDashNotifications{},
-		Alerts: &fakeDashAlerts{eventsByPid: map[string][]domain.AlertEvent{
-			"p1": {
-				{ID: "p1-a", FiredAt: now.Add(-6 * time.Hour)},
-				{ID: "p1-b", FiredAt: now.Add(-7 * time.Hour)},
-				{ID: "p1-c", FiredAt: now.Add(-8 * time.Hour)},
-				{ID: "p1-d", FiredAt: now.Add(-9 * time.Hour)},
-				{ID: "p1-e", FiredAt: now.Add(-10 * time.Hour)},
-			},
-			"p2": {{ID: "p2-newest", FiredAt: now.Add(-1 * time.Hour)}},
+		Portfolios: &fakeDashPortfolios{items: []domain.Portfolio{
+			{ID: "p1"}, {ID: "p2"}, {ID: "p3"},
 		}},
-		Schedules: &fakeDashSchedules{},
+		Runs:          runs,
+		Notifications: &fakeDashNotifications{},
+		Alerts:        alerts,
+		Schedules:     &fakeDashSchedules{},
 	})
 
 	ov, err := svc.GetOverview(context.Background(), testUserID)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}
-	if len(ov.RecentAlertEvents) != 5 {
-		t.Fatalf("expected 5 events, got %d", len(ov.RecentAlertEvents))
+	if runs.calls != 1 || alerts.eventCalls != 1 {
+		t.Fatalf("expected one query each, got runs=%d events=%d", runs.calls, alerts.eventCalls)
 	}
-	if ov.RecentAlertEvents[0].ID != "p2-newest" {
-		t.Fatalf("expected most-recent event first, got %q", ov.RecentAlertEvents[0].ID)
+	if alerts.eventLimit != 5 {
+		t.Fatalf("expected the 5 most recent events, asked for %d", alerts.eventLimit)
 	}
-	for i := 1; i < len(ov.RecentAlertEvents); i++ {
-		if ov.RecentAlertEvents[i-1].FiredAt.Before(ov.RecentAlertEvents[i].FiredAt) {
-			t.Fatalf("events not sorted desc at %d: %v before %v", i,
-				ov.RecentAlertEvents[i-1].FiredAt, ov.RecentAlertEvents[i].FiredAt)
-		}
+	if ov.RecentAnalysisCount != 7 {
+		t.Fatalf("expected the repository count, got %d", ov.RecentAnalysisCount)
+	}
+	// The window is the last 7 days.
+	if delta := now.Add(-7 * 24 * time.Hour).Unix() - runs.since; delta < -5 || delta > 5 {
+		t.Fatalf("expected a 7-day window, got since=%d", runs.since)
+	}
+	if len(ov.RecentAlertEvents) != 2 || ov.RecentAlertEvents[0].ID != "e-newest" {
+		t.Fatalf("events not passed through in repository order: %+v", ov.RecentAlertEvents)
 	}
 }

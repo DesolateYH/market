@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/db"
@@ -187,6 +188,40 @@ func TestAnalysisRunRepository_GetLatestCompleted(t *testing.T) {
 	}
 	if latest.Report != "# second" {
 		t.Fatalf("expected latest completed = second, got %q", latest.Report)
+	}
+}
+
+func TestAnalysisRunRepository_CountSince(t *testing.T) {
+	runRepo, pRepo := newRunRepoForTest(t)
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, "u1", domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	if _, err := runRepo.Create(ctx, "u1", pid, domain.TriggeredByManual); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	// A portfolio-less quick analysis still counts as an analysis for the user.
+	if _, err := runRepo.CreateQuick(ctx, "u1", domain.TriggeredByManual); err != nil {
+		t.Fatalf("CreateQuick: %v", err)
+	}
+	otherPid, _ := pRepo.Create(ctx, "u2", domain.Portfolio{Name: "Q", Holdings: []domain.Holding{{Code: "TSM", Amount: 50}}})
+	if _, err := runRepo.Create(ctx, "u2", otherPid, domain.TriggeredByManual); err != nil {
+		t.Fatalf("Create for u2: %v", err)
+	}
+
+	now := time.Now().Unix()
+	n, err := runRepo.CountSince(ctx, "u1", now-3600)
+	if err != nil {
+		t.Fatalf("CountSince: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("expected 2 runs for u1, got %d", n)
+	}
+	// Nothing started after "now"; the window is respected.
+	future, err := runRepo.CountSince(ctx, "u1", now+3600)
+	if err != nil {
+		t.Fatalf("CountSince future: %v", err)
+	}
+	if future != 0 {
+		t.Fatalf("expected 0 runs in the future window, got %d", future)
 	}
 }
 
