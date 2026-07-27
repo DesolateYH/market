@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"market-backend/internal/domain"
@@ -247,6 +248,13 @@ func (s *AlertService) evaluateRule(ctx context.Context, userID string, rule dom
 	if err != nil {
 		return alerteval.Result{}, fmt.Errorf("alert eval: codes for rule %s: %w", rule.ID, err)
 	}
+	label := ""
+	for _, h := range holdings {
+		if h.Code == rule.Code {
+			label = strings.TrimSpace(h.Name)
+			break
+		}
+	}
 	recent := make(map[string][]float64, len(codes))
 	for _, code := range codes {
 		cached, err := s.prices.RecentByCode(ctx, code, 2)
@@ -259,7 +267,7 @@ func (s *AlertService) evaluateRule(ctx context.Context, userID string, rule dom
 		}
 		recent[code] = series
 	}
-	return alerteval.Evaluate(alerteval.Inputs{Rule: rule, Holdings: holdings, Recent: recent}), nil
+	return alerteval.Evaluate(alerteval.Inputs{Rule: rule, Holdings: holdings, Recent: recent, Label: label}), nil
 }
 
 func comparatorWordForRule(c domain.Comparator) string {
@@ -269,15 +277,15 @@ func comparatorWordForRule(c domain.Comparator) string {
 	return "高于"
 }
 
-// codesFor returns the holdings (for weighting) and the set of codes a rule needs.
+// codesFor returns the holdings (for weighting and for naming the rule's code
+// in messages) and the set of codes a rule needs.
 func (s *AlertService) codesFor(ctx context.Context, userID string, rule domain.AlertRule) ([]domain.Holding, []string, error) {
-	if rule.Metric.RequiresCode() {
-		return nil, []string{rule.Code}, nil
-	}
-	// portfolio-scope: need all the portfolio's holdings
 	portfolio, err := s.portfolios.Get(ctx, userID, rule.PortfolioID)
 	if err != nil {
 		return nil, nil, err
+	}
+	if rule.Metric.RequiresCode() {
+		return portfolio.Holdings, []string{rule.Code}, nil
 	}
 	codes := make([]string, 0, len(portfolio.Holdings))
 	for _, h := range portfolio.Holdings {

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -318,5 +319,29 @@ func TestAlertService_ListEventsSeverityWithPortfolioFiltersInMemory(t *testing.
 	}
 	if len(crit) != 1 || crit[0].Message != "c" {
 		t.Fatalf("expected only the critical event, got %+v", crit)
+	}
+}
+
+func TestAlertService_TestRuleNamesTheHolding(t *testing.T) {
+	svc, _, prices, _, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "P", Holdings: []domain.Holding{{Code: "110011", Name: "易方达优质精选混合", Amount: 5000}},
+	})
+	prices.recent["110011"] = []repository.CachedQuote{{Price: 4.05}}
+	id, err := svc.CreateRule(ctx, testUserID, domain.AlertRule{
+		PortfolioID: pid, Name: "净值跌破", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 10, Code: "110011", Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+
+	res, err := svc.TestRule(ctx, testUserID, id)
+	if err != nil {
+		t.Fatalf("TestRule: %v", err)
+	}
+	if !strings.Contains(res.Message, "易方达优质精选混合(110011)") {
+		t.Fatalf("expected the holding name in the message, got %q", res.Message)
 	}
 }

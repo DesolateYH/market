@@ -13,6 +13,17 @@ type Inputs struct {
 	Rule     domain.AlertRule
 	Holdings []domain.Holding
 	Recent   map[string][]float64
+	// Label is the holding's display name for the rule's code, so messages read
+	// "易方达优质精选混合(110011) 现价 …" instead of a bare code. Optional.
+	Label string
+}
+
+// subject is how a holding is named in a message.
+func (in Inputs) subject() string {
+	if in.Label == "" {
+		return in.Rule.Code
+	}
+	return in.Label + "(" + in.Rule.Code + ")"
 }
 
 // Result is the outcome of evaluating a rule.
@@ -40,31 +51,31 @@ func Evaluate(in Inputs) Result {
 func evalHoldingAbs(in Inputs) Result {
 	prices := in.Recent[in.Rule.Code]
 	if len(prices) < 1 {
-		return Result{Message: fmt.Sprintf("%s 暂无行情数据", in.Rule.Code)}
+		return Result{Message: fmt.Sprintf("%s 暂无行情数据", in.subject())}
 	}
 	now := prices[0]
 	triggered := in.Rule.Comparator.Compare(now, in.Rule.Threshold)
 	return Result{
 		Triggered: triggered,
 		Observed:  now,
-		Message:   fmt.Sprintf("%s 现价 %.4g %s 阈值 %.4g", in.Rule.Code, now, comparatorWord(in.Rule.Comparator), in.Rule.Threshold),
+		Message:   fmt.Sprintf("%s 现价 %.4g %s 阈值 %.4g", in.subject(), now, comparatorWord(in.Rule.Comparator), in.Rule.Threshold),
 	}
 }
 
 func evalHoldingPct(in Inputs) Result {
 	prices := in.Recent[in.Rule.Code]
 	if len(prices) < 2 {
-		return Result{Message: fmt.Sprintf("%s 数据不足（需要至少两次观测）", in.Rule.Code)}
+		return Result{Message: fmt.Sprintf("%s 数据不足（需要至少两次观测）", in.subject())}
 	}
 	pct, ok := pctChange(prices[0], prices[1])
 	if !ok {
-		return Result{Message: fmt.Sprintf("%s 上一次价格为 0，无法计算涨跌幅", in.Rule.Code)}
+		return Result{Message: fmt.Sprintf("%s 上一次价格为 0，无法计算涨跌幅", in.subject())}
 	}
 	triggered := in.Rule.Comparator.Compare(pct, in.Rule.Threshold)
 	return Result{
 		Triggered: triggered,
 		Observed:  pct,
-		Message:   fmt.Sprintf("%s 涨跌幅 %.2f%% %s 阈值 %.2f%%", in.Rule.Code, pct, comparatorWord(in.Rule.Comparator), in.Rule.Threshold),
+		Message:   fmt.Sprintf("%s 涨跌幅 %.2f%% %s 阈值 %.2f%%", in.subject(), pct, comparatorWord(in.Rule.Comparator), in.Rule.Threshold),
 	}
 }
 
