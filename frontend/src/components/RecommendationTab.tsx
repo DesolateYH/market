@@ -14,6 +14,7 @@ import {
   type RecommendationActionType,
 } from '@/lib/recommendation-api'
 import { diffRecommendationRuns } from '@/lib/recommendation-diff'
+import { copyTradeList, tradeListText } from '@/lib/recommendation-export'
 import { formatDateTime } from '@/lib/format-date'
 
 const ACTION_LABEL: Record<RecommendationActionType, string> = {
@@ -127,8 +128,20 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
                 </p>
 
                 <div className="flex flex-wrap gap-2">
+                  {tradeListText(detail.data.actions) ? (
+                    <Button variant="outline" onClick={() => void copyTradeList(detail.data.actions)}>
+                      复制交易清单
+                    </Button>
+                  ) : null}
                   {detail.data.status === 'completed' ? (
-                    <Button variant="outline" onClick={() => execute.mutate(detail.data.id)} disabled={execute.isPending}>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        // Executing rewrites the portfolio's holdings, so make it deliberate.
+                        if (confirm('确认按该建议更新组合持仓？')) execute.mutate(detail.data.id)
+                      }}
+                      disabled={execute.isPending}
+                    >
                       标记已执行
                     </Button>
                   ) : null}

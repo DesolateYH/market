@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RecommendationTab } from './RecommendationTab'
@@ -79,6 +79,32 @@ describe('RecommendationTab', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '生成今日建议' })).toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: '生成今日建议' }))
     await waitFor(() => expect(ctx.enqueueRecommendation).toHaveBeenCalledWith('p1', '调仓建议'))
+  })
+
+  it('copies the plan as a trade list', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderTab()
+    await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '复制交易清单' }))
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith('买入 沪深300ETF(510300) ¥150\n卖出 Fund A(110011) ¥100'),
+    )
+  })
+
+  it('asks for confirmation before applying the plan to the portfolio', async () => {
+    const api = await import('@/lib/recommendation-api')
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderTab()
+    await waitFor(() => expect(screen.getByRole('button', { name: '标记已执行' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '标记已执行' }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(vi.mocked(api.executeRecommendation)).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '标记已执行' }))
+    await waitFor(() => expect(vi.mocked(api.executeRecommendation)).toHaveBeenCalledWith('r1'))
+    confirmSpy.mockRestore()
   })
 
   it('has no compare control when only one run exists', async () => {
