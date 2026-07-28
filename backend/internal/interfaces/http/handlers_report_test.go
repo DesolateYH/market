@@ -13,20 +13,22 @@ import (
 	"testing"
 	"time"
 
+	"market-backend/internal/application"
 	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/repository"
 )
 
 type fakeReportUC struct {
-	created   domain.ReportTemplate
-	createErr error
-	runID     string
-	getRunErr error
-	run       *domain.ReportRun
-	updated   *domain.ReportTemplate
-	deleted   string
-	runsLimit int
-	runsTpl   string
+	deletedRun bool
+	created    domain.ReportTemplate
+	createErr  error
+	runID      string
+	getRunErr  error
+	run        *domain.ReportRun
+	updated    *domain.ReportTemplate
+	deleted    string
+	runsLimit  int
+	runsTpl    string
 }
 
 func (f *fakeReportUC) CreateTemplate(_ context.Context, _ string, t domain.ReportTemplate) (string, error) {
@@ -65,6 +67,11 @@ func (f *fakeReportUC) GetRun(_ context.Context, _, _ string) (domain.ReportRun,
 		return *f.run, nil
 	}
 	return domain.ReportRun{ID: "r1", Status: domain.ReportRunCompleted}, nil
+}
+
+func (f *fakeReportUC) DeleteRun(_ context.Context, _, _ string) error {
+	f.deletedRun = true
+	return f.getRunErr
 }
 
 func newReportRouter(t *testing.T, uc *fakeReportUC, reportsDir ...string) http.Handler {
@@ -338,5 +345,32 @@ func TestReportRunResponsesDoNotLeakTheServerPath(t *testing.T) {
 	// The status the UI actually needs must survive.
 	if !strings.Contains(rec.Body.String(), "completed") {
 		t.Fatalf("status missing from the response: %s", rec.Body.String())
+	}
+}
+
+func TestDeleteReportRun(t *testing.T) {
+	uc := &fakeReportUC{}
+	r := newReportRouter(t, uc)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/report-runs/r1", nil))
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !uc.deletedRun {
+		t.Fatal("the handler should ask the use case to delete the run")
+	}
+}
+
+func TestDeleteReportRunOfAnotherUserIs404(t *testing.T) {
+	uc := &fakeReportUC{getRunErr: application.ErrReportNotFound}
+	r := newReportRouter(t, uc)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/report-runs/r1", nil))
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d, want 404", rec.Code)
 	}
 }

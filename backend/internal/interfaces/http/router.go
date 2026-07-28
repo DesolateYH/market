@@ -199,6 +199,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/report-runs", args.ReportHandler.ListRuns)
 		api.GET("/report-runs/:id", args.ReportHandler.GetRun)
 		api.GET("/report-runs/:id/download", args.ReportHandler.Download)
+		api.DELETE("/report-runs/:id", args.ReportHandler.DeleteRun)
 
 		api.GET("/industries", args.IndustryFundHandler.ListIndustries)
 		api.POST("/industry-recommendations/async", requireJSONContentType(), args.TaskHandler.EnqueueIndustryRecommendation)

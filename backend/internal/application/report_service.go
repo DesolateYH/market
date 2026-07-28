@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ type ReportRepo interface {
 	ListTemplates(ctx context.Context, userID string) ([]domain.ReportTemplate, error)
 	UpdateTemplate(ctx context.Context, userID string, t domain.ReportTemplate) error
 	DeleteTemplate(ctx context.Context, userID, id string) error
+	DeleteRun(ctx context.Context, userID, id string) error
 	CreateRun(ctx context.Context, templateID, triggeredBy string) (string, error)
 	CompleteRun(ctx context.Context, id, filePath string, format domain.ReportFormat) error
 	FailRun(ctx context.Context, id, message string) error
@@ -236,4 +238,59 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 		data.Notice = fmt.Sprintf("%d 个组合已不存在，未包含在本报表中。", missing)
 	}
 	return data, missing
+}
+
+// DeleteRun removes a run and the file it generated. Reports accumulate on disk
+// forever otherwise, and only the person looking at the list knows which ones
+// are still worth keeping.
+//
+// The file is only unlinked when it sits under the reports directory: the path
+// comes from a database column, and this is the one place that turns a stored
+// string into an rm.
+func (s *ReportService) DeleteRun(ctx context.Context, userID, id string) error {
+	run, err := s.reports.GetRun(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	if err := s.reports.DeleteRun(ctx, userID, id); err != nil {
+		return err
+	}
+	if run.FilePath == "" {
+		return nil
+	}
+	if !withinDir(s.reportsDir, run.FilePath) {
+		log.Printf("report run %s: refusing to delete %q outside the reports dir", id, run.FilePath)
+		return nil
+	}
+	if err := os.Remove(run.FilePath); err != nil && !os.IsNotExist(err) {
+		// The row is already gone; a leftover file is not worth failing on.
+		log.Printf("report run %s: file not removed: %v", id, err)
+	}
+	return nil
+}
+
+// withinDir reports whether path resolves to somewhere under root.
+func withinDir(root, path string) bool {
+	if strings.TrimSpace(root) == "" || strings.TrimSpace(path) == "" {
+		return false
+	}
+	resolve := func(p string) string {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return real
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return ""
+		}
+		return abs
+	}
+	absRoot, absPath := resolve(root), resolve(path)
+	if absRoot == "" || absPath == "" {
+		return false
+	}
+	rel, err := filepath.Rel(absRoot, absPath)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

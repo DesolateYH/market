@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -424,6 +425,14 @@ func TestNoEmailWithoutRecipients(t *testing.T) {
 	}
 }
 
+func (f *fakeReportRepo) DeleteRun(_ context.Context, _ string, id string) error {
+	if _, ok := f.runs[id]; !ok {
+		return ErrReportNotFound
+	}
+	delete(f.runs, id)
+	return nil
+}
+
 func (f *fakeReportRepo) ListRecentRuns(_ context.Context, _ string, _ int) ([]domain.ReportRun, error) {
 	out := []domain.ReportRun{}
 	for _, r := range f.runs {
@@ -487,5 +496,72 @@ func TestListRunsWithATemplateStillFilters(t *testing.T) {
 	}
 	if runs[0].TemplateID != "t-1" {
 		t.Fatalf("runs = %+v", runs)
+	}
+}
+
+func TestDeleteRunRemovesTheFileAndTheRow(t *testing.T) {
+	repo := newFakeReportRepo()
+	dir := t.TempDir()
+	svc := NewReportService(ReportServiceArgs{
+		Reports: repo, Portfolios: newFakePortfolioRepo(), LatestRun: fakeLatestRun{ok: false},
+		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{},
+		Renderers: []reportgen.Renderer{reportgen.NewMarkdownRenderer()}, ReportsDir: dir,
+	})
+	ctx := context.Background()
+	pid, _ := newFakePortfolioRepo().Create(ctx, testUserID, domain.Portfolio{Name: "G"})
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "周报", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{pid},
+	})
+	// Render fails (the portfolio belongs to another repo instance), so create a
+	// completed run directly with a real file on disk.
+	runID, _ := repo.CreateRun(ctx, tid, "manual")
+	path := filepath.Join(dir, "run.md")
+	if err := os.WriteFile(path, []byte("# 报表"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := repo.CompleteRun(ctx, runID, path, domain.ReportFormatMarkdown); err != nil {
+		t.Fatalf("CompleteRun: %v", err)
+	}
+
+	if err := svc.DeleteRun(ctx, testUserID, runID); err != nil {
+		t.Fatalf("DeleteRun: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the generated file should be gone, stat err = %v", err)
+	}
+	if _, ok := repo.runs[runID]; ok {
+		t.Fatal("the run row should be gone")
+	}
+}
+
+func TestDeleteRunRefusesAPathOutsideTheReportsDir(t *testing.T) {
+	repo := newFakeReportRepo()
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "keepme.txt")
+	if err := os.WriteFile(outside, []byte("not a report"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	svc := NewReportService(ReportServiceArgs{
+		Reports: repo, Portfolios: newFakePortfolioRepo(), LatestRun: fakeLatestRun{ok: false},
+		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{},
+		Renderers: []reportgen.Renderer{reportgen.NewMarkdownRenderer()}, ReportsDir: dir,
+	})
+	ctx := context.Background()
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "周报", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{"p1"},
+	})
+	runID, _ := repo.CreateRun(ctx, tid, "manual")
+	if err := repo.CompleteRun(ctx, runID, outside, domain.ReportFormatMarkdown); err != nil {
+		t.Fatalf("CompleteRun: %v", err)
+	}
+
+	if err := svc.DeleteRun(ctx, testUserID, runID); err != nil {
+		t.Fatalf("DeleteRun: %v", err)
+	}
+	// The row goes; a path outside the reports dir is never unlinked.
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("a file outside the reports dir must not be deleted: %v", err)
 	}
 }

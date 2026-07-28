@@ -1,17 +1,28 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Download } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { getApiErrorMessage } from '@/lib/api'
+import { Download, Trash2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
-import { downloadUrl, listRuns, listTemplates } from '@/lib/report-api'
+import { deleteReportRun, downloadUrl, listRuns, listTemplates } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 import { triggerLabel } from '@/lib/run-labels'
 
 const statusLabels: Record<string, string> = { running: '生成中', completed: '完成', failed: '失败' }
 
 export function ReportRunsPage() {
+  const queryClient = useQueryClient()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['report-runs'], queryFn: () => listRuns(undefined, 50), refetchInterval: 5000 })
+  const del = useMutation({
+    mutationFn: (runId: string) => deleteReportRun(runId),
+    onSuccess: () => {
+      toast.success('已删除该次报表')
+      queryClient.invalidateQueries({ queryKey: ['report-runs'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
   const templates = useQuery({ queryKey: ['report-templates'], queryFn: listTemplates })
   const templateName = new Map((templates.data ?? []).map((t) => [t.id, t.name]))
   const [status, setStatus] = useState('all')
@@ -53,11 +64,29 @@ export function ReportRunsPage() {
                       <td className="py-1.5">{statusLabels[run.status] ?? run.status}{run.error_message ? `: ${run.error_message}` : ''}</td>
                       <td className="py-1.5">{triggerLabel(run.triggered_by)}</td>
                       <td className="py-1.5">
-                        {run.status === 'completed' && (
-                          <a href={downloadUrl(run.id)} className="inline-flex items-center gap-1 text-primary hover:underline">
-                            <Download className="h-4 w-4" /> 下载
-                          </a>
-                        )}
+                        <span className="flex items-center gap-3">
+                          {run.status === 'completed' && (
+                            <a href={downloadUrl(run.id)} className="inline-flex items-center gap-1 text-primary hover:underline">
+                              <Download className="h-4 w-4" /> 下载
+                            </a>
+                          )}
+                          {/* Generated files accumulate on disk forever; only
+                              the person reading this list knows which are
+                              still worth keeping. */}
+                          <button
+                            type="button"
+                            aria-label={`删除本次报表（${formatDateTime(run.generated_at)}）`}
+                            title="删除本次报表"
+                            className="inline-flex text-muted-foreground hover:text-destructive"
+                            onClick={() => {
+                              if (window.confirm('删除这次报表？服务器上的文件也会一并删除。')) {
+                                del.mutate(run.id)
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </span>
                       </td>
                     </tr>
                   ))}

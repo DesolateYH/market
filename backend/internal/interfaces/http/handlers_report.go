@@ -22,6 +22,7 @@ type ReportUseCase interface {
 	ListTemplates(ctx context.Context, userID string) ([]domain.ReportTemplate, error)
 	UpdateTemplate(ctx context.Context, userID, id string, t domain.ReportTemplate) error
 	DeleteTemplate(ctx context.Context, userID, id string) error
+	DeleteRun(ctx context.Context, userID, id string) error
 	Render(ctx context.Context, userID, templateID, triggeredBy string) (string, error)
 	ListRuns(ctx context.Context, userID, templateID string, limit int) ([]domain.ReportRun, error)
 	GetRun(ctx context.Context, userID, id string) (domain.ReportRun, error)
@@ -205,4 +206,13 @@ func writeReportError(c *gin.Context, err error) {
 	default:
 		writeInternalError(c, err)
 	}
+}
+
+// DeleteRun removes one generated report and its file.
+func (h ReportHandler) DeleteRun(c *gin.Context) {
+	if err := h.reports.DeleteRun(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
+		writeReportError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

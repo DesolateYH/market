@@ -237,3 +237,22 @@ func rowToReportRun(row reportRunRow) domain.ReportRun {
 	}
 	return run
 }
+
+// DeleteRun removes one run row, scoped through its template's owner. The
+// generated file is the service's business — it holds the path.
+func (r *ReportRepository) DeleteRun(ctx context.Context, userID, id string) error {
+	res, err := r.db.ExecContext(ctx,
+		`DELETE FROM report_run WHERE id = ? AND template_id IN (SELECT id FROM report_template WHERE user_id = ?)`,
+		id, userID)
+	if err != nil {
+		return fmt.Errorf("report run delete: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("report run delete: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

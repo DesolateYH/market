@@ -77,3 +77,8 @@ export async function renderTemplate(id: string): Promise<{ run_id: string }> {
 export async function listRuns(templateId?: string, limit = 50): Promise<ReportRun[]> {
   return (await client.get<ReportRun[]>('/report-runs', { params: { template_id: templateId, limit } })).data
 }
+
+/** Deletes one generated report and its file on the server. */
+export async function deleteReportRun(runId: string): Promise<void> {
+  await client.delete(`/report-runs/${runId}`)
+}

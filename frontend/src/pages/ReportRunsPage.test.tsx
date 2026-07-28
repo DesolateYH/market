@@ -7,9 +7,9 @@ import type { ReportRun } from '@/lib/report-api'
 
 vi.mock('@/lib/report-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/report-api')>('@/lib/report-api')
-  return { ...actual, listRuns: vi.fn(), listTemplates: vi.fn() }
+  return { ...actual, listRuns: vi.fn(), listTemplates: vi.fn(), deleteReportRun: vi.fn().mockResolvedValue(undefined) }
 })
-import { listRuns, listTemplates } from '@/lib/report-api'
+import { deleteReportRun, listRuns, listTemplates } from '@/lib/report-api'
 
 const run: ReportRun = {
   id: 'r1',
@@ -88,5 +88,22 @@ describe('ReportRunsPage', () => {
     await waitFor(() => expect(screen.getByRole('cell', { name: '完成' })).toBeInTheDocument())
     fireEvent.change(screen.getByLabelText('状态筛选'), { target: { value: 'running' } })
     expect(screen.getByText('没有匹配的记录。')).toBeInTheDocument()
+  })
+
+  it('deletes a run after confirming, so old files can be cleared', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderPage()
+    await waitFor(() => expect(screen.getByText(/周报|markdown|MARKDOWN/i)).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: /删除本次报表/ }))
+    await waitFor(() => expect(deleteReportRun).toHaveBeenCalledWith('r1'))
+  })
+
+  it('keeps the run when the confirm is dismissed', async () => {
+    vi.mocked(deleteReportRun).mockClear()
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /删除本次报表/ }))
+    expect(deleteReportRun).not.toHaveBeenCalled()
   })
 })

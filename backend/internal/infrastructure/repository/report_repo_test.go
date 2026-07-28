@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"market-backend/internal/domain"
@@ -162,5 +163,50 @@ func TestReportRepository_CrossUserIsolation(t *testing.T) {
 	}
 	if recent, err := repo.ListRecentRuns(ctx, "userA", 10); err != nil || len(recent) != 1 {
 		t.Fatalf("ListRecentRuns as userA: expected 1, got %d (err=%v)", len(recent), err)
+	}
+}
+
+func TestReportRepository_DeleteRun(t *testing.T) {
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer conn.Close()
+	if err := db.Migrate(context.Background(), conn); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	repo := NewReportRepository(conn)
+	ctx := context.Background()
+
+	tid, err := repo.CreateTemplate(ctx, "u-me", domain.ReportTemplate{
+		Name: "周报", OutputFormat: domain.ReportFormatMarkdown, PortfolioIDs: []string{"p1"},
+	})
+	if err != nil {
+		t.Fatalf("CreateTemplate: %v", err)
+	}
+	runID, err := repo.CreateRun(ctx, tid, "manual")
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	if err := repo.CompleteRun(ctx, runID, "/tmp/x.md", domain.ReportFormatMarkdown); err != nil {
+		t.Fatalf("CompleteRun: %v", err)
+	}
+
+	// Another account cannot delete it (ownership goes through the template).
+	if err := repo.DeleteRun(ctx, "u-other", runID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete by another user = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.GetRun(ctx, "u-me", runID); err != nil {
+		t.Fatalf("the run should still be there: %v", err)
+	}
+
+	if err := repo.DeleteRun(ctx, "u-me", runID); err != nil {
+		t.Fatalf("DeleteRun: %v", err)
+	}
+	if _, err := repo.GetRun(ctx, "u-me", runID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("after delete GetRun = %v, want ErrNotFound", err)
+	}
+	if err := repo.DeleteRun(ctx, "u-me", runID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleting twice = %v, want ErrNotFound", err)
 	}
 }
