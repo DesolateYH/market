@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,10 +39,11 @@ func (f *fakeRecommendationPortfolioRepo) Delete(_ context.Context, _ string, _ 
 }
 
 type fakeRecommendationRepo struct {
-	store    map[string]domain.RecommendationRun
-	executed domain.Portfolio
-	counter  int
-	markErr  error
+	store       map[string]domain.RecommendationRun
+	executed    domain.Portfolio
+	counter     int
+	markErr     error
+	completeErr error
 }
 
 func newFakeRecommendationRepo() *fakeRecommendationRepo {
@@ -57,6 +59,9 @@ func (f *fakeRecommendationRepo) Create(_ context.Context, _ string, portfolioID
 	return id, nil
 }
 func (f *fakeRecommendationRepo) Complete(_ context.Context, id string, result domain.RecommendationRun) error {
+	if f.completeErr != nil {
+		return f.completeErr
+	}
 	result.ID = id
 	result.Status = domain.RecommendationRunCompleted
 	f.store[id] = result
@@ -425,5 +430,67 @@ func TestRecommendationServiceExecuteUnknownRun(t *testing.T) {
 	})
 	if err := svc.Execute(context.Background(), testUserID, "nope"); err == nil {
 		t.Fatal("expected an error for an unknown run")
+	}
+}
+
+// recommendation_target is keyed on (run_id, code): a repeated code fails the
+// insert, rolls back the whole run, and (before the Fail below) left the row
+// 'running' forever with the 调仓建议 page spinning on it. The industry path
+// already deduped for exactly this reason.
+func TestGenerateDedupesRepeatedTargetCodes(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{draft: domain.RecommendationDraft{
+		Targets: []domain.RecommendationTarget{
+			{Code: "510300", Name: "沪深300ETF", TargetWeight: 0.2, IsNew: true},
+			{Code: "510300", Name: "沪深300ETF", TargetWeight: 0.2, IsNew: true}, // repeated
+		},
+		Report: "report",
+	}})
+
+	id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{
+		PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual,
+	})
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	run := repo.store[id]
+	count := 0
+	for _, target := range run.Targets {
+		if target.Code == "510300" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("510300 appears %d times in the targets, want 1", count)
+	}
+	if !strings.Contains(strings.Join(run.Warnings, " "), "重复") {
+		t.Fatalf("the duplicate should be reported, warnings = %v", run.Warnings)
+	}
+	for _, action := range run.Actions {
+		if action.Code == "510300" {
+			count--
+		}
+	}
+	if count < 0 {
+		t.Fatalf("more than one action for the same code: %+v", run.Actions)
+	}
+}
+
+func TestGenerateMarksTheRunFailedWhenCompleteFails(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	repo.completeErr = errors.New("UNIQUE constraint failed")
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{draft: domain.RecommendationDraft{
+		Targets: []domain.RecommendationTarget{{Code: "510300", Name: "沪深300ETF", TargetWeight: 0.2, IsNew: true}},
+		Report:  "report",
+	}})
+
+	id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{
+		PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual,
+	})
+	if err == nil {
+		t.Fatal("a failed Complete should be reported")
+	}
+	if got := repo.store[id].Status; got != domain.RecommendationRunFailed {
+		t.Fatalf("run status = %q, want failed — otherwise it spins in 'running' forever", got)
 	}
 }

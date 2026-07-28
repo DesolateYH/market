@@ -111,6 +111,11 @@ func (s *RecommendationService) Generate(ctx context.Context, userID string, arg
 		return runID, err
 	}
 	if err := s.runs.Complete(ctx, runID, result); err != nil {
+		// Without this the row stays 'running' forever and the 调仓建议 page
+		// shows a permanently-spinning run.
+		if failErr := s.runs.Fail(ctx, runID, err.Error()); failErr != nil {
+			return runID, errors.Join(err, failErr)
+		}
 		return runID, err
 	}
 	return runID, nil
@@ -202,8 +207,21 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 	}
 	out := make([]domain.RecommendationTarget, 0, len(targets))
 	warnings := []string{}
+	// recommendation_target is keyed on (run_id, code) and
+	// recommendation_action on (run_id, type, code), so a repeated code fails
+	// the insert and rolls back the whole run. It also doubles the delta applied
+	// to that position, breaking the per-asset weight cap. The industry path
+	// already dedupes for the same reason.
+	seen := map[string]struct{}{}
 	for _, target := range targets {
 		target.Code = domain.NormalizeCode(target.Code)
+		if _, dup := seen[target.Code]; dup && target.Code != "" {
+			warnings = append(warnings, fmt.Sprintf("AI 重复推荐了 %s，已忽略重复项", target.Code))
+			continue
+		}
+		if target.Code != "" {
+			seen[target.Code] = struct{}{}
+		}
 		if target.Code == "" {
 			target.Validated = false
 			target.Warning = "代码为空"
