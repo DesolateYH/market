@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 
 	"market-backend/internal/application/task"
@@ -22,6 +23,16 @@ type enqueueLabelRequest struct {
 	Label string `json:"label"`
 }
 
+// writeTaskEnqueueError turns a rejected enqueue into a response the UI can
+// show. A full queue is a "come back in a moment", not a client mistake.
+func writeTaskEnqueueError(c *gin.Context, err error) {
+	if errors.Is(err, task.ErrQueueFull) {
+		writeError(c, http.StatusServiceUnavailable, "TASK_QUEUE_FULL", "排队的任务太多，请稍后再试")
+		return
+	}
+	writeInternalError(c, err)
+}
+
 func (h TaskHandler) EnqueuePortfolioAnalysis(c *gin.Context) {
 	var req enqueueLabelRequest
 	_ = c.ShouldBindJSON(&req) // label optional
@@ -29,12 +40,16 @@ func (h TaskHandler) EnqueuePortfolioAnalysis(c *gin.Context) {
 	if label == "" {
 		label = "组合分析"
 	}
-	id := h.registry.Enqueue(task.Spec{
+	id, err := h.registry.EnqueueChecked(task.Spec{
 		Type:        task.TypePortfolioAnalysis,
 		Label:       label,
 		UserID:      currentUserID(c),
 		PortfolioID: c.Param("id"),
 	})
+	if err != nil {
+		writeTaskEnqueueError(c, err)
+		return
+	}
 	c.JSON(http.StatusAccepted, gin.H{"task_id": id})
 }
 
@@ -45,12 +60,16 @@ func (h TaskHandler) EnqueueRecommendation(c *gin.Context) {
 	if label == "" {
 		label = "调仓建议"
 	}
-	id := h.registry.Enqueue(task.Spec{
+	id, err := h.registry.EnqueueChecked(task.Spec{
 		Type:        task.TypeRecommendation,
 		Label:       label,
 		UserID:      currentUserID(c),
 		PortfolioID: c.Param("id"),
 	})
+	if err != nil {
+		writeTaskEnqueueError(c, err)
+		return
+	}
 	c.JSON(http.StatusAccepted, gin.H{"task_id": id})
 }
 
@@ -59,7 +78,7 @@ func (h TaskHandler) EnqueueQuickAnalysis(c *gin.Context) {
 	if !ok {
 		return
 	}
-	id := h.registry.Enqueue(task.Spec{
+	id, err := h.registry.EnqueueChecked(task.Spec{
 		Type:   task.TypeQuickAnalysis,
 		Label:  "快速分析",
 		UserID: currentUserID(c),
@@ -69,6 +88,10 @@ func (h TaskHandler) EnqueueQuickAnalysis(c *gin.Context) {
 			SourceConfig: command.SourceConfig,
 		},
 	})
+	if err != nil {
+		writeTaskEnqueueError(c, err)
+		return
+	}
 	c.JSON(http.StatusAccepted, gin.H{"task_id": id})
 }
 
@@ -150,11 +173,15 @@ func (h TaskHandler) EnqueueIndustryRecommendation(c *gin.Context) {
 	if label == "" {
 		label = "基金发现 · " + industry.Label
 	}
-	id := h.registry.Enqueue(task.Spec{
+	id, err := h.registry.EnqueueChecked(task.Spec{
 		Type:     task.TypeIndustryRecommendation,
 		Label:    label,
 		UserID:   currentUserID(c),
 		Industry: industry.Key,
 	})
+	if err != nil {
+		writeTaskEnqueueError(c, err)
+		return
+	}
 	c.JSON(http.StatusAccepted, gin.H{"task_id": id})
 }

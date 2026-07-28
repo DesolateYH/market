@@ -317,3 +317,77 @@ func TestPanickingExecutorFailsOnlyThatTask(t *testing.T) {
 	good := r.Enqueue(Spec{Type: TypePortfolioAnalysis, PortfolioID: "fine"})
 	waitFor(t, func() bool { return r.get(good).Status == StatusSucceeded })
 }
+
+// Enqueue is called on the HTTP request path. With a bounded queue and no
+// non-blocking send, a full queue parks the handler goroutine until a worker
+// frees a slot — the browser sees a hung request, not a busy server.
+func TestEnqueueRejectsWhenTheQueueIsFull(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	blocking := Executors{
+		QuickAnalysis: func(context.Context, string, QuickAnalysisSpec, func(domain.AnalysisProgress)) (string, error) {
+			<-release
+			return "", nil
+		},
+	}
+	r := New(Config{Workers: 1, QueueSize: 1, Executors: blocking})
+	r.Start()
+	defer r.Stop()
+
+	// First task must actually reach the worker before the queue can be full,
+	// otherwise this races the scheduler.
+	if _, err := r.EnqueueChecked(Spec{Type: TypeQuickAnalysis, Quick: &QuickAnalysisSpec{}}); err != nil {
+		t.Fatalf("enqueue running: %v", err)
+	}
+	waitFor(t, func() bool {
+		for _, v := range r.Snapshot() {
+			if v.Status == StatusRunning {
+				return true
+			}
+		}
+		return false
+	})
+	// Now the single queue slot.
+	if _, err := r.EnqueueChecked(Spec{Type: TypeQuickAnalysis, Quick: &QuickAnalysisSpec{}}); err != nil {
+		t.Fatalf("enqueue queued: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { _, err := r.EnqueueChecked(Spec{Type: TypeQuickAnalysis, Quick: &QuickAnalysisSpec{}}); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrQueueFull) {
+			t.Fatalf("err = %v, want ErrQueueFull", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Enqueue blocked on a full queue instead of rejecting")
+	}
+}
+
+func TestFinishedTasksAgeOutOfTheRegistry(t *testing.T) {
+	r := New(Config{
+		Workers:   1,
+		MaxTasks:  3,
+		Executors: Executors{
+			QuickAnalysis: func(context.Context, string, QuickAnalysisSpec, func(domain.AnalysisProgress)) (string, error) {
+				return "run-1", nil
+			},
+		},
+	})
+	r.Start()
+	defer r.Stop()
+
+	for i := 0; i < 6; i++ {
+		if _, err := r.EnqueueChecked(Spec{Type: TypeQuickAnalysis, Quick: &QuickAnalysisSpec{}}); err != nil {
+			t.Fatalf("enqueue %d: %v", i, err)
+		}
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(r.Snapshot()) <= 3 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("registry kept %d tasks, want at most 3 — finished tasks never age out", len(r.Snapshot()))
+}

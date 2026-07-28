@@ -22,6 +22,12 @@ type Config struct {
 	Executors Executors
 	NewID     func() string // optional; defaults to random hex
 	Now       func() int64  // optional; defaults to time.Now().Unix()
+	// QueueSize bounds how many tasks may wait for a worker (default 256).
+	QueueSize int
+	// MaxTasks bounds how many task records are kept in memory. When exceeded,
+	// the oldest terminal ones are dropped — the registry is a live view, not
+	// an archive (finished runs are persisted as analysis_run rows).
+	MaxTasks int
 }
 
 type Registry struct {
@@ -32,7 +38,8 @@ type Registry struct {
 	ex      Executors
 	newID   func() string
 	now     func() int64
-	workers int
+	workers  int
+	maxTasks int
 }
 
 func New(cfg Config) *Registry {
@@ -48,14 +55,23 @@ func New(cfg Config) *Registry {
 	if workers <= 0 {
 		workers = 2
 	}
+	queueSize := cfg.QueueSize
+	if queueSize <= 0 {
+		queueSize = 256
+	}
+	maxTasks := cfg.MaxTasks
+	if maxTasks <= 0 {
+		maxTasks = 200
+	}
 	return &Registry{
 		tasks:   make(map[string]*Task),
-		queue:   make(chan string, 256),
+		queue:   make(chan string, queueSize),
 		broker:  newBroker(),
 		ex:      cfg.Executors,
 		newID:   newID,
 		now:     now,
-		workers: workers,
+		workers:  workers,
+		maxTasks: maxTasks,
 	}
 }
 
@@ -88,15 +104,68 @@ func (r *Registry) Snapshot() []TaskView {
 	return views
 }
 
-func (r *Registry) Enqueue(spec Spec) string {
+// ErrQueueFull means the backlog is at capacity. Enqueue is called on the HTTP
+// request path, so it must never park the handler waiting for a worker.
+var ErrQueueFull = errors.New("task queue is full")
+
+// EnqueueChecked accepts a task, or reports ErrQueueFull rather than blocking.
+func (r *Registry) EnqueueChecked(spec Spec) (string, error) {
 	r.mu.Lock()
 	id := r.newID()
 	r.tasks[id] = &Task{ID: id, Spec: spec, Status: StatusQueued, CreatedAt: r.now()}
 	view := r.tasks[id].view()
+	dropped := r.evictOldestTerminalLocked()
 	r.mu.Unlock()
-	r.broker.publish(Event{Task: view})
-	r.queue <- id
+
+	for _, gone := range dropped {
+		r.broker.publish(Event{Task: TaskView{ID: gone}, Removed: true})
+	}
+
+	select {
+	case r.queue <- id:
+		r.broker.publish(Event{Task: view})
+		return id, nil
+	default:
+		r.mu.Lock()
+		delete(r.tasks, id)
+		r.mu.Unlock()
+		return "", ErrQueueFull
+	}
+}
+
+// Enqueue keeps the old signature for callers that cannot report the failure;
+// a rejected task comes back as an empty id.
+func (r *Registry) Enqueue(spec Spec) string {
+	id, err := r.EnqueueChecked(spec)
+	if err != nil {
+		return ""
+	}
 	return id
+}
+
+// evictOldestTerminalLocked trims finished tasks down to maxTasks. Callers hold
+// r.mu. Running and queued tasks are never dropped.
+func (r *Registry) evictOldestTerminalLocked() []string {
+	if len(r.tasks) <= r.maxTasks {
+		return nil
+	}
+	terminal := make([]*Task, 0, len(r.tasks))
+	for _, t := range r.tasks {
+		if isTerminal(t.Status) {
+			terminal = append(terminal, t)
+		}
+	}
+	sort.Slice(terminal, func(i, j int) bool { return terminal[i].CreatedAt < terminal[j].CreatedAt })
+
+	dropped := make([]string, 0)
+	for _, t := range terminal {
+		if len(r.tasks) <= r.maxTasks {
+			break
+		}
+		delete(r.tasks, t.ID)
+		dropped = append(dropped, t.ID)
+	}
+	return dropped
 }
 
 func (r *Registry) worker() {
@@ -154,8 +223,14 @@ func (r *Registry) run(id string) {
 		t.ResultRun = runID
 	}
 	final := t.view()
+	// A finished task is what makes room, so trim here as well as on enqueue —
+	// a burst that finishes and then goes quiet would otherwise stay resident.
+	dropped := r.evictOldestTerminalLocked()
 	r.mu.Unlock()
 	r.broker.publish(Event{Task: final})
+	for _, gone := range dropped {
+		r.broker.publish(Event{Task: TaskView{ID: gone}, Removed: true})
+	}
 	r.fireTerminal(final)
 }
 
