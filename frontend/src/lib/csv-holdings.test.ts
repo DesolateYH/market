@@ -48,4 +48,20 @@ describe('parseHoldingsCSV', () => {
     expect(parseHoldingsCSV('code,amount\n').error).toMatch(/没有可导入/)
     expect(parseHoldingsCSV('').error).toBeTruthy()
   })
+
+  it('rejects a duplicate code, naming both rows', () => {
+    // The form refuses duplicates on save ("持仓 X 重复，请合并为一行"), so
+    // importing them silently just moves the failure to a later, less obvious
+    // place.
+    const { holdings, error } = parseHoldingsCSV('code,amount\n600519,1000\nAAPL,500\n600519,300\n')
+    expect(error).toMatch(/600519/)
+    expect(error).toMatch(/第 2 行/)
+    expect(error).toMatch(/第 4 行/)
+    expect(holdings).toEqual([])
+  })
+
+  it('treats codes differing only in case as the same position', () => {
+    const { error } = parseHoldingsCSV('code,amount\naapl,500\nAAPL,300\n')
+    expect(error).toMatch(/重复/)
+  })
 })

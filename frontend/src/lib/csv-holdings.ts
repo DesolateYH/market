@@ -64,10 +64,19 @@ export function parseHoldingsCSV(text: string): ParseResult {
   const gainAt = col('holding_gain')
 
   const holdings: HoldingInput[] = []
+  // The form refuses duplicates on save; catching them here points at the rows
+  // instead of failing later with no line numbers.
+  const seenAt = new Map<string, number>()
   for (let i = 1; i < lines.length; i++) {
     const cells = splitRow(lines[i])
     const code = unguard(cells[codeAt] ?? '')
     if (code === '') return { holdings: [], error: `第 ${i + 1} 行缺少代码` }
+    const key = code.toUpperCase()
+    const firstRow = seenAt.get(key)
+    if (firstRow !== undefined) {
+      return { holdings: [], error: `代码 ${code} 重复（第 ${firstRow} 行和第 ${i + 1} 行），请合并为一行` }
+    }
+    seenAt.set(key, i + 1)
     const amount = Number(cells[amountAt])
     if (!Number.isFinite(amount) || amount <= 0) {
       return { holdings: [], error: `第 ${i + 1} 行的金额必须为正数` }
