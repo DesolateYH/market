@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -110,5 +111,44 @@ func TestLoginEventRepository_Filters(t *testing.T) {
 	rows, total, err = repo.List(ctx, LoginEventFilter{Limit: 1, Offset: 1})
 	if err != nil || total != 3 || len(rows) != 1 || rows[0].Event.ID != "b" {
 		t.Fatalf("paging: total=%d rows=%d err=%v", total, len(rows), err)
+	}
+}
+
+func TestLoginEventRepository_Prune(t *testing.T) {
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer conn.Close()
+	if err := db.Migrate(context.Background(), conn); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	repo := NewLoginEventRepository(conn)
+	ctx := context.Background()
+
+	now := time.Unix(1800000000, 0).UTC()
+	day := 24 * time.Hour
+	for i, at := range []time.Time{now.Add(-400 * day), now.Add(-200 * day), now.Add(-day)} {
+		if err := repo.Append(ctx, domain.LoginEvent{
+			ID: fmt.Sprintf("ev-%d", i), EventType: domain.LoginSuccess,
+			IP: "1.1.1.1", UserAgent: "ua", CreatedAt: at,
+		}); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+	}
+
+	deleted, err := repo.Prune(ctx, now.Add(-365*day))
+	if err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted %d, want the single event older than a year", deleted)
+	}
+	_, total, err := repo.List(ctx, LoginEventFilter{Limit: 10})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if total != 2 {
+		t.Fatalf("kept %d events, want 2", total)
 	}
 }

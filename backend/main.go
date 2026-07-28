@@ -33,9 +33,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// marketCacheRetention bounds how long a quote observation is kept. Reads only
-// ever ask for the newest one or two per code; a month is generous.
-const marketCacheRetention = 30 * 24 * time.Hour
+// Retention windows for the tables that only ever grow.
+const (
+	// Reads only ever ask for the newest one or two observations per code.
+	marketCacheRetention = 30 * 24 * time.Hour
+	// The audit board shows recent access; a trail from two years ago answers
+	// no question anyone asks.
+	loginEventRetention = 365 * 24 * time.Hour
+)
 
 func main() {
 	if os.Getenv("GIN_MODE") == "" {
@@ -397,14 +402,24 @@ func main() {
 					log.Printf("housekeeping panicked: %v\n%s", rec, debug.Stack())
 				}
 			}()
-			cutoff := time.Now().Add(-marketCacheRetention).Unix()
-			n, err := marketCacheRepo.Prune(newsCtx, cutoff)
-			if err != nil {
+			now := time.Now()
+			if n, err := marketCacheRepo.Prune(newsCtx, now.Add(-marketCacheRetention).Unix()); err != nil {
 				log.Printf("market cache prune: %v", err)
-				return
-			}
-			if n > 0 {
+			} else if n > 0 {
 				log.Printf("market cache prune: removed %d observations older than %s", n, marketCacheRetention)
+			}
+			// Expired sessions are dead rows that also happen to be stale
+			// credentials; the repository could always delete them, nothing
+			// ever called it.
+			if n, err := sessionRepo.DeleteExpired(newsCtx, now); err != nil {
+				log.Printf("session prune: %v", err)
+			} else if n > 0 {
+				log.Printf("session prune: removed %d expired sessions", n)
+			}
+			if n, err := loginEventRepo.Prune(newsCtx, now.Add(-loginEventRetention)); err != nil {
+				log.Printf("login event prune: %v", err)
+			} else if n > 0 {
+				log.Printf("login event prune: removed %d events older than %s", n, loginEventRetention)
 			}
 		}
 		sweep()

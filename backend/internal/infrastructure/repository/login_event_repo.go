@@ -123,3 +123,18 @@ func (r *LoginEventRepository) List(ctx context.Context, f LoginEventFilter) ([]
 	}
 	return out, total, nil
 }
+
+// Prune drops audit entries older than the cutoff and returns how many went.
+// The table only grows — one row per login, logout and failed attempt — and an
+// audit trail from two years ago answers no question anyone asks.
+func (r *LoginEventRepository) Prune(ctx context.Context, before time.Time) (int64, error) {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM login_event WHERE created_at < ?`, before.Unix())
+	if err != nil {
+		return 0, fmt.Errorf("login event: prune: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, nil
+	}
+	return n, nil
+}
