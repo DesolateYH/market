@@ -393,7 +393,7 @@ func main() {
 		NotificationHandler:    httpapi.NewNotificationHandler(notificationService),
 		PerformanceHandler:     httpapi.NewPerformanceHandler(performanceService),
 		DashboardHandler:       httpapi.NewDashboardHandler(dashboardService),
-		ReportHandler:          httpapi.NewReportHandler(reportService),
+		ReportHandler:          httpapi.NewReportHandler(reportService, reportsDir),
 		PortfolioImportHandler: httpapi.NewPortfolioImportHandler(importService),
 		TaskHandler:            httpapi.NewTaskHandler(taskRegistry, settingsService),
 		Auth:                   authService,

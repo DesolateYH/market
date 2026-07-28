@@ -28,10 +28,42 @@ type ReportUseCase interface {
 }
 
 type ReportHandler struct {
-	reports ReportUseCase
+	reports    ReportUseCase
+	reportsDir string
 }
 
-func NewReportHandler(r ReportUseCase) ReportHandler { return ReportHandler{reports: r} }
+// withinReportsDir reports whether path resolves to somewhere under root.
+// Symlinks are resolved first so a link inside the reports dir can't point out
+// of it; an empty root denies everything (fail closed — main always sets it).
+func withinReportsDir(root, path string) bool {
+	if strings.TrimSpace(root) == "" || strings.TrimSpace(path) == "" {
+		return false
+	}
+	resolve := func(p string) string {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return real
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return ""
+		}
+		return abs
+	}
+	absRoot, absPath := resolve(root), resolve(path)
+	if absRoot == "" || absPath == "" {
+		return false
+	}
+	rel, err := filepath.Rel(absRoot, absPath)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// reportsDir bounds what Download may serve; see withinReportsDir.
+func NewReportHandler(r ReportUseCase, reportsDir string) ReportHandler {
+	return ReportHandler{reports: r, reportsDir: reportsDir}
+}
 
 type reportTemplatePayload struct {
 	Name            string   `json:"name"`
@@ -137,6 +169,13 @@ func (h ReportHandler) Download(c *gin.Context) {
 	}
 	if run.Status != domain.ReportRunCompleted || run.FilePath == "" {
 		writeError(c, http.StatusConflict, "NOT_READY", "report is not ready for download")
+		return
+	}
+	if !withinReportsDir(h.reportsDir, run.FilePath) {
+		// The path comes from our own generator today, so this can only trip on
+		// a corrupted/attacker-written row — serve nothing rather than whatever
+		// the process can read.
+		writeError(c, http.StatusNotFound, "NOT_FOUND", "report file is not available")
 		return
 	}
 	c.FileAttachment(run.FilePath, h.downloadName(c, run))

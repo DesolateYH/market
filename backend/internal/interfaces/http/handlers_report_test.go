@@ -67,12 +67,16 @@ func (f *fakeReportUC) GetRun(_ context.Context, _, _ string) (domain.ReportRun,
 	return domain.ReportRun{ID: "r1", Status: domain.ReportRunCompleted}, nil
 }
 
-func newReportRouter(t *testing.T, uc *fakeReportUC) http.Handler {
+func newReportRouter(t *testing.T, uc *fakeReportUC, reportsDir ...string) http.Handler {
 	t.Helper()
+	root := t.TempDir()
+	if len(reportsDir) > 0 {
+		root = reportsDir[0]
+	}
 	return newTestRouter(RouterArgs{
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  &fakeSettings{},
-		ReportHandler:    NewReportHandler(uc),
+		ReportHandler:    NewReportHandler(uc, root),
 		AllowedOrigins:   []string{"*"},
 	})
 }
@@ -181,7 +185,7 @@ func TestDownloadReportServesTheGeneratedFile(t *testing.T) {
 		t.Fatalf("write file: %v", err)
 	}
 	uc := &fakeReportUC{run: &domain.ReportRun{ID: "r1", Status: domain.ReportRunCompleted, FilePath: path}}
-	r := newReportRouter(t, uc)
+	r := newReportRouter(t, uc, dir)
 
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/report-runs/r1/download", nil))
@@ -207,7 +211,7 @@ func TestDownloadReportNamesTheFileAfterTheTemplate(t *testing.T) {
 	uc := &fakeReportUC{run: &domain.ReportRun{
 		ID: "r1", TemplateID: "t1", Status: domain.ReportRunCompleted, FilePath: path, GeneratedAt: generated,
 	}}
-	r := newReportRouter(t, uc)
+	r := newReportRouter(t, uc, dir)
 
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/report-runs/r1/download", nil))
@@ -247,5 +251,66 @@ func TestDownloadReportWithAnEmptyPathIs409(t *testing.T) {
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/report-runs/r1/download", nil))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("expected 409 when the run has no file, got %d", rec.Code)
+	}
+}
+
+// A stored path is not user input today, but treating it as trusted means any
+// future write into report_run.file_path turns into arbitrary file disclosure.
+func TestDownloadReportRefusesAPathOutsideTheReportsDir(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("SECRET"), 0o600); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	uc := &fakeReportUC{run: &domain.ReportRun{ID: "r1", Status: domain.ReportRunCompleted, FilePath: outside}}
+	r := newReportRouter(t, uc, dir)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/report-runs/r1/download", nil))
+
+	if rec.Code == http.StatusOK {
+		t.Fatalf("served a file from outside the reports dir: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "SECRET") {
+		t.Fatalf("leaked the file body: %s", rec.Body.String())
+	}
+}
+
+func TestDownloadReportRefusesATraversalPath(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("SECRET"), 0o600); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	traversal := filepath.Join(dir, "..", filepath.Base(filepath.Dir(outside)), "secret.txt")
+	uc := &fakeReportUC{run: &domain.ReportRun{ID: "r1", Status: domain.ReportRunCompleted, FilePath: traversal}}
+	r := newReportRouter(t, uc, dir)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/report-runs/r1/download", nil))
+
+	if rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), "SECRET") {
+		t.Fatalf("traversal was served: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDownloadReportServesAFileInASubdirectoryOfTheReportsDir(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "tpl-1")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	path := filepath.Join(sub, "run.md")
+	if err := os.WriteFile(path, []byte("# 正文"), 0o600); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	uc := &fakeReportUC{run: &domain.ReportRun{ID: "r1", Status: domain.ReportRunCompleted, FilePath: path}}
+	r := newReportRouter(t, uc, dir)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/report-runs/r1/download", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a real report under the reports dir must still download: status=%d", rec.Code)
 	}
 }
