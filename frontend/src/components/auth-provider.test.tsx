@@ -3,6 +3,7 @@ import { render, screen, waitFor, cleanup, act } from '@testing-library/react'
 import { AuthProvider } from './auth-provider'
 import { useAuth } from './auth-context'
 import { clearToken, getToken, setToken } from '@/lib/auth-token'
+import { queryClient } from '@/lib/query-client'
 
 vi.mock('@/lib/auth-api', () => ({
   fetchMe: vi.fn(),
@@ -99,5 +100,56 @@ describe('AuthProvider', () => {
       screen.getByRole('button', { name: 'login' }).click()
     })
     await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('新登录'))
+  })
+})
+
+describe('AuthProvider cache isolation between accounts', () => {
+  beforeEach(() => {
+    clearToken()
+    vi.clearAllMocks()
+  })
+  afterEach(() => {
+    cleanup()
+    clearToken()
+    queryClient.clear()
+  })
+
+  it('drops the cached data on logout so the next account cannot read it', async () => {
+    // The QueryClient is a module singleton shared by every page. Without a
+    // clear on logout, account B sees A's portfolios the moment it lands on the
+    // dashboard — and for the first 30s (staleTime) they are not even refetched.
+    queryClient.setQueryData(['portfolios'], [{ id: 'p1', name: 'A 的组合' }])
+    vi.mocked(logoutApi).mockResolvedValue(undefined as never)
+
+    renderProvider()
+    await act(async () => {
+      screen.getByRole('button', { name: 'logout' }).click()
+    })
+
+    expect(queryClient.getQueryData(['portfolios'])).toBeUndefined()
+  })
+
+  it('drops it on login too, in case the tab was left with another session', async () => {
+    queryClient.setQueryData(['portfolios'], [{ id: 'p1', name: '上一个账号的组合' }])
+    vi.mocked(loginApi).mockResolvedValue({ token: 't-new', account: { id: 'u2', name: 'B', role: 'user' } } as never)
+
+    renderProvider()
+    await act(async () => {
+      screen.getByRole('button', { name: 'login' }).click()
+    })
+
+    expect(queryClient.getQueryData(['portfolios'])).toBeUndefined()
+  })
+
+  it('clears the cache even when the server logout call fails', async () => {
+    queryClient.setQueryData(['portfolios'], [{ id: 'p1', name: 'A 的组合' }])
+    vi.mocked(logoutApi).mockRejectedValue(new Error('offline'))
+
+    renderProvider()
+    await act(async () => {
+      screen.getByRole('button', { name: 'logout' }).click()
+    })
+
+    expect(queryClient.getQueryData(['portfolios'])).toBeUndefined()
   })
 })

@@ -5,6 +5,7 @@ import type { AuthUser } from '@/lib/auth-api'
 import { setToken } from '@/lib/auth-token'
 import { AuthContext, useAuthToken } from './auth-context'
 import type { AuthContextValue, AuthStatus } from './auth-context'
+import { queryClient } from '@/lib/query-client'
 
 // 已校验通过的会话：记录它对应的 token，token 变化时需要重新校验。
 type Validated = { token: string; user: AuthUser }
@@ -41,6 +42,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (passphrase: string) => {
     const res = await loginApi(passphrase)
+    // The QueryClient is a module singleton shared by every page. Whatever the
+    // previous session left in it is another account's data — portfolios,
+    // holdings, settings — and with a 30s staleTime it would be rendered
+    // before any refetch could replace it.
+    queryClient.clear()
     setRejected(null)
     setValidated({ token: res.token, user: res.account })
     setToken(res.token)
@@ -52,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // 即使后端登出失败，本地也要清掉会话。
     }
+    queryClient.clear()
     setValidated(null)
     setToken(null)
   }, [])
