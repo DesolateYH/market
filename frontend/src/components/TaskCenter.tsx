@@ -9,6 +9,9 @@ function resultPath(t: Task): string | null {
   if (!t.result_run_id && t.type !== 'recommendation') return null
   if (t.type === 'recommendation') return t.portfolio_id ? `/portfolios/${t.portfolio_id}` : null
   if (t.type === 'portfolio_analysis') return `/portfolios/${t.portfolio_id}/runs/${t.result_run_id}`
+  // An industry run id is not an analysis run id: /runs/:id would 404. The
+  // fund page reselects the newest succeeded run itself.
+  if (t.type === 'industry_recommendation') return '/fund-discovery'
   return `/runs/${t.result_run_id}` // quick_analysis
 }
 

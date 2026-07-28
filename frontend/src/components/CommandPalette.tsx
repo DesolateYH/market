@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { listPortfolios } from '@/lib/portfolio-api'
+import { useAuth } from '@/components/auth-context'
 import { filterCommands, type Command } from '@/lib/command-search'
 import { cn } from '@/lib/utils'
 
@@ -20,7 +21,15 @@ const PAGES: Command[] = [
   { id: 'notifications', label: '通知', to: '/notifications', keywords: 'notifications tongzhi' },
   { id: 'reports', label: '报表', to: '/reports', keywords: 'reports baobiao' },
   { id: 'report-runs', label: '报表运行', to: '/report-runs', keywords: 'report runs baobiao yunxing' },
+]
+
+// Wrapped in RequireAdmin, which redirects to "/" — offering these to a normal
+// user means ⌘K → Enter → dashboard, with no message, looking like the palette
+// broke. The sidebar gates them the same way.
+const ADMIN_PAGES: Command[] = [
   { id: 'settings', label: '全局设置', to: '/settings', keywords: 'settings shezhi' },
+  { id: 'accounts', label: '账号管理', to: '/accounts', keywords: 'accounts zhanghao guanli' },
+  { id: 'login-events', label: '访问记录', to: '/login-events', keywords: 'login events fangwen jilu' },
 ]
 
 /**
@@ -28,6 +37,7 @@ const PAGES: Command[] = [
  * through the sidebar is the slowest part of moving around.
  */
 export function CommandPalette() {
+  const { user } = useAuth()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -62,6 +72,7 @@ export function CommandPalette() {
   const commands = useMemo<Command[]>(
     () => [
       ...PAGES,
+      ...(user?.role === 'admin' ? ADMIN_PAGES : []),
       ...(portfolios ?? []).map((p) => ({
         id: `p-${p.id}`,
         label: p.name,
@@ -69,7 +80,7 @@ export function CommandPalette() {
         group: '组合',
       })),
     ],
-    [portfolios],
+    [portfolios, user?.role],
   )
   const results = filterCommands(query, commands)
 

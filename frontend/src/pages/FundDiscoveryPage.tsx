@@ -55,6 +55,10 @@ export function FundDiscoveryPage() {
       toast.error('请先选择一个行业')
       return
     }
+    // Clear any history selection first: it takes precedence over the new run,
+    // so generating while an old run was selected showed the old picks and a
+    // "完成" toast — reading as if the generation had produced them.
+    setRunId(null)
     try {
       const id = await enqueueIndustryRecommendation(industry)
       setTaskId(id)
@@ -218,6 +222,7 @@ export function FundDiscoveryPage() {
               <button
                 key={run.id}
                 type="button"
+                aria-pressed={activeRunId === run.id}
                 className={cn('block w-full rounded-md border px-3 py-2 text-left text-sm', activeRunId === run.id ? 'border-primary bg-primary/5' : 'border-border')}
                 onClick={() => setRunId(run.id)}
               >
