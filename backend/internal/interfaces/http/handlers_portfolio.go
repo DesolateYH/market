@@ -49,7 +49,12 @@ func NewPortfolioHandler(p PortfolioManagementUseCase, a AnalysisUseCase, h Anal
 }
 
 type holdingPayload struct {
-	Code          string  `json:"code"`
+	Code string `json:"code"`
+	// The 中文名 input and both importers send this. The server only fills in
+	// names it can resolve, so dropping it loses anything the resolver doesn't
+	// know — and since 复制组合 / 加入组合 resend the whole book, dropping it
+	// also erases names that were already stored.
+	Name          string  `json:"name,omitempty"`
 	Amount        float64 `json:"amount"`
 	CostAmount    float64 `json:"cost_amount,omitempty"`
 	YesterdayGain float64 `json:"yesterday_gain,omitempty"`
@@ -69,6 +74,7 @@ func toDomainHoldings(in []holdingPayload) []domain.Holding {
 	for _, h := range in {
 		out = append(out, domain.Holding{
 			Code:          h.Code,
+			Name:          h.Name,
 			Amount:        h.Amount,
 			CostAmount:    h.CostAmount,
 			YesterdayGain: h.YesterdayGain,

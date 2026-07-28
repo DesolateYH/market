@@ -22,6 +22,7 @@ type fakePortfolioMgmt struct {
 	getErr     error
 	listResult []domain.Portfolio
 	deleted    string
+	updated    domain.Portfolio
 	gotUserID  string // userID threaded into Create
 }
 
@@ -48,7 +49,11 @@ func (f *fakePortfolioMgmt) List(_ context.Context, _ string) ([]domain.Portfoli
 	}
 	return []domain.Portfolio{{ID: "p1", Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}}}, nil
 }
-func (f *fakePortfolioMgmt) Update(_ context.Context, _ string, _ string, _ application.UpdatePortfolioCommand) error {
+func (f *fakePortfolioMgmt) Update(_ context.Context, _ string, _ string, cmd application.UpdatePortfolioCommand) error {
+	f.updated = domain.Portfolio{
+		Name: cmd.Name, Description: cmd.Description, CashAmount: cmd.CashAmount,
+		RiskProfile: cmd.RiskProfile, Holdings: cmd.Holdings,
+	}
 	return nil
 }
 func (f *fakePortfolioMgmt) Delete(_ context.Context, _ string, id string) error {
@@ -471,5 +476,65 @@ func TestGetAnalysisRunNotFoundIs404(t *testing.T) {
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/analysis-runs/nope", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+}
+
+// The 中文名 input, the CSV importer and the screenshot importer all send
+// holdings[].name, and the payload struct had no such field — so a name the
+// resolver doesn't know (an obscure fund, a screenshot-only label) was silently
+// dropped and the holdings table showed a dash. Worse, 复制组合 and 加入组合
+// resend the whole book, so they wiped names that were already stored.
+func TestCreatePortfolioKeepsTheHoldingName(t *testing.T) {
+	uc := &fakePortfolioMgmt{}
+	r := newTestRouter(RouterArgs{
+		PortfolioUseCase: settingsTestPortfolioUseCase{},
+		SettingsUseCase:  &fakeSettings{},
+		PortfolioHandler: NewPortfolioHandler(uc, &fakeAnalysisUC{}, &fakeHistory{}),
+		AllowedOrigins:   []string{"*"},
+	})
+
+	body, _ := json.Marshal(map[string]any{
+		"name": "核心", "description": "", "cash_amount": 0, "risk_profile": "balanced",
+		"holdings": []map[string]any{{"code": "110011", "name": "易方达优质精选混合", "amount": 3000}},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolios", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(uc.created.Holdings) != 1 {
+		t.Fatalf("holdings = %+v", uc.created.Holdings)
+	}
+	if got := uc.created.Holdings[0].Name; got != "易方达优质精选混合" {
+		t.Fatalf("name = %q, want the one the client sent", got)
+	}
+}
+
+func TestUpdatePortfolioKeepsTheHoldingName(t *testing.T) {
+	uc := &fakePortfolioMgmt{}
+	r := newTestRouter(RouterArgs{
+		PortfolioUseCase: settingsTestPortfolioUseCase{},
+		SettingsUseCase:  &fakeSettings{},
+		PortfolioHandler: NewPortfolioHandler(uc, &fakeAnalysisUC{}, &fakeHistory{}),
+		AllowedOrigins:   []string{"*"},
+	})
+
+	body, _ := json.Marshal(map[string]any{
+		"name": "核心", "description": "", "cash_amount": 0, "risk_profile": "balanced",
+		"holdings": []map[string]any{{"code": "600519", "name": "贵州茅台", "amount": 1000}},
+	})
+	req := httptest.NewRequest(http.MethodPut, "/api/portfolios/p1", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(uc.updated.Holdings) != 1 || uc.updated.Holdings[0].Name != "贵州茅台" {
+		t.Fatalf("updated holdings = %+v", uc.updated.Holdings)
 	}
 }
