@@ -18,6 +18,10 @@ type HoldingNameResolver interface {
 // concurrently resolving it. Best-effort: a nil resolver is a no-op, and any
 // failure/timeout leaves that name empty without returning an error. Holdings is
 // mutated in place and returned for convenience.
+// nameResolveConcurrency bounds parallel name lookups, matching
+// batchQuoteConcurrency in the quote path.
+const nameResolveConcurrency = 6
+
 func fillMissingHoldingNames(ctx context.Context, resolver HoldingNameResolver, holdings []domain.Holding) []domain.Holding {
 	if resolver == nil {
 		return holdings
@@ -36,11 +40,24 @@ func fillMissingHoldingNames(ctx context.Context, resolver HoldingNameResolver, 
 	defer cancel()
 
 	resolved := make([]string, len(missing))
+	// One goroutine and one HTTPS request per unnamed holding, with the holding
+	// count coming straight off the request body — a 200-line import fired 200
+	// simultaneous requests at EastMoney (which then rate-limits them all, so
+	// every name comes back empty), and a restore multiplies that by the number
+	// of portfolios in the file. Same cap the batch-quote path uses.
+	sem := make(chan struct{}, nameResolveConcurrency)
 	var wg sync.WaitGroup
 	for j, idx := range missing {
+		select {
+		case sem <- struct{}{}:
+		case <-resolveCtx.Done():
+			// Out of time before this code started; leave its name empty.
+			continue
+		}
 		wg.Add(1)
 		go func(j, idx int) {
 			defer wg.Done()
+			defer func() { <-sem }()
 			name, err := resolver.ResolveName(resolveCtx, holdings[idx].Code)
 			if err == nil {
 				resolved[j] = strings.TrimSpace(name)
