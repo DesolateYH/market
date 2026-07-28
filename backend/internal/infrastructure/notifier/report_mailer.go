@@ -10,7 +10,7 @@ import (
 )
 
 // reportSendFunc abstracts attachment-email transmission (injectable in tests).
-type reportSendFunc func(cfg domain.SMTPConfig, recipients []string, subject, body, attachmentPath string) error
+type reportSendFunc func(ctx context.Context, cfg domain.SMTPConfig, recipients []string, subject, body, attachmentPath string) error
 
 // ReportMailer sends a report file as an email attachment to explicit recipients,
 // using the stored SMTP host/auth/from. Separate from SMTPChannel (notifications).
@@ -37,10 +37,10 @@ func (m *ReportMailer) Send(ctx context.Context, recipients []string, subject, b
 	if !cfg.Enabled || cfg.Host == "" || cfg.Port == 0 || cfg.From == "" {
 		return fmt.Errorf("report mail: smtp not configured")
 	}
-	return m.send(cfg, recipients, subject, body, attachmentPath)
+	return m.send(ctx, cfg, recipients, subject, body, attachmentPath)
 }
 
-func liveReportSend(cfg domain.SMTPConfig, recipients []string, subject, body, attachmentPath string) error {
+func liveReportSend(ctx context.Context, cfg domain.SMTPConfig, recipients []string, subject, body, attachmentPath string) error {
 	msg := mail.NewMsg()
 	if err := msg.From(cfg.From); err != nil {
 		return fmt.Errorf("report mail: from: %w", err)
@@ -61,5 +61,5 @@ func liveReportSend(cfg domain.SMTPConfig, recipients []string, subject, body, a
 	if err != nil {
 		return fmt.Errorf("report mail: client: %w", err)
 	}
-	return client.DialAndSend(msg)
+	return client.DialAndSendWithContext(ctx, msg)
 }

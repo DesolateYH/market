@@ -16,7 +16,7 @@ type SMTPConfigSource interface {
 }
 
 // sendFunc abstracts the actual transmission so tests can inject a fake.
-type sendFunc func(cfg domain.SMTPConfig, n domain.Notification) error
+type sendFunc func(ctx context.Context, cfg domain.SMTPConfig, n domain.Notification) error
 
 type SMTPChannel struct {
 	source SMTPConfigSource
@@ -37,10 +37,10 @@ func (c *SMTPChannel) Send(ctx context.Context, n domain.Notification) error {
 	if !cfg.Ready() {
 		return fmt.Errorf("smtp: not configured")
 	}
-	return c.send(cfg, n)
+	return c.send(ctx, cfg, n)
 }
 
-func liveSend(cfg domain.SMTPConfig, n domain.Notification) error {
+func liveSend(ctx context.Context, cfg domain.SMTPConfig, n domain.Notification) error {
 	m := mail.NewMsg()
 	if err := m.From(cfg.From); err != nil {
 		return fmt.Errorf("smtp: from: %w", err)
@@ -59,5 +59,8 @@ func liveSend(cfg domain.SMTPConfig, n domain.Notification) error {
 	if err != nil {
 		return fmt.Errorf("smtp: client: %w", err)
 	}
-	return client.DialAndSend(m)
+	// WithContext, not DialAndSend: the dial+send otherwise ignores the caller
+	// entirely, so an alert check or a shutdown waits out the full timeout for
+	// every notification against an unreachable host.
+	return client.DialAndSendWithContext(ctx, m)
 }
