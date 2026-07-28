@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -230,6 +231,55 @@ type AssetQuote struct {
 	Profile *FundProfile `json:"profile,omitempty"`
 	Error   string       `json:"error,omitempty"`
 }
+
+// TodayChangePct is the move the market source itself reports for today, in
+// percent. It mirrors the UI's todayChangePct so a 涨跌幅 alert and the 涨跌幅
+// column can never disagree: an intraday fund estimate first, then a live price
+// against the previous close, and finally a published pct_chg — that one only
+// when its stamp really is today, since a Friday close must not read as
+// Monday's move. false means the source reports no move for today.
+func (q AssetQuote) TodayChangePct(now time.Time) (float64, bool) {
+	if growth, ok := parsePctString(q.EstimateGrowth); ok {
+		return growth, true
+	}
+	if isFinite(q.Price) && isFinite(q.Close) && q.Price != 0 && q.Close != 0 {
+		return (q.Price - q.Close) / q.Close * 100, true
+	}
+	if q.PctChg != 0 && isFinite(q.PctChg) && quoteStamp(q) == now.Format("20060102") {
+		return q.PctChg, true
+	}
+	return 0, false
+}
+
+// quoteStamp normalizes date/trade_date ("2026-07-28" or "20260728") to YYYYMMDD.
+func quoteStamp(q AssetQuote) string {
+	for _, raw := range []string{q.Date, q.TradeDate} {
+		digits := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, raw)
+		if len(digits) == 8 {
+			return digits
+		}
+	}
+	return ""
+}
+
+func parsePctString(raw string) (float64, bool) {
+	trimmed := strings.TrimSuffix(strings.TrimSpace(raw), "%")
+	if trimmed == "" {
+		return 0, false
+	}
+	value, err := strconv.ParseFloat(trimmed, 64)
+	if err != nil || !isFinite(value) {
+		return 0, false
+	}
+	return value, true
+}
+
+func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 // FundPerformance holds a fund's trailing returns over standard periods, in
 // percent (e.g. -12.45 means -12.45%). Sourced from EastMoney pingzhongdata.

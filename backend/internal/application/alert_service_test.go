@@ -455,3 +455,34 @@ func TestEvaluatePortfolioCountsRulesThatCouldNotBeEvaluated(t *testing.T) {
 		t.Fatalf("the recorded summary must say so: %q", summary.String())
 	}
 }
+
+// End to end for the same problem: one cached quote that carries today's fund
+// estimate is enough to evaluate a 涨跌幅 rule. Before, the rule needed two cache
+// rows and compared them — the difference between two dashboard refreshes.
+func TestEvaluatePortfolioUsesTheQuotesOwnChangePct(t *testing.T) {
+	svc, _, prices, disp, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "110011", Name: "易方达优质精选混合", Amount: 5000}}})
+	if _, err := svc.CreateRule(ctx, testUserID, domain.AlertRule{
+		PortfolioID: pid, Name: "跌超3%", Metric: domain.MetricHoldingPricePct,
+		Comparator: domain.ComparatorLT, Code: "110011", Threshold: -3, Enabled: true,
+	}); err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+	prices.recent["110011"] = []repository.CachedQuote{{
+		ObservedAt: time.Now().Unix(),
+		Price:      4.095,
+		Quote:      domain.AssetQuote{Code: "110011", EstimateGrowth: "-4.20"},
+	}}
+
+	summary, err := svc.EvaluatePortfolio(ctx, testUserID, pid)
+	if err != nil {
+		t.Fatalf("EvaluatePortfolio: %v", err)
+	}
+	if summary.Triggered != 1 {
+		t.Fatalf("expected the rule to fire on the reported -4.2%%, got %+v", summary)
+	}
+	if len(disp.dispatched) != 1 || !strings.Contains(disp.dispatched[0].BodyMD, "-4.20%") {
+		t.Fatalf("expected a notification quoting the reported move, got %+v", disp.dispatched)
+	}
+}

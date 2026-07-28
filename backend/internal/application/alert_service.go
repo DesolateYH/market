@@ -303,6 +303,8 @@ func (s *AlertService) evaluateRule(ctx context.Context, userID string, rule dom
 		}
 	}
 	recent := make(map[string][]float64, len(codes))
+	reported := make(map[string]float64, len(codes))
+	now := time.Now()
 	for _, code := range codes {
 		cached, err := s.prices.RecentByCode(ctx, code, 2)
 		if err != nil {
@@ -313,8 +315,16 @@ func (s *AlertService) evaluateRule(ctx context.Context, userID string, rule dom
 			series = append(series, c.Price)
 		}
 		recent[code] = series
+		// The newest cached row still carries the quote the source returned, so
+		// a 涨跌幅 rule can use today's real move instead of the difference
+		// between two cache rows written minutes apart.
+		if len(cached) > 0 {
+			if pct, ok := cached[0].Quote.TodayChangePct(now); ok {
+				reported[code] = pct
+			}
+		}
 	}
-	return alerteval.Evaluate(alerteval.Inputs{Rule: rule, Holdings: holdings, Recent: recent, Label: label}), nil
+	return alerteval.Evaluate(alerteval.Inputs{Rule: rule, Holdings: holdings, Recent: recent, Reported: reported, Label: label}), nil
 }
 
 func comparatorWordForRule(c domain.Comparator) string {

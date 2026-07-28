@@ -2,6 +2,7 @@ package alerteval
 
 import (
 	"fmt"
+	"math"
 
 	"market-backend/internal/domain"
 )
@@ -13,6 +14,11 @@ type Inputs struct {
 	Rule     domain.AlertRule
 	Holdings []domain.Holding
 	Recent   map[string][]float64
+	// Reported is the move the market source itself gives for today, per code,
+	// for the codes that have one. The cache the Recent series comes from is
+	// written by whatever last refreshed quotes — often a dashboard visit
+	// seconds earlier — so a two-row delta is a few-seconds move, not today's.
+	Reported map[string]float64
 	// Label is the holding's display name for the rule's code, so messages read
 	// "易方达优质精选混合(110011) 现价 …" instead of a bare code. Optional.
 	Label string
@@ -67,13 +73,9 @@ func evalHoldingAbs(in Inputs) Result {
 }
 
 func evalHoldingPct(in Inputs) Result {
-	prices := in.Recent[in.Rule.Code]
-	if len(prices) < 2 {
-		return Result{Message: fmt.Sprintf("%s 数据不足（需要至少两次观测）", in.subject())}
-	}
-	pct, ok := pctChange(prices[0], prices[1])
+	pct, ok, why := in.changePct(in.Rule.Code)
 	if !ok {
-		return Result{Message: fmt.Sprintf("%s 上一次价格为 0，无法计算涨跌幅", in.subject())}
+		return Result{Message: fmt.Sprintf("%s %s", in.subject(), why)}
 	}
 	triggered := in.Rule.Comparator.Compare(pct, in.Rule.Threshold)
 	return Result{
@@ -86,11 +88,7 @@ func evalHoldingPct(in Inputs) Result {
 func evalPortfolioPct(in Inputs) Result {
 	var weightedSum, totalWeight float64
 	for _, h := range in.Holdings {
-		prices := in.Recent[h.Code]
-		if len(prices) < 2 {
-			continue
-		}
-		pct, ok := pctChange(prices[0], prices[1])
+		pct, ok, _ := in.changePct(h.Code)
 		if !ok {
 			continue
 		}
@@ -108,6 +106,26 @@ func evalPortfolioPct(in Inputs) Result {
 		Message:   fmt.Sprintf("组合加权涨跌幅 %.2f%% %s 阈值 %.2f%%", observed, comparatorWord(in.Rule.Comparator), in.Rule.Threshold),
 	}
 }
+
+// changePct is the code's move today: what the source reported when it reported
+// one, else the delta between the two most recent cached observations. The
+// string is the reason when there is no usable value.
+func (in Inputs) changePct(code string) (float64, bool, string) {
+	if pct, present := in.Reported[code]; present && isFinite(pct) {
+		return pct, true, ""
+	}
+	prices := in.Recent[code]
+	if len(prices) < 2 {
+		return 0, false, "数据不足（需要至少两次观测）"
+	}
+	pct, ok := pctChange(prices[0], prices[1])
+	if !ok {
+		return 0, false, "上一次价格为 0，无法计算涨跌幅"
+	}
+	return pct, true, ""
+}
+
+func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 func pctChange(now, prev float64) (float64, bool) {
 	if prev == 0 {

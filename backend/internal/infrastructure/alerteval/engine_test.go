@@ -193,3 +193,53 @@ func TestEvaluateSaysSoForAMetricItCannotHandle(t *testing.T) {
 		t.Fatal("an unsupported metric should say why nothing happened")
 	}
 }
+
+// The Recent series comes from the market cache, which is written by whatever
+// last refreshed quotes — usually a dashboard visit seconds earlier. So a 涨跌幅
+// rule was comparing two prices minutes apart and effectively never fired: the
+// user set 跌超 3% and got nothing on a -4% day. When the source reports today's
+// move, use that.
+func TestEvaluatePrefersTheSourceReportedChangeOverTwoCacheRows(t *testing.T) {
+	rule := domain.AlertRule{Metric: domain.MetricHoldingPricePct, Comparator: domain.ComparatorLT, Threshold: -3, Code: "110011"}
+
+	// Two cache rows 30 seconds apart show -0.1%; the fund reports -4.2% today.
+	in := Inputs{Rule: rule, Recent: map[string][]float64{"110011": {4.095, 4.099}}, Reported: map[string]float64{"110011": -4.2}}
+	res := Evaluate(in)
+	if !res.Triggered || !approx(res.Observed, -4.2) {
+		t.Fatalf("expected the reported -4.2%% to fire against -3%%, got %+v", res)
+	}
+
+	// A single observation is enough now, where it used to be 数据不足.
+	single := Inputs{Rule: rule, Recent: map[string][]float64{"110011": {4.095}}, Reported: map[string]float64{"110011": -4.2}}
+	if !Evaluate(single).Triggered {
+		t.Fatalf("one cached quote carrying today's move is enough: %+v", Evaluate(single))
+	}
+
+	// Without a reported move the two-observation fallback still applies.
+	fallback := Inputs{Rule: rule, Recent: map[string][]float64{"110011": {95, 100}}}
+	if res := Evaluate(fallback); !res.Triggered || !approx(res.Observed, -5) {
+		t.Fatalf("expected the cache delta as fallback, got %+v", res)
+	}
+
+	// A non-finite reported value must not fire, and must not mask the cache.
+	bad := Inputs{Rule: rule, Recent: map[string][]float64{"110011": {95, 100}}, Reported: map[string]float64{"110011": math.NaN()}}
+	if res := Evaluate(bad); !approx(res.Observed, -5) {
+		t.Fatalf("expected NaN to be ignored in favour of the cache, got %+v", res)
+	}
+}
+
+func TestEvaluatePortfolioPctUsesTheReportedMovePerHolding(t *testing.T) {
+	rule := domain.AlertRule{Metric: domain.MetricPortfolioPricePct, Comparator: domain.ComparatorLT, Threshold: -0.5}
+	in := Inputs{
+		Rule:     rule,
+		Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}, {Code: "MSFT", Amount: 300}},
+		// AAPL only has one cached row, so before this it was skipped entirely
+		// and the weighted average was MSFT's alone.
+		Recent:   map[string][]float64{"AAPL": {90}, "MSFT": {102, 100}},
+		Reported: map[string]float64{"AAPL": -10},
+	}
+	res := Evaluate(in)
+	if !res.Triggered || !approx(res.Observed, -1.0) {
+		t.Fatalf("expected the weighted -1%% from both holdings, got %+v", res)
+	}
+}
