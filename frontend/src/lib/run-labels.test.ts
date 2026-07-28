@@ -8,8 +8,10 @@ describe('runStatusLabel', () => {
     expect(runStatusLabel('failed')).toBe('失败')
   })
 
-  it('passes an unknown status through instead of blanking it', () => {
-    expect(runStatusLabel('queued')).toBe('queued')
+  it('passes a genuinely unknown status through instead of blanking it', () => {
+    // 'queued' used to be the example here; it is a real status and now has a
+    // label, so use something the backend cannot send.
+    expect(runStatusLabel('some_future_status')).toBe('some_future_status')
     expect(runStatusLabel(undefined)).toBe('—')
   })
 })
@@ -24,5 +26,15 @@ describe('triggerLabel', () => {
   it('passes an unknown trigger through', () => {
     expect(triggerLabel('webhook')).toBe('webhook')
     expect(triggerLabel(undefined)).toBe('—')
+  })
+
+  it('translates every status the backend can send', () => {
+    // executed is set by 标记已执行 and used to print as "executed · 3 个动作".
+    for (const [status, label] of [
+      ['queued', '排队中'], ['running', '进行中'], ['completed', '已完成'],
+      ['executed', '已执行'], ['failed', '失败'], ['canceled', '已取消'],
+    ]) {
+      expect(runStatusLabel(status)).toBe(label)
+    }
   })
 })

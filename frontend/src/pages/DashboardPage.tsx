@@ -75,6 +75,11 @@ function HoldingNewsCard() {
   )
 }
 
+// The dashboard overview returns at most 5 of each preview list, so a length of
+// exactly 5 means "5 or more".
+const DASHBOARD_PREVIEW_LIMIT = 5
+const previewCount = (n: number) => (n >= DASHBOARD_PREVIEW_LIMIT ? `${DASHBOARD_PREVIEW_LIMIT}+` : String(n))
+
 function StatCard({ title, children, hint }: { title: string; children: React.ReactNode; hint?: string }) {
   return (
     <Card data-testid={`stat-${title}`}>
@@ -167,8 +172,11 @@ export function DashboardPage() {
             <ul className="space-y-1">
               {data.unread_notifications > 0 && <li>· <Link className="text-primary hover:underline" to="/notifications">{data.unread_notifications} 条未读通知</Link></li>}
               {data.upcoming_jobs.length > 0 && <li>· <Link className="text-primary hover:underline" to="/schedules">{data.upcoming_jobs.length} 个即将执行的调度</Link></li>}
-              {data.recent_alert_events.length > 0 && <li>· <Link className="text-primary hover:underline" to="/alert-events">{data.recent_alert_events.length} 条最近告警</Link></li>}
-              {data.recent_reports.length > 0 && <li>· <Link className="text-primary hover:underline" to="/reports">{data.recent_reports.length} 份最近报表</Link></li>}
+              {/* The backend caps both preview lists at 5, so these are "at
+                  least N" — printing a bare 5 reads as an exact count that
+                  never grows no matter how many fired. */}
+              {data.recent_alert_events.length > 0 && <li>· <Link className="text-primary hover:underline" to="/alert-events">最近告警 {previewCount(data.recent_alert_events.length)} 条</Link></li>}
+              {data.recent_reports.length > 0 && <li>· <Link className="text-primary hover:underline" to="/reports">最近报表 {previewCount(data.recent_reports.length)} 份</Link></li>}
             </ul>
           )}
         </CardContent>

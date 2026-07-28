@@ -78,6 +78,10 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
       queryClient.invalidateQueries({ queryKey: ['portfolio', portfolioId] })
       queryClient.invalidateQueries({ queryKey: ['recommendations', portfolioId] })
       queryClient.invalidateQueries({ queryKey: ['recommendation-run', activeId] })
+      // Executing rewrites the holdings server-side, so the list card's
+      // 持仓/现金 and the dashboard's 总投入/今日盈亏 are now stale too.
+      queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
   })
