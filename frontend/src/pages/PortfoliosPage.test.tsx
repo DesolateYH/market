@@ -200,3 +200,26 @@ describe('PortfoliosPage restore', () => {
     expect(restoreBackup).not.toHaveBeenCalled()
   })
 })
+
+describe('PortfoliosPage long names', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      {
+        id: 'p1', name: '组'.repeat(100), description: '描'.repeat(200), cash_amount: 0,
+        risk_profile: 'balanced', holdings_count: 0, invested_amount: 0, holdings: [],
+        created_at: 0, updated_at: 0,
+      },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({})
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('truncates a long portfolio name instead of stretching the card', async () => {
+    renderPage()
+    const title = await screen.findByText('组'.repeat(100))
+    expect(title.className).toMatch(/truncate/)
+  })
+})

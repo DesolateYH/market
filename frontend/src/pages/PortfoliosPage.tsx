@@ -186,7 +186,7 @@ export function PortfoliosPage() {
             <Link to={`/portfolios/${p.id}`}>
             <Card className="transition-colors hover:border-border">
               <CardHeader className="flex-row items-center justify-between gap-2 pr-20">
-                <CardTitle>{p.name}</CardTitle>
+                <CardTitle className="min-w-0 truncate" title={p.name}>{p.name}</CardTitle>
                 {RISK_LABELS[p.risk_profile] ? (
                   <span className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                     {RISK_LABELS[p.risk_profile]}

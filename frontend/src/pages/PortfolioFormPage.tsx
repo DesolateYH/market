@@ -10,6 +10,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { PortfolioScreenshotImport } from '@/components/PortfolioScreenshotImport'
 import { parseHoldingsCSV } from '@/lib/csv-holdings'
+// Mirrors the server's limits (domain.MaxNameRunes / MaxDescriptionRunes /
+// MaxCodeRunes) so a long paste is stopped at the keyboard rather than after
+// a round trip.
+const MAX_NAME = 100
+const MAX_DESCRIPTION = 1000
+const MAX_CODE = 32
 import {
   createPortfolio,
   getPortfolio,
@@ -202,11 +208,11 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
         >
           <div className="space-y-2">
             <Label htmlFor="name">名称</Label>
-            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
+            <Input id="name" maxLength={MAX_NAME} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="desc">描述</Label>
-            <Input id="desc" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Input id="desc" maxLength={MAX_DESCRIPTION} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
@@ -250,11 +256,13 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
               <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1.1fr_1.1fr_1fr_1fr_1fr_1fr_auto]">
                 <Input
                   placeholder="代码"
+                  maxLength={MAX_CODE}
                   value={h.code}
                   onChange={(e) => updateHolding(idx, { code: e.target.value, name: '' })}
                 />
                 <Input
                   placeholder="中文名"
+                  maxLength={MAX_NAME}
                   value={h.name}
                   onChange={(e) => updateHolding(idx, { name: e.target.value })}
                 />

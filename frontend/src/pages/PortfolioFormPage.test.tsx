@@ -190,3 +190,18 @@ describe('PortfolioFormPage CSV import', () => {
     expect(screen.getAllByPlaceholderText('代码')).toHaveLength(before)
   })
 })
+
+describe('PortfolioFormPage input limits', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('caps the text fields at what the API will accept', () => {
+    renderNewForm()
+    expect(screen.getByLabelText('名称')).toHaveAttribute('maxLength', '100')
+    expect(screen.getByLabelText('描述')).toHaveAttribute('maxLength', '1000')
+    expect(screen.getByPlaceholderText('代码')).toHaveAttribute('maxLength', '32')
+    expect(screen.getByPlaceholderText('中文名')).toHaveAttribute('maxLength', '100')
+  })
+})
