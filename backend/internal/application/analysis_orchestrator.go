@@ -77,7 +77,7 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, userID, portfo
 		return "", err
 	}
 	if len(portfolio.Holdings) == 0 {
-		return "", fmt.Errorf("%w: portfolio has no holdings", domain.ErrInvalidPortfolio)
+		return "", fmt.Errorf("%w：组合里没有持仓", domain.ErrInvalidPortfolio)
 	}
 
 	aiConfig, err := o.config.GetAIConfig(ctx, userID)
@@ -149,7 +149,7 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, userID, portfo
 // optional progress callback receives stage events while the analysis runs.
 func (o *AnalysisOrchestrator) RunQuickAndPersist(ctx context.Context, userID string, command AnalyzePortfolioCommand, onProgress ...func(domain.AnalysisProgress)) (string, error) {
 	if len(command.Holdings) == 0 {
-		return "", fmt.Errorf("%w: no holdings", domain.ErrInvalidHolding)
+		return "", fmt.Errorf("%w：请至少提供一个持仓", domain.ErrInvalidHolding)
 	}
 	// Quick analysis uses the same global source config as portfolio/scheduled
 	// analysis, so the evidence set is consistent across all entry points.

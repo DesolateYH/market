@@ -123,7 +123,7 @@ func (s *ReportService) Render(ctx context.Context, userID, templateID, triggere
 	}
 	renderer, ok := s.renderers[string(tpl.OutputFormat)]
 	if !ok {
-		return "", fmt.Errorf("%w: no renderer for format %q", domain.ErrInvalidReport, tpl.OutputFormat)
+		return "", fmt.Errorf("%w：不支持的输出格式 %q", domain.ErrInvalidReport, tpl.OutputFormat)
 	}
 
 	// Ownership already verified via GetTemplate; report_run has no user_id of its own.

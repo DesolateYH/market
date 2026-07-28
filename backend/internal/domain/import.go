@@ -39,13 +39,13 @@ func (c OCRConfig) Validate() error {
 	switch c.NormalizedProvider() {
 	case OCRProviderTencentCloud:
 		if strings.TrimSpace(c.SecretID) == "" {
-			return fmt.Errorf("%w: secret_id is required", ErrInvalidOCRConfig)
+			return fmt.Errorf("%w：请填写 SecretId", ErrInvalidOCRConfig)
 		}
 		if strings.TrimSpace(c.SecretKey) == "" {
-			return fmt.Errorf("%w: secret_key is required", ErrInvalidOCRConfig)
+			return fmt.Errorf("%w：请填写 SecretKey", ErrInvalidOCRConfig)
 		}
 	default:
-		return fmt.Errorf("%w: unsupported provider %q", ErrInvalidOCRConfig, c.Provider)
+		return fmt.Errorf("%w：不支持的服务商 %q", ErrInvalidOCRConfig, c.Provider)
 	}
 	return nil
 }

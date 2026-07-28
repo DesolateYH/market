@@ -268,7 +268,7 @@ func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.Rec
 		}
 		code := domain.NormalizeCode(action.Code)
 		if action.Amount < 0 {
-			return domain.Portfolio{}, fmt.Errorf("%w: action amount must be non-negative", domain.ErrInvalidRecommendation)
+			return domain.Portfolio{}, fmt.Errorf("%w：操作金额不能为负", domain.ErrInvalidRecommendation)
 		}
 		holding := amounts[code]
 		switch action.Type {

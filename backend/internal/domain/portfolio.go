@@ -30,7 +30,7 @@ func NewHolding(code string, amount float64) (Holding, error) {
 func NormalizeHolding(holding Holding) (Holding, error) {
 	normalizedCode := NormalizeCode(holding.Code)
 	if normalizedCode == "" {
-		return Holding{}, fmt.Errorf("%w: code is required", ErrInvalidHolding)
+		return Holding{}, fmt.Errorf("%w：请填写代码", ErrInvalidHolding)
 	}
 	if len([]rune(normalizedCode)) > MaxCodeRunes {
 		return Holding{}, fmt.Errorf("%w：代码不能超过 %d 个字符", ErrInvalidHolding, MaxCodeRunes)
@@ -42,13 +42,13 @@ func NormalizeHolding(holding Holding) (Holding, error) {
 		return Holding{}, fmt.Errorf("%w：金额必须为正数", ErrInvalidHolding)
 	}
 	if holding.CostAmount < 0 || !isFiniteAmount(holding.CostAmount) {
-		return Holding{}, fmt.Errorf("%w: cost_amount must be non-negative", ErrInvalidHolding)
+		return Holding{}, fmt.Errorf("%w：成本不能为负", ErrInvalidHolding)
 	}
 	if !isFiniteAmount(holding.YesterdayGain) {
-		return Holding{}, fmt.Errorf("%w: yesterday_gain must be finite", ErrInvalidHolding)
+		return Holding{}, fmt.Errorf("%w：昨日收益必须为有效数字", ErrInvalidHolding)
 	}
 	if !isFiniteAmount(holding.HoldingGain) {
-		return Holding{}, fmt.Errorf("%w: holding_gain must be finite", ErrInvalidHolding)
+		return Holding{}, fmt.Errorf("%w：持有收益必须为有效数字", ErrInvalidHolding)
 	}
 	holding.Name = strings.TrimSpace(holding.Name)
 	holding.Code = normalizedCode

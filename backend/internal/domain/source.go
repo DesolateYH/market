@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var ErrInvalidSourceConfig = errors.New("invalid source config")
+var ErrInvalidSourceConfig = errors.New("信息源配置无效")
 
 type InformationSourceType string
 
@@ -51,10 +51,10 @@ type InformationSource struct {
 
 func (s InformationSource) Validate() error {
 	if strings.TrimSpace(s.ID) == "" {
-		return fmt.Errorf("%w: source id is required", ErrInvalidSourceConfig)
+		return fmt.Errorf("%w：请填写信息源 ID", ErrInvalidSourceConfig)
 	}
 	if strings.TrimSpace(s.Name) == "" {
-		return fmt.Errorf("%w: source name is required", ErrInvalidSourceConfig)
+		return fmt.Errorf("%w：请填写信息源名称", ErrInvalidSourceConfig)
 	}
 
 	switch s.Type {
@@ -64,11 +64,11 @@ func (s InformationSource) Validate() error {
 		return validatePublicURL(s.URL)
 	case InformationSourceTypeOpenAIWebSearch:
 		if strings.TrimSpace(s.Query) == "" {
-			return fmt.Errorf("%w: web search query is required", ErrInvalidSourceConfig)
+			return fmt.Errorf("%w：请填写检索关键词", ErrInvalidSourceConfig)
 		}
 		return nil
 	default:
-		return fmt.Errorf("%w: unsupported source type %q", ErrInvalidSourceConfig, s.Type)
+		return fmt.Errorf("%w：不支持的信息源类型 %q", ErrInvalidSourceConfig, s.Type)
 	}
 }
 
@@ -82,7 +82,7 @@ func (c SourceConfig) Validate() error {
 			return err
 		}
 		if seen[s.ID] {
-			return fmt.Errorf("%w: duplicate source id %q", ErrInvalidSourceConfig, s.ID)
+			return fmt.Errorf("%w：信息源 ID %q 重复", ErrInvalidSourceConfig, s.ID)
 		}
 		seen[s.ID] = true
 	}
@@ -137,19 +137,19 @@ func ValidatePublicURL(rawURL string) error { return validatePublicURL(rawURL) }
 func validatePublicURL(rawURL string) error {
 	parsedURL, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || parsedURL.Hostname() == "" {
-		return fmt.Errorf("%w: invalid source url", ErrInvalidSourceConfig)
+		return fmt.Errorf("%w：信息源 URL 格式不正确", ErrInvalidSourceConfig)
 	}
 	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
-		return fmt.Errorf("%w: only http and https urls are allowed", ErrInvalidSourceConfig)
+		return fmt.Errorf("%w：只支持 http/https 地址", ErrInvalidSourceConfig)
 	}
 
 	host := parsedURL.Hostname()
 	ip := net.ParseIP(host)
 	if ip != nil && !isPublicIP(ip) {
-		return fmt.Errorf("%w: private urls are not allowed", ErrInvalidSourceConfig)
+		return fmt.Errorf("%w：不允许访问内网地址", ErrInvalidSourceConfig)
 	}
 	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".local") {
-		return fmt.Errorf("%w: private urls are not allowed", ErrInvalidSourceConfig)
+		return fmt.Errorf("%w：不允许访问内网地址", ErrInvalidSourceConfig)
 	}
 
 	return nil

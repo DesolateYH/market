@@ -150,13 +150,13 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 
 func validateImportImage(image ImportImage) error {
 	if len(image.Bytes) == 0 {
-		return fmt.Errorf("%w: image is required", domain.ErrInvalidHolding)
+		return fmt.Errorf("%w：请选择图片", domain.ErrInvalidHolding)
 	}
 	if len(image.Bytes) > maxImportImageBytes {
-		return fmt.Errorf("%w: image must be <= 8MB", domain.ErrInvalidHolding)
+		return fmt.Errorf("%w：图片不能超过 8MB", domain.ErrInvalidHolding)
 	}
 	if image.ContentType != "image/png" && image.ContentType != "image/jpeg" {
-		return fmt.Errorf("%w: unsupported image content type", domain.ErrInvalidHolding)
+		return fmt.Errorf("%w：不支持的图片格式", domain.ErrInvalidHolding)
 	}
 	return nil
 }

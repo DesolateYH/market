@@ -17,7 +17,7 @@ func TestInformationSourceRejectsPrivateURLs(t *testing.T) {
 	}
 
 	err := source.Validate()
-	if err == nil || !strings.Contains(err.Error(), "private") {
+	if err == nil || !strings.Contains(err.Error(), "内网") {
 		t.Fatalf("expected private URL validation error, got %v", err)
 	}
 }

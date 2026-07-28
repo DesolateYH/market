@@ -58,14 +58,14 @@ func (c AnalyzePortfolioCommand) notify(p domain.AnalysisProgress) {
 func (s PortfolioService) GetQuote(ctx context.Context, code string, tushareToken string) (domain.AssetQuote, error) {
 	normalizedCode := domain.NormalizeCode(code)
 	if normalizedCode == "" {
-		return domain.AssetQuote{}, fmt.Errorf("%w: code is required", domain.ErrInvalidHolding)
+		return domain.AssetQuote{}, fmt.Errorf("%w：请填写代码", domain.ErrInvalidHolding)
 	}
 	return s.marketDataProvider.Quote(ctx, normalizedCode, tushareToken)
 }
 
 func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzePortfolioCommand) (domain.PortfolioAnalysis, error) {
 	if len(command.Holdings) == 0 {
-		return domain.PortfolioAnalysis{}, fmt.Errorf("%w: holdings are required", domain.ErrInvalidHolding)
+		return domain.PortfolioAnalysis{}, fmt.Errorf("%w：请至少提供一个持仓", domain.ErrInvalidHolding)
 	}
 	if err := command.AIConfig.Validate(); err != nil {
 		return domain.PortfolioAnalysis{}, err
