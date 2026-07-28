@@ -68,6 +68,7 @@ func (s *NotificationService) MarkRead(ctx context.Context, userID, id string) e
 func (s *NotificationService) MarkAllRead(ctx context.Context, userID string) error {
 	return s.store.MarkAllRead(ctx, userID)
 }
+
 // DeleteRead clears the read notifications; the unread ones stay.
 func (s *NotificationService) DeleteRead(ctx context.Context, userID string) (int64, error) {
 	return s.store.DeleteRead(ctx, userID)

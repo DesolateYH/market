@@ -146,7 +146,7 @@ func TestDashboard_ReadsRunsAndEventsOncePerOverview(t *testing.T) {
 		t.Fatalf("expected the repository count, got %d", ov.RecentAnalysisCount)
 	}
 	// The window is the last 7 days.
-	if delta := now.Add(-7 * 24 * time.Hour).Unix() - runs.since; delta < -5 || delta > 5 {
+	if delta := now.Add(-7*24*time.Hour).Unix() - runs.since; delta < -5 || delta > 5 {
 		t.Fatalf("expected a 7-day window, got since=%d", runs.since)
 	}
 	if len(ov.RecentAlertEvents) != 2 || ov.RecentAlertEvents[0].ID != "e-newest" {

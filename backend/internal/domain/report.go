@@ -75,18 +75,18 @@ type ReportTemplate struct {
 }
 
 type ReportRun struct {
-	ID           string          `json:"id"`
-	TemplateID   string          `json:"template_id"`
-	TriggeredBy  string          `json:"triggered_by"`
-	Status       ReportRunStatus `json:"status"`
-	GeneratedAt  time.Time       `json:"generated_at"`
-	CompletedAt  *time.Time      `json:"completed_at,omitempty"`
+	ID          string          `json:"id"`
+	TemplateID  string          `json:"template_id"`
+	TriggeredBy string          `json:"triggered_by"`
+	Status      ReportRunStatus `json:"status"`
+	GeneratedAt time.Time       `json:"generated_at"`
+	CompletedAt *time.Time      `json:"completed_at,omitempty"`
 	// Server-side path: never sent to a client — the browser downloads via
 	// /api/report-runs/:id/download, and the absolute path only discloses how
 	// the deployment is laid out.
-	FilePath     string          `json:"-"`
-	OutputFormat ReportFormat    `json:"output_format"`
-	ErrorMessage string          `json:"error_message"`
+	FilePath     string       `json:"-"`
+	OutputFormat ReportFormat `json:"output_format"`
+	ErrorMessage string       `json:"error_message"`
 }
 
 func ValidateReportTemplate(t ReportTemplate) error {

@@ -370,7 +370,7 @@ func TestReportEmailCarriesTheDisclaimerAndTheAttachment(t *testing.T) {
 	svc := NewReportService(ReportServiceArgs{
 		Reports: repo, Portfolios: pRepo, LatestRun: fakeLatestRun{ok: false},
 		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{},
-		Renderers: []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
+		Renderers:  []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
 		ReportsDir: t.TempDir(), Mailer: mailer,
 	})
 	ctx := context.Background()
@@ -407,7 +407,7 @@ func TestNoEmailWithoutRecipients(t *testing.T) {
 	svc := NewReportService(ReportServiceArgs{
 		Reports: repo, Portfolios: pRepo, LatestRun: fakeLatestRun{ok: false},
 		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{},
-		Renderers: []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
+		Renderers:  []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
 		ReportsDir: t.TempDir(), Mailer: mailer,
 	})
 	ctx := context.Background()
@@ -449,7 +449,7 @@ func (f *runListRecorder) ListRecentRuns(_ context.Context, _ string, _ int) ([]
 }
 
 // The 报表运行 page asks for every run, with no template filter. ListRuns sent
-// that straight to ListRunsByTemplate, whose WHERE template_id = '' matches
+// that straight to ListRunsByTemplate, whose WHERE template_id = ” matches
 // nothing — so the page was permanently empty while the dashboard card (which
 // calls ListRecentRuns) showed the same runs fine.
 func TestListRunsWithoutATemplateReturnsEveryRun(t *testing.T) {

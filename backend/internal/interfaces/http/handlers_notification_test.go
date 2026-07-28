@@ -12,10 +12,10 @@ import (
 )
 
 type fakeNotifUC struct {
-	items      []domain.Notification
-	unread     int
-	markReadID string
-	allRead    bool
+	items       []domain.Notification
+	unread      int
+	markReadID  string
+	allRead     bool
 	deletedID   string
 	deletedRead bool
 	err         error

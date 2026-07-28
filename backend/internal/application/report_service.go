@@ -109,6 +109,7 @@ func (s *ReportService) UpdateTemplate(ctx context.Context, userID, id string, t
 func (s *ReportService) DeleteTemplate(ctx context.Context, userID, id string) error {
 	return s.reports.DeleteTemplate(ctx, userID, id)
 }
+
 // ListRuns lists this user's report runs, optionally filtered to one template.
 // No filter means every run — sending an empty templateID to the by-template
 // query matches nothing, which is how the 报表运行 page came up empty.

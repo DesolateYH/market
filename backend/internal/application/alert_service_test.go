@@ -345,3 +345,71 @@ func TestAlertService_TestRuleNamesTheHolding(t *testing.T) {
 		t.Fatalf("expected the holding name in the message, got %q", res.Message)
 	}
 }
+
+// The report-runs listing had exactly this shape and got it wrong: an empty
+// optional filter was passed to a filtered query, which then matched nothing.
+// These pin the alert equivalents so a refactor can't regress them the same way.
+func TestListRulesWithoutAPortfolioReturnsEveryRule(t *testing.T) {
+	svc, alerts, _, _, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	p1, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "A", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+	p2, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "B", Holdings: []domain.Holding{{Code: "MSFT", Amount: 1}}})
+	for _, pid := range []string{p1, p2} {
+		if _, err := alerts.CreateRule(ctx, testUserID, domain.AlertRule{
+			PortfolioID: pid, Name: "r", Metric: domain.MetricHoldingPriceAbs,
+			Comparator: domain.ComparatorLT, Code: "AAPL", Channels: []string{"inapp"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	all, err := svc.ListRules(ctx, testUserID, "")
+	if err != nil {
+		t.Fatalf("ListRules: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("no filter returned %d rules, want both", len(all))
+	}
+
+	one, err := svc.ListRules(ctx, testUserID, p1)
+	if err != nil {
+		t.Fatalf("ListRules(p1): %v", err)
+	}
+	if len(one) != 1 || one[0].PortfolioID != p1 {
+		t.Fatalf("filtered = %+v, want only p1's rule", one)
+	}
+}
+
+func TestListEventsFiltersBySeverityWithAndWithoutAPortfolio(t *testing.T) {
+	svc, alerts, _, _, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "A", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+	for _, sev := range []domain.AlertSeverity{domain.SeverityInfo, domain.SeverityWarning} {
+		if err := alerts.CreateEvent(ctx, testUserID, domain.AlertEvent{
+			PortfolioID: pid, Severity: sev, Message: string(sev),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name             string
+		portfolio, sever string
+		want             int
+	}{
+		{"no filter at all", "", "", 2},
+		{"severity only", "", "warning", 1},
+		{"portfolio only", pid, "", 2},
+		{"both", pid, "warning", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := svc.ListEvents(ctx, testUserID, tc.portfolio, tc.sever, 10)
+			if err != nil {
+				t.Fatalf("ListEvents: %v", err)
+			}
+			if len(got) != tc.want {
+				t.Fatalf("got %d events, want %d", len(got), tc.want)
+			}
+		})
+	}
+}

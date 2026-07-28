@@ -47,8 +47,8 @@ func TestBackupExportsEverythingTheUserOwns(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		Version    int               `json:"version"`
-		ExportedAt string            `json:"exported_at"`
+		Version    int                `json:"version"`
+		ExportedAt string             `json:"exported_at"`
 		Portfolios []domain.Portfolio `json:"portfolios"`
 		Watchlists []domain.Watchlist `json:"watchlists"`
 		Alerts     []domain.AlertRule `json:"alerts"`

@@ -134,7 +134,9 @@ type QuoteBatchHandler struct {
 	useCase QuoteBatchUseCase
 }
 
-func NewQuoteBatchHandler(u QuoteBatchUseCase) QuoteBatchHandler { return QuoteBatchHandler{useCase: u} }
+func NewQuoteBatchHandler(u QuoteBatchUseCase) QuoteBatchHandler {
+	return QuoteBatchHandler{useCase: u}
+}
 
 // List resolves ?codes=a,b,c in one round trip, sharing the market cache. The
 // per-code endpoint stays for single lookups.

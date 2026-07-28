@@ -31,13 +31,13 @@ type Config struct {
 }
 
 type Registry struct {
-	mu      sync.Mutex
-	tasks   map[string]*Task
-	queue   chan string
-	broker  *broker
-	ex      Executors
-	newID   func() string
-	now     func() int64
+	mu       sync.Mutex
+	tasks    map[string]*Task
+	queue    chan string
+	broker   *broker
+	ex       Executors
+	newID    func() string
+	now      func() int64
 	workers  int
 	maxTasks int
 }
@@ -64,12 +64,12 @@ func New(cfg Config) *Registry {
 		maxTasks = 200
 	}
 	return &Registry{
-		tasks:   make(map[string]*Task),
-		queue:   make(chan string, queueSize),
-		broker:  newBroker(),
-		ex:      cfg.Executors,
-		newID:   newID,
-		now:     now,
+		tasks:    make(map[string]*Task),
+		queue:    make(chan string, queueSize),
+		broker:   newBroker(),
+		ex:       cfg.Executors,
+		newID:    newID,
+		now:      now,
 		workers:  workers,
 		maxTasks: maxTasks,
 	}

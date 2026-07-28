@@ -223,11 +223,11 @@ func TestRelevanceTokens(t *testing.T) {
 // --- RefreshAll ---
 
 type refreshNewsRepo struct {
-	upserted   []domain.NewsItem
-	upsertErr  error
+	upserted     []domain.NewsItem
+	upsertErr    error
 	prunedBefore int64
-	pruneCalls int
-	pruneErr   error
+	pruneCalls   int
+	pruneErr     error
 }
 
 func (f *refreshNewsRepo) Upsert(_ context.Context, items []domain.NewsItem) error {

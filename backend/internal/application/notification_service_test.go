@@ -10,9 +10,9 @@ import (
 
 type fakeNotifStore struct {
 	deletedRead int
-	created   []domain.Notification
-	unread    int
-	markedAll bool
+	created     []domain.Notification
+	unread      int
+	markedAll   bool
 }
 
 func (f *fakeNotifStore) Create(_ context.Context, _ string, n domain.Notification) (string, error) {

@@ -3,8 +3,8 @@ package task
 import (
 	"context"
 	"errors"
-	"sync"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -353,7 +353,10 @@ func TestEnqueueRejectsWhenTheQueueIsFull(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { _, err := r.EnqueueChecked(Spec{Type: TypeQuickAnalysis, Quick: &QuickAnalysisSpec{}}); done <- err }()
+	go func() {
+		_, err := r.EnqueueChecked(Spec{Type: TypeQuickAnalysis, Quick: &QuickAnalysisSpec{}})
+		done <- err
+	}()
 	select {
 	case err := <-done:
 		if !errors.Is(err, ErrQueueFull) {
@@ -366,8 +369,8 @@ func TestEnqueueRejectsWhenTheQueueIsFull(t *testing.T) {
 
 func TestFinishedTasksAgeOutOfTheRegistry(t *testing.T) {
 	r := New(Config{
-		Workers:   1,
-		MaxTasks:  3,
+		Workers:  1,
+		MaxTasks: 3,
 		Executors: Executors{
 			QuickAnalysis: func(context.Context, string, QuickAnalysisSpec, func(domain.AnalysisProgress)) (string, error) {
 				return "run-1", nil
