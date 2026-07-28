@@ -348,3 +348,78 @@ func TestReportRenderNotesThePortfoliosItCouldNotFind(t *testing.T) {
 		t.Fatalf("the report should say what it could not include:\n%s", body)
 	}
 }
+
+type recordingMailer struct {
+	recipients []string
+	subject    string
+	body       string
+	attachment string
+	calls      int
+}
+
+func (m *recordingMailer) Send(_ context.Context, recipients []string, subject, body, attachment string) error {
+	m.calls++
+	m.recipients, m.subject, m.body, m.attachment = recipients, subject, body, attachment
+	return nil
+}
+
+func TestReportEmailCarriesTheDisclaimerAndTheAttachment(t *testing.T) {
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	mailer := &recordingMailer{}
+	svc := NewReportService(ReportServiceArgs{
+		Reports: repo, Portfolios: pRepo, LatestRun: fakeLatestRun{ok: false},
+		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{},
+		Renderers: []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
+		ReportsDir: t.TempDir(), Mailer: mailer,
+	})
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "Growth", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}},
+	})
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "周报", OutputFormat: domain.ReportFormatMarkdown, Sections: []string{"portfolio_overview"},
+		PortfolioIDs: []string{pid}, EmailRecipients: []string{"me@example.com"},
+	})
+
+	if _, err := svc.Render(ctx, testUserID, tid, "scheduled"); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+
+	if mailer.calls != 1 || len(mailer.recipients) != 1 {
+		t.Fatalf("mail calls=%d recipients=%v", mailer.calls, mailer.recipients)
+	}
+	if !strings.Contains(mailer.body, reportgen.Disclaimer) {
+		t.Fatalf("the mail body should say what the attachment is:\n%s", mailer.body)
+	}
+	if !strings.Contains(mailer.body, "周报") {
+		t.Fatalf("the mail body should name the report:\n%s", mailer.body)
+	}
+	if mailer.attachment == "" {
+		t.Fatal("no attachment path was passed to the mailer")
+	}
+}
+
+func TestNoEmailWithoutRecipients(t *testing.T) {
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	mailer := &recordingMailer{}
+	svc := NewReportService(ReportServiceArgs{
+		Reports: repo, Portfolios: pRepo, LatestRun: fakeLatestRun{ok: false},
+		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{},
+		Renderers: []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
+		ReportsDir: t.TempDir(), Mailer: mailer,
+	})
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "G", Holdings: []domain.Holding{{Code: "A", Amount: 1}}})
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "无收件人", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{pid},
+	})
+	if _, err := svc.Render(ctx, testUserID, tid, "manual"); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if mailer.calls != 0 {
+		t.Fatal("a template with no recipients must not send mail")
+	}
+}

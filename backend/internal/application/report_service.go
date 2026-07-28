@@ -160,7 +160,8 @@ func (s *ReportService) Render(ctx context.Context, userID, templateID, triggere
 	// Best-effort email; never fail the run on a mail error.
 	if s.mailer != nil && len(tpl.EmailRecipients) > 0 {
 		subject := fmt.Sprintf("报表: %s", tpl.Name)
-		body := fmt.Sprintf("附件为报表「%s」，生成于 %s。", tpl.Name, data.GeneratedAt.Format("2006-01-02 15:04"))
+		body := fmt.Sprintf("附件为报表「%s」，生成于 %s。\n\n%s",
+			tpl.Name, data.GeneratedAt.Format("2006-01-02 15:04"), reportgen.Disclaimer)
 		_ = s.mailer.Send(ctx, tpl.EmailRecipients, subject, body, outPath)
 	}
 	return runID, nil
