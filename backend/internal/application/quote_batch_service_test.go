@@ -165,3 +165,45 @@ func TestQuoteBatch_IgnoresBlanksAndCapsTheRequest(t *testing.T) {
 		t.Fatalf("failed list should be capped too, got %d", len(failed))
 	}
 }
+
+// The browser gives up at 30s; 60 codes at 6-wide with a 10s upstream timeout
+// can run for 100s, so the request has to bound itself or the work continues
+// for a response nobody is waiting for.
+func TestQuotesReturnsWithinItsBudgetAndReportsTheStragglers(t *testing.T) {
+	slow := make(chan struct{})
+	defer close(slow)
+	fetcher := &budgetFetcher{slowCode: "SLOW", block: slow}
+	svc := NewQuoteBatchService(QuoteBatchServiceArgs{Quotes: fetcher})
+	svc.budget = 150 * time.Millisecond
+
+	start := time.Now()
+	out, failed := svc.Quotes(context.Background(), "u1", []string{"FAST", "SLOW"})
+	elapsed := time.Since(start)
+
+	if elapsed > 2*time.Second {
+		t.Fatalf("took %v — the budget did not cut it off", elapsed)
+	}
+	if _, ok := out["FAST"]; !ok {
+		t.Fatalf("the quote that resolved should still be returned, got %+v", out)
+	}
+	if len(failed) != 1 || failed[0] != "SLOW" {
+		t.Fatalf("failed = %v, want the straggler reported", failed)
+	}
+}
+
+type budgetFetcher struct {
+	slowCode string
+	block    chan struct{}
+}
+
+func (f *budgetFetcher) Quote(ctx context.Context, code, _ string) (domain.AssetQuote, error) {
+	if code == f.slowCode {
+		select {
+		case <-ctx.Done():
+			return domain.AssetQuote{}, ctx.Err()
+		case <-f.block:
+			return domain.AssetQuote{}, nil
+		}
+	}
+	return domain.AssetQuote{Code: code, Price: 1}, nil
+}

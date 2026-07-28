@@ -21,6 +21,12 @@ const (
 	maxBatchQuoteCodes = 60
 	// batchQuoteConcurrency caps parallel upstream fetches per request.
 	batchQuoteConcurrency = 6
+	// batchQuoteBudget bounds the whole request. 60 codes 6-wide against a 10s
+	// upstream timeout is 100s worst case, and the browser gives up at 30s — so
+	// without this the work carries on for a response nobody will read. What
+	// resolved in time is returned; the rest come back as failures the caller
+	// can retry.
+	batchQuoteBudget = 20 * time.Second
 )
 
 // QuoteCacheStore is the market-data cache (repository.MarketCacheRepository).
@@ -43,10 +49,14 @@ type QuoteBatchService struct {
 	cache  QuoteCacheStore
 	config ConfigSource
 	now    func() time.Time
+	budget time.Duration
 }
 
 func NewQuoteBatchService(args QuoteBatchServiceArgs) *QuoteBatchService {
-	return &QuoteBatchService{quotes: args.Quotes, cache: args.Cache, config: args.Config, now: time.Now}
+	return &QuoteBatchService{
+		quotes: args.Quotes, cache: args.Cache, config: args.Config,
+		now: time.Now, budget: batchQuoteBudget,
+	}
 }
 
 // Quotes returns the quotes it could resolve, keyed by the requested code, plus
@@ -76,6 +86,9 @@ func (s *QuoteBatchService) Quotes(ctx context.Context, userID string, codes []s
 		}
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, s.budget)
+	defer cancel()
+
 	var mu sync.Mutex
 	out := make(map[string]domain.AssetQuote, len(wanted))
 	failed := make([]string, 0)
@@ -84,7 +97,16 @@ func (s *QuoteBatchService) Quotes(ctx context.Context, userID string, codes []s
 	var wg sync.WaitGroup
 	for _, code := range wanted {
 		wg.Add(1)
-		sem <- struct{}{}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			// Out of budget before this code even started.
+			wg.Done()
+			mu.Lock()
+			failed = append(failed, code)
+			mu.Unlock()
+			continue
+		}
 		go func(code string) {
 			defer wg.Done()
 			defer func() { <-sem }()
