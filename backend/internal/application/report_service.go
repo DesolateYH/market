@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"market-backend/internal/domain"
@@ -25,6 +26,7 @@ type ReportRepo interface {
 	FailRun(ctx context.Context, id, message string) error
 	GetRun(ctx context.Context, userID, id string) (domain.ReportRun, error)
 	ListRunsByTemplate(ctx context.Context, userID, templateID string, limit int) ([]domain.ReportRun, error)
+	ListRecentRuns(ctx context.Context, userID string, limit int) ([]domain.ReportRun, error)
 }
 
 // LatestRunReader returns a portfolio's latest completed analysis (for ai_summary).
@@ -107,7 +109,13 @@ func (s *ReportService) UpdateTemplate(ctx context.Context, userID, id string, t
 func (s *ReportService) DeleteTemplate(ctx context.Context, userID, id string) error {
 	return s.reports.DeleteTemplate(ctx, userID, id)
 }
+// ListRuns lists this user's report runs, optionally filtered to one template.
+// No filter means every run — sending an empty templateID to the by-template
+// query matches nothing, which is how the 报表运行 page came up empty.
 func (s *ReportService) ListRuns(ctx context.Context, userID, templateID string, limit int) ([]domain.ReportRun, error) {
+	if strings.TrimSpace(templateID) == "" {
+		return s.reports.ListRecentRuns(ctx, userID, limit)
+	}
 	return s.reports.ListRunsByTemplate(ctx, userID, templateID, limit)
 }
 func (s *ReportService) GetRun(ctx context.Context, userID, id string) (domain.ReportRun, error) {

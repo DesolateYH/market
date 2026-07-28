@@ -423,3 +423,69 @@ func TestNoEmailWithoutRecipients(t *testing.T) {
 		t.Fatal("a template with no recipients must not send mail")
 	}
 }
+
+func (f *fakeReportRepo) ListRecentRuns(_ context.Context, _ string, _ int) ([]domain.ReportRun, error) {
+	out := []domain.ReportRun{}
+	for _, r := range f.runs {
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+type runListRecorder struct {
+	fakeReportRepo
+	byTemplate int
+	recent     int
+}
+
+func (f *runListRecorder) ListRunsByTemplate(_ context.Context, _, templateID string, _ int) ([]domain.ReportRun, error) {
+	f.byTemplate++
+	return []domain.ReportRun{{ID: "by-template", TemplateID: templateID}}, nil
+}
+
+func (f *runListRecorder) ListRecentRuns(_ context.Context, _ string, _ int) ([]domain.ReportRun, error) {
+	f.recent++
+	return []domain.ReportRun{{ID: "recent"}}, nil
+}
+
+// The 报表运行 page asks for every run, with no template filter. ListRuns sent
+// that straight to ListRunsByTemplate, whose WHERE template_id = '' matches
+// nothing — so the page was permanently empty while the dashboard card (which
+// calls ListRecentRuns) showed the same runs fine.
+func TestListRunsWithoutATemplateReturnsEveryRun(t *testing.T) {
+	repo := &runListRecorder{}
+	svc := NewReportService(ReportServiceArgs{
+		Reports: repo, Portfolios: newFakePortfolioRepo(), LatestRun: fakeLatestRun{},
+		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{}, ReportsDir: t.TempDir(),
+	})
+
+	runs, err := svc.ListRuns(context.Background(), testUserID, "", 50)
+	if err != nil {
+		t.Fatalf("ListRuns: %v", err)
+	}
+	if repo.recent != 1 || repo.byTemplate != 0 {
+		t.Fatalf("queries: recent=%d byTemplate=%d — an empty filter must not filter", repo.recent, repo.byTemplate)
+	}
+	if len(runs) != 1 || runs[0].ID != "recent" {
+		t.Fatalf("runs = %+v", runs)
+	}
+}
+
+func TestListRunsWithATemplateStillFilters(t *testing.T) {
+	repo := &runListRecorder{}
+	svc := NewReportService(ReportServiceArgs{
+		Reports: repo, Portfolios: newFakePortfolioRepo(), LatestRun: fakeLatestRun{},
+		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{}, ReportsDir: t.TempDir(),
+	})
+
+	runs, err := svc.ListRuns(context.Background(), testUserID, "t-1", 50)
+	if err != nil {
+		t.Fatalf("ListRuns: %v", err)
+	}
+	if repo.byTemplate != 1 || repo.recent != 0 {
+		t.Fatalf("queries: recent=%d byTemplate=%d", repo.recent, repo.byTemplate)
+	}
+	if runs[0].TemplateID != "t-1" {
+		t.Fatalf("runs = %+v", runs)
+	}
+}
