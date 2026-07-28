@@ -91,6 +91,12 @@ func TestPortfolioImportServiceBuildsPreview(t *testing.T) {
 	if item.YesterdayGain != -26.25 || item.HoldingGain != -169.32 {
 		t.Fatalf("expected gains preserved for preview, got %+v", item)
 	}
+	// The second draft has an amount but no name — a common OCR miss on the
+	// name column. It was dropped in silence, so a 5-row screenshot could
+	// preview as 4 rows and be imported as a complete portfolio.
+	if !strings.Contains(strings.Join(preview.Warnings, "|"), "未识别到名称") {
+		t.Fatalf("dropping a nameless row must be reported: %+v", preview.Warnings)
+	}
 }
 
 func TestPortfolioImportServiceReturnsWarningWhenNoHoldings(t *testing.T) {

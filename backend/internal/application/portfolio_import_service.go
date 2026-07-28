@@ -113,9 +113,14 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 		OCRProvider: string(ocrConfig.NormalizedProvider()),
 		GeneratedAt: s.now(),
 	}
+	nameless := 0
 	for _, draft := range drafts {
 		name := strings.TrimSpace(draft.Name)
 		if name == "" {
+			// An amount with no name is what OCR produces when it misses the
+			// name column; dropping it in silence made the preview look
+			// complete when it wasn't.
+			nameless++
 			continue
 		}
 		if draft.Amount <= 0 || math.IsNaN(draft.Amount) || math.IsInf(draft.Amount, 0) {
@@ -141,6 +146,9 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 			}
 		}
 		preview.Items = append(preview.Items, item)
+	}
+	if nameless > 0 {
+		preview.Warnings = append(preview.Warnings, fmt.Sprintf("有 %d 行未识别到名称，已忽略", nameless))
 	}
 	if len(preview.Items) == 0 {
 		preview.Warnings = append(preview.Warnings, "未识别到可导入的持仓")
