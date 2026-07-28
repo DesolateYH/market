@@ -218,3 +218,56 @@ func TestAlertRepository_ListEventsFiltersBySeverity(t *testing.T) {
 		t.Fatalf("ListEvents severity=\"\": expected 2, got %d (err=%v)", len(all), err)
 	}
 }
+
+// The edit form shows a 组合 selector and the PUT carries portfolio_id, which
+// domain validation requires — but the UPDATE never wrote the column. Changing
+// a rule's portfolio "succeeded" and did nothing: it kept evaluating against
+// the old book, kept listing under it, and would be cascade-deleted with it.
+func TestAlertRepository_UpdateMovesTheRuleToAnotherPortfolio(t *testing.T) {
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer conn.Close()
+	if err := db.Migrate(context.Background(), conn); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	repo := NewAlertRepository(conn)
+	pRepo := NewPortfolioRepository(conn)
+	ctx := context.Background()
+	const owner = "u-me"
+
+	from, _ := pRepo.Create(ctx, owner, domain.Portfolio{Name: "A", Holdings: []domain.Holding{{Code: "AAPL", Amount: 1}}})
+	to, _ := pRepo.Create(ctx, owner, domain.Portfolio{Name: "B", Holdings: []domain.Holding{{Code: "MSFT", Amount: 1}}})
+
+	id, err := repo.CreateRule(ctx, owner, domain.AlertRule{
+		PortfolioID: from, Name: "跌破", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 10, Code: "AAPL",
+		Severity: domain.SeverityWarning, Channels: []string{"inapp"}, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+
+	rule, _ := repo.GetRule(ctx, owner, id)
+	rule.PortfolioID = to
+	rule.Code = "MSFT"
+	if err := repo.UpdateRule(ctx, owner, rule); err != nil {
+		t.Fatalf("UpdateRule: %v", err)
+	}
+
+	got, err := repo.GetRule(ctx, owner, id)
+	if err != nil {
+		t.Fatalf("GetRule: %v", err)
+	}
+	if got.PortfolioID != to {
+		t.Fatalf("portfolio_id = %q, want the new portfolio %q", got.PortfolioID, to)
+	}
+	// And it must now list under the new portfolio, not the old one.
+	if rules, _ := repo.ListRulesByPortfolio(ctx, owner, to); len(rules) != 1 {
+		t.Fatalf("the new portfolio lists %d rules, want 1", len(rules))
+	}
+	if rules, _ := repo.ListRulesByPortfolio(ctx, owner, from); len(rules) != 0 {
+		t.Fatalf("the old portfolio still lists %d rules", len(rules))
+	}
+}

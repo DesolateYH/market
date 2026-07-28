@@ -112,9 +112,9 @@ func (r *AlertRepository) UpdateRule(ctx context.Context, userID string, rule do
 		enabled = 1
 	}
 	res, err := r.db.ExecContext(ctx, `
-		UPDATE alert_rule SET name = ?, metric = ?, comparator = ?, threshold = ?, code = ?, severity = ?, channels_json = ?, cooldown_minutes = ?, enabled = ?, updated_at = ?
+		UPDATE alert_rule SET portfolio_id = ?, name = ?, metric = ?, comparator = ?, threshold = ?, code = ?, severity = ?, channels_json = ?, cooldown_minutes = ?, enabled = ?, updated_at = ?
 		WHERE id = ? AND user_id = ?`,
-		rule.Name, string(rule.Metric), string(rule.Comparator), rule.Threshold, rule.Code,
+		rule.PortfolioID, rule.Name, string(rule.Metric), string(rule.Comparator), rule.Threshold, rule.Code,
 		string(severity), string(channels), rule.CooldownMinutes, enabled, now, rule.ID, userID,
 	)
 	if err != nil {
