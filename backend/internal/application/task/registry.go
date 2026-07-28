@@ -299,6 +299,87 @@ func (t *Task) viewOrEmpty() TaskView {
 	return t.view()
 }
 
+// ErrTaskNotFound means the task does not exist, or belongs to someone else.
+// One error for both so a caller cannot probe for other accounts' task ids.
+var ErrTaskNotFound = errors.New("task not found")
+
+// ownedBy reports whether the task exists and belongs to userID. Callers hold
+// r.mu. Every task records its owner at enqueue; nothing used to check it, so a
+// second account could list, cancel, retry and clear the first one's work —
+// and retry re-runs the original spec, meaning the work executes as the victim
+// and spends their AI credit.
+func (r *Registry) ownedBy(userID, id string) *Task {
+	t := r.tasks[id]
+	if t == nil || t.Spec.UserID != userID {
+		return nil
+	}
+	return t
+}
+
+// SnapshotFor lists one user's tasks, newest first.
+func (r *Registry) SnapshotFor(userID string) []TaskView {
+	r.mu.Lock()
+	views := make([]TaskView, 0, len(r.tasks))
+	for _, t := range r.tasks {
+		if t.Spec.UserID == userID {
+			views = append(views, t.view())
+		}
+	}
+	r.mu.Unlock()
+	sort.Slice(views, func(i, j int) bool { return views[i].CreatedAt > views[j].CreatedAt })
+	return views
+}
+
+// CancelFor cancels the caller's own task.
+func (r *Registry) CancelFor(userID, id string) error {
+	r.mu.Lock()
+	if r.ownedBy(userID, id) == nil {
+		r.mu.Unlock()
+		return ErrTaskNotFound
+	}
+	r.mu.Unlock()
+	r.Cancel(id)
+	return nil
+}
+
+// RetryFor re-enqueues the caller's own failed/canceled task.
+func (r *Registry) RetryFor(userID, id string) (string, error) {
+	r.mu.Lock()
+	if r.ownedBy(userID, id) == nil {
+		r.mu.Unlock()
+		return "", ErrTaskNotFound
+	}
+	r.mu.Unlock()
+	return r.Retry(id)
+}
+
+// ClearFor removes the caller's own terminal task.
+func (r *Registry) ClearFor(userID, id string) error {
+	r.mu.Lock()
+	if r.ownedBy(userID, id) == nil {
+		r.mu.Unlock()
+		return ErrTaskNotFound
+	}
+	r.mu.Unlock()
+	return r.Clear(id)
+}
+
+// ClearFinishedFor removes the caller's own terminal tasks.
+func (r *Registry) ClearFinishedFor(userID string) {
+	r.mu.Lock()
+	ids := make([]string, 0)
+	for id, t := range r.tasks {
+		if t.Spec.UserID == userID && isTerminal(t.Status) {
+			ids = append(ids, id)
+			delete(r.tasks, id)
+		}
+	}
+	r.mu.Unlock()
+	for _, id := range ids {
+		r.broker.publish(Event{Task: TaskView{ID: id}, Removed: true})
+	}
+}
+
 // Cancel cancels a running task (via its context) or marks a queued task so the
 // worker skips it. Idempotent; no-op on terminal tasks.
 func (r *Registry) Cancel(id string) {

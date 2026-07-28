@@ -96,18 +96,23 @@ func (h TaskHandler) EnqueueQuickAnalysis(c *gin.Context) {
 }
 
 func (h TaskHandler) List(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"tasks": h.registry.Snapshot()})
+	c.JSON(http.StatusOK, gin.H{"tasks": h.registry.SnapshotFor(currentUserID(c))})
 }
 
-// Stream is the global task SSE endpoint. It writes on the request goroutine,
-// reading from the broker subscription; it exits when the request context is
-// canceled or the subscription channel closes. Reuses newSSEStream.
+// Stream is the task SSE endpoint. It writes on the request goroutine, reading
+// from the broker subscription; it exits when the request context is canceled or
+// the subscription channel closes. Reuses newSSEStream.
+//
+// The broker is process-wide, so every event has to be filtered against the
+// subscriber: without that, one account watches another's analyses go by,
+// complete with their portfolio ids and raw error strings.
 func (h TaskHandler) Stream(c *gin.Context) {
+	userID := currentUserID(c)
 	stream := newSSEStream(c)
 	sub, unsub := h.registry.Subscribe()
 	defer unsub()
 
-	stream.send("snapshot", gin.H{"tasks": h.registry.Snapshot()})
+	stream.send("snapshot", gin.H{"tasks": h.registry.SnapshotFor(userID)})
 
 	ctx := c.Request.Context()
 	for {
@@ -117,6 +122,9 @@ func (h TaskHandler) Stream(c *gin.Context) {
 		case ev, ok := <-sub:
 			if !ok {
 				return
+			}
+			if ev.Task.UserID != userID {
+				continue
 			}
 			if ev.Removed {
 				stream.send("removed", gin.H{"id": ev.Task.ID})
@@ -128,13 +136,20 @@ func (h TaskHandler) Stream(c *gin.Context) {
 }
 
 func (h TaskHandler) Cancel(c *gin.Context) {
-	h.registry.Cancel(c.Param("id"))
+	if err := h.registry.CancelFor(currentUserID(c), c.Param("id")); err != nil {
+		writeError(c, http.StatusNotFound, "NOT_FOUND", "任务不存在")
+		return
+	}
 	c.Status(http.StatusNoContent)
 }
 
 func (h TaskHandler) Retry(c *gin.Context) {
-	newID, err := h.registry.Retry(c.Param("id"))
-	if err != nil {
+	newID, err := h.registry.RetryFor(currentUserID(c), c.Param("id"))
+	switch {
+	case errors.Is(err, task.ErrTaskNotFound):
+		writeError(c, http.StatusNotFound, "NOT_FOUND", "任务不存在")
+		return
+	case err != nil:
 		writeError(c, http.StatusConflict, "TASK_NOT_RETRYABLE", err.Error())
 		return
 	}
@@ -144,7 +159,12 @@ func (h TaskHandler) Retry(c *gin.Context) {
 // Clear removes a single terminal task. Batch clearing of finished tasks is a
 // separate route (ClearFinished) to avoid a Gin route conflict with /tasks/:id.
 func (h TaskHandler) Clear(c *gin.Context) {
-	if err := h.registry.Clear(c.Param("id")); err != nil {
+	err := h.registry.ClearFor(currentUserID(c), c.Param("id"))
+	switch {
+	case errors.Is(err, task.ErrTaskNotFound):
+		writeError(c, http.StatusNotFound, "NOT_FOUND", "任务不存在")
+		return
+	case err != nil:
 		writeError(c, http.StatusConflict, "TASK_ACTIVE", err.Error())
 		return
 	}
@@ -152,7 +172,7 @@ func (h TaskHandler) Clear(c *gin.Context) {
 }
 
 func (h TaskHandler) ClearFinished(c *gin.Context) {
-	h.registry.ClearFinished()
+	h.registry.ClearFinishedFor(currentUserID(c))
 	c.Status(http.StatusNoContent)
 }
 

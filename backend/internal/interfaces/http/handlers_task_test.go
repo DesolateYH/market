@@ -133,3 +133,85 @@ func TestTaskStreamEmitsSnapshotAndTaskEvents(t *testing.T) {
 	close(release)
 	waitFor(`"status":"succeeded"`)
 }
+
+// The routes above run with no auth middleware, so drive the identity directly:
+// currentUserID reads the value RequireAuth would have set.
+func taskRouterAs(reg *task.Registry, userID string) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set(ctxUserID, userID); c.Next() })
+	h := NewTaskHandler(reg, nil)
+	g := r.Group("/api")
+	g.GET("/tasks", h.List)
+	g.POST("/tasks/:id/cancel", h.Cancel)
+	g.POST("/tasks/:id/retry", h.Retry)
+	g.DELETE("/tasks/:id", h.Clear)
+	g.POST("/tasks/clear-finished", h.ClearFinished)
+	return r
+}
+
+func TestTaskRoutesRefuseAnotherUsersTask(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	reg := task.New(task.Config{
+		Workers: 2,
+		Executors: task.Executors{
+			QuickAnalysis: func(ctx context.Context, _ string, _ task.QuickAnalysisSpec, _ func(domain.AnalysisProgress)) (string, error) {
+				select {
+				case <-ctx.Done():
+					return "", ctx.Err()
+				case <-release:
+					return "run", nil
+				}
+			},
+		},
+	})
+	reg.Start()
+	defer reg.Stop()
+
+	theirs, err := reg.EnqueueChecked(task.Spec{
+		Type: task.TypeQuickAnalysis, UserID: "u-owner", Quick: &task.QuickAnalysisSpec{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	intruder := taskRouterAs(reg, "u-intruder")
+
+	// The list must not mention it at all.
+	rec := httptest.NewRecorder()
+	intruder.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/tasks", nil))
+	if strings.Contains(rec.Body.String(), theirs) || strings.Contains(rec.Body.String(), "u-owner") {
+		t.Fatalf("another user's tasks are listed: %s", rec.Body.String())
+	}
+
+	// Cancel / retry / clear must all 404 rather than act.
+	for _, tc := range []struct {
+		method, path string
+	}{
+		{http.MethodPost, "/api/tasks/" + theirs + "/cancel"},
+		{http.MethodPost, "/api/tasks/" + theirs + "/retry"},
+		{http.MethodDelete, "/api/tasks/" + theirs},
+	} {
+		rec := httptest.NewRecorder()
+		intruder.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s answered %d for another user's task, want 404", tc.method, tc.path, rec.Code)
+		}
+	}
+
+	// And it is still running, untouched.
+	for _, v := range reg.SnapshotFor("u-owner") {
+		if v.ID == theirs && v.Status == task.StatusCanceled {
+			t.Fatal("the task was canceled by someone who does not own it")
+		}
+	}
+
+	// The owner can still cancel their own.
+	owner := taskRouterAs(reg, "u-owner")
+	rec = httptest.NewRecorder()
+	owner.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/tasks/"+theirs+"/cancel", nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("the owner got %d cancelling their own task", rec.Code)
+	}
+}

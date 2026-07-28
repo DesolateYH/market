@@ -394,3 +394,103 @@ func TestFinishedTasksAgeOutOfTheRegistry(t *testing.T) {
 	}
 	t.Fatalf("registry kept %d tasks, want at most 3 — finished tasks never age out", len(r.Snapshot()))
 }
+
+// Every task carries the user who enqueued it, but the registry only ever
+// keyed on the task id: a second account could list, cancel, retry and clear
+// the first one's work. Retry is the worst of it — it re-runs the original
+// spec, so the work executes as the victim, spends their AI key and writes a
+// run into their account.
+func TestTasksAreScopedToTheirOwner(t *testing.T) {
+	blocked := make(chan struct{})
+	defer close(blocked)
+	r := New(Config{
+		Workers: 2,
+		Executors: Executors{
+			QuickAnalysis: func(ctx context.Context, _ string, _ QuickAnalysisSpec, _ func(domain.AnalysisProgress)) (string, error) {
+				select {
+				case <-ctx.Done():
+					return "", ctx.Err()
+				case <-blocked:
+					return "run", nil
+				}
+			},
+		},
+	})
+	r.Start()
+	defer r.Stop()
+
+	mine, err := r.EnqueueChecked(Spec{Type: TypeQuickAnalysis, UserID: "u-me", Quick: &QuickAnalysisSpec{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := r.EnqueueChecked(Spec{Type: TypeQuickAnalysis, UserID: "u-other", Quick: &QuickAnalysisSpec{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Listing shows only your own.
+	views := r.SnapshotFor("u-me")
+	if len(views) != 1 || views[0].ID != mine {
+		t.Fatalf("SnapshotFor returned %+v, want only the caller's task", views)
+	}
+
+	// Cancelling someone else's is a not-found, and leaves it running.
+	if err := r.CancelFor("u-me", theirs); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatalf("cancel of another user's task = %v, want ErrTaskNotFound", err)
+	}
+	for _, v := range r.SnapshotFor("u-other") {
+		if v.ID == theirs && v.Status == StatusCanceled {
+			t.Fatal("another user managed to cancel this task")
+		}
+	}
+
+	// Retry and clear are scoped the same way.
+	if _, err := r.RetryFor("u-me", theirs); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatalf("retry of another user's task = %v, want ErrTaskNotFound", err)
+	}
+	if err := r.ClearFor("u-me", theirs); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatalf("clear of another user's task = %v, want ErrTaskNotFound", err)
+	}
+
+	// And your own still work.
+	if err := r.CancelFor("u-me", mine); err != nil {
+		t.Fatalf("cancelling my own task: %v", err)
+	}
+}
+
+func TestClearFinishedOnlyClearsTheCallersTasks(t *testing.T) {
+	r := New(Config{
+		Workers: 1,
+		Executors: Executors{
+			QuickAnalysis: func(context.Context, string, QuickAnalysisSpec, func(domain.AnalysisProgress)) (string, error) {
+				return "run", nil
+			},
+		},
+	})
+	r.Start()
+	defer r.Stop()
+
+	for _, user := range []string{"u-me", "u-other"} {
+		if _, err := r.EnqueueChecked(Spec{Type: TypeQuickAnalysis, UserID: user, Quick: &QuickAnalysisSpec{}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, func() bool {
+		done := 0
+		for _, v := range r.Snapshot() {
+			if isTerminal(v.Status) {
+				done++
+			}
+		}
+		return done == 2
+	})
+
+	r.ClearFinishedFor("u-me")
+
+	if len(r.SnapshotFor("u-me")) != 0 {
+		t.Fatal("my finished tasks should be gone")
+	}
+	if len(r.SnapshotFor("u-other")) != 1 {
+		t.Fatal("another user's finished tasks must survive my cleanup")
+	}
+}
