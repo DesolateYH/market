@@ -239,3 +239,33 @@ func TestCollectOne_SkipsWebSearchWithoutASearcher(t *testing.T) {
 		t.Fatalf("expected a skipped result, got %+v", got)
 	}
 }
+
+// 信息源设置页 lets you set a per-source 超时（秒）, it is validated and stored,
+// and nothing read it: every fetch shared one client-level timeout. A source
+// given a longer timeout than the collector default was still cut off at the
+// default.
+func TestFetchHonoursThePerSourceTimeout(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		fmt.Fprint(w, "行情摘要正文")
+	}))
+	defer slow.Close()
+
+	c := NewCollector(CollectorArgs{Timeout: 50 * time.Millisecond})
+	src := domain.InformationSource{
+		ID: "s1", Name: "慢站点", Type: domain.InformationSourceTypeWebURL,
+		Enabled: true, URL: slow.URL, TimeoutSeconds: 2,
+	}
+
+	got := c.fetchWebURL(context.Background(), src, domain.SourceResult{ID: src.ID})
+	if got.Status != domain.SourceResultStatusSuccess {
+		t.Fatalf("the source asked for 2s and the fetch took 200ms: %s (%s)", got.Status, got.Error)
+	}
+
+	// Without its own timeout the collector default still applies.
+	src.TimeoutSeconds = 0
+	got = c.fetchWebURL(context.Background(), src, domain.SourceResult{ID: src.ID})
+	if got.Status != domain.SourceResultStatusFailed {
+		t.Fatalf("expected the 50ms default to cut this off, got %s", got.Status)
+	}
+}

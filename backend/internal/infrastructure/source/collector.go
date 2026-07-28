@@ -38,6 +38,7 @@ type CollectorArgs struct {
 
 type Collector struct {
 	client      *resty.Client
+	timeout     time.Duration
 	webSearcher WebSearcher
 	news        NewsReader
 }
@@ -48,7 +49,8 @@ func NewCollector(args CollectorArgs) Collector {
 		timeout = 10 * time.Second
 	}
 	client := resty.New()
-	client.SetTimeout(timeout)
+	// No client-level timeout: it would silently cap a source that asked for a
+	// longer one. Every fetch carries its own deadline via requestCtx.
 	client.SetResponseBodyLimit(maxSourceBodyBytes)
 	// Re-validate every redirect hop against the public-URL guard so a public
 	// source can't 3xx-redirect us into a private/loopback/link-local address.
@@ -61,6 +63,7 @@ func NewCollector(args CollectorArgs) Collector {
 
 	return Collector{
 		client:      client,
+		timeout:     timeout,
 		webSearcher: args.WebSearcher,
 		news:        args.News,
 	}
@@ -130,7 +133,20 @@ func (c Collector) collectOne(ctx context.Context, informationSource domain.Info
 	}
 }
 
+// requestCtx bounds one fetch by the source's own 超时（秒）when it set one,
+// falling back to the collector default. The per-source value is offered in
+// 信息源设置 and validated, and until now nothing read it.
+func (c Collector) requestCtx(ctx context.Context, informationSource domain.InformationSource) (context.Context, context.CancelFunc) {
+	timeout := c.timeout
+	if informationSource.TimeoutSeconds > 0 {
+		timeout = time.Duration(informationSource.TimeoutSeconds) * time.Second
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
 func (c Collector) fetchWebURL(ctx context.Context, informationSource domain.InformationSource, result domain.SourceResult) domain.SourceResult {
+	ctx, cancel := c.requestCtx(ctx, informationSource)
+	defer cancel()
 	resp, err := c.client.R().SetContext(ctx).Get(informationSource.URL)
 	if err != nil {
 		result.Status = domain.SourceResultStatusFailed
@@ -151,6 +167,8 @@ func (c Collector) fetchWebURL(ctx context.Context, informationSource domain.Inf
 }
 
 func (c Collector) fetchRSS(ctx context.Context, informationSource domain.InformationSource, result domain.SourceResult) domain.SourceResult {
+	ctx, cancel := c.requestCtx(ctx, informationSource)
+	defer cancel()
 	resp, err := c.client.R().SetContext(ctx).Get(informationSource.URL)
 	if err != nil {
 		result.Status = domain.SourceResultStatusFailed
