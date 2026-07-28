@@ -6,6 +6,7 @@ import { RequireAdmin } from '@/components/RequireAdmin'
 import { setUnauthorizedHandler } from '@/lib/http'
 import { RedirectToTab } from '@/components/RedirectToTab'
 import { RouteError } from '@/components/RouteError'
+import { NotFoundPage } from '@/pages/NotFoundPage'
 import { DocumentTitle } from '@/components/DocumentTitle'
 // Login and the dashboard are the two first-paint targets, so they stay in the
 // entry bundle; every other page is a separate chunk fetched on navigation.
@@ -97,6 +98,9 @@ export const router = createBrowserRouter([
       { path: 'settings', element: <RequireAdmin><SettingsPage /></RequireAdmin>, handle: { title: '全局设置' } },
       { path: 'accounts', element: <RequireAdmin><AccountsPage /></RequireAdmin>, handle: { title: '账号管理' } },
       { path: 'login-events', element: <RequireAdmin><LoginEventsPage /></RequireAdmin>, handle: { title: '访问记录' } },
+      // Keeps the nav around for a mistyped URL under the app shell; the
+      // route-level errorElement only covers paths outside it.
+      { path: '*', element: <NotFoundPage />, handle: { title: '页面不存在' } },
     ],
   },
 ])
