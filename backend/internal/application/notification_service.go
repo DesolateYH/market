@@ -15,6 +15,7 @@ type NotificationStore interface {
 	MarkRead(ctx context.Context, userID, id string) error
 	MarkAllRead(ctx context.Context, userID string) error
 	Delete(ctx context.Context, userID, id string) error
+	DeleteRead(ctx context.Context, userID string) (int64, error)
 }
 
 // NotificationChannel delivers over an extra transport (e.g. smtp).
@@ -67,6 +68,11 @@ func (s *NotificationService) MarkRead(ctx context.Context, userID, id string) e
 func (s *NotificationService) MarkAllRead(ctx context.Context, userID string) error {
 	return s.store.MarkAllRead(ctx, userID)
 }
+// DeleteRead clears the read notifications; the unread ones stay.
+func (s *NotificationService) DeleteRead(ctx context.Context, userID string) (int64, error) {
+	return s.store.DeleteRead(ctx, userID)
+}
+
 func (s *NotificationService) Delete(ctx context.Context, userID, id string) error {
 	return s.store.Delete(ctx, userID, id)
 }

@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import {
   deleteNotification,
+  deleteReadNotifications,
   listNotifications,
   markAllRead,
   markRead,
@@ -47,6 +49,15 @@ export function NotificationsPage() {
   }
   const read = useMutation({ mutationFn: (id: string) => markRead(id), onSuccess: invalidate })
   const allRead = useMutation({ mutationFn: () => markAllRead(), onSuccess: invalidate })
+  // Marking everything read leaves the list just as long; an inbox that can
+  // only be emptied one row at a time never gets emptied.
+  const clearRead = useMutation({
+    mutationFn: () => deleteReadNotifications(),
+    onSuccess: (n) => {
+      toast.success(n > 0 ? `已清空 ${n} 条已读通知` : '没有已读通知')
+      invalidate()
+    },
+  })
   const del = useMutation({ mutationFn: (id: string) => deleteNotification(id), onSuccess: invalidate })
 
   return (
@@ -58,6 +69,15 @@ export function NotificationsPage() {
             {unreadOnly ? '显示全部' : '只看未读'}
           </Button>
           <Button variant="outline" onClick={() => allRead.mutate()}>全部已读</Button>
+          <Button
+            variant="outline"
+            disabled={clearRead.isPending}
+            onClick={() => {
+              if (window.confirm('清空所有已读通知？未读的会保留。')) clearRead.mutate()
+            }}
+          >
+            {clearRead.isPending ? '清空中…' : '清空已读'}
+          </Button>
         </div>
       </div>
       {isLoading && <Skeleton className="h-32 w-full" />}

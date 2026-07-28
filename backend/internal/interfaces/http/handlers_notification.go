@@ -17,6 +17,7 @@ type NotificationUseCase interface {
 	MarkRead(ctx context.Context, userID, id string) error
 	MarkAllRead(ctx context.Context, userID string) error
 	Delete(ctx context.Context, userID, id string) error
+	DeleteRead(ctx context.Context, userID string) (int64, error)
 }
 
 type NotificationHandler struct {
@@ -77,4 +78,15 @@ func (h NotificationHandler) Delete(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// DeleteRead clears the notifications the user has already read. Unread ones
+// stay: the point is to empty a cluttered inbox, not to lose something unseen.
+func (h NotificationHandler) DeleteRead(c *gin.Context) {
+	deleted, err := h.notifications.DeleteRead(c.Request.Context(), currentUserID(c))
+	if err != nil {
+		writeInternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"deleted": deleted})
 }

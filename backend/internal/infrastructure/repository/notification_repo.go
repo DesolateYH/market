@@ -124,3 +124,20 @@ func (r *NotificationRepository) Delete(ctx context.Context, userID, id string) 
 	}
 	return nil
 }
+
+// DeleteRead removes this user's already-read notifications and returns how
+// many went. Scoped to the caller: a shared instance must never let one
+// account's cleanup touch another's inbox. Unread ones are always kept — they
+// are the ones nobody has seen yet.
+func (r *NotificationRepository) DeleteRead(ctx context.Context, userID string) (int64, error) {
+	res, err := r.db.ExecContext(ctx,
+		`DELETE FROM notification WHERE user_id = ? AND read_at IS NOT NULL`, userID)
+	if err != nil {
+		return 0, fmt.Errorf("notification: delete read: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, nil
+	}
+	return n, nil
+}

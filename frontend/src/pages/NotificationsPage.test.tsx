@@ -7,9 +7,12 @@ import { NotificationsPage } from './NotificationsPage'
 
 vi.mock('@/lib/notification-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/notification-api')>('@/lib/notification-api')
-  return { ...actual, listNotifications: vi.fn(), markRead: vi.fn(), markAllRead: vi.fn(), deleteNotification: vi.fn() }
+  return {
+    ...actual, listNotifications: vi.fn(), markRead: vi.fn(), markAllRead: vi.fn(),
+    deleteNotification: vi.fn(), deleteReadNotifications: vi.fn().mockResolvedValue(3),
+  }
 })
-import { listNotifications } from '@/lib/notification-api'
+import { deleteReadNotifications, listNotifications } from '@/lib/notification-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -97,5 +100,24 @@ describe('NotificationsPage', () => {
     await waitFor(() => expect(screen.getByText('通知 0')).toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: '加载更多' }))
     await waitFor(() => expect(vi.mocked(listNotifications).mock.calls.at(-1)?.[1]).toBe(100))
+  })
+
+  it('clears the read notifications after confirming', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderPage()
+    await waitFor(() => expect(listNotifications).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole('button', { name: /清空已读/ }))
+    expect(confirmSpy).toHaveBeenCalled()
+    await waitFor(() => expect(deleteReadNotifications).toHaveBeenCalled())
+  })
+
+  it('does nothing when the confirm is dismissed', async () => {
+    vi.mocked(deleteReadNotifications).mockClear() // calls carry over between tests here
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPage()
+    await waitFor(() => expect(listNotifications).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: /清空已读/ }))
+    expect(deleteReadNotifications).not.toHaveBeenCalled()
   })
 })

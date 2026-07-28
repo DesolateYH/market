@@ -115,3 +115,54 @@ func TestNotificationRepository_CrossUserIsolation(t *testing.T) {
 		t.Fatalf("expected userA unread=1, got %d", n)
 	}
 }
+
+func TestNotificationRepository_DeleteRead(t *testing.T) {
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer conn.Close()
+	if err := db.Migrate(context.Background(), conn); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	repo := NewNotificationRepository(conn)
+	ctx := context.Background()
+	const me, other = "u-me", "u-other"
+
+	mk := func(userID, title string) string {
+		id, err := repo.Create(ctx, userID, domain.Notification{
+			Kind: domain.NotificationKindSystem, Severity: domain.SeverityInfo, Title: title,
+		})
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		return id
+	}
+	readOne := mk(me, "已读")
+	mk(me, "未读")
+	otherRead := mk(other, "别人的已读")
+	if err := repo.MarkRead(ctx, me, readOne); err != nil {
+		t.Fatalf("MarkRead: %v", err)
+	}
+	if err := repo.MarkRead(ctx, other, otherRead); err != nil {
+		t.Fatalf("MarkRead other: %v", err)
+	}
+
+	deleted, err := repo.DeleteRead(ctx, me)
+	if err != nil {
+		t.Fatalf("DeleteRead: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted %d, want only my one read notification", deleted)
+	}
+
+	mine, _ := repo.List(ctx, me, false, 10)
+	if len(mine) != 1 || mine[0].Title != "未读" {
+		t.Fatalf("kept %+v, want the unread one only", mine)
+	}
+	// Another account's notifications are none of this call's business.
+	theirs, _ := repo.List(ctx, other, false, 10)
+	if len(theirs) != 1 {
+		t.Fatalf("another user lost %d notifications", 1-len(theirs))
+	}
+}

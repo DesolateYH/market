@@ -16,8 +16,14 @@ type fakeNotifUC struct {
 	unread     int
 	markReadID string
 	allRead    bool
-	deletedID  string
-	err        error
+	deletedID   string
+	deletedRead bool
+	err         error
+}
+
+func (f *fakeNotifUC) DeleteRead(_ context.Context, _ string) (int64, error) {
+	f.deletedRead = true
+	return 4, f.err
 }
 
 func (f *fakeNotifUC) List(_ context.Context, _ string, _ bool, _ int) ([]domain.Notification, error) {
@@ -118,5 +124,29 @@ func TestDeleteNotificationNotFound(t *testing.T) {
 	rec := doNotificationRequest(t, nuc, http.MethodDelete, "/api/notifications/nope")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteReadNotificationsClearsOnlyTheReadOnes(t *testing.T) {
+	uc := &fakeNotifUC{}
+	r := newTestRouter(RouterArgs{
+		PortfolioUseCase:    settingsTestPortfolioUseCase{},
+		SettingsUseCase:     &fakeSettings{},
+		NotificationHandler: NewNotificationHandler(uc),
+		AllowedOrigins:      []string{"*"},
+	})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/notifications/read", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !uc.deletedRead {
+		t.Fatal("the handler should ask the use case to clear read notifications")
+	}
+	if !strings.Contains(rec.Body.String(), `"deleted"`) {
+		t.Fatalf("the response should report how many went: %s", rec.Body.String())
 	}
 }

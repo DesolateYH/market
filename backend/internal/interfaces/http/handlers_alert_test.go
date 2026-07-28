@@ -58,15 +58,19 @@ func (f *fakeAlertUC) ListEvents(_ context.Context, _, _, severity string, _ int
 	return []domain.AlertEvent{{ID: "e1", Message: "fired"}}, nil
 }
 
-type fakeNotificationUC struct{}
+type fakeNotificationUC struct{ deleteReadCalled bool }
 
-func (fakeNotificationUC) List(_ context.Context, _ string, _ bool, _ int) ([]domain.Notification, error) {
+func (*fakeNotificationUC) List(_ context.Context, _ string, _ bool, _ int) ([]domain.Notification, error) {
 	return []domain.Notification{{ID: "n1", Title: "t"}}, nil
 }
-func (fakeNotificationUC) UnreadCount(_ context.Context, _ string) (int, error) { return 3, nil }
-func (fakeNotificationUC) MarkRead(_ context.Context, _, _ string) error        { return nil }
-func (fakeNotificationUC) MarkAllRead(_ context.Context, _ string) error        { return nil }
-func (fakeNotificationUC) Delete(_ context.Context, _, _ string) error          { return nil }
+func (*fakeNotificationUC) UnreadCount(_ context.Context, _ string) (int, error) { return 3, nil }
+func (*fakeNotificationUC) MarkRead(_ context.Context, _, _ string) error        { return nil }
+func (*fakeNotificationUC) MarkAllRead(_ context.Context, _ string) error        { return nil }
+func (*fakeNotificationUC) Delete(_ context.Context, _, _ string) error          { return nil }
+func (f *fakeNotificationUC) DeleteRead(_ context.Context, _ string) (int64, error) {
+	f.deleteReadCalled = true
+	return 4, nil
+}
 
 func newAlertRouter(t *testing.T, auc *fakeAlertUC) http.Handler {
 	t.Helper()
@@ -74,7 +78,7 @@ func newAlertRouter(t *testing.T, auc *fakeAlertUC) http.Handler {
 		PortfolioUseCase:    settingsTestPortfolioUseCase{},
 		SettingsUseCase:     &fakeSettings{},
 		AlertHandler:        NewAlertHandler(auc),
-		NotificationHandler: NewNotificationHandler(fakeNotificationUC{}),
+		NotificationHandler: NewNotificationHandler(&fakeNotificationUC{}),
 		AllowedOrigins:      []string{"*"},
 	})
 }

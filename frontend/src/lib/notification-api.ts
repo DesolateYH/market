@@ -29,3 +29,9 @@ export async function markAllRead(): Promise<void> {
 export async function deleteNotification(id: string): Promise<void> {
   await client.delete(`/notifications/${id}`)
 }
+
+/** Clears the read notifications; unread ones stay. Returns how many went. */
+export async function deleteReadNotifications(): Promise<number> {
+  const { data } = await client.delete<{ deleted: number }>('/notifications/read')
+  return data.deleted
+}

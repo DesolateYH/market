@@ -9,6 +9,7 @@ import (
 )
 
 type fakeNotifStore struct {
+	deletedRead int
 	created   []domain.Notification
 	unread    int
 	markedAll bool
@@ -82,5 +83,22 @@ func TestNotificationService_MarkAllRead(t *testing.T) {
 	}
 	if !store.markedAll {
 		t.Fatal("expected MarkAllRead forwarded")
+	}
+}
+
+func (f *fakeNotifStore) DeleteRead(_ context.Context, _ string) (int64, error) {
+	f.deletedRead++
+	return 7, nil
+}
+
+func TestNotificationServiceDeleteReadDelegatesToTheStore(t *testing.T) {
+	store := &fakeNotifStore{}
+	svc := NewNotificationService(store)
+	n, err := svc.DeleteRead(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("DeleteRead: %v", err)
+	}
+	if n != 7 || store.deletedRead != 1 {
+		t.Fatalf("n=%d calls=%d, want the store's answer passed through", n, store.deletedRead)
 	}
 }

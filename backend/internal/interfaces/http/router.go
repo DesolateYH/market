@@ -183,6 +183,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/notifications", args.NotificationHandler.List)
 		api.GET("/notifications/unread-count", args.NotificationHandler.UnreadCount)
 		api.POST("/notifications/mark-all-read", args.NotificationHandler.MarkAllRead)
+		api.DELETE("/notifications/read", args.NotificationHandler.DeleteRead)
 		api.POST("/notifications/:id/read", args.NotificationHandler.MarkRead)
 		api.DELETE("/notifications/:id", args.NotificationHandler.Delete)
 
