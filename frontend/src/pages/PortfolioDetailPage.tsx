@@ -19,7 +19,7 @@ import { listRelevantNews } from '@/lib/news-api'
 import { holdingDayPnL } from '@/lib/day-pnl'
 import { runStatusLabel, triggerLabel } from '@/lib/run-labels'
 import { useQuotesByCode } from '@/lib/use-quotes'
-import { toQuoteDisplay } from '@/lib/quote-display'
+import { todayChangePct } from '@/lib/quote-display'
 import type { AssetQuote } from '@/types'
 import { formatDateTime } from '@/lib/format-date'
 import { formatAmount, formatMoney } from '@/lib/format-number'
@@ -44,16 +44,31 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
   const hasCost = holdings.some((h) => h.cost_amount != null && h.cost_amount > 0)
   const totalCost = holdings.reduce((sum, h) => sum + (h.cost_amount ?? 0), 0)
   const totalGain = holdings.reduce((sum, h) => sum + (h.holding_gain ?? 0), 0)
+  // cost_amount and holding_gain are independent optional fields, so a book
+  // where only some rows carry cost is normal. The blended return has to pair
+  // each gain with its own cost — otherwise a cost-less row's gain inflates it.
+  const costedGain = holdings.reduce(
+    (sum, h) => (h.cost_amount != null && h.cost_amount > 0 ? sum + (h.holding_gain ?? 0) : sum),
+    0,
+  )
   const weight = (amount: number) => (total > 0 ? `${((amount / total) * 100).toFixed(1)}%` : '—')
   // Estimated day P&L: the holding's invested amount moved by the quote's day
   // change %. Null when no quote is available (e.g. an A-share without token).
+  // Same source as the amount below. deriveChangePct (via toQuoteDisplay)
+  // prefers pct_chg, which for a fund is the previous session's NAV move, so
+  // pairing it with an intraday-estimate amount can put opposite signs in one
+  // cell.
   const dayPct = (h: { code: string }): number | null => {
     const quote = quoteByCode?.get(h.code)
-    return quote ? toQuoteDisplay(quote).changePct : null
+    return quote ? todayChangePct(quote) : null
   }
   const dayPnL = (h: { code: string; amount: number }): number | null =>
     holdingDayPnL(h.amount, quoteByCode?.get(h.code))
+  // Gate on "some holding produced a day P&L", not "quotes arrived": an
+  // all-funds book before the intraday estimate lands has quotes for every
+  // code and a day P&L for none, and a confident 0 there reads as "flat today".
   const showDay = !!quoteByCode && quoteByCode.size > 0
+  const hasDayPnL = holdings.some((h) => holdingDayPnL(h.amount, quoteByCode?.get(h.code)) != null)
   const totalDay = holdings.reduce((sum, h) => sum + (dayPnL(h) ?? 0), 0)
   // Concentration only says something useful once there is more than one
   // position — a single holding is trivially 100%.
@@ -110,7 +125,7 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
               })}
             </tbody>
             <tfoot>
-              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5 text-right tabular-nums">{formatAmount(total)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{hasCost && <td className="py-1.5 text-right tabular-nums"><Delta value={totalGain} digits={0} /></td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{totalCost > 0 ? <Delta value={(totalGain / totalCost) * 100} percent digits={1} /> : <span className="text-muted-foreground">—</span>}</td>}{showDay && <td className="py-1.5 text-right tabular-nums"><Delta value={totalDay} digits={0} /></td>}{portfolioId && <td className="py-1.5" />}</tr>
+              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5 text-right tabular-nums">{formatAmount(total)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{hasCost && <td className="py-1.5 text-right tabular-nums"><Delta value={totalGain} digits={0} /></td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{totalCost > 0 ? <Delta value={(costedGain / totalCost) * 100} percent digits={1} /> : <span className="text-muted-foreground">—</span>}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{hasDayPnL ? <Delta value={totalDay} digits={0} /> : <span className="text-muted-foreground">—</span>}</td>}{portfolioId && <td className="py-1.5" />}</tr>
             </tfoot>
           </table>
         </div>

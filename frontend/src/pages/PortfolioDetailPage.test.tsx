@@ -225,6 +225,49 @@ describe('HoldingsTab', () => {
     expect(screen.queryByPlaceholderText('筛选代码或名称')).toBeNull()
   })
 
+  it('takes the day percent from the same source as the day amount', () => {
+    // deriveChangePct prefers pct_chg — a fund's NAVCHGRT, i.e. the PREVIOUS
+    // session — while the amount uses the intraday estimate. Same cell, and
+    // during a session the two can carry opposite signs.
+    const quotes = new Map([
+      ['110011', { code: '110011', name: 'F', pct_chg: 0.67, date: '2026-07-27', estimate_growth: '-1.2' } as never],
+    ])
+    render(<HoldingsTab holdings={[{ code: '110011', name: 'F', amount: 10000 }]} quoteByCode={quotes} />)
+    // Row and footer both show it (single holding).
+    expect(screen.getAllByText('-120').length).toBeGreaterThan(0) // 10000 × -1.2%
+    expect(screen.getByText(/-1\.20%/)).toBeInTheDocument()
+    expect(screen.queryByText(/\+0\.67%/)).toBeNull() // yesterday's NAV move
+  })
+
+  it('leaves the day total unknown when no holding could be priced today', () => {
+    // Quotes arrived, but all of them are from a previous session: each row
+    // shows — so the total must not claim a confident 0.
+    const quotes = new Map([
+      ['110011', { code: '110011', name: 'F', pct_chg: 5, date: '2020-01-01' } as never],
+    ])
+    render(<HoldingsTab holdings={[{ code: '110011', name: 'F', amount: 10000 }]} quoteByCode={quotes} />)
+    const footer = screen.getByText('总额').closest('tr')!
+    expect(within(footer).queryByText('0')).toBeNull()
+  })
+
+  it('does not divide the total gain by a partial cost base', () => {
+    // cost_amount and holding_gain are independent optional fields, so a book
+    // where only some rows carry cost is normal. Putting a cost-less row's gain
+    // in the numerator without its cost in the denominator inflates the return.
+    render(
+      <HoldingsTab
+        holdings={[
+          { code: 'A', amount: 11000, cost_amount: 10000, holding_gain: 1000 },
+          { code: 'B', amount: 5000, holding_gain: 5000 }, // gain, no cost
+        ]}
+      />,
+    )
+    const footer = screen.getByText('总额').closest('tr')!
+    // 1000/10000 = +10.0%, not (1000+5000)/10000 = +60.0%
+    expect(within(footer).getByText('+10.0%')).toBeInTheDocument()
+    expect(within(footer).queryByText('+60.0%')).toBeNull()
+  })
+
   it('shows per-holding weight and a total row', () => {
     render(
       <HoldingsTab
