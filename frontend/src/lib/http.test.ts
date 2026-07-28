@@ -98,4 +98,18 @@ describe('http client', () => {
     setToken('tok-123')
     expect(() => notifyUnauthorized()).not.toThrow()
   })
+
+  it('leaves a change-passphrase 401 to the dialog', async () => {
+    // A 401 there means "your current passphrase is wrong", not "your session
+    // expired" — bouncing to /login destroys a valid session over a typo.
+    setToken('tok-123')
+    const onUnauthorized = vi.fn()
+    setUnauthorizedHandler(onUnauthorized)
+    const client = createClient()
+    failingAdapter(client, 401)
+
+    await expect(client.post('/auth/change-passphrase', {})).rejects.toBeTruthy()
+
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
 })

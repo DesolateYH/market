@@ -34,8 +34,11 @@ function attachInterceptors(instance: AxiosInstance): AxiosInstance {
     (error: AxiosError) => {
       const status = error.response?.status
       const url = error.config?.url ?? ''
-      // 登录接口的 401 = 用户名/密码错误，交给登录页内联提示，不触发全局跳转。
-      if (status === 401 && !url.includes('/auth/login')) {
+      // 这两个接口的 401 说的是「口令不对」，不是「会话过期」：
+      // 登录页和修改口令弹窗各自内联提示，不能触发全局跳转——
+      // 否则输错一次当前口令就把有效会话踢掉了。
+      const passphraseCheck = url.includes('/auth/login') || url.includes('/auth/change-passphrase')
+      if (status === 401 && !passphraseCheck) {
         notifyUnauthorized()
       }
       return Promise.reject(error)
