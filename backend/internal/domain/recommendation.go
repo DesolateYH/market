@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var ErrInvalidRecommendation = errors.New("invalid recommendation")
+var ErrInvalidRecommendation = errors.New("调仓建议无效")
 
 type RiskProfile string
 

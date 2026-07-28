@@ -9,7 +9,7 @@ import (
 )
 
 // ErrInvalidIndustry is returned when an unknown industry key is requested.
-var ErrInvalidIndustry = errors.New("invalid industry")
+var ErrInvalidIndustry = errors.New("行业参数无效")
 
 // Industry maps a curated, user-facing sector to the EastMoney fund-search
 // keywords used to build its candidate pool.

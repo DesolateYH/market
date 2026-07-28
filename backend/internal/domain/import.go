@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var ErrInvalidOCRConfig = errors.New("invalid ocr config")
+var ErrInvalidOCRConfig = errors.New("OCR 配置无效")
 
 type OCRProvider string
 

@@ -34,7 +34,15 @@ func writeMappedError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidHolding), errors.Is(err, domain.ErrInvalidAIConfig), errors.Is(err, domain.ErrInvalidSourceConfig):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+	case errors.Is(err, domain.ErrUnrecognizedCode):
+		// The caller's own input, and the message already explains what a valid
+		// code looks like — pass it through, as a 400 rather than a 502.
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
-		writeError(c, http.StatusBadGateway, "UPSTREAM_ERROR", err.Error())
+		// Whatever a third-party API wrote back ("Yahoo Finance returned status
+		// 502", a JSON parse failure) is English, technical, and none of the
+		// user's business. Log it, tell them their input was fine.
+		log.Printf("upstream error: %s %s: %v", c.Request.Method, c.Request.URL.Path, err)
+		writeError(c, http.StatusBadGateway, "UPSTREAM_ERROR", "行情数据源暂时不可用，请稍后重试")
 	}
 }

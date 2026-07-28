@@ -9,9 +9,9 @@ import (
 )
 
 var (
-	ErrInvalidHolding   = errors.New("invalid holding")
+	ErrInvalidHolding   = errors.New("持仓数据无效")
 	ErrInvalidAIConfig  = errors.New("AI 配置无效")
-	ErrUnrecognizedCode = errors.New("unrecognized code")
+	ErrUnrecognizedCode = errors.New("无法识别的代码")
 )
 
 type Holding struct {

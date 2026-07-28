@@ -40,8 +40,8 @@ type Session struct {
 }
 
 var (
-	ErrInvalidName        = errors.New("invalid name")
-	ErrInvalidPassphrase  = errors.New("invalid passphrase")
+	ErrInvalidName        = errors.New("名称无效")
+	ErrInvalidPassphrase  = errors.New("口令无效")
 	ErrPassphraseTaken    = errors.New("passphrase already taken")
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrSessionExpired     = errors.New("session expired")
