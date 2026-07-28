@@ -77,7 +77,7 @@ function HoldingNewsCard() {
 
 function StatCard({ title, children, hint }: { title: string; children: React.ReactNode; hint?: string }) {
   return (
-    <Card>
+    <Card data-testid={`stat-${title}`}>
       <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle></CardHeader>
       <CardContent>
         <div className="text-2xl font-bold text-foreground">{children}</div>
@@ -114,6 +114,14 @@ export function DashboardPage() {
   const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
   const quoteByCode = useQuotesByCode(codes)
   const dayPnL = bookDayPnL(holdings, quoteByCode)
+  // +500 means one thing on a 50k book and another on 500k, so show the share
+  // as well. Against the priced book, not the whole one: an unpriced holding
+  // contributes nothing to the numerator and must not dilute the denominator.
+  const pricedAmount = holdings.reduce(
+    (sum, h) => (quoteByCode.has(h.code) ? sum + h.amount : sum),
+    0,
+  )
+  const dayPct = dayPnL != null && pricedAmount > 0 ? (dayPnL / pricedAmount) * 100 : null
   const movers = dayMovers(holdings, quoteByCode, 3)
   // Quotes for US/A-shares come back with the ticker as their name, so prefer
   // the name stored on the holding.
@@ -136,7 +144,10 @@ export function DashboardPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard title="组合" hint={`总投入 ${formatAmount(data.total_invested)} · 现金 ${formatAmount(data.total_cash)}`}>{data.portfolio_count}</StatCard>
         <StatCard title="今日盈亏" hint="按最新行情估算">
-          <Delta value={dayPnL ?? NaN} digits={0} />
+          <span className="flex items-baseline gap-2">
+            <Delta value={dayPnL ?? NaN} digits={0} />
+            {dayPct != null && <Delta value={dayPct} percent className="text-base" />}
+          </span>
         </StatCard>
         <StatCard title="近 7 天分析" hint="次">{data.recent_analysis_count}</StatCard>
         <StatCard title="未读通知">{data.unread_notifications}</StatCard>

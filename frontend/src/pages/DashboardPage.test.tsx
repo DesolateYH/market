@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { DashboardPage } from './DashboardPage'
@@ -155,5 +155,51 @@ describe('DashboardPage', () => {
     vi.mocked(getOverview).mockReturnValue(new Promise(() => {}))
     const { container } = renderPage()
     expect(container.querySelector('.animate-pulse')).not.toBeNull()
+  })
+})
+
+describe('DashboardPage day P&L percentage', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('shows the day move as a share of the book, not just an amount', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 10000, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+      recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'P', holdings: [{ code: 'AAPL', amount: 10000 }] },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({
+      AAPL: { code: 'AAPL', name: 'AAPL', price: 110, close: 100 },
+    } as never)
+
+    renderPage()
+    // 10000 × +10% = +1,000, i.e. +10.00% of the book. The same amount also
+    // appears in the movers card, so scope to the stat card.
+    // The card renders as soon as the overview resolves; the quotes are a
+    // second request, so wait for the number rather than the card.
+    const card = await screen.findByTestId('stat-今日盈亏')
+    await waitFor(() => expect(within(card).getByText('+1,000')).toBeInTheDocument())
+    expect(within(card).getByText(/\+10\.00%/)).toBeInTheDocument()
+  })
+
+  it('omits the percentage when nothing could be priced', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 10000, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+      recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'P', holdings: [{ code: 'AAPL', amount: 10000 }] },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({})
+
+    renderPage()
+    const card = await screen.findByTestId('stat-今日盈亏')
+    expect(within(card).queryByText(/%/)).toBeNull()
   })
 })
