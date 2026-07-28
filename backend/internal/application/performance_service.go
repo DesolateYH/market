@@ -61,7 +61,22 @@ func (s *PerformanceService) Series(ctx context.Context, userID, portfolioID, rn
 	return computePerformance(snaps), nil
 }
 
-// MaxDrawdownPct computes drawdown over ALL completed history (used by alerts).
+// CurrentDrawdownPct is how far below its peak the portfolio is right now,
+// over all completed history. This is what a drawdown alert wants: the max is
+// monotonic, so a rule keyed on it fires forever once it has fired once.
+func (s *PerformanceService) CurrentDrawdownPct(ctx context.Context, userID, portfolioID string) (float64, error) {
+	snaps, err := s.src.ListCompletedHoldings(ctx, userID, portfolioID, 0)
+	if err != nil {
+		return 0, err
+	}
+	points := computePerformance(snaps).Points
+	if len(points) == 0 {
+		return 0, nil
+	}
+	return points[len(points)-1].DrawdownPct, nil
+}
+
+// MaxDrawdownPct is the worst drawdown over ALL completed history (reports).
 func (s *PerformanceService) MaxDrawdownPct(ctx context.Context, userID, portfolioID string) (float64, error) {
 	snaps, err := s.src.ListCompletedHoldings(ctx, userID, portfolioID, 0)
 	if err != nil {

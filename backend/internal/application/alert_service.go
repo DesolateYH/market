@@ -52,7 +52,8 @@ type MarketCacheWriter interface {
 
 // PerformancePort computes portfolio drawdown for drawdown-metric alerts (optional).
 type PerformancePort interface {
-	MaxDrawdownPct(ctx context.Context, userID, portfolioID string) (float64, error)
+	// CurrentDrawdownPct, not the max: see PerformanceService.CurrentDrawdownPct.
+	CurrentDrawdownPct(ctx context.Context, userID, portfolioID string) (float64, error)
 }
 
 type AlertServiceArgs struct {
@@ -266,7 +267,7 @@ func (s *AlertService) evaluateRule(ctx context.Context, userID string, rule dom
 		if s.performance == nil {
 			return alerteval.Result{Message: "回撤评估未启用"}, nil
 		}
-		dd, err := s.performance.MaxDrawdownPct(ctx, userID, rule.PortfolioID)
+		dd, err := s.performance.CurrentDrawdownPct(ctx, userID, rule.PortfolioID)
 		if err != nil {
 			return alerteval.Result{}, fmt.Errorf("alert eval: drawdown for %s: %w", rule.PortfolioID, err)
 		}

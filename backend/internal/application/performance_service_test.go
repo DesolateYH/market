@@ -259,3 +259,44 @@ func snapshotAt(unix int64, holdings ...domain.AnalyzedHolding) repository.Holdi
 func holdingAt(code string, amount, price float64) domain.AnalyzedHolding {
 	return domain.AnalyzedHolding{Code: code, Amount: amount, Quote: domain.AssetQuote{Code: code, Price: price}}
 }
+
+// A drawdown alert has to ask "how far below the peak am I now", not "what is
+// the worst it has ever been". The latter never decreases, so a rule that fires
+// once keeps firing every cooldown for the rest of the portfolio's life — even
+// after a new high — and an lt-direction rule can never fire again.
+func TestCurrentDrawdownRecoversWhileTheMaxDoesNot(t *testing.T) {
+	src := &fakePerfSource{snaps: []repository.HoldingsSnapshot{
+		snap(1000, "AAPL", 100, 100), // start
+		snap(2000, "AAPL", 80, 80),   // -20%: drawdown 20%
+		snap(3000, "AAPL", 120, 120), // new high: drawdown back to 0
+	}}
+	svc := NewPerformanceService(src)
+	ctx := context.Background()
+
+	worst, err := svc.MaxDrawdownPct(ctx, testUserID, "p1")
+	if err != nil {
+		t.Fatalf("MaxDrawdownPct: %v", err)
+	}
+	if worst < 19.99 || worst > 20.01 {
+		t.Fatalf("max drawdown = %v, want ~20 (that did happen)", worst)
+	}
+
+	now, err := svc.CurrentDrawdownPct(ctx, testUserID, "p1")
+	if err != nil {
+		t.Fatalf("CurrentDrawdownPct: %v", err)
+	}
+	if now > 0.01 {
+		t.Fatalf("current drawdown = %v, want ~0 at a new high", now)
+	}
+}
+
+func TestCurrentDrawdownIsZeroWithoutHistory(t *testing.T) {
+	svc := NewPerformanceService(&fakePerfSource{})
+	got, err := svc.CurrentDrawdownPct(context.Background(), testUserID, "p1")
+	if err != nil {
+		t.Fatalf("CurrentDrawdownPct: %v", err)
+	}
+	if got != 0 {
+		t.Fatalf("got %v, want 0", got)
+	}
+}

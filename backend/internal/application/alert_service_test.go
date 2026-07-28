@@ -233,6 +233,10 @@ func TestAlertService_TestRuleDryRun(t *testing.T) {
 
 type fakePerformancePort struct{ dd float64 }
 
+func (f fakePerformancePort) CurrentDrawdownPct(context.Context, string, string) (float64, error) {
+	return f.dd, nil
+}
+
 func (f fakePerformancePort) MaxDrawdownPct(_ context.Context, _ string, _ string) (float64, error) {
 	return f.dd, nil
 }
