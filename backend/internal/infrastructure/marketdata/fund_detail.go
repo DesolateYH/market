@@ -45,7 +45,7 @@ type fundDetail struct {
 // asset allocation and manager. Best-effort: any failure returns a zero
 // fundDetail so the caller can keep the base quote.
 func (p Provider) fetchFundDetail(ctx context.Context, code string) (fundDetail, error) {
-	url := fmt.Sprintf("https://fund.eastmoney.com/pingzhongdata/%s.js", code)
+	url := fmt.Sprintf("%s/pingzhongdata/%s.js", p.endpoints.fundDetail, code)
 	resp, err := p.client.R().
 		SetContext(ctx).
 		SetHeader("User-Agent", "Mozilla/5.0 (compatible; market-backend/1.0)").

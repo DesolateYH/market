@@ -19,8 +19,28 @@ type ProviderArgs struct {
 	Timeout time.Duration
 }
 
+// endpoints are the upstream base URLs. Split out so tests can point them at a
+// local server — the fetch paths (404 handling, status errors, which upstream
+// a code goes to) are otherwise unreachable without the real internet.
+type endpoints struct {
+	yahoo      string
+	eastMoney  string
+	tuShare    string
+	fundDetail string
+}
+
+func defaultEndpoints() endpoints {
+	return endpoints{
+		yahoo:      "https://query1.finance.yahoo.com",
+		eastMoney:  "https://fundmobapi.eastmoney.com",
+		tuShare:    "https://api.tushare.pro",
+		fundDetail: "https://fund.eastmoney.com",
+	}
+}
+
 type Provider struct {
-	client *resty.Client
+	client    *resty.Client
+	endpoints endpoints
 }
 
 func NewProvider(args ProviderArgs) Provider {
@@ -32,7 +52,7 @@ func NewProvider(args ProviderArgs) Provider {
 	client := resty.New()
 	client.SetTimeout(timeout)
 
-	return Provider{client: client}
+	return Provider{client: client, endpoints: defaultEndpoints()}
 }
 
 func (p Provider) Quote(ctx context.Context, code string, tushareToken string) (domain.AssetQuote, error) {
@@ -82,7 +102,7 @@ func (p Provider) fetchEastMoney(ctx context.Context, code string) (domain.Asset
 	// 会撞上页面 CSS 并报 invalid character 'f'。改用天天基金移动端 API：纯 JSON，
 	// 含确认净值 NAV / 日涨幅 NAVCHGRT 与盘中估值 GSZ/GSZZL（非交易时段为 null），
 	// 代码不存在或非基金代码时 Datas 为空。
-	url := fmt.Sprintf("https://fundmobapi.eastmoney.com/FundMNewApi/FundMNFInfo?plat=Android&appType=ttjj&product=EFund&Version=1&deviceid=market-backend&Fcodes=%s", code)
+	url := fmt.Sprintf("%s/FundMNewApi/FundMNFInfo?plat=Android&appType=ttjj&product=EFund&Version=1&deviceid=market-backend&Fcodes=%s", p.endpoints.eastMoney, code)
 	resp, err := p.client.R().SetContext(ctx).Get(url)
 	if err != nil {
 		return domain.AssetQuote{}, fmt.Errorf("EastMoney request failed: %w", err)
@@ -112,7 +132,7 @@ func (p Provider) fetchEastMoney(ctx context.Context, code string) (domain.Asset
 }
 
 func (p Provider) fetchYahoo(ctx context.Context, code string) (domain.AssetQuote, error) {
-	url := fmt.Sprintf("https://query1.finance.yahoo.com/v8/finance/chart/%s?region=US&lang=en-US&includePrePost=false&interval=1d&useYfid=true&range=1d", code)
+	url := fmt.Sprintf("%s/v8/finance/chart/%s?region=US&lang=en-US&includePrePost=false&interval=1d&useYfid=true&range=1d", p.endpoints.yahoo, code)
 	resp, err := p.client.R().
 		SetContext(ctx).
 		SetHeader("User-Agent", "Mozilla/5.0 (compatible; market-backend/1.0)").
@@ -175,7 +195,7 @@ func (p Provider) fetchTuShare(ctx context.Context, code string, tushareToken st
 		SetContext(ctx).
 		SetHeader("Content-Type", "application/json").
 		SetBody(payload).
-		Post("https://api.tushare.pro")
+		Post(p.endpoints.tuShare)
 	if err != nil {
 		return domain.AssetQuote{}, fmt.Errorf("TuShare request failed: %w", err)
 	}
