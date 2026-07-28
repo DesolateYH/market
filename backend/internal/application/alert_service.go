@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -188,12 +189,16 @@ type EvaluationSummary struct {
 	Evaluated    int // enabled rules considered
 	Triggered    int // rules that fired (cooldown excluded)
 	Suppressed   int // rules that would have fired but are cooling down
+	Errored      int // rules whose evaluation failed (indistinguishable from "did not fire" until now)
 }
 
 func (s EvaluationSummary) String() string {
 	text := fmt.Sprintf("评估 %d 条规则，触发 %d 条", s.Evaluated, s.Triggered)
 	if s.Suppressed > 0 {
 		text += fmt.Sprintf("，冷却中 %d 条", s.Suppressed)
+	}
+	if s.Errored > 0 {
+		text += fmt.Sprintf("，%d 条评估失败", s.Errored)
 	}
 	if s.Fetched > 0 || s.FailedQuotes > 0 {
 		text += fmt.Sprintf("（刷新行情 %d 个", s.Fetched)
@@ -217,7 +222,14 @@ func (s *AlertService) EvaluatePortfolio(ctx context.Context, userID, portfolioI
 	now := time.Now()
 	for _, rule := range rules {
 		res, err := s.evaluateRule(ctx, userID, rule)
-		if err != nil || !res.Triggered {
+		if err != nil {
+			// Still best-effort — one unreadable price must not stop the other
+			// rules — but the run has to admit it happened.
+			summary.Errored++
+			log.Printf("alert eval: rule %s (%s): %v", rule.ID, rule.Name, err)
+			continue
+		}
+		if !res.Triggered {
 			continue
 		}
 		if inCooldown(rule, now) {

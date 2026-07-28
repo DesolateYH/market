@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -108,9 +109,13 @@ func (f *fakeAlertRepo) ListEventsByPortfolio(_ context.Context, _ string, pid s
 
 type fakePriceSource struct {
 	recent map[string][]repository.CachedQuote
+	err    error
 }
 
 func (f *fakePriceSource) RecentByCode(_ context.Context, code string, _ int) ([]repository.CachedQuote, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	return f.recent[code], nil
 }
 
@@ -415,5 +420,38 @@ func TestListEventsFiltersBySeverityWithAndWithoutAPortfolio(t *testing.T) {
 				t.Fatalf("got %d events, want %d", len(got), tc.want)
 			}
 		})
+	}
+}
+
+// A rule whose evaluation errors was counted as "evaluated, did not fire": the
+// summary the scheduled job records read 评估 2 条规则，触发 0 条 whether the
+// prices were read or the price cache was unreadable. Someone waiting on a
+// 跌破 alert had no way to see it never actually evaluated.
+func TestEvaluatePortfolioCountsRulesThatCouldNotBeEvaluated(t *testing.T) {
+	svc, alerts, prices, _, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	for _, name := range []string{"r1", "r2"} {
+		if _, err := svc.CreateRule(ctx, testUserID, domain.AlertRule{
+			PortfolioID: pid, Name: name, Metric: domain.MetricHoldingPriceAbs,
+			Comparator: domain.ComparatorLT, Code: "AAPL", Threshold: 100, Enabled: true,
+		}); err != nil {
+			t.Fatalf("CreateRule: %v", err)
+		}
+	}
+	if len(alerts.rules) != 2 {
+		t.Fatalf("expected 2 rules, got %d", len(alerts.rules))
+	}
+	prices.err = errors.New("price cache unreadable")
+
+	summary, err := svc.EvaluatePortfolio(ctx, testUserID, pid)
+	if err != nil {
+		t.Fatalf("evaluation is best-effort and should not fail the run: %v", err)
+	}
+	if summary.Errored != 2 {
+		t.Fatalf("expected both rules reported as errored, got %+v", summary)
+	}
+	if !strings.Contains(summary.String(), "评估失败") {
+		t.Fatalf("the recorded summary must say so: %q", summary.String())
 	}
 }
