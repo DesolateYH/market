@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,16 +20,21 @@ import {
 
 const METRICS: AlertMetric[] = ['holding_price_abs', 'holding_price_pct', 'portfolio_price_pct', 'portfolio_drawdown_pct']
 
-type FormProps = { initial?: AlertRule; onDone: (id: string) => void }
+/** Fields a deep link (e.g. from a holdings row) may seed a new rule with. */
+export type AlertPrefill = { portfolioId?: string; code?: string; name?: string }
 
-function AlertForm({ initial, onDone }: FormProps) {
+type FormProps = { initial?: AlertRule; prefill?: AlertPrefill; onDone: (id: string) => void }
+
+function AlertForm({ initial, prefill, onDone }: FormProps) {
   const isEdit = !!initial
-  const [portfolioId, setPortfolioId] = useState(initial?.portfolio_id ?? '')
-  const [name, setName] = useState(initial?.name ?? '')
+  const [portfolioId, setPortfolioId] = useState(initial?.portfolio_id ?? prefill?.portfolioId ?? '')
+  const [name, setName] = useState(
+    initial?.name ?? (prefill?.name || prefill?.code ? `${prefill.name || prefill.code} 价格提醒` : ''),
+  )
   const [metric, setMetric] = useState<AlertMetric>(initial?.metric ?? 'holding_price_abs')
   const [comparator, setComparator] = useState<Comparator>(initial?.comparator ?? 'lt')
   const [threshold, setThreshold] = useState(String(initial?.threshold ?? ''))
-  const [code, setCode] = useState(initial?.code ?? '')
+  const [code, setCode] = useState(initial?.code ?? prefill?.code ?? '')
   const [channels, setChannels] = useState<string[]>(initial?.channels ?? ['inapp'])
   const [cooldown, setCooldown] = useState(String(initial?.cooldown_minutes ?? 60))
   const [enabled, setEnabled] = useState(initial?.enabled ?? true)
@@ -126,6 +131,7 @@ function AlertForm({ initial, onDone }: FormProps) {
 
 export function AlertFormPage() {
   const { id } = useParams()
+  const [params] = useSearchParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const isEdit = !!id
@@ -143,5 +149,12 @@ export function AlertFormPage() {
   }
 
   if (isEdit && isLoading) return <Skeleton className="h-32 w-full" />
-  return <AlertForm key={existing?.id ?? 'new'} initial={existing} onDone={onDone} />
+  // Seeded by "为 <code> 设置告警" on a holdings row, so the rule doesn't have
+  // to be retyped from scratch.
+  const prefill: AlertPrefill = {
+    portfolioId: params.get('portfolio_id') ?? undefined,
+    code: params.get('code') ?? undefined,
+    name: params.get('name') ?? undefined,
+  }
+  return <AlertForm key={existing?.id ?? 'new'} initial={existing} prefill={prefill} onDone={onDone} />
 }

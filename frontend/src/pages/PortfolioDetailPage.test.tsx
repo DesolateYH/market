@@ -167,6 +167,19 @@ describe('HoldingsTab', () => {
     expect(screen.queryByText('持有收益')).toBeNull()
   })
 
+  it('links each holding to a prefilled alert rule', () => {
+    render(
+      <MemoryRouter>
+        <HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]} portfolioId="p1" />
+      </MemoryRouter>,
+    )
+    const link = screen.getByRole('link', { name: '为 600519 设置告警' })
+    expect(link).toHaveAttribute(
+      'href',
+      '/alerts/new?portfolio_id=p1&code=600519&name=%E8%B4%B5%E5%B7%9E%E8%8C%85%E5%8F%B0',
+    )
+  })
+
   it('shows per-holding weight and a total row', () => {
     render(
       <HoldingsTab

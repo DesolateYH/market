@@ -12,11 +12,11 @@ vi.mock('@/lib/alert-api', async () => {
 import { listPortfolios } from '@/lib/portfolio-api'
 import { createAlert } from '@/lib/alert-api'
 
-function renderNew() {
+function renderNew(search = '') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/alerts/new']}>
+      <MemoryRouter initialEntries={[`/alerts/new${search}`]}>
         <Routes>
           <Route path="/alerts/new" element={<AlertFormPage />} />
           <Route path="/alerts" element={<div>ALERTS LIST</div>} />
@@ -101,5 +101,18 @@ describe('AlertFormPage', () => {
         expect.objectContaining({ metric: 'portfolio_drawdown_pct', code: '' }),
       ),
     )
+  })
+
+  it('prefills the rule from the link that opened it', async () => {
+    renderNew('?portfolio_id=p1&code=600519&name=%E8%B4%B5%E5%B7%9E%E8%8C%85%E5%8F%B0')
+    await waitFor(() => expect((screen.getByLabelText('组合') as HTMLSelectElement).value).toBe('p1'))
+    expect((screen.getByLabelText('标的代码') as HTMLInputElement).value).toBe('600519')
+    expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('贵州茅台 价格提醒')
+  })
+
+  it('ignores the prefill when editing an existing rule', async () => {
+    renderNew('?code=AAPL')
+    await waitFor(() => expect(screen.getByLabelText('标的代码')).toBeInTheDocument())
+    expect((screen.getByLabelText('标的代码') as HTMLInputElement).value).toBe('AAPL')
   })
 })

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { BellPlus } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -26,10 +27,12 @@ const TABS = ['overview', 'recommendations', 'performance', 'alerts', 'history']
 type TabKey = (typeof TABS)[number]
 const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', recommendations: '调仓建议', performance: '绩效', alerts: '告警', history: '历史' }
 
-export function HoldingsTab({ holdings, quoteByCode, cash }: {
+export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
   holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]
   quoteByCode?: Map<string, AssetQuote>
   cash?: number
+  /** Enables the per-row "set an alert" shortcut, which needs a rule owner. */
+  portfolioId?: string
 }) {
   const [sort, setSort] = useState<{ key: 'amount' | 'gain'; dir: 'desc' | 'asc' } | null>(null)
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
@@ -63,6 +66,8 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
   const sortArrow = (key: 'amount' | 'gain') => (sort?.key !== key ? '' : sort.dir === 'desc' ? ' ↓' : ' ↑')
   // Return on the holding's own cost basis, e.g. +50.0% — the number that says
   // whether a position is pulling its weight, which the total alone hides.
+  const alertLink = (h: { code: string; name?: string }) =>
+    `/alerts/new?${new URLSearchParams({ portfolio_id: portfolioId ?? '', code: h.code, name: h.name?.trim() || h.code })}`
   const gainPct = (h: { cost_amount?: number; holding_gain?: number }) =>
     h.cost_amount != null && h.cost_amount > 0 && h.holding_gain != null
       ? (h.holding_gain / h.cost_amount) * 100
@@ -73,18 +78,18 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
       <CardContent>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('amount')} className="inline-flex items-center hover:text-foreground">金额{sortArrow('amount')}</button></th><th className="py-1 text-right tabular-nums">占比</th>{hasCost && <th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('gain')} className="inline-flex items-center hover:text-foreground">持有收益{sortArrow('gain')}</button></th>}{hasCost && <th className="py-1 text-right tabular-nums">收益率</th>}{showDay && <th className="py-1 text-right tabular-nums">今日</th>}</tr></thead>
+            <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('amount')} className="inline-flex items-center hover:text-foreground">金额{sortArrow('amount')}</button></th><th className="py-1 text-right tabular-nums">占比</th>{hasCost && <th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('gain')} className="inline-flex items-center hover:text-foreground">持有收益{sortArrow('gain')}</button></th>}{hasCost && <th className="py-1 text-right tabular-nums">收益率</th>}{showDay && <th className="py-1 text-right tabular-nums">今日</th>}{portfolioId && <th className="py-1 w-8"><span className="sr-only">操作</span></th>}</tr></thead>
             <tbody>
               {rows.map((h) => {
                 const pnl = dayPnL(h)
                 const pct = dayPct(h)
                 return (
-                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{h.amount.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}</tr>
+                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{h.amount.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}{portfolioId && <td className="py-1.5 text-right"><Link to={alertLink(h)} aria-label={`为 ${h.code} 设置告警`} title="设置告警" className="inline-flex text-muted-foreground hover:text-foreground"><BellPlus className="h-4 w-4" /></Link></td>}</tr>
                 )
               })}
             </tbody>
             <tfoot>
-              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5 text-right tabular-nums">{total.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{hasCost && <td className="py-1.5 text-right tabular-nums"><Delta value={totalGain} digits={0} /></td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{totalCost > 0 ? <Delta value={(totalGain / totalCost) * 100} percent digits={1} /> : <span className="text-muted-foreground">—</span>}</td>}{showDay && <td className="py-1.5 text-right tabular-nums"><Delta value={totalDay} digits={0} /></td>}</tr>
+              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5 text-right tabular-nums">{total.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{hasCost && <td className="py-1.5 text-right tabular-nums"><Delta value={totalGain} digits={0} /></td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{totalCost > 0 ? <Delta value={(totalGain / totalCost) * 100} percent digits={1} /> : <span className="text-muted-foreground">—</span>}</td>}{showDay && <td className="py-1.5 text-right tabular-nums"><Delta value={totalDay} digits={0} /></td>}{portfolioId && <td className="py-1.5" />}</tr>
             </tfoot>
           </table>
         </div>
@@ -112,7 +117,7 @@ function OverviewTab({ holdings, cash, portfolioId }: { holdings: { code: string
   const quoteByCode = useQuotesByCode(codes)
   return (
     <div className="space-y-4">
-      <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} />
+      <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} portfolioId={portfolioId} />
       <RebalancePanel holdings={holdings} cash={cash} />
       <HoldingNews portfolioId={portfolioId} />
     </div>
