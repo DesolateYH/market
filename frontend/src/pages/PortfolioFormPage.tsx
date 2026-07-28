@@ -146,6 +146,19 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
   const draftTotal = holdings.reduce((sum, h) => sum + num(h.amount), 0)
   const draftCash = num(cashAmount)
 
+  // Brokerage apps show 金额 and 持有收益, not cost — so offer the subtraction
+  // rather than making it by hand. Only when cost is still empty: never
+  // overwrite a number the user typed.
+  const impliedCost = (h: HoldingDraft): number | null => {
+    if (h.cost_amount.trim() !== '') return null
+    const amount = Number(h.amount)
+    const gain = Number(h.holding_gain)
+    if (h.amount.trim() === '' || h.holding_gain.trim() === '') return null
+    if (!Number.isFinite(amount) || !Number.isFinite(gain)) return null
+    const cost = amount - gain
+    return cost > 0 ? Number(cost.toFixed(2)) : null
+  }
+
   const updateHolding = (idx: number, patch: Partial<HoldingDraft>) =>
     setHoldings((hs) => hs.map((h, i) => (i === idx ? { ...h, ...patch } : h)))
 
@@ -271,11 +284,22 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
                   value={h.amount}
                   onChange={(e) => updateHolding(idx, { amount: e.target.value })}
                 />
-                <Input
-                  placeholder="成本"
-                  value={h.cost_amount}
-                  onChange={(e) => updateHolding(idx, { cost_amount: e.target.value })}
-                />
+                <div className="space-y-1">
+                  <Input
+                    placeholder="成本"
+                    value={h.cost_amount}
+                    onChange={(e) => updateHolding(idx, { cost_amount: e.target.value })}
+                  />
+                  {impliedCost(h) != null && (
+                    <button
+                      type="button"
+                      className="text-xs text-primary hover:underline"
+                      onClick={() => updateHolding(idx, { cost_amount: String(impliedCost(h)) })}
+                    >
+                      成本 {impliedCost(h)!.toLocaleString('en-US')}?
+                    </button>
+                  )}
+                </div>
                 <Input
                   placeholder="昨日收益"
                   value={h.yesterday_gain}

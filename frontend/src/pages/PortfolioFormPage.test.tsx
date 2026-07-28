@@ -205,3 +205,41 @@ describe('PortfolioFormPage input limits', () => {
     expect(screen.getByPlaceholderText('中文名')).toHaveAttribute('maxLength', '100')
   })
 })
+
+describe('PortfolioFormPage cost from gain', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('offers the implied cost once amount and holding gain are in', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByPlaceholderText('金额'), '1200')
+    await user.type(screen.getByPlaceholderText('持有收益'), '200')
+
+    const fill = screen.getByRole('button', { name: /成本 1,000/ })
+    await user.click(fill)
+    expect((screen.getByPlaceholderText('成本') as HTMLInputElement).value).toBe('1000')
+    // Offer disappears once it has been taken.
+    expect(screen.queryByRole('button', { name: /成本 1,000/ })).toBeNull()
+  })
+
+  it('handles a loss, where cost is above the current amount', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByPlaceholderText('金额'), '800')
+    await user.type(screen.getByPlaceholderText('持有收益'), '-200')
+    await user.click(screen.getByRole('button', { name: /成本 1,000/ }))
+    expect((screen.getByPlaceholderText('成本') as HTMLInputElement).value).toBe('1000')
+  })
+
+  it('stays out of the way when cost is already filled in', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByPlaceholderText('金额'), '1200')
+    await user.type(screen.getByPlaceholderText('成本'), '999')
+    await user.type(screen.getByPlaceholderText('持有收益'), '200')
+    expect(screen.queryByRole('button', { name: /成本/ })).toBeNull()
+  })
+})
