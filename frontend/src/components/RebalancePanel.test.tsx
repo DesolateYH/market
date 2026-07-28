@@ -64,4 +64,13 @@ describe('RebalancePanel', () => {
     const { container } = render(<RebalancePanel holdings={[{ code: 'A', amount: 100 }]} />)
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('right-aligns the numeric columns so digits line up', () => {
+    open({ holdings: [{ code: '600519', amount: 1000 }, { code: '110011', amount: 300000 }] })
+    for (const text of ['1,000', '300,000']) {
+      expect(screen.getByText(text).className, text).toMatch(/text-right/)
+      expect(screen.getByText(text).className, text).toMatch(/tabular-nums/)
+    }
+    expect(screen.getByText('目标金额').closest('th')?.className).toMatch(/text-right/)
+  })
 })

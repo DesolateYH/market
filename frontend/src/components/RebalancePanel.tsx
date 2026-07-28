@@ -76,18 +76,18 @@ export function RebalancePanel({ holdings, cash }: { holdings: Holding[]; cash?:
                 <thead>
                   <tr className="text-left text-muted-foreground">
                     <th className="py-1">代码</th>
-                    <th className="py-1">当前</th>
-                    <th className="py-1">目标 %</th>
-                    <th className="py-1">目标金额</th>
-                    <th className="py-1">调整</th>
+                    <th className="py-1 text-right tabular-nums">当前</th>
+                    <th className="py-1 text-right">目标 %</th>
+                    <th className="py-1 text-right tabular-nums">目标金额</th>
+                    <th className="py-1 text-right tabular-nums">调整</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.code} className="border-t border-border">
                       <td className="py-1.5 font-medium">{row.code}</td>
-                      <td className="py-1.5">{Math.round(row.current).toLocaleString('en-US')}</td>
-                      <td className="py-1.5">
+                      <td className="py-1.5 text-right tabular-nums">{Math.round(row.current).toLocaleString('en-US')}</td>
+                      <td className="py-1.5 text-right">
                         <input
                           type="number"
                           step="0.01"
@@ -98,8 +98,8 @@ export function RebalancePanel({ holdings, cash }: { holdings: Holding[]; cash?:
                           className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
                         />
                       </td>
-                      <td className="py-1.5">{Math.round(row.targetAmount).toLocaleString('en-US')}</td>
-                      <td className="py-1.5"><Delta value={row.delta} digits={0} /></td>
+                      <td className="py-1.5 text-right tabular-nums">{Math.round(row.targetAmount).toLocaleString('en-US')}</td>
+                      <td className="py-1.5 text-right tabular-nums"><Delta value={row.delta} digits={0} /></td>
                     </tr>
                   ))}
                 </tbody>

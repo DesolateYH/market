@@ -120,6 +120,24 @@ describe('HoldingsTab', () => {
     expect(screen.getByRole('table').closest('.overflow-x-auto')).not.toBeNull()
   })
 
+  it('right-aligns the numeric columns so digits line up', () => {
+    render(
+      <HoldingsTab
+        holdings={[
+          { code: '600519', name: '贵州茅台', amount: 1000 },
+          { code: '110011', name: '易方达', amount: 300000 },
+        ]}
+      />,
+    )
+    for (const text of ['1,000', '300,000', '301,000']) {
+      const cell = screen.getByText(text)
+      expect(cell.className, `${text} 单元格`).toMatch(/text-right/)
+      expect(cell.className, `${text} 单元格`).toMatch(/tabular-nums/)
+    }
+    // The header has to move with the column or it drifts off the numbers.
+    expect(screen.getByText('占比').closest('th')?.className).toMatch(/text-right/)
+  })
+
   it('shows per-holding weight and a total row', () => {
     render(
       <HoldingsTab
