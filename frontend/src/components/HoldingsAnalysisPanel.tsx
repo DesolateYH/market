@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Delta } from '@/components/Delta'
 import { toQuoteDisplay } from '@/lib/quote-display'
 import type { AnalyzedHolding, FundNetValuePoint, FundPerformance, FundProfile } from '@/types'
+import { formatAmount } from '@/lib/format-number'
 
 type Props = {
   holdings: AnalyzedHolding[]
@@ -38,7 +39,7 @@ function HoldingRow({ holding }: { holding: AnalyzedHolding }) {
             </span>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            占比 {(holding.allocation * 100).toFixed(1)}% · 金额 {holding.amount.toLocaleString('en-US')}
+            占比 {(holding.allocation * 100).toFixed(1)}% · 金额 {formatAmount(holding.amount)}
           </p>
         </div>
         <div className="shrink-0 text-right">
@@ -87,7 +88,7 @@ function ProfileBlock({ profile }: { profile: FundProfile }) {
   }
   if (profile.scale_yi) {
     const date = profile.scale_date ? `（${profile.scale_date}）` : ''
-    items.push({ label: '最新规模', value: `${profile.scale_yi.toLocaleString('en-US')} 亿${date}` })
+    items.push({ label: '最新规模', value: `${formatAmount(profile.scale_yi, 2)} 亿${date}` })
   }
   if (profile.asset_allocation) {
     const a = profile.asset_allocation

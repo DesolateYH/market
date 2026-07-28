@@ -11,6 +11,7 @@ import { backupUrl, listPortfolios, restoreBackup, type RiskProfile } from '@/li
 import { compareRow, sharedCodes } from '@/lib/portfolio-compare'
 import { bookDayPnL } from '@/lib/day-pnl'
 import { useQuotesByCode } from '@/lib/use-quotes'
+import { formatAmount, formatMoney } from '@/lib/format-number'
 
 const RISK_LABELS: Record<RiskProfile, string> = {
   conservative: '保守',
@@ -144,7 +145,7 @@ export function PortfoliosPage() {
                         <Link to={`/portfolios/${r.id}`} className="hover:underline">{r.name}</Link>
                         <span className="ml-2 text-xs text-muted-foreground">{RISK_LABELS[r.riskProfile as RiskProfile]}</span>
                       </td>
-                      <td className="py-1.5 text-right tabular-nums">{Math.round(r.totalAssets).toLocaleString('en-US')}</td>
+                      <td className="py-1.5 text-right tabular-nums">{formatAmount(r.totalAssets)}</td>
                       <td className="py-1.5 text-right tabular-nums text-muted-foreground">{r.holdingsCount}</td>
                       <td className="py-1.5 text-right tabular-nums text-muted-foreground">{r.cashPct == null ? '—' : `${r.cashPct.toFixed(1)}%`}</td>
                       <td className="py-1.5 text-right tabular-nums text-muted-foreground">{r.topWeight == null ? '—' : `${r.topCode} ${r.topWeight.toFixed(1)}%`}</td>
@@ -196,7 +197,7 @@ export function PortfoliosPage() {
               <CardContent>
                 <p className="text-sm text-muted-foreground">{p.description || '无描述'}</p>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {p.holdings_count} 个持仓 · 持仓 ¥{p.invested_amount.toLocaleString()} · 现金 ¥{p.cash_amount.toLocaleString()}
+                  {p.holdings_count} 个持仓 · 持仓 {formatMoney(p.invested_amount)} · 现金 {formatMoney(p.cash_amount)}
                 </p>
                 {dayPnL != null ? (
                   <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">

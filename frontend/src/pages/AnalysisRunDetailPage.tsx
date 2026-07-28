@@ -13,6 +13,7 @@ import { diffHoldings } from '@/lib/holdings-diff'
 import { Delta } from '@/components/Delta'
 import { runStatusLabel, triggerLabel } from '@/lib/run-labels'
 import { formatDateTime } from '@/lib/format-date'
+import { formatAmount, formatMoney } from '@/lib/format-number'
 
 export function AnalysisRunDetailPage() {
   const { id, runId } = useParams()
@@ -61,7 +62,7 @@ export function AnalysisRunDetailPage() {
           <p>触发方式：{triggerLabel(run.triggered_by)}</p>
           <p>开始：{formatDateTime(run.started_at)}</p>
           {run.completed_at && <p>完成：{formatDateTime(run.completed_at)}</p>}
-          <p>总额：¥{run.summary.total_amount.toLocaleString('en-US')}</p>
+          <p>总额：{formatMoney(run.summary.total_amount)}</p>
           <p>持仓数：{run.summary.holdings_count}</p>
           {run.error_message && <p className="text-destructive">错误：{run.error_message}</p>}
         </CardContent>
@@ -93,7 +94,7 @@ export function AnalysisRunDetailPage() {
                 </span>
                 <span className="flex shrink-0 items-center gap-3 tabular-nums">
                   <span className="text-xs text-muted-foreground">
-                    {Math.round(c.prev).toLocaleString('en-US')} → {Math.round(c.curr).toLocaleString('en-US')}
+                    {formatAmount(c.prev)} → {formatAmount(c.curr)}
                   </span>
                   <Delta value={c.delta} digits={0} />
                 </span>

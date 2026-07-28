@@ -1,6 +1,7 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 
 import type { PortfolioAnalysis } from '../types'
+import { formatMoney } from '@/lib/format-number'
 
 const COLORS = ['#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
 
@@ -19,7 +20,7 @@ export function SummaryCard({ analysis }: SummaryCardProps) {
       <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
         <div>
           <p className="text-sm text-muted-foreground">总持仓金额</p>
-          <p className="mt-1 text-3xl font-bold text-foreground">¥{analysis.summary.total_amount.toLocaleString()}</p>
+          <p className="mt-1 text-3xl font-bold text-foreground">{formatMoney(analysis.summary.total_amount)}</p>
           <p className="mt-2 text-sm text-muted-foreground">共 {analysis.summary.holdings_count} 支资产</p>
           {analysis.data_sources.length > 0 ? (
             <p className="mt-2 text-xs text-muted-foreground">数据源：{analysis.data_sources.join(', ')}</p>

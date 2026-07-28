@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { getPerformance, type PerfRange } from '@/lib/performance-api'
+import { formatMoney } from '@/lib/format-number'
 
 const RANGES: { label: string; value: PerfRange }[] = [
   { label: '7天', value: '7d' },
@@ -63,7 +64,7 @@ export function PerformancePage() {
           </div>
 
           <p className="text-sm text-muted-foreground">
-            名义价值 ¥{data.start_value.toLocaleString()} → ¥{data.end_value.toLocaleString()}
+            名义价值 {formatMoney(data.start_value)} → {formatMoney(data.end_value)}
           </p>
 
           <Card>

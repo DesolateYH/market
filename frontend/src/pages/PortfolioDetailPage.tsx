@@ -22,6 +22,7 @@ import { useQuotesByCode } from '@/lib/use-quotes'
 import { toQuoteDisplay } from '@/lib/quote-display'
 import type { AssetQuote } from '@/types'
 import { formatDateTime } from '@/lib/format-date'
+import { formatAmount, formatMoney } from '@/lib/format-number'
 
 const TABS = ['overview', 'recommendations', 'performance', 'alerts', 'history'] as const
 type TabKey = (typeof TABS)[number]
@@ -104,12 +105,12 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
                 const pnl = dayPnL(h)
                 const pct = dayPct(h)
                 return (
-                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{h.amount.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}{portfolioId && <td className="py-1.5 text-right"><Link to={alertLink(h)} aria-label={`为 ${h.code} 设置告警`} title="设置告警" className="inline-flex text-muted-foreground hover:text-foreground"><BellPlus className="h-4 w-4" /></Link></td>}</tr>
+                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{formatAmount(h.amount)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}{portfolioId && <td className="py-1.5 text-right"><Link to={alertLink(h)} aria-label={`为 ${h.code} 设置告警`} title="设置告警" className="inline-flex text-muted-foreground hover:text-foreground"><BellPlus className="h-4 w-4" /></Link></td>}</tr>
                 )
               })}
             </tbody>
             <tfoot>
-              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5 text-right tabular-nums">{total.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{hasCost && <td className="py-1.5 text-right tabular-nums"><Delta value={totalGain} digits={0} /></td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{totalCost > 0 ? <Delta value={(totalGain / totalCost) * 100} percent digits={1} /> : <span className="text-muted-foreground">—</span>}</td>}{showDay && <td className="py-1.5 text-right tabular-nums"><Delta value={totalDay} digits={0} /></td>}{portfolioId && <td className="py-1.5" />}</tr>
+              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5 text-right tabular-nums">{formatAmount(total)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{hasCost && <td className="py-1.5 text-right tabular-nums"><Delta value={totalGain} digits={0} /></td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{totalCost > 0 ? <Delta value={(totalGain / totalCost) * 100} percent digits={1} /> : <span className="text-muted-foreground">—</span>}</td>}{showDay && <td className="py-1.5 text-right tabular-nums"><Delta value={totalDay} digits={0} /></td>}{portfolioId && <td className="py-1.5" />}</tr>
             </tfoot>
           </table>
         </div>
@@ -124,7 +125,7 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
         ) : null}
         {cash != null ? (
           <p className="mt-1 text-sm text-muted-foreground">
-            现金 ¥{cash.toLocaleString()} · 含现金总资产 ¥{(total + cash).toLocaleString()}
+            现金 {formatMoney(cash)} · 含现金总资产 {formatMoney(total + cash)}
             {total + cash > 0 ? ` · 现金占比 ${((cash / (total + cash)) * 100).toFixed(1)}%` : ''}
           </p>
         ) : null}

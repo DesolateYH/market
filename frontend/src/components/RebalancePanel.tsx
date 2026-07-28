@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Delta } from '@/components/Delta'
 import { equalWeights, rebalance } from '@/lib/rebalance'
+import { formatAmount, formatMoney } from '@/lib/format-number'
 
 type Holding = { code: string; name?: string; amount: number }
 
@@ -99,9 +100,9 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                     type="checkbox"
                     checked={withCash}
                     onChange={(e) => setWithCash(e.target.checked)}
-                    aria-label={`纳入现金 ¥${cash.toLocaleString('en-US')}`}
+                    aria-label={`纳入现金 ${formatMoney(cash)}`}
                   />
-                  纳入现金 ¥{cash.toLocaleString('en-US')}
+                  纳入现金 {formatMoney(cash)}
                 </label>
               ) : null}
             </div>
@@ -120,7 +121,7 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                   {rows.map((row) => (
                     <tr key={row.code} className="border-t border-border">
                       <td className="py-1.5 font-medium">{row.code}</td>
-                      <td className="py-1.5 text-right tabular-nums">{Math.round(row.current).toLocaleString('en-US')}</td>
+                      <td className="py-1.5 text-right tabular-nums">{formatAmount(row.current)}</td>
                       <td className="py-1.5 text-right">
                         <input
                           type="number"
@@ -132,7 +133,7 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                           className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
                         />
                       </td>
-                      <td className="py-1.5 text-right tabular-nums">{Math.round(row.targetAmount).toLocaleString('en-US')}</td>
+                      <td className="py-1.5 text-right tabular-nums">{formatAmount(row.targetAmount)}</td>
                       <td className="py-1.5 text-right tabular-nums"><Delta value={row.delta} digits={0} /></td>
                     </tr>
                   ))}
@@ -140,7 +141,7 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
               </table>
             </div>
             <p className={balanced ? 'text-sm text-muted-foreground' : 'text-sm text-destructive'}>
-              {`合计 ${totalTargetWeight.toFixed(1)}%${balanced ? '' : '（需为 100%）'} · 可配置金额 ¥${Math.round(investable).toLocaleString('en-US')}`}
+              {`合计 ${totalTargetWeight.toFixed(1)}%${balanced ? '' : '（需为 100%）'} · 可配置金额 ${formatMoney(investable)}`}
             </p>
           </div>
         ) : null}

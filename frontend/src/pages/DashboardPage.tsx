@@ -15,6 +15,7 @@ import { useQuotesByCode } from '@/lib/use-quotes'
 import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
+import { formatAmount } from '@/lib/format-number'
 
 function DigestTeaser() {
   const digest = useQuery({ queryKey: ['news-digest'], queryFn: getNewsDigest, staleTime: 5 * 60_000 })
@@ -133,7 +134,7 @@ export function DashboardPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <StatCard title="组合" hint={`总投入 ${data.total_invested.toLocaleString()} · 现金 ${data.total_cash.toLocaleString()}`}>{data.portfolio_count}</StatCard>
+        <StatCard title="组合" hint={`总投入 ${formatAmount(data.total_invested)} · 现金 ${formatAmount(data.total_cash)}`}>{data.portfolio_count}</StatCard>
         <StatCard title="今日盈亏" hint="按最新行情估算">
           <Delta value={dayPnL ?? NaN} digits={0} />
         </StatCard>

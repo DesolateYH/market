@@ -17,6 +17,7 @@ import { diffRecommendationRuns } from '@/lib/recommendation-diff'
 import { copyTradeList, tradeListText } from '@/lib/recommendation-export'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusLabel } from '@/lib/run-labels'
+import { formatMoney } from '@/lib/format-number'
 
 const ACTION_LABEL: Record<RecommendationActionType, string> = {
   buy: '买入',
@@ -89,7 +90,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm text-muted-foreground">
-          {detail.data ? `总资产 ¥${detail.data.total_asset_amount.toLocaleString()} · 现金 ¥${detail.data.cash_amount.toLocaleString()} · ${detail.data.risk_profile}` : '暂无最新建议'}
+          {detail.data ? `总资产 ${formatMoney(detail.data.total_asset_amount)} · 现金 ${formatMoney(detail.data.cash_amount)} · ${detail.data.risk_profile}` : '暂无最新建议'}
         </div>
         <Button onClick={onGenerate} disabled={isGenerating}>{isGenerating ? '生成中...' : '生成今日建议'}</Button>
       </div>
@@ -133,7 +134,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
                   {(() => {
                     const buy = detail.data.actions.filter((a) => a.type === 'buy').reduce((s, a) => s + a.amount, 0)
                     const sell = detail.data.actions.filter((a) => a.type === 'sell').reduce((s, a) => s + a.amount, 0)
-                    return `买入合计 ¥${buy.toLocaleString()} · 卖出合计 ¥${sell.toLocaleString()} · 净现金变动 ¥${(sell - buy).toLocaleString()}`
+                    return `买入合计 ${formatMoney(buy)} · 卖出合计 ${formatMoney(sell)} · 净现金变动 ${formatMoney(sell - buy)}`
                   })()}
                 </p>
 
@@ -223,7 +224,7 @@ function ActionGroup({ type, actions }: { type: RecommendationActionType; action
             </div>
             <div className="text-muted-foreground">{action.reason}{action.warning ? ` · ${action.warning}` : ''}</div>
             <div className="text-right">
-              ¥{action.amount.toLocaleString()}
+              {formatMoney(action.amount)}
               <div className="text-xs text-muted-foreground">{(action.current_weight * 100).toFixed(1)}% → {(action.target_weight * 100).toFixed(1)}%</div>
             </div>
           </div>
