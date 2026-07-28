@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { useQuotesByCode } from '@/lib/use-quotes'
+import { QUOTES_QUERY_KEY, useQuotes } from '@/lib/use-quotes'
 import { getPortfolio, listPortfolios, updatePortfolio } from '@/lib/portfolio-api'
 import { looksLikeAShare, toQuoteDisplay } from '@/lib/quote-display'
 import {
@@ -27,11 +27,14 @@ function QuoteRow({
   note,
   quote,
   loading,
+  failed,
 }: {
   code: string
   note?: string
   quote?: AssetQuote
   loading: boolean
+  /** The batch request itself failed — distinct from "this code wasn't priced". */
+  failed?: boolean
 }) {
   const label = (text: string, emphasize: boolean) => (
     <span className="flex min-w-0 flex-col">
@@ -44,6 +47,14 @@ function QuoteRow({
       <>
         {label(code, false)}
         <span className="text-xs text-muted-foreground">加载中…</span>
+      </>
+    )
+  }
+  if (failed && !quote) {
+    return (
+      <>
+        {label(code, false)}
+        <span className="text-xs text-muted-foreground">获取失败，请稍后重试</span>
       </>
     )
   }
@@ -81,8 +92,11 @@ export function WatchlistsPage() {
     [data],
   )
   // One batched request for the whole page; the TuShare token stays server-side.
-  const quotes = useQuotesByCode(codes)
-  const quotesLoading = codes.length > 0 && quotes.size === 0
+  // Ask the hook, don't infer from the map: an empty map also means "the
+  // request failed" and "nothing could be priced", and both used to render as
+  // a permanent 加载中… — including the A-share-without-a-token case this page
+  // writes a message for.
+  const { byCode: quotes, isPending: quotesLoading, isError: quotesFailed } = useQuotes(codes)
 
   const [name, setName] = useState('')
   const [codesInput, setCodesInput] = useState('')
@@ -226,7 +240,7 @@ export function WatchlistsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => queryClient.invalidateQueries({ queryKey: ['quote'] })}
+            onClick={() => queryClient.invalidateQueries({ queryKey: [QUOTES_QUERY_KEY] })}
           >
             <RefreshCw className="h-4 w-4" /> 刷新行情
           </Button>
@@ -318,7 +332,7 @@ export function WatchlistsPage() {
                         }}
                         className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent"
                       >
-                        <QuoteRow code={it.code} note={it.note} quote={quotes.get(it.code)} loading={quotesLoading} />
+                        <QuoteRow code={it.code} note={it.note} quote={quotes.get(it.code)} loading={quotesLoading} failed={quotesFailed} />
                       </div>
                       {editingNote === `${wl.id}:${it.code}` ? (
                         <Input

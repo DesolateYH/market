@@ -267,3 +267,37 @@ describe('WatchlistsPage', () => {
     confirmSpy.mockRestore()
   })
 })
+
+describe('WatchlistsPage quote states', () => {
+  beforeEach(() => {
+    vi.mocked(listWatchlists).mockResolvedValue([
+      { id: 'w1', name: '关注', items: [{ code: '600519', note: '' }] },
+    ] as never)
+    vi.mocked(listPortfolios).mockResolvedValue([] as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('says the quote failed instead of spinning forever', async () => {
+    vi.mocked(getQuotes).mockRejectedValue(new Error('upstream down'))
+    renderPage()
+    expect(await screen.findByText(/获取失败/)).toBeInTheDocument()
+    expect(screen.queryByText('加载中…')).toBeNull()
+  })
+
+  it('stops loading when the server priced nothing', async () => {
+    vi.mocked(getQuotes).mockResolvedValue({} as never)
+    renderPage()
+    await waitFor(() => expect(screen.queryByText('加载中…')).toBeNull())
+  })
+
+  it('refreshes quotes with the key the quote query actually uses', async () => {
+    vi.mocked(getQuotes).mockResolvedValue({} as never)
+    renderPage()
+    await waitFor(() => expect(getQuotes).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: /刷新行情/ }))
+    await waitFor(() => expect(getQuotes).toHaveBeenCalledTimes(2))
+  })
+})

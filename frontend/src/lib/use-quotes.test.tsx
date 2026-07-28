@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest'
 import { renderHook, waitFor, cleanup } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { useQuotesByCode } from './use-quotes'
+import { useQuotes, useQuotesByCode } from './use-quotes'
 
 vi.mock('./quote-api', () => ({ getQuotes: vi.fn() }))
 import { getQuotes } from './quote-api'
@@ -59,5 +59,37 @@ describe('useQuotesByCode', () => {
     const { result } = renderHook(() => useQuotesByCode(['AAPL']), { wrapper })
     await waitFor(() => expect(getQuotes).toHaveBeenCalled())
     expect(result.current.size).toBe(0)
+  })
+})
+
+describe('useQuotes states', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('reports pending and error separately from "no quotes"', async () => {
+    // An empty map means three different things — loading, failed, nothing
+    // priced — and callers that infer "loading" from map size show 加载中…
+    // forever when a request fails or prices nothing.
+    vi.mocked(getQuotes).mockRejectedValue(new Error('upstream down'))
+    const { result } = renderHook(() => useQuotes(['AAPL']), { wrapper })
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.isPending).toBe(false)
+    expect(result.current.byCode.size).toBe(0)
+  })
+
+  it('is neither pending nor errored when the server priced nothing', async () => {
+    vi.mocked(getQuotes).mockResolvedValue({} as never)
+    const { result } = renderHook(() => useQuotes(['600519']), { wrapper })
+    await waitFor(() => expect(result.current.isPending).toBe(false))
+    expect(result.current.isError).toBe(false)
+    expect(result.current.byCode.size).toBe(0)
+  })
+
+  it('is not pending when there is nothing to ask for', () => {
+    const { result } = renderHook(() => useQuotes([]), { wrapper })
+    expect(result.current.isPending).toBe(false)
+    expect(getQuotes).not.toHaveBeenCalled()
   })
 })
