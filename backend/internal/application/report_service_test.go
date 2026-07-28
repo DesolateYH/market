@@ -287,3 +287,64 @@ func TestReportServiceLeavesAllocationAloneWhenTheBookIsEmpty(t *testing.T) {
 		t.Fatalf("an empty portfolio must still render: %v", err)
 	}
 }
+
+// A template keeps the ids of portfolios that were later deleted. Rendering
+// used to skip them silently and produce a report with no content at all.
+func TestReportRenderFailsWhenEveryPortfolioIsGone(t *testing.T) {
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	svc := NewReportService(ReportServiceArgs{
+		Reports: repo, Portfolios: pRepo, LatestRun: fakeLatestRun{ok: false},
+		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{},
+		Renderers: []reportgen.Renderer{reportgen.NewMarkdownRenderer()}, ReportsDir: t.TempDir(),
+	})
+	ctx := context.Background()
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "W", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{"deleted-1", "deleted-2"},
+	})
+
+	runID, err := svc.Render(ctx, testUserID, tid, "scheduled")
+	if err == nil {
+		t.Fatal("rendering a template whose portfolios are all gone should fail, not produce an empty report")
+	}
+	if !errors.Is(err, ErrJobTargetGone) {
+		t.Fatalf("err = %v, want ErrJobTargetGone so a schedule retires itself", err)
+	}
+	if run := repo.runs[runID]; run.Status != domain.ReportRunFailed {
+		t.Fatalf("run status = %q, want failed", run.Status)
+	}
+}
+
+func TestReportRenderNotesThePortfoliosItCouldNotFind(t *testing.T) {
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	svc := NewReportService(ReportServiceArgs{
+		Reports: repo, Portfolios: pRepo, LatestRun: fakeLatestRun{ok: false},
+		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{},
+		Renderers: []reportgen.Renderer{reportgen.NewMarkdownRenderer()}, ReportsDir: t.TempDir(),
+	})
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "Growth", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}},
+	})
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "W", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{pid, "deleted-1"},
+	})
+
+	runID, err := svc.Render(ctx, testUserID, tid, "manual")
+	if err != nil {
+		t.Fatalf("a partially-valid template must still render: %v", err)
+	}
+	body, err := os.ReadFile(repo.runs[runID].FilePath)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if !strings.Contains(string(body), "Growth") {
+		t.Fatalf("the surviving portfolio is missing:\n%s", body)
+	}
+	if !strings.Contains(string(body), "1 个组合已不存在") {
+		t.Fatalf("the report should say what it could not include:\n%s", body)
+	}
+}

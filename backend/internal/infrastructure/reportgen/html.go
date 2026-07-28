@@ -40,6 +40,9 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 	b.WriteString("<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">")
 	fmt.Fprintf(&b, "<title>%s</title>%s</head><body>", html.EscapeString(data.Title), htmlStyle)
 	fmt.Fprintf(&b, "<h1>%s</h1><p class=\"muted\">生成时间: %s</p>", html.EscapeString(data.Title), data.GeneratedAt.Format("2006-01-02 15:04:05 MST"))
+	if data.Notice != "" {
+		fmt.Fprintf(&b, "<p class=\"muted\">%s</p>", html.EscapeString(data.Notice))
+	}
 
 	for _, p := range data.Portfolios {
 		fmt.Fprintf(&b, "<h2>%s</h2>", html.EscapeString(p.Name))

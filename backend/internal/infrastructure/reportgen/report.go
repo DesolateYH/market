@@ -13,6 +13,9 @@ type ReportData struct {
 	GeneratedAt time.Time
 	Title       string
 	Portfolios  []PortfolioSection
+	// Notice explains anything the report could not include (e.g. portfolios
+	// that were deleted after the template was written).
+	Notice string
 }
 
 type PortfolioSection struct {

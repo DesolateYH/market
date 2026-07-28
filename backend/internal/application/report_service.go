@@ -132,7 +132,15 @@ func (s *ReportService) Render(ctx context.Context, userID, templateID, triggere
 		return "", fmt.Errorf("report render: create run: %w", err)
 	}
 
-	data := s.buildData(ctx, userID, tpl)
+	data, missing := s.buildData(ctx, userID, tpl)
+	if len(tpl.PortfolioIDs) > 0 && len(data.Portfolios) == 0 {
+		// Every portfolio the template names has been deleted: there is nothing
+		// to render, and a schedule pointing at this template should retire
+		// itself rather than produce an empty file every week.
+		msg := fmt.Sprintf("模板引用的 %d 个组合都已不存在", missing)
+		_ = s.reports.FailRun(ctx, runID, msg)
+		return runID, fmt.Errorf("%w：%s", ErrJobTargetGone, msg)
+	}
 
 	dir := filepath.Join(s.reportsDir, templateID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -158,7 +166,10 @@ func (s *ReportService) Render(ctx context.Context, userID, templateID, triggere
 	return runID, nil
 }
 
-func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain.ReportTemplate) reportgen.ReportData {
+// buildData assembles the renderer input and reports how many of the
+// template's portfolios could not be loaded (deleted, or no longer owned).
+func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain.ReportTemplate) (reportgen.ReportData, int) {
+	missing := 0
 	data := reportgen.ReportData{
 		GeneratedAt: time.Now().UTC(),
 		Title:       tpl.Name,
@@ -167,6 +178,7 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 	for _, pid := range tpl.PortfolioIDs {
 		portfolio, err := s.portfolios.Get(ctx, userID, pid)
 		if err != nil {
+			missing++
 			continue // skip portfolios that no longer exist or aren't owned by this user
 		}
 		sec := reportgen.PortfolioSection{Name: portfolio.Name}
@@ -210,5 +222,8 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 		}
 		data.Portfolios = append(data.Portfolios, sec)
 	}
-	return data
+	if missing > 0 {
+		data.Notice = fmt.Sprintf("%d 个组合已不存在，未包含在本报表中。", missing)
+	}
+	return data, missing
 }

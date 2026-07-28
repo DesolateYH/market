@@ -18,6 +18,9 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", data.Title)
 	fmt.Fprintf(&b, "_生成时间: %s_\n\n", data.GeneratedAt.Format("2006-01-02 15:04:05 MST"))
+	if data.Notice != "" {
+		fmt.Fprintf(&b, "> %s\n\n", data.Notice)
+	}
 
 	for _, p := range data.Portfolios {
 		fmt.Fprintf(&b, "## %s\n\n", p.Name)
