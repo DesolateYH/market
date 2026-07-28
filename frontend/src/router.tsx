@@ -6,6 +6,7 @@ import { RequireAdmin } from '@/components/RequireAdmin'
 import { setUnauthorizedHandler } from '@/lib/http'
 import { RedirectToTab } from '@/components/RedirectToTab'
 import { RouteError } from '@/components/RouteError'
+import { DocumentTitle } from '@/components/DocumentTitle'
 // Login and the dashboard are the two first-paint targets, so they stay in the
 // entry bundle; every other page is a separate chunk fetched on navigation.
 import { LoginPage } from '@/pages/LoginPage'
@@ -41,7 +42,17 @@ const AccountsPage = lazyPage(() => import('@/pages/AccountsPage'), 'AccountsPag
 const LoginEventsPage = lazyPage(() => import('@/pages/LoginEventsPage'), 'LoginEventsPage')
 
 export const router = createBrowserRouter([
-  { path: '/login', element: <LoginPage />, errorElement: <RouteError /> },
+  {
+    path: '/login',
+    element: (
+      <>
+        <DocumentTitle />
+        <LoginPage />
+      </>
+    ),
+    errorElement: <RouteError />,
+    handle: { title: '登录' },
+  },
   {
     path: '/',
     // A render error anywhere below unmounts the tree; without this the user
@@ -49,40 +60,43 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     element: (
       <RequireAuth>
+        {/* Rendered here rather than inside AppLayout: useMatches needs the
+            data router, which page-level tests don't set up. */}
+        <DocumentTitle />
         <AppLayout />
       </RequireAuth>
     ),
     children: [
-      { index: true, element: <DashboardPage /> },
-      { path: 'quick-analyze', element: <QuickAnalyzePage /> },
-      { path: 'fund-discovery', element: <FundDiscoveryPage /> },
-      { path: 'news', element: <NewsPage /> },
-      { path: 'portfolios', element: <PortfoliosPage /> },
-      { path: 'portfolios/new', element: <PortfolioFormPage /> },
-      { path: 'portfolios/:id', element: <PortfolioDetailPage /> },
-      { path: 'portfolios/:id/edit', element: <PortfolioFormPage /> },
-      { path: 'portfolios/:id/analyze', element: <PortfolioAnalyzePage /> },
+      { index: true, element: <DashboardPage />, handle: { title: '仪表盘' } },
+      { path: 'quick-analyze', element: <QuickAnalyzePage />, handle: { title: '快速分析' } },
+      { path: 'fund-discovery', element: <FundDiscoveryPage />, handle: { title: '基金发现' } },
+      { path: 'news', element: <NewsPage />, handle: { title: '财经资讯' } },
+      { path: 'portfolios', element: <PortfoliosPage />, handle: { title: '组合' } },
+      { path: 'portfolios/new', element: <PortfolioFormPage />, handle: { title: '新建组合' } },
+      { path: 'portfolios/:id', element: <PortfolioDetailPage />, handle: { title: '组合详情' } },
+      { path: 'portfolios/:id/edit', element: <PortfolioFormPage />, handle: { title: '编辑组合' } },
+      { path: 'portfolios/:id/analyze', element: <PortfolioAnalyzePage />, handle: { title: '组合分析' } },
       { path: 'portfolios/:id/history', element: <RedirectToTab tab="history" /> },
-      { path: 'portfolios/:id/performance', element: <PerformancePage /> },
-      { path: 'portfolios/:id/runs/:runId', element: <AnalysisRunDetailPage /> },
-      { path: 'runs/:runId', element: <AnalysisRunDetailPage /> },
-      { path: 'watchlists', element: <WatchlistsPage /> },
-      { path: 'schedules', element: <SchedulesPage /> },
-      { path: 'schedules/new', element: <ScheduleFormPage /> },
-      { path: 'schedules/:id', element: <ScheduleDetailPage /> },
-      { path: 'schedules/:id/edit', element: <ScheduleFormPage /> },
-      { path: 'alerts', element: <AlertsPage /> },
-      { path: 'alerts/new', element: <AlertFormPage /> },
-      { path: 'alerts/:id/edit', element: <AlertFormPage /> },
-      { path: 'alert-events', element: <AlertEventsPage /> },
-      { path: 'notifications', element: <NotificationsPage /> },
-      { path: 'reports', element: <ReportsPage /> },
-      { path: 'reports/new', element: <ReportFormPage /> },
-      { path: 'reports/:id/edit', element: <ReportFormPage /> },
-      { path: 'report-runs', element: <ReportRunsPage /> },
-      { path: 'settings', element: <RequireAdmin><SettingsPage /></RequireAdmin> },
-      { path: 'accounts', element: <RequireAdmin><AccountsPage /></RequireAdmin> },
-      { path: 'login-events', element: <RequireAdmin><LoginEventsPage /></RequireAdmin> },
+      { path: 'portfolios/:id/performance', element: <PerformancePage />, handle: { title: '绩效' } },
+      { path: 'portfolios/:id/runs/:runId', element: <AnalysisRunDetailPage />, handle: { title: '分析详情' } },
+      { path: 'runs/:runId', element: <AnalysisRunDetailPage />, handle: { title: '分析详情' } },
+      { path: 'watchlists', element: <WatchlistsPage />, handle: { title: '观察名单' } },
+      { path: 'schedules', element: <SchedulesPage />, handle: { title: '调度' } },
+      { path: 'schedules/new', element: <ScheduleFormPage />, handle: { title: '新建调度' } },
+      { path: 'schedules/:id', element: <ScheduleDetailPage />, handle: { title: '调度详情' } },
+      { path: 'schedules/:id/edit', element: <ScheduleFormPage />, handle: { title: '编辑调度' } },
+      { path: 'alerts', element: <AlertsPage />, handle: { title: '告警' } },
+      { path: 'alerts/new', element: <AlertFormPage />, handle: { title: '新建告警' } },
+      { path: 'alerts/:id/edit', element: <AlertFormPage />, handle: { title: '编辑告警' } },
+      { path: 'alert-events', element: <AlertEventsPage />, handle: { title: '告警事件' } },
+      { path: 'notifications', element: <NotificationsPage />, handle: { title: '通知' } },
+      { path: 'reports', element: <ReportsPage />, handle: { title: '报表' } },
+      { path: 'reports/new', element: <ReportFormPage />, handle: { title: '新建报表' } },
+      { path: 'reports/:id/edit', element: <ReportFormPage />, handle: { title: '编辑报表' } },
+      { path: 'report-runs', element: <ReportRunsPage />, handle: { title: '报表运行' } },
+      { path: 'settings', element: <RequireAdmin><SettingsPage /></RequireAdmin>, handle: { title: '全局设置' } },
+      { path: 'accounts', element: <RequireAdmin><AccountsPage /></RequireAdmin>, handle: { title: '账号管理' } },
+      { path: 'login-events', element: <RequireAdmin><LoginEventsPage /></RequireAdmin>, handle: { title: '访问记录' } },
     ],
   },
 ])
