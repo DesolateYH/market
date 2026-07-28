@@ -70,4 +70,14 @@ describe('ReportPanel', () => {
     rerender(<ReportPanel report="" isAnalyzing={false} />)
     expect(screen.queryByRole('button', { name: /复制/ })).toBeNull()
   })
+
+  it('carries a disclaimer beneath a finished report', () => {
+    render(<ReportPanel report={'# 分析\n\n建议增持贵州茅台。'} isAnalyzing={false} />)
+    expect(screen.getByText(/仅供参考，不构成投资建议/)).toBeInTheDocument()
+  })
+
+  it('does not show the disclaimer while there is no report yet', () => {
+    render(<ReportPanel report="" isAnalyzing={false} />)
+    expect(screen.queryByText(/不构成投资建议/)).toBeNull()
+  })
 })

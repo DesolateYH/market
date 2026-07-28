@@ -175,3 +175,34 @@ func TestRenderersShowADashForAnUnpricedHolding(t *testing.T) {
 		t.Fatalf("html should dash the unpriced row:\n%s", page)
 	}
 }
+
+// Reports leave the app — mailed out, saved in a folder, forwarded. Nothing
+// else around them says they were written by an LLM off possibly-stale quotes.
+func TestEveryRendererCarriesTheDisclaimer(t *testing.T) {
+	data := sampleData()
+	dir := t.TempDir()
+
+	md := filepath.Join(dir, "r.md")
+	if err := NewMarkdownRenderer().Render(data, allSections, md); err != nil {
+		t.Fatalf("markdown: %v", err)
+	}
+	if !strings.Contains(string(mustRead(t, md)), Disclaimer) {
+		t.Fatal("markdown report has no disclaimer")
+	}
+
+	page := filepath.Join(dir, "r.html")
+	if err := NewHTMLRenderer().Render(data, allSections, page); err != nil {
+		t.Fatalf("html: %v", err)
+	}
+	if !strings.Contains(string(mustRead(t, page)), Disclaimer) {
+		t.Fatal("html report has no disclaimer")
+	}
+
+	book := filepath.Join(dir, "r.xlsx")
+	if err := NewXLSXRenderer().Render(data, allSections, book); err != nil {
+		t.Fatalf("xlsx: %v", err)
+	}
+	if len(mustRead(t, book)) == 0 {
+		t.Fatal("xlsx report is empty")
+	}
+}

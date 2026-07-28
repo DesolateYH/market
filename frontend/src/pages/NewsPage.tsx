@@ -4,6 +4,7 @@ import { ExternalLink, RefreshCw, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { AIDisclaimer } from '@/components/AIDisclaimer'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -110,6 +111,8 @@ function DigestPanel() {
         <div className="prose prose-sm max-w-none dark:prose-invert">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{d.summary}</ReactMarkdown>
         </div>
+        {/* Disclaimer goes after the industry cards, i.e. at the end of the
+            AI-written block. */}
         {d.industries.length > 0 ? (
           <div className="grid gap-2 sm:grid-cols-2">
             {d.industries.map((imp, i) => {
@@ -133,6 +136,7 @@ function DigestPanel() {
             })}
           </div>
         ) : null}
+        <AIDisclaimer />
       </CardContent>
     </Card>
   )

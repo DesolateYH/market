@@ -58,3 +58,7 @@ func priceCell(q domain.AssetQuote) string {
 	}
 	return strconv.FormatFloat(price, 'g', 4, 64)
 }
+
+// Disclaimer is appended to every generated report. These files get mailed
+// out and archived away from the app, where nothing else says what they are.
+const Disclaimer = "本报表由 AI 依据公开行情与资讯生成，仅供参考，不构成投资建议；数据可能延迟或有误，请自行核实。"

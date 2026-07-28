@@ -52,5 +52,6 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 			}
 		}
 	}
+	fmt.Fprintf(&b, "---\n\n_%s_\n", Disclaimer)
 	return os.WriteFile(outPath, []byte(b.String()), 0o644)
 }

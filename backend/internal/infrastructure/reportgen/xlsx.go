@@ -91,6 +91,11 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 
 	if used {
 		f.DeleteSheet("Sheet1")
+		// A spreadsheet gets forwarded and quoted from; say what it is inside
+		// the file, not just in the email that carried it.
+		notes := "说明"
+		_, _ = f.NewSheet(notes)
+		f.SetSheetRow(notes, "A1", &[]any{Disclaimer})
 	}
 	if err := f.SaveAs(outPath); err != nil {
 		return fmt.Errorf("xlsx save: %w", err)

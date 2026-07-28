@@ -2,6 +2,7 @@ import { Check, Copy, Download, Loader2 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
+import { AIDisclaimer } from '@/components/AIDisclaimer'
 import { Button } from '@/components/ui/button'
 import { copyReportMarkdown, downloadReportMarkdown } from '@/lib/report-export'
 import type { AnalysisProgress, AnalysisStage } from '@/types'
@@ -95,6 +96,7 @@ export function ReportPanel({ report, isAnalyzing, progress }: ReportPanelProps)
       ) : (
         <div className="markdown mt-4">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{report}</ReactMarkdown>
+          <AIDisclaimer />
         </div>
       )}
     </section>

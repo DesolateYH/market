@@ -75,6 +75,7 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 			}
 		}
 	}
+	fmt.Fprintf(&b, "<hr><p class=\"muted\">%s</p>", html.EscapeString(Disclaimer))
 	b.WriteString("</body></html>")
 	return os.WriteFile(outPath, []byte(b.String()), 0o644)
 }
