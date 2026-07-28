@@ -58,9 +58,10 @@ describe('getApiErrorMessage', () => {
     vi.mocked(axios.isAxiosError).mockReturnValueOnce(true)
     expect(getApiErrorMessage({ response: { data: { error: 'bad request' } }, message: 'x' })).toBe('bad request')
   })
-  it('falls back to error.message when the body has neither', () => {
+  it('replaces the transport-level message with something actionable', () => {
     vi.mocked(axios.isAxiosError).mockReturnValueOnce(true)
-    expect(getApiErrorMessage({ message: 'timeout' })).toBe('timeout')
+    // Was: passed axios's own "timeout" through to the user.
+    expect(getApiErrorMessage({ message: 'timeout' })).toMatch(/超时/)
   })
   it('uses Error.message for a non-axios Error', () => {
     expect(getApiErrorMessage(new Error('boom'))).toBe('boom')
@@ -68,5 +69,42 @@ describe('getApiErrorMessage', () => {
   it('returns a default string for unknown values', () => {
     expect(getApiErrorMessage('weird')).toBe('请求失败')
     expect(getApiErrorMessage(null)).toBe('请求失败')
+  })
+})
+
+describe('getApiErrorMessage network failures', () => {
+  beforeEach(() => vi.mocked(axios.isAxiosError).mockReturnValue(true))
+
+  const axiosError = (over: Record<string, unknown>) =>
+    Object.assign(new Error('Network Error'), { isAxiosError: true, ...over })
+
+  it('explains an unreachable server instead of saying "Network Error"', () => {
+    expect(getApiErrorMessage(axiosError({ response: undefined, code: 'ERR_NETWORK' })))
+      .toMatch(/无法连接到服务器/)
+  })
+
+  it('explains a timeout in terms the user can act on', () => {
+    const err = axiosError({
+      response: undefined, code: 'ECONNABORTED',
+      message: 'timeout of 30000ms exceeded',
+    })
+    expect(getApiErrorMessage(err)).toMatch(/超时/)
+    expect(getApiErrorMessage(err)).not.toMatch(/timeout of/)
+  })
+
+  it('falls back to a readable line for a 5xx with no body', () => {
+    expect(getApiErrorMessage(axiosError({ response: { status: 502, data: undefined } })))
+      .toMatch(/服务器/)
+  })
+
+  it('still prefers the server own message when there is one', () => {
+    expect(getApiErrorMessage(axiosError({
+      response: { status: 400, data: { message: '组合数据无效：请填写组合名称' } },
+    }))).toBe('组合数据无效：请填写组合名称')
+  })
+
+  it('leaves a 4xx without a body as something specific, not "Network Error"', () => {
+    expect(getApiErrorMessage(axiosError({ response: { status: 404, data: undefined } })))
+      .toMatch(/404|未找到/)
   })
 })

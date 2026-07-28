@@ -16,9 +16,29 @@ export async function analyzePortfolio(request: AnalyzeRequest): Promise<Portfol
   return response.data
 }
 
+/**
+ * The message shown to the user for a failed request. The server's own message
+ * always wins — it is written for this audience. What is left are the
+ * transport failures, where axios hands back English strings like
+ * "Network Error" or "timeout of 30000ms exceeded"; those tell the user
+ * nothing they can act on.
+ */
 export function getApiErrorMessage(error: unknown): string {
   if (axios.isAxiosError<ApiErrorBody>(error)) {
-    return error.response?.data?.message ?? error.response?.data?.error ?? error.message
+    const fromServer = error.response?.data?.message ?? error.response?.data?.error
+    if (fromServer) return fromServer
+
+    if (!error.response) {
+      if (error.code === 'ECONNABORTED' || /timeout/i.test(error.message)) {
+        return '请求超时，服务器响应太慢，请稍后重试'
+      }
+      return '无法连接到服务器，请检查网络后重试'
+    }
+
+    const status = error.response.status
+    if (status >= 500) return `服务器出错了（${status}），请稍后重试`
+    if (status === 404) return '未找到请求的内容（404）'
+    return `请求失败（${status}）`
   }
   if (error instanceof Error) {
     return error.message
