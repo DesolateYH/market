@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/news"
 	"market-backend/internal/infrastructure/repository"
 )
 
@@ -215,5 +217,114 @@ func TestRelevanceTokens(t *testing.T) {
 				t.Fatalf("%q/%q: got %v want %v", tc.name, tc.code, got, tc.want)
 			}
 		}
+	}
+}
+
+// --- RefreshAll ---
+
+type refreshNewsRepo struct {
+	upserted   []domain.NewsItem
+	upsertErr  error
+	prunedBefore int64
+	pruneCalls int
+	pruneErr   error
+}
+
+func (f *refreshNewsRepo) Upsert(_ context.Context, items []domain.NewsItem) error {
+	f.upserted = append(f.upserted, items...)
+	return f.upsertErr
+}
+func (f *refreshNewsRepo) ListRecent(context.Context, repository.NewsFilter) ([]domain.NewsItem, error) {
+	return nil, nil
+}
+func (f *refreshNewsRepo) Prune(_ context.Context, before int64) (int64, error) {
+	f.pruneCalls++
+	f.prunedBefore = before
+	return 3, f.pruneErr
+}
+
+type staticFetcher struct{ result news.FetchResult }
+
+func (f staticFetcher) FetchAll(context.Context) news.FetchResult { return f.result }
+
+func newNewsRefreshService(repo *refreshNewsRepo, result news.FetchResult, now time.Time) *NewsService {
+	svc := NewNewsService(NewsServiceArgs{Fetcher: staticFetcher{result: result}, Repo: repo})
+	svc.now = func() time.Time { return now }
+	return svc
+}
+
+func TestRefreshAllStoresItemsAndPrunesByRetention(t *testing.T) {
+	repo := &refreshNewsRepo{}
+	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	items := []domain.NewsItem{{ID: "1", Title: "A"}, {ID: "2", Title: "B"}}
+	svc := newNewsRefreshService(repo, news.FetchResult{Items: items, Warnings: []string{"sina: timeout"}}, now)
+
+	n, warnings, err := svc.RefreshAll(context.Background())
+	if err != nil {
+		t.Fatalf("RefreshAll: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("fetched = %d, want 2", n)
+	}
+	if len(repo.upserted) != 2 {
+		t.Fatalf("stored %d items, want 2", len(repo.upserted))
+	}
+	// Per-feed problems must reach the caller: a silently half-empty feed looks
+	// like a quiet news day.
+	if len(warnings) != 1 || warnings[0] != "sina: timeout" {
+		t.Fatalf("warnings = %v, want the fetcher's", warnings)
+	}
+	if repo.pruneCalls != 1 {
+		t.Fatalf("prune called %d times, want 1", repo.pruneCalls)
+	}
+	if want := now.Add(-newsRetention).Unix(); repo.prunedBefore != want {
+		t.Fatalf("pruned before %d, want %d (retention %s)", repo.prunedBefore, want, newsRetention)
+	}
+}
+
+func TestRefreshAllFailsWhenItemsCannotBeStored(t *testing.T) {
+	repo := &refreshNewsRepo{upsertErr: errors.New("disk full")}
+	svc := newNewsRefreshService(repo, news.FetchResult{
+		Items:    []domain.NewsItem{{ID: "1"}},
+		Warnings: []string{"w"},
+	}, time.Now())
+
+	n, warnings, err := svc.RefreshAll(context.Background())
+	if err == nil {
+		t.Fatal("a failed store should be reported, not swallowed")
+	}
+	if n != 0 {
+		t.Fatalf("count = %d, want 0 when nothing was stored", n)
+	}
+	if len(warnings) != 1 {
+		t.Fatalf("warnings should survive the error, got %v", warnings)
+	}
+	if repo.pruneCalls != 0 {
+		t.Fatal("nothing should be pruned when the store failed")
+	}
+}
+
+func TestRefreshAllSurvivesAFailedPrune(t *testing.T) {
+	repo := &refreshNewsRepo{pruneErr: errors.New("locked")}
+	svc := newNewsRefreshService(repo, news.FetchResult{Items: []domain.NewsItem{{ID: "1"}}}, time.Now())
+
+	n, _, err := svc.RefreshAll(context.Background())
+	if err != nil {
+		t.Fatalf("housekeeping must not fail the refresh: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("count = %d, want 1", n)
+	}
+}
+
+func TestRefreshAllHandlesAnEmptyFeed(t *testing.T) {
+	repo := &refreshNewsRepo{}
+	svc := newNewsRefreshService(repo, news.FetchResult{}, time.Now())
+	n, warnings, err := svc.RefreshAll(context.Background())
+	if err != nil || n != 0 || len(warnings) != 0 {
+		t.Fatalf("empty feed: n=%d warnings=%v err=%v", n, warnings, err)
+	}
+	if repo.pruneCalls != 1 {
+		t.Fatal("an empty fetch should still prune stale items")
 	}
 }
