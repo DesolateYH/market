@@ -248,7 +248,21 @@ func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.Rec
 		order = append(order, code)
 	}
 	cash := portfolio.CashAmount
+	// Sells first: a rebalance funds its buys from its sells, and the actions
+	// arrive in whatever order reads best in the report. Applying them in array
+	// order would reject a swap that is perfectly fundable.
+	ordered := make([]domain.RecommendationAction, 0, len(actions))
 	for _, action := range actions {
+		if action.Type == domain.RecommendationActionSell {
+			ordered = append(ordered, action)
+		}
+	}
+	for _, action := range actions {
+		if action.Type != domain.RecommendationActionSell {
+			ordered = append(ordered, action)
+		}
+	}
+	for _, action := range ordered {
 		if !action.Executable {
 			continue
 		}

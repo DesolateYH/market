@@ -297,6 +297,55 @@ func TestApplyRecommendationActions(t *testing.T) {
 		}
 	})
 
+	// A rebalance is "sell A, buy B" — the cash for B comes from A. The AI
+	// writes the actions in whatever order reads best, so applying them in
+	// array order fails a swap that is perfectly fundable.
+	t.Run("a swap works regardless of the order the actions arrive in", func(t *testing.T) {
+		actions := []domain.RecommendationAction{
+			{Type: domain.RecommendationActionBuy, Code: "MSFT", Name: "微软", Amount: 1200, Executable: true},
+			{Type: domain.RecommendationActionSell, Code: "AAPL", Amount: 500, Executable: true},
+		}
+		got, err := applyRecommendationActions(base, actions)
+		if err != nil {
+			t.Fatalf("buy-before-sell should still fund from the sale: %v", err)
+		}
+		if got.CashAmount != 300 { // 1000 + 500 - 1200
+			t.Fatalf("cash = %v, want 300", got.CashAmount)
+		}
+		var msft, aapl float64
+		for _, h := range got.Holdings {
+			switch h.Code {
+			case "MSFT":
+				msft = h.Amount
+			case "AAPL":
+				aapl = h.Amount
+			}
+		}
+		if msft != 1200 {
+			t.Fatalf("MSFT = %v, want 1200", msft)
+		}
+		if aapl != 0 {
+			t.Fatalf("AAPL should be gone after selling all of it, got %v", aapl)
+		}
+	})
+
+	t.Run("a position sold down to zero drops out of the book", func(t *testing.T) {
+		got, err := applyRecommendationActions(base, []domain.RecommendationAction{
+			{Type: domain.RecommendationActionSell, Code: "AAPL", Amount: 500, Executable: true},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		for _, h := range got.Holdings {
+			if h.Code == "AAPL" {
+				t.Fatalf("a zeroed position should not stay in the book: %+v", h)
+			}
+		}
+		if got.CashAmount != 1500 {
+			t.Fatalf("cash = %v, want 1500", got.CashAmount)
+		}
+	})
+
 	t.Run("non-executable actions are skipped", func(t *testing.T) {
 		got, err := applyRecommendationActions(base, []domain.RecommendationAction{
 			{Type: domain.RecommendationActionSell, Code: "AAPL", Amount: 100, Executable: false},
