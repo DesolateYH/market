@@ -96,3 +96,52 @@ func TestBuildIndustryPicksWarnsOnDuplicate(t *testing.T) {
 		t.Fatalf("expected 1 duplicate warning, got %d: %v", len(warnings), warnings)
 	}
 }
+
+// A candidate whose performance block failed to load carries 0 for every
+// return. In a sector that is down across the board, 0 is the MAX of the
+// sample, so min-max normalisation handed it 1.0 on all three return factors —
+// 0.70 of the score for free — and it outranked every real candidate. The user
+// then saw a fund with no visible returns recommended first, and it displaced a
+// genuine one from the shortlist.
+func TestScoreCandidatesDoesNotRewardMissingReturns(t *testing.T) {
+	scored := ScoreCandidates([]IndustryCurationCandidate{
+		{Code: "NODATA", Name: "数据缺失"}, // all zeros
+		{Code: "BEST", Name: "跌得最少", Return1Y: -5, Return6M: -4, Return3M: -3},
+		{Code: "WORST", Name: "跌得最多", Return1Y: -20, Return6M: -18, Return3M: -15},
+	})
+
+	if scored[0].Code == "NODATA" {
+		t.Fatalf("a candidate with no return data ranked first: %+v", scored)
+	}
+	if scored[0].Code != "BEST" {
+		t.Fatalf("best candidate = %q, want BEST", scored[0].Code)
+	}
+	// It should sit between the two, not above both.
+	var nodata, best, worst float64
+	for _, c := range scored {
+		switch c.Code {
+		case "NODATA":
+			nodata = c.Score
+		case "BEST":
+			best = c.Score
+		case "WORST":
+			worst = c.Score
+		}
+	}
+	if nodata > best {
+		t.Fatalf("missing data (%v) scored above real data (%v)", nodata, best)
+	}
+	if nodata < worst {
+		t.Fatalf("missing data (%v) scored below the worst real candidate (%v)", nodata, worst)
+	}
+}
+
+func TestScoreCandidatesStillRanksAFullSet(t *testing.T) {
+	scored := ScoreCandidates([]IndustryCurationCandidate{
+		{Code: "A", Return1Y: 10, Return6M: 8, Return3M: 6},
+		{Code: "B", Return1Y: 20, Return6M: 15, Return3M: 12},
+	})
+	if scored[0].Code != "B" {
+		t.Fatalf("ranking broke for a complete set: %+v", scored)
+	}
+}

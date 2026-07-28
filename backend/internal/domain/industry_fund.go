@@ -144,17 +144,14 @@ func ScoreCandidates(cands []IndustryCurationCandidate) []IndustryCurationCandid
 	if n == 0 {
 		return []IndustryCurationCandidate{}
 	}
-	r1y := make([]float64, n)
-	r6m := make([]float64, n)
-	r3m := make([]float64, n)
-	for i, c := range cands {
-		r1y[i] = c.Return1Y
-		r6m[i] = c.Return6M
-		r3m[i] = c.Return3M
-	}
-	n1y := normalizeFloats(r1y)
-	n6m := normalizeFloats(r6m)
-	n3m := normalizeFloats(r3m)
+	// A missing return is not a zero return. Candidates whose performance block
+	// failed to load — or funds younger than the period — carried 0, and in a
+	// sector that is down across the board 0 is the MAX of the sample, so
+	// min-max handed them 1.0 and they outranked every real candidate. Peer rank
+	// and scale already fall back to 0.5; these now do too.
+	n1y := normalizeOptional(cands, func(c IndustryCurationCandidate) float64 { return c.Return1Y })
+	n6m := normalizeOptional(cands, func(c IndustryCurationCandidate) float64 { return c.Return6M })
+	n3m := normalizeOptional(cands, func(c IndustryCurationCandidate) float64 { return c.Return3M })
 
 	out := make([]IndustryCurationCandidate, n)
 	copy(out, cands)
@@ -169,6 +166,29 @@ func ScoreCandidates(cands []IndustryCurationCandidate) []IndustryCurationCandid
 		out[i].Score = math.Round(score*10000) / 10000
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })
+	return out
+}
+
+// normalizeOptional min-max normalizes a factor over the candidates that
+// actually report it, giving the rest a neutral 0.5.
+func normalizeOptional(cands []IndustryCurationCandidate, pick func(IndustryCurationCandidate) float64) []float64 {
+	out := make([]float64, len(cands))
+	present := make([]float64, 0, len(cands))
+	for _, c := range cands {
+		if v := pick(c); v != 0 {
+			present = append(present, v)
+		}
+	}
+	normalized := normalizeFloats(present)
+	at := 0
+	for i, c := range cands {
+		if pick(c) == 0 {
+			out[i] = 0.5
+			continue
+		}
+		out[i] = normalized[at]
+		at++
+	}
 	return out
 }
 
