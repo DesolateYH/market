@@ -255,4 +255,15 @@ describe('NewsPage digest panel', () => {
     expect(await screen.findByText(/解读加载失败/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
   })
+
+  it('paints 利好 red and 利空 green, like every other number in the app', async () => {
+    renderPage()
+    // The whole impact card is tinted; the label just inherits it.
+    const positive = (await screen.findByText('利好')).closest('div.rounded-lg')!
+    expect(positive.className).toMatch(/text-up/)
+    expect(positive.className).not.toMatch(/emerald|green/)
+    const negative = (await screen.findByText('利空')).closest('div.rounded-lg')!
+    expect(negative.className).toMatch(/text-down/)
+    expect(negative.className).not.toMatch(/\bred-/)
+  })
 })

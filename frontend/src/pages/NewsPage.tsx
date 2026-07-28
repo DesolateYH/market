@@ -15,9 +15,11 @@ import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests,
 import { relativeTime } from '@/lib/relative-time'
 import { formatDateTime } from '@/lib/format-date'
 
+// 红涨绿跌, same as every price on the screen: a green 利好 next to a red gain
+// reads as a contradiction to a CN investor.
 const SENTIMENT_STYLE: Record<IndustryImpact['sentiment'], { label: string; cls: string }> = {
-  positive: { label: '利好', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
-  negative: { label: '利空', cls: 'border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400' },
+  positive: { label: '利好', cls: 'border-up/40 bg-up/10 text-up' },
+  negative: { label: '利空', cls: 'border-down/40 bg-down/10 text-down' },
   neutral: { label: '中性', cls: 'border-border bg-muted text-muted-foreground' },
 }
 
