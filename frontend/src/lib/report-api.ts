@@ -32,7 +32,6 @@ export type ReportRun = {
   status: 'running' | 'completed' | 'failed'
   generated_at: string
   completed_at?: string
-  file_path: string
   output_format: ReportFormat
   error_message: string
 }

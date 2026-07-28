@@ -314,3 +314,29 @@ func TestDownloadReportServesAFileInASubdirectoryOfTheReportsDir(t *testing.T) {
 		t.Fatalf("a real report under the reports dir must still download: status=%d", rec.Code)
 	}
 }
+
+// The absolute path of a file on the server is of no use to a browser (the
+// download goes through /report-runs/:id/download) and tells anyone who asks
+// where the deployment keeps its data.
+func TestReportRunResponsesDoNotLeakTheServerPath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "run.md")
+	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	uc := &fakeReportUC{run: &domain.ReportRun{ID: "r1", Status: domain.ReportRunCompleted, FilePath: path}}
+	r := newReportRouter(t, uc, dir)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/report-runs/r1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), dir) || strings.Contains(rec.Body.String(), "file_path") {
+		t.Fatalf("run response leaks the server path: %s", rec.Body.String())
+	}
+	// The status the UI actually needs must survive.
+	if !strings.Contains(rec.Body.String(), "completed") {
+		t.Fatalf("status missing from the response: %s", rec.Body.String())
+	}
+}

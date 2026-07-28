@@ -17,7 +17,6 @@ const run: ReportRun = {
   triggered_by: 'manual',
   status: 'completed',
   generated_at: '2026-07-01T00:00:00Z',
-  file_path: '/tmp/r1.md',
   output_format: 'markdown',
   error_message: '',
 }
