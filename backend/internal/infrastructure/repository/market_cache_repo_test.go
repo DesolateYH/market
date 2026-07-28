@@ -70,3 +70,70 @@ func TestMarketCacheRepository_RecentByCode(t *testing.T) {
 		t.Fatalf("expected newest observed_at 3000, got %d", recent[0].ObservedAt)
 	}
 }
+
+func TestMarketCacheRepository_Prune(t *testing.T) {
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer conn.Close()
+	if err := db.Migrate(context.Background(), conn); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	repo := NewMarketCacheRepository(conn)
+	ctx := context.Background()
+
+	const day = int64(86400)
+	now := int64(1800000000)
+	for i, at := range []int64{now - 40*day, now - 31*day, now - 29*day, now - day, now} {
+		q := domain.AssetQuote{Code: "AAPL", Name: "Apple", Source: "yahoo", Price: float64(100 + i)}
+		if err := repo.Put(ctx, q, at); err != nil {
+			t.Fatalf("Put: %v", err)
+		}
+	}
+
+	deleted, err := repo.Prune(ctx, now-30*day)
+	if err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if deleted != 2 {
+		t.Fatalf("deleted %d rows, want the 2 older than the cutoff", deleted)
+	}
+
+	rows, err := repo.RecentByCode(ctx, "AAPL", 10)
+	if err != nil {
+		t.Fatalf("RecentByCode: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("kept %d rows, want 3", len(rows))
+	}
+	for _, row := range rows {
+		if row.ObservedAt < now-30*day {
+			t.Fatalf("a row older than the cutoff survived: %d", row.ObservedAt)
+		}
+	}
+	// The newest observation — the one every read actually uses — must survive.
+	if rows[0].ObservedAt != now {
+		t.Fatalf("newest row = %d, want %d", rows[0].ObservedAt, now)
+	}
+}
+
+func TestMarketCacheRepository_PruneKeepsEverythingWhenNothingIsOldEnough(t *testing.T) {
+	conn, _ := db.Open(":memory:")
+	defer conn.Close()
+	if err := db.Migrate(context.Background(), conn); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	repo := NewMarketCacheRepository(conn)
+	ctx := context.Background()
+	if err := repo.Put(ctx, domain.AssetQuote{Code: "AAPL", Price: 1}, 1800000000); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	deleted, err := repo.Prune(ctx, 1700000000)
+	if err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if deleted != 0 {
+		t.Fatalf("deleted %d, want 0", deleted)
+	}
+}

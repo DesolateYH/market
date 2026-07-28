@@ -33,6 +33,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// marketCacheRetention bounds how long a quote observation is kept. Reads only
+// ever ask for the newest one or two per code; a month is generous.
+const marketCacheRetention = 30 * 24 * time.Hour
+
 func main() {
 	if os.Getenv("GIN_MODE") == "" {
 		gin.SetMode(gin.ReleaseMode)
@@ -377,6 +381,41 @@ func main() {
 				return
 			case <-ticker.C:
 				refresh()
+			}
+		}
+	}()
+
+	// Housekeeping: the market-data cache gains a row every time any page
+	// refreshes a quote (a dashboard with ten holdings adds ten rows every two
+	// minutes), and nothing ever read an observation older than a couple of
+	// days. Left alone the table — and the single SQLite file it lives in —
+	// grows without bound.
+	go func() {
+		sweep := func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("housekeeping panicked: %v\n%s", rec, debug.Stack())
+				}
+			}()
+			cutoff := time.Now().Add(-marketCacheRetention).Unix()
+			n, err := marketCacheRepo.Prune(newsCtx, cutoff)
+			if err != nil {
+				log.Printf("market cache prune: %v", err)
+				return
+			}
+			if n > 0 {
+				log.Printf("market cache prune: removed %d observations older than %s", n, marketCacheRetention)
+			}
+		}
+		sweep()
+		ticker := time.NewTicker(12 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-newsCtx.Done():
+				return
+			case <-ticker.C:
+				sweep()
 			}
 		}
 	}()

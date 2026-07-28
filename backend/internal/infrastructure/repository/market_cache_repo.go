@@ -71,3 +71,19 @@ func (r *MarketCacheRepository) Put(ctx context.Context, quote domain.AssetQuote
 	}
 	return nil
 }
+
+// Prune deletes observations older than the given unix timestamp and returns
+// how many rows went. Every read of this table wants the newest row for a
+// code (RecentByCode with a limit of 1-2), so old observations are dead weight
+// — and this table grows every time any page refreshes a quote.
+func (r *MarketCacheRepository) Prune(ctx context.Context, before int64) (int64, error) {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM market_data_cache WHERE observed_at < ?`, before)
+	if err != nil {
+		return 0, fmt.Errorf("market cache: prune: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, nil // driver didn't report a count; the delete still happened
+	}
+	return n, nil
+}
