@@ -76,6 +76,9 @@ func (s *PortfolioManagementService) Create(ctx context.Context, userID string, 
 	if err := domain.ValidatePortfolioName(cmd.Name); err != nil {
 		return "", err
 	}
+	if err := domain.ValidatePortfolioDescription(cmd.Description); err != nil {
+		return "", err
+	}
 	if err := validatePortfolioFinancials(cmd.CashAmount, cmd.RiskProfile); err != nil {
 		return "", err
 	}
@@ -103,6 +106,9 @@ func (s *PortfolioManagementService) List(ctx context.Context, userID string) ([
 
 func (s *PortfolioManagementService) Update(ctx context.Context, userID, id string, cmd UpdatePortfolioCommand) error {
 	if err := domain.ValidatePortfolioName(cmd.Name); err != nil {
+		return err
+	}
+	if err := domain.ValidatePortfolioDescription(cmd.Description); err != nil {
 		return err
 	}
 	if err := validatePortfolioFinancials(cmd.CashAmount, cmd.RiskProfile); err != nil {

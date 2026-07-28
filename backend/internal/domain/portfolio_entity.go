@@ -89,5 +89,12 @@ func ValidatePortfolioName(name string) error {
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("%w：请填写组合名称", ErrInvalidPortfolio)
 	}
+	return validateNameLength(name, "组合名称", ErrInvalidPortfolio)
+}
+
+func ValidatePortfolioDescription(description string) error {
+	if tooLong(description, MaxDescriptionRunes) {
+		return fmt.Errorf("%w：组合描述不能超过 %d 个字符", ErrInvalidPortfolio, MaxDescriptionRunes)
+	}
 	return nil
 }

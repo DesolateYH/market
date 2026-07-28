@@ -93,6 +93,9 @@ func ValidateReportTemplate(t ReportTemplate) error {
 	if strings.TrimSpace(t.Name) == "" {
 		return fmt.Errorf("%w：请填写模板名称", ErrInvalidReport)
 	}
+	if err := validateNameLength(t.Name, "模板名称", ErrInvalidReport); err != nil {
+		return err
+	}
 	if !t.OutputFormat.Valid() {
 		return fmt.Errorf("%w：未知输出格式 %q", ErrInvalidReport, t.OutputFormat)
 	}

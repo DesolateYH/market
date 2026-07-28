@@ -32,8 +32,14 @@ func NormalizeHolding(holding Holding) (Holding, error) {
 	if normalizedCode == "" {
 		return Holding{}, fmt.Errorf("%w: code is required", ErrInvalidHolding)
 	}
+	if len([]rune(normalizedCode)) > MaxCodeRunes {
+		return Holding{}, fmt.Errorf("%w：代码不能超过 %d 个字符", ErrInvalidHolding, MaxCodeRunes)
+	}
+	if tooLong(holding.Name, MaxNameRunes) {
+		return Holding{}, fmt.Errorf("%w：名称不能超过 %d 个字符", ErrInvalidHolding, MaxNameRunes)
+	}
 	if holding.Amount <= 0 || !isFiniteAmount(holding.Amount) {
-		return Holding{}, fmt.Errorf("%w: amount must be greater than 0", ErrInvalidHolding)
+		return Holding{}, fmt.Errorf("%w：金额必须为正数", ErrInvalidHolding)
 	}
 	if holding.CostAmount < 0 || !isFiniteAmount(holding.CostAmount) {
 		return Holding{}, fmt.Errorf("%w: cost_amount must be non-negative", ErrInvalidHolding)

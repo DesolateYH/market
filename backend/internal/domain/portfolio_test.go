@@ -23,7 +23,7 @@ func TestNewHoldingNormalizesCodeAndRejectsInvalidAmount(t *testing.T) {
 	}
 
 	_, err = domain.NewHolding("005827", 0)
-	if err == nil || !strings.Contains(err.Error(), "amount") {
+	if err == nil || !strings.Contains(err.Error(), "金额") {
 		t.Fatalf("expected amount validation error, got %v", err)
 	}
 }

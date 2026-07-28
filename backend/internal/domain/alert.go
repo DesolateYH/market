@@ -102,6 +102,9 @@ func ValidateAlertRule(r AlertRule) error {
 	if strings.TrimSpace(r.Name) == "" {
 		return fmt.Errorf("%w：请填写规则名称", ErrInvalidAlert)
 	}
+	if err := validateNameLength(r.Name, "规则名称", ErrInvalidAlert); err != nil {
+		return err
+	}
 	if strings.TrimSpace(r.PortfolioID) == "" {
 		return fmt.Errorf("%w：请选择组合", ErrInvalidAlert)
 	}
