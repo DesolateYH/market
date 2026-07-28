@@ -11,7 +11,7 @@ import { ReportPanel } from '@/components/ReportPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { useTaskCenter } from '@/components/task-center-context'
 import { getApiErrorMessage } from '@/lib/api'
-import { createPortfolio, getRun, listQuickRuns } from '@/lib/portfolio-api'
+import { createPortfolio, getRun, listPortfolios, listQuickRuns } from '@/lib/portfolio-api'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusLabel } from '@/lib/run-labels'
 import { getMyAIModel } from '@/lib/me-api'
@@ -29,6 +29,16 @@ export function QuickAnalyzePage() {
   ])
   const [taskId, setTaskId] = useState<string | null>(null)
   const [error, setError] = useState('')
+
+  // "What if I swapped A for B" starts from a book you already have; retyping
+  // twenty positions to try one change is why nobody tries it.
+  const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios, staleTime: 60_000 })
+  const loadFromPortfolio = (id: string) => {
+    const chosen = portfolios.data?.find((p) => p.id === id)
+    if (!chosen) return
+    setHoldings(chosen.holdings.map((h) => ({ code: h.code, amount: String(h.amount) })))
+    setError('')
+  }
 
   // Treat AI as configured until the query settles, so the warning banner
   // doesn't flash for users who are configured.
@@ -114,9 +124,27 @@ export function QuickAnalyzePage() {
             单次组合分析，结果会存档在下方「最近的快速分析」。满意的话可以把持仓保存为正式组合。
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={handleSaveAsPortfolio} disabled={save.isPending}>
-          <Save className="h-4 w-4" /> 保存为组合
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {portfolios.data && portfolios.data.length > 0 && (
+            <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              从组合载入
+              <select
+                aria-label="从组合载入"
+                value=""
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                onChange={(e) => loadFromPortfolio(e.target.value)}
+              >
+                <option value="">— 选择 —</option>
+                {portfolios.data.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <Button variant="outline" size="sm" onClick={handleSaveAsPortfolio} disabled={save.isPending}>
+            <Save className="h-4 w-4" /> 保存为组合
+          </Button>
+        </div>
       </header>
 
       {!aiConfigured && (

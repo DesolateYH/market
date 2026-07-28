@@ -14,6 +14,9 @@ vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
   getRun: vi.fn(),
   createPortfolio: vi.fn(),
   listQuickRuns: vi.fn().mockResolvedValue([]),
+  listPortfolios: vi.fn().mockResolvedValue([
+    { id: 'p1', name: '核心组合', holdings: [{ code: '110011', amount: 3000 }, { code: 'AAPL', amount: 2000 }] },
+  ]),
 }))
 
 import { QuickAnalyzePage } from './QuickAnalyzePage'
@@ -114,5 +117,32 @@ describe('QuickAnalyzePage', () => {
     await waitFor(() => expect(screen.getByText(/请输入至少一个有效的持仓/)).toBeInTheDocument())
     expect(promptSpy).not.toHaveBeenCalled()
     expect(createPortfolio).not.toHaveBeenCalled()
+  })
+})
+
+describe('QuickAnalyzePage load from portfolio', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('fills the editor from an existing portfolio', async () => {
+    renderAt('/quick-analyze')
+    const picker = await screen.findByLabelText('从组合载入')
+    fireEvent.change(picker, { target: { value: 'p1' } })
+
+    await waitFor(() => expect(screen.getAllByPlaceholderText(/代码/)).toHaveLength(2))
+    const codes = screen.getAllByPlaceholderText(/代码/).map((el) => (el as HTMLInputElement).value)
+    expect(codes).toEqual(['110011', 'AAPL'])
+    const amounts = screen.getAllByPlaceholderText(/金额/).map((el) => (el as HTMLInputElement).value)
+    expect(amounts).toEqual(['3000', '2000'])
+  })
+
+  it('resets the picker so the same portfolio can be loaded again', async () => {
+    renderAt('/quick-analyze')
+    const picker = (await screen.findByLabelText('从组合载入')) as HTMLSelectElement
+    fireEvent.change(picker, { target: { value: 'p1' } })
+    await waitFor(() => expect(screen.getAllByPlaceholderText(/代码/)).toHaveLength(2))
+    expect(picker.value).toBe('')
   })
 })
