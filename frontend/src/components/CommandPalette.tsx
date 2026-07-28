@@ -1,0 +1,140 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Search } from 'lucide-react'
+import { listPortfolios } from '@/lib/portfolio-api'
+import { filterCommands, type Command } from '@/lib/command-search'
+import { cn } from '@/lib/utils'
+
+const PAGES: Command[] = [
+  { id: 'dashboard', label: '仪表盘', to: '/', keywords: 'dashboard home shouye' },
+  { id: 'quick', label: '快速分析', to: '/quick-analyze', keywords: 'quick analyze kuaisu fenxi' },
+  { id: 'portfolios', label: '组合', to: '/portfolios', keywords: 'portfolios zuhe' },
+  { id: 'new-portfolio', label: '新建组合', to: '/portfolios/new', keywords: 'new portfolio xinjian zuhe' },
+  { id: 'funds', label: '基金发现', to: '/fund-discovery', keywords: 'fund discovery jijin faxian' },
+  { id: 'news', label: '财经资讯', to: '/news', keywords: 'news zixun' },
+  { id: 'watchlists', label: '观察名单', to: '/watchlists', keywords: 'watchlist guancha mingdan' },
+  { id: 'schedules', label: '调度', to: '/schedules', keywords: 'schedules diaodu cron' },
+  { id: 'alerts', label: '告警', to: '/alerts', keywords: 'alerts gaojing' },
+  { id: 'alert-events', label: '告警事件', to: '/alert-events', keywords: 'alert events gaojing shijian' },
+  { id: 'notifications', label: '通知', to: '/notifications', keywords: 'notifications tongzhi' },
+  { id: 'reports', label: '报表', to: '/reports', keywords: 'reports baobiao' },
+  { id: 'report-runs', label: '报表运行', to: '/report-runs', keywords: 'report runs baobiao yunxing' },
+  { id: 'settings', label: '全局设置', to: '/settings', keywords: 'settings shezhi' },
+]
+
+/**
+ * ⌘K / Ctrl+K jump-to. With a dozen pages and one entry per portfolio, hunting
+ * through the sidebar is the slowest part of moving around.
+ */
+export function CommandPalette() {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [active, setActive] = useState(0)
+  const navigate = useNavigate()
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  // Portfolio names are only worth fetching once the palette has been opened.
+  const { data: portfolios } = useQuery({
+    queryKey: ['portfolios'],
+    queryFn: listPortfolios,
+    enabled: open,
+    staleTime: 60_000,
+  })
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setOpen((o) => !o)
+        setQuery('')
+        setActive(0)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    if (open) inputRef.current?.focus()
+  }, [open])
+
+  const commands = useMemo<Command[]>(
+    () => [
+      ...PAGES,
+      ...(portfolios ?? []).map((p) => ({
+        id: `p-${p.id}`,
+        label: p.name,
+        to: `/portfolios/${p.id}`,
+        group: '组合',
+      })),
+    ],
+    [portfolios],
+  )
+  const results = filterCommands(query, commands)
+
+  if (!open) return null
+
+  const go = (to: string) => {
+    setOpen(false)
+    navigate(to)
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[15vh]"
+      onClick={() => setOpen(false)}
+    >
+      <div
+        className="w-full max-w-lg overflow-hidden rounded-lg border border-border bg-card shadow-lg"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 border-b border-border px-3">
+          <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <input
+            ref={inputRef}
+            value={query}
+            placeholder="跳转到页面或组合…"
+            aria-label="跳转到页面或组合"
+            className="h-11 w-full bg-transparent text-sm outline-none"
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setActive(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setOpen(false)
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                setActive((i) => Math.min(i + 1, results.length - 1))
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                setActive((i) => Math.max(i - 1, 0))
+              }
+              if (e.key === 'Enter' && results[active]) go(results[active].to)
+            }}
+          />
+        </div>
+        <ul className="max-h-72 overflow-y-auto py-1">
+          {results.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted-foreground">没有匹配项</li>}
+          {results.map((c, i) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                onMouseEnter={() => setActive(i)}
+                onClick={() => go(c.to)}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 px-4 py-2 text-left text-sm',
+                  i === active ? 'bg-accent text-accent-foreground' : 'text-foreground',
+                )}
+              >
+                {c.label}
+                {c.group && <span className="text-xs text-muted-foreground">{c.group}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+}

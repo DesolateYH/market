@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth-context'
 import { BuildInfo } from '@/components/BuildInfo'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
+import { CommandPalette } from '@/components/CommandPalette'
 import { ModelBadge } from '@/components/ModelBadge'
 import { NotificationBell } from '@/components/NotificationBell'
 import { TaskCenter } from '@/components/TaskCenter'
@@ -157,6 +158,7 @@ export function AppLayout() {
         </main>
       </div>
       <TaskCenter />
+      <CommandPalette />
     </div>
   )
 }
