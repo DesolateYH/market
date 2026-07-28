@@ -22,7 +22,13 @@ type fakeSettings struct {
 	lastSourceUpdate   *domain.SourceConfig
 	lastOCRUpdate      *application.OCRConfigUpdate
 	lastDigestAIUpdate *application.AIConfigUpdate
+	lastSMTPUpdate     *application.SMTPConfigUpdate
 	digestAIConfig     domain.AIConfig
+}
+
+func (f *fakeSettings) UpdateSMTPConfig(_ context.Context, patch application.SMTPConfigUpdate) error {
+	f.lastSMTPUpdate = &patch
+	return nil
 }
 
 func (f *fakeSettings) View(_ context.Context) (application.SettingsView, error) {
@@ -339,5 +345,70 @@ func TestMyAIModelReturnsLabelForRegularUser(t *testing.T) {
 	}
 	if resp.Provider != "openai_compatible" || resp.ModelLabel != "gpt-4o-mini" {
 		t.Fatalf("unexpected response: %+v", resp)
+	}
+}
+
+// The SMTP card posts smtp_config to PUT /api/settings and the handler's
+// request struct had no such field, so the config was decoded away and the UI
+// reported 已保存 over nothing. Everything that mails — alert rules with the
+// 邮件 channel, scheduled reports — could therefore never be configured.
+func TestPutSettingsStoresTheSMTPConfig(t *testing.T) {
+	fake := &fakeSettings{}
+	r := newRouterWithSettings(t, fake)
+
+	body, _ := json.Marshal(map[string]any{
+		"smtp_config": map[string]any{
+			"enabled":  true,
+			"host":     "smtp.example.com",
+			"port":     465,
+			"username": "me@example.com",
+			"password": "secret",
+			"from":     "me@example.com",
+			"to":       "me@example.com",
+		},
+	})
+	req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if fake.lastSMTPUpdate == nil {
+		t.Fatal("the SMTP config never reached the use case")
+	}
+	got := *fake.lastSMTPUpdate
+	if got.Host == nil || *got.Host != "smtp.example.com" {
+		t.Fatalf("host = %v", got.Host)
+	}
+	if got.Port == nil || *got.Port != 465 {
+		t.Fatalf("port = %v", got.Port)
+	}
+	if got.Enabled == nil || !*got.Enabled {
+		t.Fatalf("enabled = %v", got.Enabled)
+	}
+	if got.To == nil || *got.To != "me@example.com" {
+		t.Fatalf("to = %v", got.To)
+	}
+}
+
+// A patch must stay a patch: sending only the source config must not blank the
+// SMTP settings.
+func TestPutSettingsLeavesSMTPAloneWhenNotSent(t *testing.T) {
+	fake := &fakeSettings{}
+	r := newRouterWithSettings(t, fake)
+
+	body, _ := json.Marshal(map[string]any{"source_config": map[string]any{"sources": []any{}}})
+	req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if fake.lastSMTPUpdate != nil {
+		t.Fatalf("SMTP was touched by a request that did not mention it: %+v", fake.lastSMTPUpdate)
 	}
 }
