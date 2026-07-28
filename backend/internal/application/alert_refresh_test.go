@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -94,7 +95,7 @@ func TestRefreshAndEvaluateFetchesEveryHoldingThenFires(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := svc.RefreshAndEvaluate(ctx, testUserID, pid); err != nil {
+	if _, err := svc.RefreshAndEvaluate(ctx, testUserID, pid); err != nil {
 		t.Fatalf("RefreshAndEvaluate: %v", err)
 	}
 
@@ -129,7 +130,7 @@ func TestRefreshAndEvaluateSkipsCodesThatFailToFetch(t *testing.T) {
 	})
 
 	// One bad code must not abort the whole refresh.
-	if err := svc.RefreshAndEvaluate(ctx, testUserID, pid); err != nil {
+	if _, err := svc.RefreshAndEvaluate(ctx, testUserID, pid); err != nil {
 		t.Fatalf("RefreshAndEvaluate: %v", err)
 	}
 	if len(cache.quotes) != 1 || cache.quotes[0].Code != "AAPL" {
@@ -142,7 +143,7 @@ func TestRefreshAndEvaluateNeedsAQuoteFetcher(t *testing.T) {
 	ctx := context.Background()
 	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P"})
 
-	err := svc.RefreshAndEvaluate(ctx, testUserID, pid)
+	_, err := svc.RefreshAndEvaluate(ctx, testUserID, pid)
 	if err == nil {
 		t.Fatal("a refresh without a fetcher should say so, not silently do nothing")
 	}
@@ -150,7 +151,48 @@ func TestRefreshAndEvaluateNeedsAQuoteFetcher(t *testing.T) {
 
 func TestRefreshAndEvaluateReportsAMissingPortfolio(t *testing.T) {
 	svc, _, _, _, _ := newRefreshService(t, &refreshQuoteFetcher{}, &refreshCacheWriter{}, tokenConfigSource{})
-	if err := svc.RefreshAndEvaluate(context.Background(), testUserID, "nope"); err == nil {
+	if _, err := svc.RefreshAndEvaluate(context.Background(), testUserID, "nope"); err == nil {
 		t.Fatal("expected an error for a portfolio that does not exist")
+	}
+}
+
+func TestRefreshAndEvaluateReportsWhatItDid(t *testing.T) {
+	ctx := context.Background()
+	fetcher := &refreshQuoteFetcher{
+		failCode: "BAD",
+		byCode:   map[string]domain.AssetQuote{"AAPL": {Code: "AAPL", Price: 90}},
+	}
+	cache := &refreshCacheWriter{}
+	svc, alerts, prices, _, pRepo := newRefreshService(t, fetcher, cache, tokenConfigSource{})
+
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name:     "P",
+		Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}, {Code: "BAD", Amount: 100}},
+	})
+	prices.recent["AAPL"] = []repository.CachedQuote{{Price: 90, Quote: domain.AssetQuote{Code: "AAPL", Price: 90}}}
+	mk := func(name string, threshold float64) {
+		if _, err := alerts.CreateRule(ctx, testUserID, domain.AlertRule{
+			PortfolioID: pid, Name: name, Metric: domain.MetricHoldingPriceAbs,
+			Comparator: domain.ComparatorLT, Threshold: threshold, Code: "AAPL",
+			Severity: domain.SeverityWarning, Channels: []string{"inapp"}, Enabled: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("会触发", 100) // 90 < 100
+	mk("不触发", 50)  // 90 > 50
+
+	summary, err := svc.RefreshAndEvaluate(ctx, testUserID, pid)
+	if err != nil {
+		t.Fatalf("RefreshAndEvaluate: %v", err)
+	}
+	if summary.Fetched != 1 || summary.FailedQuotes != 1 {
+		t.Fatalf("quote counts = %+v, want 1 fetched / 1 failed", summary)
+	}
+	if summary.Evaluated != 2 || summary.Triggered != 1 {
+		t.Fatalf("rule counts = %+v, want 2 evaluated / 1 triggered", summary)
+	}
+	if !strings.Contains(summary.String(), "触发 1") {
+		t.Fatalf("summary text should say what happened, got %q", summary.String())
 	}
 }

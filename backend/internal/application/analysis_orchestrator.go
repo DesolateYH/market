@@ -35,7 +35,7 @@ type ConfigSource interface {
 
 // AlertEvaluator evaluates a portfolio's alert rules after a run. Optional (may be nil).
 type AlertEvaluator interface {
-	EvaluatePortfolio(ctx context.Context, userID, portfolioID string) error
+	EvaluatePortfolio(ctx context.Context, userID, portfolioID string) (EvaluationSummary, error)
 }
 
 type AnalysisOrchestratorArgs struct {
@@ -137,7 +137,7 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, userID, portfo
 
 	if o.alertEvaluator != nil {
 		// Alerts are best-effort; a failure here must not fail the analysis run.
-		_ = o.alertEvaluator.EvaluatePortfolio(ctx, userID, portfolioID)
+		_, _ = o.alertEvaluator.EvaluatePortfolio(ctx, userID, portfolioID)
 	}
 
 	return runID, nil

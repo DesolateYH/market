@@ -278,10 +278,11 @@ func main() {
 		if p.PortfolioID == "" {
 			return "", fmt.Errorf("payload missing portfolio_id")
 		}
-		if err := alertService.RefreshAndEvaluate(ctx, job.UserID, p.PortfolioID); err != nil {
+		summary, err := alertService.RefreshAndEvaluate(ctx, job.UserID, p.PortfolioID)
+		if err != nil {
 			return "", err
 		}
-		return "已刷新行情并评估该组合的告警", nil
+		return summary.String(), nil
 	})
 	scheduleService.RegisterHandler(domain.JobKindGenerateReport, func(ctx context.Context, job domain.ScheduledJob) (string, error) {
 		var p domain.GenerateReportPayload

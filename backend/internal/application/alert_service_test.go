@@ -168,7 +168,7 @@ func TestAlertService_EvaluateFiresAndRespectsCooldown(t *testing.T) {
 	})
 	prices.recent["AAPL"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 148}, {ObservedAt: 1000, Price: 160}}
 
-	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
+	if _, err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("EvaluatePortfolio: %v", err)
 	}
 	if len(alerts.events) != 1 {
@@ -182,7 +182,7 @@ func TestAlertService_EvaluateFiresAndRespectsCooldown(t *testing.T) {
 	}
 
 	// Second immediate evaluation is suppressed by cooldown.
-	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
+	if _, err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("second eval: %v", err)
 	}
 	if len(alerts.events) != 1 {
@@ -200,7 +200,7 @@ func TestAlertService_NoTriggerNoNotification(t *testing.T) {
 	})
 	prices.recent["AAPL"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 200}}
 
-	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
+	if _, err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("EvaluatePortfolio: %v", err)
 	}
 	if len(alerts.events) != 0 || len(disp.dispatched) != 0 {
@@ -252,7 +252,7 @@ func TestAlertService_DrawdownMetricFires(t *testing.T) {
 		PortfolioID: pid, Name: "dd", Metric: domain.MetricPortfolioDrawdownPct,
 		Comparator: domain.ComparatorGT, Threshold: 10, Channels: []string{"inapp"}, CooldownMinutes: 60, Enabled: true,
 	})
-	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
+	if _, err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("EvaluatePortfolio: %v", err)
 	}
 	if len(alerts.events) != 1 || len(disp.dispatched) != 1 {
@@ -272,7 +272,7 @@ func TestAlertService_PortfolioMetricFires(t *testing.T) {
 	prices.recent["AAPL"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 90}, {ObservedAt: 1000, Price: 100}}
 	prices.recent["MSFT"] = []repository.CachedQuote{{ObservedAt: 2000, Price: 102}, {ObservedAt: 1000, Price: 100}}
 
-	if err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
+	if _, err := svc.EvaluatePortfolio(ctx, testUserID, pid); err != nil {
 		t.Fatalf("EvaluatePortfolio: %v", err)
 	}
 	if len(alerts.events) != 1 || len(disp.dispatched) != 1 {

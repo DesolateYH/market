@@ -179,13 +179,40 @@ func (s *AlertService) TestRule(ctx context.Context, userID, id string) (TestRes
 	return TestResult{WouldTrigger: res.Triggered, ObservedValue: res.Observed, Message: res.Message}, nil
 }
 
+// EvaluationSummary is what an evaluation run did, so a scheduled job can log
+// something more useful than "done".
+type EvaluationSummary struct {
+	Fetched      int // quotes refreshed
+	FailedQuotes int // codes the upstream could not price
+	Evaluated    int // enabled rules considered
+	Triggered    int // rules that fired (cooldown excluded)
+	Suppressed   int // rules that would have fired but are cooling down
+}
+
+func (s EvaluationSummary) String() string {
+	text := fmt.Sprintf("评估 %d 条规则，触发 %d 条", s.Evaluated, s.Triggered)
+	if s.Suppressed > 0 {
+		text += fmt.Sprintf("，冷却中 %d 条", s.Suppressed)
+	}
+	if s.Fetched > 0 || s.FailedQuotes > 0 {
+		text += fmt.Sprintf("（刷新行情 %d 个", s.Fetched)
+		if s.FailedQuotes > 0 {
+			text += fmt.Sprintf("，%d 个取价失败", s.FailedQuotes)
+		}
+		text += "）"
+	}
+	return text
+}
+
 // EvaluatePortfolio evaluates all enabled rules for a portfolio against cached
 // prices, firing (with cooldown) any that trigger. Best-effort per rule.
-func (s *AlertService) EvaluatePortfolio(ctx context.Context, userID, portfolioID string) error {
+func (s *AlertService) EvaluatePortfolio(ctx context.Context, userID, portfolioID string) (EvaluationSummary, error) {
+	summary := EvaluationSummary{}
 	rules, err := s.alerts.ListEnabledByPortfolio(ctx, userID, portfolioID)
 	if err != nil {
-		return fmt.Errorf("alert eval: list rules: %w", err)
+		return summary, fmt.Errorf("alert eval: list rules: %w", err)
 	}
+	summary.Evaluated = len(rules)
 	now := time.Now()
 	for _, rule := range rules {
 		res, err := s.evaluateRule(ctx, userID, rule)
@@ -193,22 +220,24 @@ func (s *AlertService) EvaluatePortfolio(ctx context.Context, userID, portfolioI
 			continue
 		}
 		if inCooldown(rule, now) {
+			summary.Suppressed++
 			continue
 		}
 		s.fire(ctx, userID, rule, res, now)
+		summary.Triggered++
 	}
-	return nil
+	return summary, nil
 }
 
 // RefreshAndEvaluate fetches fresh quotes for the portfolio's holdings, writes
 // them to the cache, then evaluates. Used by the standalone evaluate_alerts job.
-func (s *AlertService) RefreshAndEvaluate(ctx context.Context, userID, portfolioID string) error {
+func (s *AlertService) RefreshAndEvaluate(ctx context.Context, userID, portfolioID string) (EvaluationSummary, error) {
 	if s.quotes == nil || s.cacheWriter == nil {
-		return fmt.Errorf("alert refresh: quote fetcher/cache not configured")
+		return EvaluationSummary{}, fmt.Errorf("alert refresh: quote fetcher/cache not configured")
 	}
 	portfolio, err := s.portfolios.Get(ctx, userID, portfolioID)
 	if err != nil {
-		return err
+		return EvaluationSummary{}, err
 	}
 	var tushareToken string
 	if s.config != nil {
@@ -217,14 +246,19 @@ func (s *AlertService) RefreshAndEvaluate(ctx context.Context, userID, portfolio
 		}
 	}
 	observedAt := time.Now().Unix()
+	fetched, failed := 0, 0
 	for _, h := range portfolio.Holdings {
 		quote, err := s.quotes.Quote(ctx, h.Code, tushareToken)
 		if err != nil || quote.Code == "" {
-			continue // best-effort; skip codes we couldn't fetch
+			failed++ // best-effort; skip codes we couldn't fetch
+			continue
 		}
 		_ = s.cacheWriter.Put(ctx, quote, observedAt)
+		fetched++
 	}
-	return s.EvaluatePortfolio(ctx, userID, portfolioID)
+	summary, err := s.EvaluatePortfolio(ctx, userID, portfolioID)
+	summary.Fetched, summary.FailedQuotes = fetched, failed
+	return summary, err
 }
 
 func (s *AlertService) evaluateRule(ctx context.Context, userID string, rule domain.AlertRule) (alerteval.Result, error) {
