@@ -60,6 +60,15 @@ export const METRIC_LABELS: Record<AlertMetric, string> = {
   portfolio_drawdown_pct: '组合最大回撤',
 }
 
+// What each metric actually measures, and how to sign the threshold. The names
+// alone left the baseline and the sign to guesswork.
+export const METRIC_HINTS: Record<AlertMetric, string> = {
+  holding_price_abs: '标的最新价格，阈值为价格本身（如「低于 1600」）。',
+  holding_price_pct: '标的今日涨跌幅（%）。下跌用负数：跌超 3% 请选「低于」并填 -3。',
+  portfolio_price_pct: '按持仓金额加权的今日涨跌幅（%）。下跌用负数，如「低于 -2」。',
+  portfolio_drawdown_pct: '组合当前距历史峰值的回撤（%）。回撤为正数，如「高于 10」表示已回撤超过 10%。',
+}
+
 export function metricRequiresCode(m: AlertMetric): boolean {
   return m === 'holding_price_abs' || m === 'holding_price_pct'
 }

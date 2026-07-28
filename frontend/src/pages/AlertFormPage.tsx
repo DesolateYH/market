@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
 import {
+  METRIC_HINTS,
   METRIC_LABELS,
   createAlert,
   getAlert,
@@ -90,6 +91,7 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
             <select id="metric" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={metric} onChange={(e) => setMetric(e.target.value as AlertMetric)}>
               {METRICS.map((m) => <option key={m} value={m}>{METRIC_LABELS[m]}</option>)}
             </select>
+            <p className="text-xs text-muted-foreground">{METRIC_HINTS[metric]}</p>
           </div>
           {metricRequiresCode(metric) && (
             <div className="space-y-2">

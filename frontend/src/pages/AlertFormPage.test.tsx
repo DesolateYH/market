@@ -36,6 +36,22 @@ describe('AlertFormPage', () => {
     vi.clearAllMocks()
   })
 
+  // The form named the metric and nothing else: nobody could tell what 涨跌幅
+  // was measured against, or that a 跌超 3% rule needs 低于 -3 rather than 3.
+  it('explains what the selected metric measures and how to sign the threshold', async () => {
+    renderNew()
+    await waitFor(() => expect(screen.getByLabelText('指标')).toBeInTheDocument())
+    expect(screen.getByText(/阈值为价格本身/)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'holding_price_pct' } })
+    const hint = screen.getByText(/今日涨跌幅/)
+    expect(hint).toBeInTheDocument()
+    expect(hint.textContent).toMatch(/-3/)
+
+    fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'portfolio_drawdown_pct' } })
+    expect(screen.getByText(/回撤为正数/)).toBeInTheDocument()
+  })
+
   it('creates a price-threshold rule and returns to the list', async () => {
     renderNew()
     await waitFor(() => expect(screen.getByRole('option', { name: '核心组合' })).toBeInTheDocument())
