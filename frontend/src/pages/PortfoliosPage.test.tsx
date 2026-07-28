@@ -7,6 +7,7 @@ import { PortfoliosPage } from './PortfoliosPage'
 
 vi.mock('@/lib/portfolio-api', () => ({
   listPortfolios: vi.fn(),
+  backupUrl: () => '/api/backup?access_token=test',
 }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn() }))
 import { listPortfolios } from '@/lib/portfolio-api'
@@ -138,5 +139,23 @@ describe('PortfoliosPage comparison', () => {
     expect(await screen.findByRole('table')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '清除对比' }))
     expect(screen.queryByRole('table')).toBeNull()
+  })
+})
+
+describe('PortfoliosPage backup', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([] as never)
+    vi.mocked(getQuotes).mockResolvedValue({})
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('offers a whole-account backup download', async () => {
+    renderPage()
+    const link = await screen.findByRole('link', { name: /导出备份/ })
+    expect(link.getAttribute('href')).toMatch(/\/backup/)
+    expect(link).toHaveAttribute('download')
   })
 })

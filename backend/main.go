@@ -401,6 +401,7 @@ func main() {
 		Accounts:               accountService,
 		AccountHandler:         httpapi.NewAccountHandler(accountService),
 		LoginEventHandler:      httpapi.NewLoginEventHandler(loginEventRepo),
+		BackupHandler:          httpapi.NewBackupHandler(portfolioMgmt, watchlistService, alertService),
 		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService),
 		AllowedOrigins:         allowedOrigins,
 	})

@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Briefcase, Plus } from 'lucide-react'
+import { Briefcase, Download, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { listPortfolios, type RiskProfile } from '@/lib/portfolio-api'
+import { backupUrl, listPortfolios, type RiskProfile } from '@/lib/portfolio-api'
 import { compareRow, sharedCodes } from '@/lib/portfolio-compare'
 import { bookDayPnL } from '@/lib/day-pnl'
 import { useQuotesByCode } from '@/lib/use-quotes'
@@ -40,11 +40,20 @@ export function PortfoliosPage() {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-foreground">组合</h1>
-        <Button asChild>
-          <Link to="/portfolios/new">
-            <Plus className="h-4 w-4" /> 新建组合
-          </Link>
-        </Button>
+        <div className="flex items-center gap-2">
+          {/* Per-portfolio export is no use as a backup of an account with
+              several books; this is all of them plus watchlists and rules. */}
+          <Button asChild variant="outline">
+            <a href={backupUrl()} download>
+              <Download className="h-4 w-4" /> 导出备份
+            </a>
+          </Button>
+          <Button asChild>
+            <Link to="/portfolios/new">
+              <Plus className="h-4 w-4" /> 新建组合
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {isLoading && <Skeleton className="h-32 w-full" />}

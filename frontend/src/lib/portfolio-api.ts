@@ -94,6 +94,11 @@ export function portfolioExportUrl(id: string, format: 'json' | 'csv' = 'json'):
   const suffix = format === 'csv' ? '?format=csv' : ''
   return withAccessToken(`${base}/portfolios/${id}/export${suffix}`)
 }
+/** Everything the account owns (portfolios + watchlists + alert rules), one file. */
+export function backupUrl(): string {
+  const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+  return withAccessToken(`${base}/backup`)
+}
 export async function deletePortfolio(id: string): Promise<void> {
   await client.delete(`/portfolios/${id}`)
 }

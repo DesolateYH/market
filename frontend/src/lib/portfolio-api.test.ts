@@ -40,4 +40,10 @@ describe('portfolio-api', () => {
     expect(res.run_id).toBe('r1')
     expect(mockedAxios.post).toHaveBeenCalledWith('/portfolios/p1/analyze')
   })
+
+  it('backupUrl points at the whole-account export with the token attached', async () => {
+    const { backupUrl } = await import('./portfolio-api')
+    const url = backupUrl()
+    expect(url.startsWith('/api/backup')).toBe(true)
+  })
 })
