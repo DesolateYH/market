@@ -127,9 +127,18 @@ func (s *NewsDigestService) Generate(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Compare against when the item was FETCHED, not when it was published.
+	// News is fetched on its own 20-minute loop while digests run on a cron, so
+	// an article published at 12:25 and fetched at 12:40 did not exist during
+	// the 12:30 digest — and by the next one the cursor has moved past 12:25,
+	// so it would never appear in any digest at all.
 	items := make([]domain.NewsItem, 0, len(recent))
 	for _, it := range recent {
-		if it.PublishedAt > windowFrom {
+		arrived := it.FetchedAt
+		if arrived == 0 {
+			arrived = it.PublishedAt // older rows predate the column
+		}
+		if arrived > windowFrom {
 			items = append(items, it)
 		}
 	}

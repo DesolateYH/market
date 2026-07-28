@@ -277,3 +277,50 @@ func TestNewsDigestService_Generate_NoNotifyOnAIFailure(t *testing.T) {
 		t.Fatalf("failed digest must not notify, got %d", len(notifier.dispatched))
 	}
 }
+
+// The digest cron and the news fetcher run on different clocks: an article
+// published just before a digest but fetched just after it fell into a gap —
+// too old for the next window (whose cursor is the previous digest's run time)
+// and not yet in the database during the previous one.
+func TestDigestIncludesAnArticleFetchedAfterThePreviousRun(t *testing.T) {
+	const previousRun = 9000
+	news := fakeDigestNews{items: []domain.NewsItem{{
+		Title: "盘中快讯",
+		// Published before the last digest ran, fetched after it.
+		PublishedAt: previousRun - 300,
+		FetchedAt:   previousRun + 600,
+	}}}
+	repo := &fakeDigestRepo{latestCompleted: &domain.NewsDigest{
+		ID: "d0", Status: domain.DigestStatusCompleted, WindowTo: previousRun,
+	}}
+	ai := fakeDigestAI{draft: domain.NewsDigestDraft{Summary: "摘要"}}
+	svc := newDigestService(news, repo, ai, fakeDigestConfig{cfg: validDigestConfig()})
+
+	id, err := svc.Generate(context.Background())
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if id == "" {
+		t.Fatal("the article was skipped, so it would never appear in any digest")
+	}
+}
+
+func TestDigestStillSkipsAnArticleAlreadyCovered(t *testing.T) {
+	const previousRun = 9000
+	news := fakeDigestNews{items: []domain.NewsItem{{
+		Title: "旧闻", PublishedAt: previousRun - 3600, FetchedAt: previousRun - 3000,
+	}}}
+	repo := &fakeDigestRepo{latestCompleted: &domain.NewsDigest{
+		ID: "d0", Status: domain.DigestStatusCompleted, WindowTo: previousRun,
+	}}
+	ai := fakeDigestAI{draft: domain.NewsDigestDraft{Summary: "摘要"}}
+	svc := newDigestService(news, repo, ai, fakeDigestConfig{cfg: validDigestConfig()})
+
+	id, err := svc.Generate(context.Background())
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if id != "" {
+		t.Fatal("an article fetched before the last digest was already covered")
+	}
+}
