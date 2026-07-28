@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { dayMovers } from './movers'
 import type { AssetQuote } from '../types'
 
-const quote = (code: string, pct: number): AssetQuote => ({ code, name: code, pct_chg: pct }) as AssetQuote
+const TODAY = (() => {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+})()
+
+
+const quote = (code: string, pct: number): AssetQuote =>
+  ({ code, name: code, pct_chg: pct, date: TODAY }) as AssetQuote
 
 const quotes = new Map([
   ['A', quote('A', 3)],

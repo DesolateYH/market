@@ -17,6 +17,13 @@ import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getQuotes } from '@/lib/quote-api'
 
+const TODAY = (() => {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+})()
+
+
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -83,8 +90,8 @@ describe('DashboardPage', () => {
       { id: 'p2', name: 'B', holdings: [{ code: '600519', amount: 2000 }] },
     ] as never)
     vi.mocked(getQuotes).mockResolvedValue({
-      AAPL: { code: 'AAPL', name: 'AAPL', pct_chg: 3 },
-      '600519': { code: '600519', name: '600519', pct_chg: -1 },
+      AAPL: { code: 'AAPL', name: 'AAPL', pct_chg: 3, date: TODAY },
+      '600519': { code: '600519', name: '600519', pct_chg: -1, date: TODAY },
     } as never)
     renderPage()
     // 1000 × +3% = +30, 2000 × -1% = -20 → +10
@@ -108,8 +115,8 @@ describe('DashboardPage', () => {
     ] as never)
     // AAPL's quote only carries the ticker; the stored holding name wins.
     vi.mocked(getQuotes).mockResolvedValue({
-      AAPL: { code: 'AAPL', name: 'AAPL', pct_chg: 3 },
-      '600519': { code: '600519', name: '茅台', pct_chg: -1.5 },
+      AAPL: { code: 'AAPL', name: 'AAPL', pct_chg: 3, date: TODAY },
+      '600519': { code: '600519', name: '茅台', pct_chg: -1.5, date: TODAY },
     } as never)
     renderPage()
     expect(await screen.findByText('今日异动')).toBeInTheDocument()

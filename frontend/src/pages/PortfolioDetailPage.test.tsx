@@ -24,6 +24,13 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
 import { getPortfolio, createPortfolio } from '@/lib/portfolio-api'
 import { listRelevantNews } from '@/lib/news-api'
 
+const TODAY = (() => {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+})()
+
+
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -206,8 +213,8 @@ describe('HoldingsTab', () => {
 
   it('shows an estimated day P&L per holding and a portfolio total when quotes are given', () => {
     const quotes = new Map([
-      ['110011', { code: '110011', pct_chg: 2 }],
-      ['600519', { code: '600519', pct_chg: -1 }],
+      ['110011', { code: '110011', pct_chg: 2, date: TODAY }],
+      ['600519', { code: '600519', pct_chg: -1, date: TODAY }],
     ])
     render(
       <HoldingsTab
@@ -288,7 +295,7 @@ describe('HoldingsTab', () => {
   })
 
   it('shows each holding day change percent alongside the ¥ P&L', () => {
-    const quotes = new Map([['110011', { code: '110011', pct_chg: 2 }]])
+    const quotes = new Map([['110011', { code: '110011', pct_chg: 2, date: TODAY }]])
     render(
       <HoldingsTab holdings={[{ code: '110011', name: '易方达', amount: 1000 }]} quoteByCode={quotes as never} />,
     )
@@ -327,7 +334,7 @@ describe('HoldingsTab', () => {
   })
 
   it('renders a dash in the day column when a holding has no quote', () => {
-    const quotes = new Map([['110011', { code: '110011', pct_chg: 2 }]])
+    const quotes = new Map([['110011', { code: '110011', pct_chg: 2, date: TODAY }]])
     render(
       <HoldingsTab
         holdings={[

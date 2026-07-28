@@ -1,13 +1,15 @@
 import type { AssetQuote } from '../types'
-import { toQuoteDisplay } from './quote-display'
+import { todayChangePct } from './quote-display'
 
 /**
- * Estimated day P&L of one holding: its invested amount moved by the quote's
- * day change. Null when the code has no quote or the quote carries no change.
+ * Estimated day P&L of one holding: its invested amount moved by TODAY's
+ * change. Null when the code has no quote, or when all the quote carries is a
+ * change from an earlier session (see todayChangePct) — a fund's published NAV
+ * move is yesterday's until the next one lands.
  */
-export function holdingDayPnL(amount: number, quote: AssetQuote | undefined): number | null {
+export function holdingDayPnL(amount: number, quote: AssetQuote | undefined, now?: Date): number | null {
   if (!quote) return null
-  const pct = toQuoteDisplay(quote).changePct
+  const pct = todayChangePct(quote, now)
   return pct == null ? null : (amount * pct) / 100
 }
 
@@ -18,11 +20,12 @@ export function holdingDayPnL(amount: number, quote: AssetQuote | undefined): nu
 export function bookDayPnL(
   holdings: { code: string; amount: number }[],
   quoteByCode: Map<string, AssetQuote>,
+  now?: Date,
 ): number | null {
   let sum = 0
   let priced = false
   for (const h of holdings) {
-    const pnl = holdingDayPnL(h.amount, quoteByCode.get(h.code))
+    const pnl = holdingDayPnL(h.amount, quoteByCode.get(h.code), now)
     if (pnl == null) continue
     sum += pnl
     priced = true

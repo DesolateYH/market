@@ -67,3 +67,43 @@ export function toQuoteDisplay(quote: AssetQuote): QuoteDisplay {
   const label = quote.name && quote.name.trim() ? quote.name : quote.code
   return { label, value: deriveValue(quote), changePct: deriveChangePct(quote), change: deriveChange(quote) }
 }
+
+/** Local YYYY-MM-DD, to compare against a quote's own date stamp. */
+function localDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** Normalises "2026-07-27" and TuShare's "20260727" to the former. */
+function normalizeStamp(stamp?: string): string | null {
+  const s = (stamp ?? '').trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  if (/^\d{8}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`
+  return null
+}
+
+/**
+ * Day change to use for "今日盈亏" — as opposed to deriveChangePct, which is
+ * "the latest published change" whenever it happened.
+ *
+ * A fund's pct_chg is the change of the NAV published for `date`, which on any
+ * morning (or weekend, or holiday) is the PREVIOUS session. Reporting it as
+ * today's P&L shows the user yesterday's move as if it were happening now, so
+ * it only counts when the stamp really is today. An intraday estimate
+ * (estimate_growth) and a live price against the previous close always are.
+ */
+export function todayChangePct(quote: AssetQuote, now: Date = new Date()): number | null {
+  const growth = parseNum(quote.estimate_growth)
+  if (growth != null) return growth
+
+  const price = finiteOrNull(quote.price)
+  const close = finiteOrNull(quote.close)
+  if (price != null && close != null && close !== 0) {
+    return ((price - close) / close) * 100
+  }
+
+  const pct = finiteOrNull(quote.pct_chg)
+  if (pct == null) return null
+  const stamp = normalizeStamp(quote.date) ?? normalizeStamp(quote.trade_date)
+  return stamp != null && stamp === localDay(now) ? pct : null
+}

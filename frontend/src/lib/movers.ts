@@ -1,5 +1,5 @@
 import type { AssetQuote } from '../types'
-import { toQuoteDisplay } from './quote-display'
+import { todayChangePct } from './quote-display'
 import { holdingDayPnL } from './day-pnl'
 
 export type Mover = {
@@ -29,7 +29,7 @@ export function dayMovers(
   for (const [code, amount] of byCode) {
     const quote = quoteByCode.get(code)
     if (!quote) continue
-    const pct = toQuoteDisplay(quote).changePct
+    const pct = todayChangePct(quote)
     if (pct == null || pct === 0) continue
     movers.push({ code, amount, pct, pnl: holdingDayPnL(amount, quote) ?? 0 })
   }

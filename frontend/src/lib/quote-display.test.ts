@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { looksLikeAShare, toQuoteDisplay } from './quote-display'
+import { looksLikeAShare, todayChangePct, toQuoteDisplay } from './quote-display'
+import type { AssetQuote } from '../types'
 
 describe('looksLikeAShare', () => {
   it('matches 6-digit numeric codes', () => {
@@ -55,5 +56,41 @@ describe('toQuoteDisplay', () => {
     expect(badPct.changePct).toBeNull()
     const badClose = toQuoteDisplay({ code: 'NVDA', name: 'x', price: NaN, close: NaN })
     expect(badClose.changePct).toBeNull()
+  })
+})
+
+describe('todayChangePct', () => {
+  const today = new Date('2026-07-28T12:00:00+08:00')
+
+  it('uses the intraday estimate for a fund, which is by definition today', () => {
+    const q = { code: '110011', name: 'F', pct_chg: 0.67, date: '2026-07-27', estimate_growth: '-1.2' } as AssetQuote
+    expect(todayChangePct(q, today)).toBeCloseTo(-1.2, 5)
+  })
+
+  it('refuses a fund NAV change stamped with an earlier day', () => {
+    // 0.67% belongs to 07-27; showing it as "今日" on 07-28 is just wrong.
+    const q = { code: '110011', name: 'F', pct_chg: 0.67, date: '2026-07-27' } as AssetQuote
+    expect(todayChangePct(q, today)).toBeNull()
+  })
+
+  it('accepts a NAV change stamped today', () => {
+    const q = { code: '110011', name: 'F', pct_chg: 0.67, date: '2026-07-28' } as AssetQuote
+    expect(todayChangePct(q, today)).toBeCloseTo(0.67, 5)
+  })
+
+  it('derives it from a live price against the previous close', () => {
+    const q = { code: 'AAPL', name: 'A', price: 110, close: 100 } as AssetQuote
+    expect(todayChangePct(q, today)).toBeCloseTo(10, 5)
+  })
+
+  it('handles the TuShare trade_date format', () => {
+    const stale = { code: '600519.SS', name: 'M', pct_chg: 2, trade_date: '20260727' } as AssetQuote
+    expect(todayChangePct(stale, today)).toBeNull()
+    const fresh = { code: '600519.SS', name: 'M', pct_chg: 2, trade_date: '20260728' } as AssetQuote
+    expect(todayChangePct(fresh, today)).toBeCloseTo(2, 5)
+  })
+
+  it('is null when there is nothing to go on', () => {
+    expect(todayChangePct({ code: 'X', name: 'X' } as AssetQuote, today)).toBeNull()
   })
 })
