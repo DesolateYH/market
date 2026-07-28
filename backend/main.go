@@ -253,9 +253,10 @@ func main() {
 	})
 	taskRegistry.Start()
 	scheduleService := application.NewScheduleService(application.ScheduleServiceArgs{
-		Schedules: scheduleRepo,
-		JobRuns:   jobRunRepo,
-		Cron:      cronManager,
+		Schedules:     scheduleRepo,
+		JobRuns:       jobRunRepo,
+		Cron:          cronManager,
+		Notifications: notificationService,
 	})
 	scheduleService.RegisterHandler(domain.JobKindRunPortfolioAnalysis, func(ctx context.Context, job domain.ScheduledJob) (string, error) {
 		var p domain.RunPortfolioAnalysisPayload

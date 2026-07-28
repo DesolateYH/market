@@ -54,21 +54,27 @@ type ScheduleServiceArgs struct {
 	Schedules ScheduleRepo
 	JobRuns   JobRunRepo
 	Cron      CronManager
+	// Optional: lets the user know when a job retires itself. Without it the
+	// only trace is a line in the run history nobody reads until they wonder
+	// why the weekly report stopped arriving.
+	Notifications Dispatcher
 }
 
 type ScheduleService struct {
-	schedules ScheduleRepo
-	jobRuns   JobRunRepo
-	cron      CronManager
-	handlers  map[domain.JobKind]JobHandler
+	schedules     ScheduleRepo
+	jobRuns       JobRunRepo
+	cron          CronManager
+	handlers      map[domain.JobKind]JobHandler
+	notifications Dispatcher
 }
 
 func NewScheduleService(args ScheduleServiceArgs) *ScheduleService {
 	return &ScheduleService{
-		schedules: args.Schedules,
-		jobRuns:   args.JobRuns,
-		cron:      args.Cron,
-		handlers:  make(map[domain.JobKind]JobHandler),
+		schedules:     args.Schedules,
+		jobRuns:       args.JobRuns,
+		cron:          args.Cron,
+		handlers:      make(map[domain.JobKind]JobHandler),
+		notifications: args.Notifications,
 	}
 }
 
@@ -254,8 +260,9 @@ func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
 	switch {
 	case errors.Is(err, ErrJobTargetGone):
 		status = domain.JobRunStatusFailed
-		logLine = err.Error() + "；任务已自动停用"
-		s.disableAfterTargetGone(ctx, job)
+		reason := targetGoneReason(err)
+		logLine = reason + "；任务已自动停用"
+		s.disableAfterTargetGone(ctx, job, reason)
 	case err != nil:
 		status = domain.JobRunStatusFailed
 		logLine = err.Error()
@@ -287,11 +294,32 @@ func runHandler(ctx context.Context, handler JobHandler, job domain.ScheduledJob
 
 // disableAfterTargetGone stops a job that can never succeed again, so it stops
 // filling the run history with the same failure.
-func (s *ScheduleService) disableAfterTargetGone(ctx context.Context, job domain.ScheduledJob) {
+// targetGoneReason strips the sentinel's own (English) text, leaving the part
+// the handler wrote for a person to read.
+func targetGoneReason(err error) string {
+	reason := strings.TrimSpace(err.Error())
+	reason = strings.TrimPrefix(reason, ErrJobTargetGone.Error())
+	reason = strings.TrimSpace(strings.TrimLeft(reason, "：: "))
+	if reason == "" {
+		return "任务的目标已不存在"
+	}
+	return reason
+}
+
+func (s *ScheduleService) disableAfterTargetGone(ctx context.Context, job domain.ScheduledJob, reason string) {
 	job.Enabled = false
 	if err := s.schedules.Update(ctx, job.UserID, job); err != nil {
 		log.Printf("schedule %s: target gone but could not disable: %v", job.ID, err)
 		return
 	}
 	s.cron.Unschedule(job.ID)
+	if s.notifications == nil {
+		return
+	}
+	_, _ = s.notifications.Dispatch(ctx, job.UserID, domain.Notification{
+		Kind:     domain.NotificationKindSystem,
+		Severity: domain.SeverityWarning,
+		Title:    fmt.Sprintf("定时任务「%s」已停用", job.Name),
+		BodyMD:   fmt.Sprintf("%s。修好目标后可以在调度页重新启用。", reason),
+	}, []string{"inapp"})
 }

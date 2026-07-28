@@ -458,6 +458,9 @@ func TestRunJobDisablesAScheduleWhoseTargetIsGone(t *testing.T) {
 	if !strings.Contains(logged, "已自动停用") {
 		t.Fatalf("the run log should explain the shutdown, got %q", logged)
 	}
+	if strings.Contains(logged, ErrJobTargetGone.Error()) {
+		t.Fatalf("the run log should not carry the sentinel's English text: %q", logged)
+	}
 }
 
 func TestRunJobLeavesAScheduleEnabledForAnOrdinaryFailure(t *testing.T) {
@@ -477,5 +480,67 @@ func TestRunJobLeavesAScheduleEnabledForAnOrdinaryFailure(t *testing.T) {
 	job, _ := schedules.Get(ctx, testUserID, id)
 	if !job.Enabled {
 		t.Fatal("a transient failure must not disable the schedule")
+	}
+}
+
+type recordingDispatcher struct{ sent []domain.Notification }
+
+func (d *recordingDispatcher) Dispatch(_ context.Context, _ string, n domain.Notification, _ []string) (string, error) {
+	d.sent = append(d.sent, n)
+	return "n1", nil
+}
+
+func TestRetiringAScheduleTellsTheUser(t *testing.T) {
+	sched := newFakeScheduleRepo()
+	runs := newFakeJobRunRepo()
+	disp := &recordingDispatcher{}
+	svc := NewScheduleService(ScheduleServiceArgs{
+		Schedules: sched, JobRuns: runs, Cron: newFakeCron(), Notifications: disp,
+	})
+	ctx := context.Background()
+	id, err := svc.Create(ctx, testUserID, CreateScheduleCommand{
+		Name: "每周报表", Kind: domain.JobKindGenerateReport, CronExpr: "0 9 * * 1", Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	svc.RegisterHandler(domain.JobKindGenerateReport, func(context.Context, domain.ScheduledJob) (string, error) {
+		return "", fmt.Errorf("%w：模板已删除", ErrJobTargetGone)
+	})
+
+	if err := svc.RunNow(ctx, testUserID, id); err != nil {
+		t.Fatalf("RunNow: %v", err)
+	}
+
+	if len(disp.sent) != 1 {
+		t.Fatalf("expected one notification, got %d — a job going quiet must not be silent", len(disp.sent))
+	}
+	n := disp.sent[0]
+	if !strings.Contains(n.Title, "每周报表") {
+		t.Fatalf("the notification should name the job, got %q", n.Title)
+	}
+	if !strings.Contains(n.BodyMD, "模板已删除") {
+		t.Fatalf("the notification should carry the reason, got %q", n.BodyMD)
+	}
+	// The sentinel's own English text is an implementation detail.
+	if strings.Contains(n.BodyMD, ErrJobTargetGone.Error()) || strings.Contains(n.Title, ErrJobTargetGone.Error()) {
+		t.Fatalf("the sentinel text leaked into the notification: %q / %q", n.Title, n.BodyMD)
+	}
+}
+
+func TestRetiringAScheduleWorksWithoutADispatcher(t *testing.T) {
+	svc, schedules, _, _ := newScheduleServiceForTest() // no Notifications wired
+	ctx := context.Background()
+	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{
+		Name: "j", Kind: domain.JobKindGenerateReport, CronExpr: "0 9 * * 1", Enabled: true,
+	})
+	svc.RegisterHandler(domain.JobKindGenerateReport, func(context.Context, domain.ScheduledJob) (string, error) {
+		return "", ErrJobTargetGone
+	})
+	if err := svc.RunNow(ctx, testUserID, id); err != nil {
+		t.Fatalf("RunNow: %v", err)
+	}
+	if job, _ := schedules.Get(ctx, testUserID, id); job.Enabled {
+		t.Fatal("the job should still be disabled when no dispatcher is configured")
 	}
 }
