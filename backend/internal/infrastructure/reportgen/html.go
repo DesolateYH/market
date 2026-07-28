@@ -46,8 +46,7 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 		if hasSection(sections, domain.SectionPortfolioOverview) {
 			b.WriteString("<h3>持仓</h3><table><tr><th>代码</th><th>金额</th><th>占比</th><th>现价</th></tr>")
 			for _, h := range p.Holdings {
-				price, _ := domain.QuotePrice(h.Quote)
-				fmt.Fprintf(&b, "<tr><td>%s</td><td>%.2f</td><td>%.1f%%</td><td>%.4g</td></tr>", html.EscapeString(h.Code), h.Amount, h.Allocation*100, price)
+				fmt.Fprintf(&b, "<tr><td>%s</td><td>%.2f</td><td>%.1f%%</td><td>%s</td></tr>", html.EscapeString(h.Code), h.Amount, h.Allocation*100, priceCell(h.Quote))
 			}
 			b.WriteString("</table>")
 		}

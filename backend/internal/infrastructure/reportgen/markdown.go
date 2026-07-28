@@ -25,8 +25,7 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 		if hasSection(sections, domain.SectionPortfolioOverview) {
 			b.WriteString("### 持仓\n\n| 代码 | 金额 | 占比 | 现价 |\n|---|---|---|---|\n")
 			for _, h := range p.Holdings {
-				price, _ := domain.QuotePrice(h.Quote)
-				fmt.Fprintf(&b, "| %s | %.2f | %.1f%% | %.4g |\n", h.Code, h.Amount, h.Allocation*100, price)
+				fmt.Fprintf(&b, "| %s | %.2f | %.1f%% | %s |\n", h.Code, h.Amount, h.Allocation*100, priceCell(h.Quote))
 			}
 			b.WriteString("\n")
 		}

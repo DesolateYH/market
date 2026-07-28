@@ -28,7 +28,12 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 		row := 2
 		for _, p := range data.Portfolios {
 			for _, h := range p.Holdings {
-				price, _ := domain.QuotePrice(h.Quote)
+				// Leave the cell empty rather than writing 0, which a spreadsheet
+				// will happily average into a nonsense number.
+				var price any
+				if v, ok := domain.QuotePrice(h.Quote); ok {
+					price = v
+				}
 				f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{p.Name, h.Code, h.Amount, h.Allocation * 100, price})
 				row++
 			}

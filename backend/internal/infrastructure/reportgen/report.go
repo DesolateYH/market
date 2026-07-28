@@ -1,6 +1,7 @@
 package reportgen
 
 import (
+	"strconv"
 	"time"
 
 	"market-backend/internal/domain"
@@ -42,4 +43,15 @@ func hasSection(sections []string, name domain.ReportSection) bool {
 		}
 	}
 	return false
+}
+
+// priceCell formats a holding's price for a text/HTML table. An unpriced
+// holding gets an em dash: "0" in a price column reads as a worthless
+// position rather than "no quote was available".
+func priceCell(q domain.AssetQuote) string {
+	price, ok := domain.QuotePrice(q)
+	if !ok {
+		return "—"
+	}
+	return strconv.FormatFloat(price, 'g', 4, 64)
 }

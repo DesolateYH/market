@@ -139,3 +139,39 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+// A holding with no quote rendered as "0", which in a price column reads as a
+// worthless position rather than "we don't know".
+func TestRenderersShowADashForAnUnpricedHolding(t *testing.T) {
+	data := ReportData{
+		Title: "周报",
+		Portfolios: []PortfolioSection{{
+			Name: "Growth",
+			Holdings: []domain.AnalyzedHolding{
+				{Code: "AAPL", Amount: 2000, Allocation: 0.4},
+				{Code: "110011", Amount: 3000, Allocation: 0.6, Quote: domain.AssetQuote{Price: 4.07}},
+			},
+		}},
+	}
+	sections := []string{string(domain.SectionPortfolioOverview)}
+
+	mdPath := filepath.Join(t.TempDir(), "r.md")
+	if err := NewMarkdownRenderer().Render(data, sections, mdPath); err != nil {
+		t.Fatalf("markdown: %v", err)
+	}
+	md := string(mustRead(t, mdPath))
+	if !strings.Contains(md, "| AAPL | 2000.00 | 40.0% | — |") {
+		t.Fatalf("markdown should dash the unpriced row:\n%s", md)
+	}
+	if !strings.Contains(md, "4.07") {
+		t.Fatalf("the priced row must keep its price:\n%s", md)
+	}
+
+	htmlPath := filepath.Join(t.TempDir(), "r.html")
+	if err := NewHTMLRenderer().Render(data, sections, htmlPath); err != nil {
+		t.Fatalf("html: %v", err)
+	}
+	if page := string(mustRead(t, htmlPath)); !strings.Contains(page, "<td>—</td>") {
+		t.Fatalf("html should dash the unpriced row:\n%s", page)
+	}
+}

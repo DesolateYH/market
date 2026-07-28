@@ -229,3 +229,61 @@ func TestReportService_RenderErrorMarksRunFailed(t *testing.T) {
 		t.Fatalf("expected run failed, got %q", repo.runs[runID].Status)
 	}
 }
+
+// Smoke-tested against the running server: a portfolio that has never been
+// analysed rendered every 占比 as 0.0%, because the fallback branch copied
+// only code+amount off the portfolio.
+func TestReportServiceComputesAllocationWithoutAnAnalysisRun(t *testing.T) {
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	svc := NewReportService(ReportServiceArgs{
+		Reports:    repo,
+		Portfolios: pRepo,
+		LatestRun:  fakeLatestRun{ok: false}, // never analysed
+		Perf:       fakePerfReader{},
+		Alerts:     fakeAlertEventReader{},
+		Renderers:  []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
+		ReportsDir: t.TempDir(),
+	})
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name:     "Growth",
+		Holdings: []domain.Holding{{Code: "110011", Amount: 3000}, {Code: "AAPL", Amount: 2000}},
+	})
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "W", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{pid},
+	})
+
+	runID, err := svc.Render(ctx, testUserID, tid, "manual")
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	body, err := os.ReadFile(repo.runs[runID].FilePath)
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	out := string(body)
+	if !strings.Contains(out, "60.0%") || !strings.Contains(out, "40.0%") {
+		t.Fatalf("expected 60/40 weights, got:\n%s", out)
+	}
+}
+
+func TestReportServiceLeavesAllocationAloneWhenTheBookIsEmpty(t *testing.T) {
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	svc := NewReportService(ReportServiceArgs{
+		Reports: repo, Portfolios: pRepo, LatestRun: fakeLatestRun{ok: false},
+		Perf: fakePerfReader{}, Alerts: fakeAlertEventReader{},
+		Renderers: []reportgen.Renderer{reportgen.NewMarkdownRenderer()}, ReportsDir: t.TempDir(),
+	})
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "Empty"})
+	tid, _ := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "W", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{"portfolio_overview"}, PortfolioIDs: []string{pid},
+	})
+	if _, err := svc.Render(ctx, testUserID, tid, "manual"); err != nil {
+		t.Fatalf("an empty portfolio must still render: %v", err)
+	}
+}

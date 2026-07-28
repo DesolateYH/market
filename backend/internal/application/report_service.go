@@ -179,8 +179,22 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 			sec.AISummaryMD = latest.Report
 		}
 		if len(sec.Holdings) == 0 {
+			// An analysis run carries the weights it computed; without one they
+			// have to be worked out here, or every 占比 in the report reads 0.0%.
+			var total float64
 			for _, h := range portfolio.Holdings {
-				sec.Holdings = append(sec.Holdings, domain.AnalyzedHolding{Code: h.Code, Amount: h.Amount})
+				total += h.Amount
+			}
+			for _, h := range portfolio.Holdings {
+				allocation := 0.0
+				if total > 0 {
+					allocation = h.Amount / total
+				}
+				sec.Holdings = append(sec.Holdings, domain.AnalyzedHolding{
+					Code:       h.Code,
+					Amount:     h.Amount,
+					Allocation: allocation,
+				})
 			}
 		}
 
