@@ -33,10 +33,19 @@ type JobRunReader interface {
 type ScheduleHandler struct {
 	schedules ScheduleUseCase
 	jobRuns   JobRunReader
+	// background is the process-lifetime context detached "run now" work uses,
+	// so shutdown can cancel it instead of letting it write into a closing DB.
+	background context.Context
 }
 
 func NewScheduleHandler(s ScheduleUseCase, j JobRunReader) ScheduleHandler {
 	return ScheduleHandler{schedules: s, jobRuns: j}
+}
+
+// WithBackground returns a copy whose detached work runs on ctx.
+func (h ScheduleHandler) WithBackground(ctx context.Context) ScheduleHandler {
+	h.background = ctx
+	return h
 }
 
 type schedulePayload struct {
@@ -132,12 +141,26 @@ func (h ScheduleHandler) RunNow(c *gin.Context) {
 		writeScheduleError(c, err)
 		return
 	}
+	// Not context.Background(): the request has already returned 202, so this
+	// goroutine is in none of the shutdown wait sets — a manual 运行一次 in
+	// flight during a deploy would have its writes fail against a closed DB
+	// handle, leaving a job_run stuck at 'running' forever. h.background is
+	// cancelled at the start of shutdown.
 	go func() {
-		if err := h.schedules.RunNow(context.Background(), userID, id); err != nil {
+		if err := h.schedules.RunNow(h.backgroundCtx(), userID, id); err != nil {
 			log.Printf("schedule run now %s: %v", id, err)
 		}
 	}()
 	c.Status(http.StatusAccepted)
+}
+
+// backgroundCtx is the process-lifetime context detached work runs on. Falls
+// back to Background when the handler was built without one (tests).
+func (h ScheduleHandler) backgroundCtx() context.Context {
+	if h.background != nil {
+		return h.background
+	}
+	return context.Background()
 }
 
 func (h ScheduleHandler) ListRuns(c *gin.Context) {

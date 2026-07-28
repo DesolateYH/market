@@ -23,6 +23,7 @@ type fakeScheduleUC struct {
 	disabled  string
 	deleted   string
 	ranNow    chan string
+	onRunNow  func(ctx context.Context)
 }
 
 func (f *fakeScheduleUC) Create(_ context.Context, _ string, cmd application.CreateScheduleCommand) (string, error) {
@@ -44,7 +45,10 @@ func (f *fakeScheduleUC) Update(_ context.Context, _, _ string, _ application.Up
 func (f *fakeScheduleUC) Enable(_ context.Context, _, id string) error  { f.enabled = id; return nil }
 func (f *fakeScheduleUC) Disable(_ context.Context, _, id string) error { f.disabled = id; return nil }
 func (f *fakeScheduleUC) Delete(_ context.Context, _, id string) error  { f.deleted = id; return nil }
-func (f *fakeScheduleUC) RunNow(_ context.Context, _, id string) error {
+func (f *fakeScheduleUC) RunNow(ctx context.Context, _, id string) error {
+	if f.onRunNow != nil {
+		f.onRunNow(ctx)
+	}
 	if f.ranNow != nil {
 		f.ranNow <- id
 	}
@@ -178,5 +182,41 @@ func TestListScheduleRuns(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &runs)
 	if len(runs) != 1 || runs[0].ID != "jr1" {
 		t.Fatalf("unexpected runs: %+v", runs)
+	}
+}
+
+// RunNow answers 202 and finishes the work on a detached goroutine. On
+// context.Background() that goroutine is in none of the shutdown wait sets, so
+// a manual 运行一次 in flight during a deploy writes into a closing database —
+// leaving a job_run at 'running' forever. It must run on a context shutdown can
+// cancel.
+func TestRunNowUsesACancellableBackgroundContext(t *testing.T) {
+	ran := make(chan context.Context, 1)
+	uc := &fakeScheduleUC{onRunNow: func(ctx context.Context) { ran <- ctx }}
+	shutdown, cancel := context.WithCancel(context.Background())
+	r := newTestRouter(RouterArgs{
+		PortfolioUseCase: settingsTestPortfolioUseCase{},
+		SettingsUseCase:  &fakeSettings{},
+		ScheduleHandler:  NewScheduleHandler(uc, &fakeJobRunReader{}).WithBackground(shutdown),
+		AllowedOrigins:   []string{"*"},
+	})
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/schedules/s1/run", nil))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	select {
+	case ctx := <-ran:
+		cancel()
+		select {
+		case <-ctx.Done():
+			// Shutdown reaches the detached work.
+		case <-time.After(time.Second):
+			t.Fatal("the detached run does not observe shutdown")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("RunNow was never called")
 	}
 }

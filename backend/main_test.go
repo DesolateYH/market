@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"market-backend/internal/application"
+	"market-backend/internal/infrastructure/repository"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -109,4 +112,21 @@ func (panickyPruner) Prune(context.Context, int64) (int64, error) { panic("boom"
 
 func TestHousekeepingSkipsUnconfiguredTables(t *testing.T) {
 	runHousekeeping(context.Background(), housekeepingDeps{}, time.Now()) // must not panic
+}
+
+func TestAsJobTargetGoneOnlyWrapsAMissingTarget(t *testing.T) {
+	// A schedule whose portfolio was deleted must retire itself; a transient
+	// failure must not.
+	gone := asJobTargetGone(repository.ErrNotFound, "组合", "p1")
+	if !errors.Is(gone, application.ErrJobTargetGone) {
+		t.Fatalf("a not-found should map to ErrJobTargetGone, got %v", gone)
+	}
+	if !strings.Contains(gone.Error(), "p1") {
+		t.Fatalf("the message should name the target: %v", gone)
+	}
+
+	transient := errors.New("upstream timeout")
+	if errors.Is(asJobTargetGone(transient, "组合", "p1"), application.ErrJobTargetGone) {
+		t.Fatal("a transient error must not retire the job")
+	}
 }

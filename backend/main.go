@@ -277,7 +277,7 @@ func main() {
 		}
 		runID, err := orchestrator.RunAndPersist(ctx, job.UserID, p.PortfolioID, domain.TriggeredByScheduled)
 		if err != nil {
-			return "", err
+			return "", asJobTargetGone(err, "组合", p.PortfolioID)
 		}
 		return "分析完成，运行 " + runID, nil
 	})
@@ -290,12 +290,8 @@ func main() {
 			return "", fmt.Errorf("payload missing portfolio_id")
 		}
 		summary, err := alertService.RefreshAndEvaluate(ctx, job.UserID, p.PortfolioID)
-		if errors.Is(err, repository.ErrNotFound) {
-			// The portfolio was deleted; this job can never succeed again.
-			return "", fmt.Errorf("%w：组合 %s 已删除", application.ErrJobTargetGone, p.PortfolioID)
-		}
 		if err != nil {
-			return "", err
+			return "", asJobTargetGone(err, "组合", p.PortfolioID)
 		}
 		return summary.String(), nil
 	})
@@ -309,7 +305,7 @@ func main() {
 		}
 		runID, err := reportService.Render(ctx, job.UserID, p.TemplateID, "scheduled")
 		if err != nil {
-			return "", err
+			return "", asJobTargetGone(err, "报表模板", p.TemplateID)
 		}
 		return "已生成报表，运行 " + runID, nil
 	})
@@ -326,7 +322,7 @@ func main() {
 			TriggeredBy: domain.TriggeredByScheduled,
 		})
 		if err != nil {
-			return "", err
+			return "", asJobTargetGone(err, "组合", p.PortfolioID)
 		}
 		return "已生成调仓建议，运行 " + runID, nil
 	})
@@ -429,7 +425,7 @@ func main() {
 		NewsDigestHandler:      httpapi.NewNewsDigestHandler(newsDigestService),
 		SecurityNameHandler:    httpapi.NewSecurityNameHandler(nameResolver),
 		WatchlistHandler:       httpapi.NewWatchlistHandler(watchlistService),
-		ScheduleHandler:        httpapi.NewScheduleHandler(scheduleService, jobRunRepo),
+		ScheduleHandler:        httpapi.NewScheduleHandler(scheduleService, jobRunRepo).WithBackground(newsCtx),
 		AlertHandler:           httpapi.NewAlertHandler(alertService),
 		NotificationHandler:    httpapi.NewNotificationHandler(notificationService),
 		PerformanceHandler:     httpapi.NewPerformanceHandler(performanceService),
@@ -557,4 +553,14 @@ func runHousekeeping(ctx context.Context, deps housekeepingDeps, now time.Time) 
 			log.Printf("login event prune: removed %d events older than %s", n, loginEventRetention)
 		}
 	}
+}
+
+// asJobTargetGone turns a "the thing this job points at is gone" repository
+// error into the sentinel ScheduleService retires the job on. Without it a
+// schedule whose portfolio was deleted fails on every tick, forever.
+func asJobTargetGone(err error, what, id string) error {
+	if errors.Is(err, repository.ErrNotFound) {
+		return fmt.Errorf("%w：%s %s 已删除", application.ErrJobTargetGone, what, id)
+	}
+	return err
 }
