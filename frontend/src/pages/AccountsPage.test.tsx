@@ -140,4 +140,11 @@ describe('AccountsPage', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('口令已重置'))
     expect(alertSpy).not.toHaveBeenCalled()
   })
+
+  it('reports a failed account list instead of showing an empty one', async () => {
+    vi.mocked(api.listAccounts).mockRejectedValue(new Error('boom'))
+    renderPage()
+    expect(await screen.findByText(/加载失败/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
 })

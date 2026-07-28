@@ -4,6 +4,7 @@ import { listLoginEvents, type LoginEventType } from '@/lib/login-events-api'
 import { listAccounts } from '@/lib/accounts-api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ErrorState } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 
 const PAGE_SIZE = 50
@@ -26,7 +27,7 @@ export function LoginEventsPage() {
   const [page, setPage] = useState(0)
 
   const { data: accounts } = useQuery({ queryKey: ['accounts'], queryFn: listAccounts })
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['login-events', userId, onlyFailures, page],
     queryFn: () =>
       listLoginEvents({
@@ -84,6 +85,11 @@ export function LoginEventsPage() {
 
       <Card>
         <CardContent className="overflow-x-auto p-0">
+          {/* An empty table after a failed request reads as "you have no login
+              history", which for an audit log is the wrong thing to believe. */}
+          {isError ? (
+            <ErrorState hint="无法读取访问记录" onRetry={() => void refetch()} className="m-4" />
+          ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-muted-foreground">
@@ -128,6 +134,7 @@ export function LoginEventsPage() {
               )}
             </tbody>
           </table>
+          )}
         </CardContent>
       </Card>
 

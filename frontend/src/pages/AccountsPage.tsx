@@ -18,10 +18,17 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState } from '@/components/states'
 
 export function AccountsPage() {
   const queryClient = useQueryClient()
-  const { data: accounts } = useQuery({ queryKey: ['accounts'], queryFn: listAccounts })
+  const {
+    data: accounts,
+    isLoading: accountsLoading,
+    isError: accountsFailed,
+    refetch: refetchAccounts,
+  } = useQuery({ queryKey: ['accounts'], queryFn: listAccounts })
 
   const [name, setName] = useState('')
   const [role, setRole] = useState('user')
@@ -132,6 +139,10 @@ export function AccountsPage() {
           <CardTitle className="text-base">已有账号</CardTitle>
         </CardHeader>
         <CardContent>
+          {accountsLoading && <Skeleton className="h-24 w-full" />}
+          {/* Silently rendering an empty list would look like "no accounts
+              exist" — on this page that invites creating a duplicate admin. */}
+          {accountsFailed && <ErrorState hint="无法读取账号列表" onRetry={() => void refetchAccounts()} />}
           <ul className="flex flex-col divide-y divide-border">
             {(accounts ?? []).map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-2 py-2">

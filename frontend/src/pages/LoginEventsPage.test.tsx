@@ -50,4 +50,11 @@ describe('LoginEventsPage', () => {
     expect(screen.queryByText('暂无记录')).not.toBeInTheDocument()
     expect(screen.getByText('加载中…')).toBeInTheDocument()
   })
+
+  it('says the load failed instead of pretending there are no records', async () => {
+    vi.mocked(api.listLoginEvents).mockRejectedValue(new Error('boom'))
+    renderPage()
+    expect(await screen.findByText(/加载失败/)).toBeInTheDocument()
+    expect(screen.queryByText('暂无记录')).toBeNull()
+  })
 })
