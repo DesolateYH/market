@@ -74,3 +74,42 @@ describe('RebalancePanel', () => {
     expect(screen.getByText('目标金额').closest('th')?.className).toMatch(/text-right/)
   })
 })
+
+describe('RebalancePanel remembered targets', () => {
+  afterEach(() => {
+    cleanup()
+    window.localStorage.clear()
+  })
+
+  it('brings back the targets set for this portfolio', () => {
+    const props = { holdings, portfolioId: 'p1' }
+    const first = render(<RebalancePanel {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: /再平衡测算/ }))
+    fireEvent.change(screen.getByLabelText('A 目标权重 %'), { target: { value: '70' } })
+    fireEvent.change(screen.getByLabelText('B 目标权重 %'), { target: { value: '30' } })
+    first.unmount()
+
+    render(<RebalancePanel {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: /再平衡测算/ }))
+    expect((screen.getByLabelText('A 目标权重 %') as HTMLInputElement).value).toBe('70')
+    expect((screen.getByLabelText('B 目标权重 %') as HTMLInputElement).value).toBe('30')
+  })
+
+  it('keeps each portfolio separate', () => {
+    const first = render(<RebalancePanel holdings={holdings} portfolioId="p1" />)
+    fireEvent.click(screen.getByRole('button', { name: /再平衡测算/ }))
+    fireEvent.change(screen.getByLabelText('A 目标权重 %'), { target: { value: '70' } })
+    first.unmount()
+
+    render(<RebalancePanel holdings={holdings} portfolioId="p2" />)
+    fireEvent.click(screen.getByRole('button', { name: /再平衡测算/ }))
+    // p2 falls back to its own current weights (6000/10000 = 60), not p1's 70.
+    expect((screen.getByLabelText('A 目标权重 %') as HTMLInputElement).value).toBe('60')
+  })
+
+  it('still works without a portfolio id (quick analysis has no id)', () => {
+    render(<RebalancePanel holdings={holdings} />)
+    fireEvent.click(screen.getByRole('button', { name: /再平衡测算/ }))
+    expect(screen.getByLabelText('A 目标权重 %')).toBeInTheDocument()
+  })
+})

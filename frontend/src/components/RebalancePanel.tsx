@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Delta } from '@/components/Delta'
@@ -25,9 +25,43 @@ function toDraft(weights: Record<string, number>): Record<string, string> {
  * exactly how much of each holding to buy or sell. Nothing is persisted — it is
  * a scratchpad the user reads before placing trades.
  */
-export function RebalancePanel({ holdings, cash }: { holdings: Holding[]; cash?: number }) {
+// Target weights are a plan, not a measurement: retyping them on every visit
+// is what stops anyone from actually rebalancing against a target. They stay
+// client-side (the panel is a calculator, not a stored portfolio setting), so
+// localStorage per portfolio is the right home.
+const targetsKey = (portfolioId: string) => `rebalance-targets:${portfolioId}`
+
+function storedTargets(portfolioId?: string): Record<string, string> | null {
+  if (!portfolioId) return null
+  try {
+    const raw = window.localStorage.getItem(targetsKey(portfolioId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    const out: Record<string, string> = {}
+    for (const [code, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value === 'string') out[code] = value
+    }
+    return Object.keys(out).length ? out : null
+  } catch {
+    return null // unreadable storage is not worth breaking the panel over
+  }
+}
+
+export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Holding[]; cash?: number; portfolioId?: string }) {
   const [open, setOpen] = useState(false)
-  const [targets, setTargets] = useState<Record<string, string>>(() => currentWeights(holdings))
+  const [targets, setTargets] = useState<Record<string, string>>(
+    () => storedTargets(portfolioId) ?? currentWeights(holdings),
+  )
+
+  useEffect(() => {
+    if (!portfolioId) return
+    try {
+      window.localStorage.setItem(targetsKey(portfolioId), JSON.stringify(targets))
+    } catch {
+      // Private mode / quota: the calculator still works, it just forgets.
+    }
+  }, [portfolioId, targets])
   const [withCash, setWithCash] = useState(false)
 
   const invested = holdings.reduce((sum, h) => sum + h.amount, 0)

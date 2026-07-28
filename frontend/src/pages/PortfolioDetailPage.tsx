@@ -118,7 +118,7 @@ function OverviewTab({ holdings, cash, portfolioId }: { holdings: { code: string
   return (
     <div className="space-y-4">
       <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} portfolioId={portfolioId} />
-      <RebalancePanel holdings={holdings} cash={cash} />
+      <RebalancePanel holdings={holdings} cash={cash} portfolioId={portfolioId} />
       <HoldingNews portfolioId={portfolioId} />
     </div>
   )
