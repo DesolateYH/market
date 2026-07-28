@@ -127,4 +127,31 @@ describe('AlertEventsPage', () => {
     const table = await screen.findByRole('table')
     expect(table.closest('.overflow-x-auto')).not.toBeNull()
   })
+
+  it('offers more once the page is full, and asks for a bigger slice', async () => {
+    const full = Array.from({ length: 50 }, (_, i) => ({
+      id: `e${i}`, rule_id: 'a1', portfolio_id: 'p1', severity: 'warning',
+      message: `事件 ${i}`, observed_value: 1, threshold: 2, fired_at: '2026-07-27T00:00:00Z',
+    }))
+    vi.mocked(listAlertEvents).mockResolvedValue(full as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('事件 0')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '加载更多' }))
+    await waitFor(() =>
+      expect(vi.mocked(listAlertEvents).mock.calls.at(-1)?.[1]).toBe(100),
+    )
+  })
+
+  it('hides 加载更多 once the last page comes back short', async () => {
+    vi.mocked(listAlertEvents).mockResolvedValue([
+      {
+        id: 'e1', rule_id: 'a1', portfolio_id: 'p1', severity: 'warning',
+        message: '只有一条', observed_value: 1, threshold: 2, fired_at: '2026-07-27T00:00:00Z',
+      },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('只有一条')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull()
+  })
 })

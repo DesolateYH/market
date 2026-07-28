@@ -24,13 +24,23 @@ function detailLink(n: Notification): string | null {
   return n.payload?.digest_id ? '/news' : null
 }
 
+// See AlertEventsPage: same one-page-at-a-time treatment.
+const PAGE = 50
+
 export function NotificationsPage() {
   const queryClient = useQueryClient()
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const [limit, setLimit] = useState(PAGE)
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['notifications', unreadOnly],
-    queryFn: () => listNotifications(unreadOnly),
+    queryKey: ['notifications', unreadOnly, limit],
+    queryFn: () => listNotifications(unreadOnly, limit),
+    // Only while paging — switching the unread filter must not keep the old list.
+    placeholderData: (prev, prevQuery) => {
+      const key = prevQuery?.queryKey as unknown[] | undefined
+      return key && key[1] === unreadOnly ? prev : undefined
+    },
   })
+  const hasMore = (data?.length ?? 0) >= limit
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['notifications'] })
     queryClient.invalidateQueries({ queryKey: ['unread-count'] })
@@ -79,6 +89,13 @@ export function NotificationsPage() {
           )
         })}
       </div>
+      {hasMore && (
+        <div className="flex justify-center">
+          <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>
+            加载更多
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

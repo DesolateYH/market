@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { NotificationsPage } from './NotificationsPage'
@@ -72,9 +73,9 @@ describe('NotificationsPage', () => {
 
   it('filters to unread only when the toggle is clicked', async () => {
     renderPage()
-    await waitFor(() => expect(listNotifications).toHaveBeenLastCalledWith(false))
+    await waitFor(() => expect(listNotifications).toHaveBeenLastCalledWith(false, 50))
     fireEvent.click(screen.getByRole('button', { name: /只看未读/ }))
-    await waitFor(() => expect(listNotifications).toHaveBeenLastCalledWith(true))
+    await waitFor(() => expect(listNotifications).toHaveBeenLastCalledWith(true, 50))
   })
 
   it('shows error state with retry when loading fails', async () => {
@@ -83,5 +84,18 @@ describe('NotificationsPage', () => {
     await waitFor(() => expect(screen.getByText('加载失败')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
     expect(screen.queryByText('暂无通知。')).not.toBeInTheDocument()
+  })
+
+  it('loads an older slice when the page comes back full', async () => {
+    const user = userEvent.setup()
+    const full = Array.from({ length: 50 }, (_, i) => ({
+      id: `n${i}`, title: `通知 ${i}`, body_md: '', severity: 'info', read: false,
+      created_at: '2026-07-27T00:00:00Z',
+    }))
+    vi.mocked(listNotifications).mockResolvedValue(full as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('通知 0')).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: '加载更多' }))
+    await waitFor(() => expect(vi.mocked(listNotifications).mock.calls.at(-1)?.[1]).toBe(100))
   })
 })

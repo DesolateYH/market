@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
@@ -9,13 +10,28 @@ import { formatDateTime } from '@/lib/format-date'
 
 const severityLabels: Record<string, string> = { info: '信息', warning: '警告', critical: '严重' }
 
+// Lists grow without bound; fetch one page at a time and let the user ask for
+// the next, rather than silently cutting the history off at the first 50.
+const PAGE = 50
+
+
 export function AlertEventsPage() {
   const [severity, setSeverity] = useState('all')
   const [portfolioId, setPortfolioId] = useState('')
+  const [limit, setLimit] = useState(PAGE)
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['alert-events', portfolioId, severity],
-    queryFn: () => listAlertEvents(portfolioId || undefined, 50, severity === 'all' ? undefined : severity),
+    queryKey: ['alert-events', portfolioId, severity, limit],
+    queryFn: () => listAlertEvents(portfolioId || undefined, limit, severity === 'all' ? undefined : severity),
+    // Keep the rows on screen while a bigger slice loads, but not when the
+    // filters change — then the old rows would be answering the old question.
+    placeholderData: (prev, prevQuery) => {
+      const key = prevQuery?.queryKey as unknown[] | undefined
+      return key && key[1] === portfolioId && key[2] === severity ? prev : undefined
+    },
+
   })
+  // A short page means the server had nothing more to give.
+  const hasMore = (data?.length ?? 0) >= limit
   // Events carry a rule_id only; the rule list gives each one a readable name.
   const rules = useQuery({ queryKey: ['alerts', 'all'], queryFn: () => listAlerts() })
   const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
@@ -82,6 +98,13 @@ export function AlertEventsPage() {
                 </tbody>
               </table>
             </div>
+            {hasMore && (
+              <div className="mt-3 flex justify-center">
+                <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>
+                  加载更多
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
