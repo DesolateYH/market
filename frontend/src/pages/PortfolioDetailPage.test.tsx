@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
@@ -138,6 +138,35 @@ describe('HoldingsTab', () => {
     expect(screen.getByText('占比').closest('th')?.className).toMatch(/text-right/)
   })
 
+  const withCost = [
+    { code: '600519', name: '贵州茅台', amount: 3000, cost_amount: 2000, holding_gain: 1000 },
+    { code: '110011', name: '易方达', amount: 1000, cost_amount: 1500, holding_gain: -500 },
+  ]
+
+  it('shows each holding own gain and return, not just the total', () => {
+    render(<HoldingsTab holdings={withCost} />)
+    expect(screen.getByText('持有收益')).toBeInTheDocument()
+    expect(screen.getByText('收益率')).toBeInTheDocument()
+    expect(screen.getByText('+50.0%')).toBeInTheDocument() // 1000 / 2000
+    expect(screen.getByText('-33.3%')).toBeInTheDocument() // -500 / 1500
+  })
+
+  it('sorts by gain so the drag on the portfolio surfaces', async () => {
+    const user = userEvent.setup()
+    render(<HoldingsTab holdings={withCost} />)
+    await user.click(screen.getByRole('button', { name: /持有收益/ }))  // desc
+    const codesDesc = screen.getAllByRole('row').slice(1, 3).map((r) => r.textContent?.slice(0, 6))
+    expect(codesDesc).toEqual(['600519', '110011'])
+    await user.click(screen.getByRole('button', { name: /持有收益/ }))  // asc
+    const codesAsc = screen.getAllByRole('row').slice(1, 3).map((r) => r.textContent?.slice(0, 6))
+    expect(codesAsc).toEqual(['110011', '600519'])
+  })
+
+  it('leaves the gain columns out when no holding has cost data', () => {
+    render(<HoldingsTab holdings={[{ code: 'AAPL', amount: 500 }]} />)
+    expect(screen.queryByText('持有收益')).toBeNull()
+  })
+
   it('shows per-holding weight and a total row', () => {
     render(
       <HoldingsTab
@@ -191,10 +220,10 @@ describe('HoldingsTab', () => {
         ]}
       />,
     )
-    // total gain = 100 + (-50) = 50; total cost = 3000; return = 50/3000 ≈ 1.67%
-    expect(screen.getByText(/持有收益/)).toBeInTheDocument()
-    expect(screen.getByText('+50')).toBeInTheDocument()
-    expect(screen.getByText('+1.67%')).toBeInTheDocument()
+    // total gain = 100 + (-50) = 50; total cost = 3000; return = 50/3000 ≈ 1.7%
+    const footer = screen.getByText('总额').closest('tr')!
+    expect(within(footer).getByText('+50')).toBeInTheDocument()
+    expect(within(footer).getByText('+1.7%')).toBeInTheDocument()
   })
 
   it('sorts holdings by amount (desc then asc) when the 金额 header is clicked', () => {

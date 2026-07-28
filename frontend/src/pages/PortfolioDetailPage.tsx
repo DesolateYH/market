@@ -31,7 +31,7 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
   quoteByCode?: Map<string, AssetQuote>
   cash?: number
 }) {
-  const [sortDir, setSortDir] = useState<'none' | 'desc' | 'asc'>('none')
+  const [sort, setSort] = useState<{ key: 'amount' | 'gain'; dir: 'desc' | 'asc' } | null>(null)
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
   const total = holdings.reduce((sum, h) => sum + h.amount, 0)
   // Cumulative return from the user-entered/imported cost basis (optional). Only
@@ -53,39 +53,41 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
   // Concentration only says something useful once there is more than one
   // position — a single holding is trivially 100%.
   const conc = holdings.length >= 2 ? concentration(holdings) : null
-  const rows =
-    sortDir === 'none'
-      ? holdings
-      : [...holdings].sort((a, b) => (sortDir === 'desc' ? b.amount - a.amount : a.amount - b.amount))
-  const cycleSort = () => setSortDir((d) => (d === 'none' ? 'desc' : d === 'desc' ? 'asc' : 'none'))
-  const sortArrow = sortDir === 'desc' ? ' ↓' : sortDir === 'asc' ? ' ↑' : ''
+  const sortValue = (h: (typeof holdings)[number]) => (sort?.key === 'gain' ? (h.holding_gain ?? 0) : h.amount)
+  const rows = sort
+    ? [...holdings].sort((a, b) => (sort.dir === 'desc' ? sortValue(b) - sortValue(a) : sortValue(a) - sortValue(b)))
+    : holdings
+  // desc -> asc -> off, per column.
+  const cycleSort = (key: 'amount' | 'gain') =>
+    setSort((s) => (s?.key !== key ? { key, dir: 'desc' } : s.dir === 'desc' ? { key, dir: 'asc' } : null))
+  const sortArrow = (key: 'amount' | 'gain') => (sort?.key !== key ? '' : sort.dir === 'desc' ? ' ↓' : ' ↑')
+  // Return on the holding's own cost basis, e.g. +50.0% — the number that says
+  // whether a position is pulling its weight, which the total alone hides.
+  const gainPct = (h: { cost_amount?: number; holding_gain?: number }) =>
+    h.cost_amount != null && h.cost_amount > 0 && h.holding_gain != null
+      ? (h.holding_gain / h.cost_amount) * 100
+      : null
   return (
     <Card>
       <CardHeader><CardTitle>持仓 ({holdings.length})</CardTitle></CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1 text-right tabular-nums"><button type="button" onClick={cycleSort} className="inline-flex items-center hover:text-foreground">金额{sortArrow}</button></th><th className="py-1 text-right tabular-nums">占比</th>{showDay && <th className="py-1 text-right tabular-nums">今日</th>}</tr></thead>
+            <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('amount')} className="inline-flex items-center hover:text-foreground">金额{sortArrow('amount')}</button></th><th className="py-1 text-right tabular-nums">占比</th>{hasCost && <th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('gain')} className="inline-flex items-center hover:text-foreground">持有收益{sortArrow('gain')}</button></th>}{hasCost && <th className="py-1 text-right tabular-nums">收益率</th>}{showDay && <th className="py-1 text-right tabular-nums">今日</th>}</tr></thead>
             <tbody>
               {rows.map((h) => {
                 const pnl = dayPnL(h)
                 const pct = dayPct(h)
                 return (
-                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{h.amount.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}</tr>
+                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{h.amount.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}</tr>
                 )
               })}
             </tbody>
             <tfoot>
-              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5 text-right tabular-nums">{total.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{showDay && <td className="py-1.5 text-right tabular-nums"><Delta value={totalDay} digits={0} /></td>}</tr>
+              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5 text-right tabular-nums">{total.toLocaleString()}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{hasCost && <td className="py-1.5 text-right tabular-nums"><Delta value={totalGain} digits={0} /></td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{totalCost > 0 ? <Delta value={(totalGain / totalCost) * 100} percent digits={1} /> : <span className="text-muted-foreground">—</span>}</td>}{showDay && <td className="py-1.5 text-right tabular-nums"><Delta value={totalDay} digits={0} /></td>}</tr>
             </tfoot>
           </table>
         </div>
-        {hasCost ? (
-          <p className="mt-3 text-sm text-muted-foreground">
-            持有收益 <Delta value={totalGain} digits={0} /> · 累计收益率{' '}
-            <Delta value={totalCost > 0 ? (totalGain / totalCost) * 100 : NaN} percent />
-          </p>
-        ) : null}
         {conc ? (
           <p className="mt-1 text-sm text-muted-foreground">
             {`集中度 最大持仓 ${conc.top.code} ${conc.top.weight.toFixed(1)}% · 前三大 ${conc.topThreeWeight.toFixed(1)}% · 有效持仓数 ${conc.effectiveCount.toFixed(1)}`}
