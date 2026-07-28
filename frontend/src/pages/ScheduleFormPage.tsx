@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { listTemplates } from '@/lib/report-api'
+import { getApiErrorMessage } from '@/lib/api'
 import {
   CRON_PRESETS,
   JOB_KIND_LABELS,
@@ -65,7 +66,7 @@ function ScheduleForm({ initial, onDone }: FormProps) {
       return (await createSchedule(input)).id
     },
     onSuccess: onDone,
-    onError: (err) => setError(err instanceof Error ? err.message : '保存失败'),
+    onError: (err) => setError(getApiErrorMessage(err)),
   })
 
   return (

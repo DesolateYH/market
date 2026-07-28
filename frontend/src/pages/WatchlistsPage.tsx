@@ -21,6 +21,7 @@ import {
   type WatchlistItem,
 } from '@/lib/watchlist-api'
 import type { AssetQuote } from '@/types'
+import { getApiErrorMessage } from '@/lib/api'
 
 function QuoteRow({
   code,
@@ -117,13 +118,13 @@ export function WatchlistsPage() {
       setCodesInput('')
       queryClient.invalidateQueries({ queryKey: ['watchlists'] })
     },
-    onError: (err) => setError(err instanceof Error ? err.message : '创建失败'),
+    onError: (err) => setError(getApiErrorMessage(err)),
   })
 
   const del = useMutation({
     mutationFn: (id: string) => deleteWatchlist(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['watchlists'] }),
-    onError: (err) => toast.error(err instanceof Error ? err.message : '删除失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
 
   const [sortByChange, setSortByChange] = useState(false)
@@ -144,7 +145,7 @@ export function WatchlistsPage() {
       setEditingId(null)
       queryClient.invalidateQueries({ queryKey: ['watchlists'] })
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '重命名失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
   const submitRename = (wl: Watchlist) => {
     const name = editName.trim()
@@ -162,7 +163,7 @@ export function WatchlistsPage() {
     mutationFn: ({ wl, items }: { wl: Watchlist; items: WatchlistItem[] }) =>
       updateWatchlist(wl.id, { name: wl.name, items }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['watchlists'] }),
-    onError: (err) => toast.error(err instanceof Error ? err.message : '更新观察名单失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
   const removeCode = (wl: Watchlist, code: string) =>
     updateItems.mutate({ wl, items: wl.items.filter((it) => it.code !== code) })
@@ -206,7 +207,7 @@ export function WatchlistsPage() {
       toast.success(`已加入组合「${portfolioName}」`)
       queryClient.invalidateQueries({ queryKey: ['portfolios'] })
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '加入组合失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
   const handleAddToPortfolio = (code: string) => {
     if (!portfolioId) {

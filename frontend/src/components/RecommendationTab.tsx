@@ -18,6 +18,7 @@ import { copyTradeList, tradeListText } from '@/lib/recommendation-export'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusLabel } from '@/lib/run-labels'
 import { formatMoney } from '@/lib/format-number'
+import { getApiErrorMessage } from '@/lib/api'
 
 const ACTION_LABEL: Record<RecommendationActionType, string> = {
   buy: '买入',
@@ -66,7 +67,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
       const id = await enqueueRecommendation(portfolioId, '调仓建议')
       setTaskId(id)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '生成失败')
+      toast.error(getApiErrorMessage(err))
     }
   }
 
@@ -78,7 +79,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
       queryClient.invalidateQueries({ queryKey: ['recommendations', portfolioId] })
       queryClient.invalidateQueries({ queryKey: ['recommendation-run', activeId] })
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '执行失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
 
   const grouped = useMemo(() => groupActions(detail.data?.actions ?? []), [detail.data?.actions])

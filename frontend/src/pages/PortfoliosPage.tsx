@@ -12,6 +12,7 @@ import { compareRow, sharedCodes } from '@/lib/portfolio-compare'
 import { bookDayPnL } from '@/lib/day-pnl'
 import { useQuotesByCode } from '@/lib/use-quotes'
 import { formatAmount, formatMoney } from '@/lib/format-number'
+import { getApiErrorMessage } from '@/lib/api'
 
 const RISK_LABELS: Record<RiskProfile, string> = {
   conservative: '保守',
@@ -36,7 +37,7 @@ export function PortfoliosPage() {
       queryClient.invalidateQueries({ queryKey: ['watchlists'] })
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
     },
-    onError: (err) => setRestoreError(err instanceof Error ? err.message : '恢复失败'),
+    onError: (err) => setRestoreError(getApiErrorMessage(err)),
   })
 
   // Restore only ever adds, so the risk is duplicates rather than data loss —

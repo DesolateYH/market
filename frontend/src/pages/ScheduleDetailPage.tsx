@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns, runScheduleNow } from '@/lib/schedule-api'
 import { formatDateTime } from '@/lib/format-date'
+import { getApiErrorMessage } from '@/lib/api'
 
 const statusLabels: Record<string, string> = { running: '进行中', completed: '完成', failed: '失败' }
 
@@ -35,7 +36,7 @@ export function ScheduleDetailPage() {
       toast.success('已触发执行，运行记录稍后刷新')
       queryClient.invalidateQueries({ queryKey: ['jobRuns', id] })
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '触发失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
 
   const del = useMutation({

@@ -17,6 +17,7 @@ import {
   type AlertRule,
 } from '@/lib/alert-api'
 import { severityStyle } from '@/lib/severity'
+import { getApiErrorMessage } from '@/lib/api'
 
 export function AlertsPage() {
   const queryClient = useQueryClient()
@@ -48,12 +49,12 @@ export function AlertsPage() {
       toast.success('已复制告警规则（默认停用）')
       invalidate()
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '复制失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
   const test = useMutation({
     mutationFn: (id: string) => testAlert(id),
     onSuccess: (res) => toast(res.would_trigger ? '会触发' : '不会触发', { description: res.message }),
-    onError: (err) => toast.error(err instanceof Error ? err.message : '试跑失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
 
   return (

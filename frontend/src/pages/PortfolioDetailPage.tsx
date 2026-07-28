@@ -23,6 +23,7 @@ import { todayChangePct } from '@/lib/quote-display'
 import type { AssetQuote } from '@/types'
 import { formatDateTime } from '@/lib/format-date'
 import { formatAmount, formatMoney } from '@/lib/format-number'
+import { getApiErrorMessage } from '@/lib/api'
 
 const TABS = ['overview', 'recommendations', 'performance', 'alerts', 'history'] as const
 type TabKey = (typeof TABS)[number]
@@ -281,7 +282,7 @@ export function PortfolioDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['portfolios'] })
       navigate(`/portfolios/${res.id}`)
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '复制失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
 
   if (isLoading) return <div className="space-y-4"><Skeleton className="h-9 w-48" /><Skeleton className="h-40 w-full" /></div>

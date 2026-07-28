@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { listPortfolios } from '@/lib/portfolio-api'
+import { getApiErrorMessage } from '@/lib/api'
 import {
   FORMAT_LABELS,
   SECTION_LABELS,
@@ -54,7 +55,7 @@ function ReportForm({ initial, onDone }: FormProps) {
       return (await createTemplate(input)).id
     },
     onSuccess: onDone,
-    onError: (err) => setError(err instanceof Error ? err.message : '保存失败'),
+    onError: (err) => setError(getApiErrorMessage(err)),
   })
 
   return (

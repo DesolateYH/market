@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, refreshNewsDigest, listRelevantNews, type IndustryImpact } from '@/lib/news-api'
 import { relativeTime } from '@/lib/relative-time'
 import { formatDateTime } from '@/lib/format-date'
+import { getApiErrorMessage } from '@/lib/api'
 
 // 红涨绿跌, same as every price on the screen: a green 利好 next to a red gain
 // reads as a contradiction to a CN investor.
@@ -41,7 +42,7 @@ function DigestPanel() {
       queryClient.invalidateQueries({ queryKey: ['news-digest'] })
       queryClient.invalidateQueries({ queryKey: ['news-digests'] })
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '生成失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
   const generateButton =
     user?.role === 'admin' ? (

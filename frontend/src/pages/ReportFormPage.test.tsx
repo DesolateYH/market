@@ -95,4 +95,25 @@ describe('ReportFormPage', () => {
       expect(updateTemplate).toHaveBeenCalledWith('t9', expect.objectContaining({ name: '月报 v2', portfolio_ids: ['p2'] })),
     )
   })
+
+  it('shows the server\'s own message when a save is rejected', async () => {
+    // The backend answers 400 with a Chinese explanation
+    // ("报表模板无效：请至少选择一个区块"); err.message on an AxiosError is
+    // "Request failed with status code 400", which tells the user nothing.
+    const axiosError = Object.assign(new Error('Request failed with status code 400'), {
+      isAxiosError: true,
+      response: { status: 400, data: { code: 'VALIDATION_ERROR', message: '报表模板无效：请至少选择一个区块' } },
+    })
+    vi.mocked(createTemplate).mockRejectedValue(axiosError)
+
+    renderAt('/reports/new')
+    await waitFor(() => expect(screen.getByLabelText('核心组合')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '周报' } })
+    fireEvent.click(screen.getByLabelText('核心组合'))
+    fireEvent.click(screen.getByLabelText('AI 分析摘要'))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(await screen.findByText(/请至少选择一个区块/)).toBeInTheDocument()
+    expect(screen.queryByText(/Request failed/)).toBeNull()
+  })
 })

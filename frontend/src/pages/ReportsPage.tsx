@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
 import { EmptyState, ErrorState } from '@/components/states'
 import { FORMAT_LABELS, createTemplate, deleteTemplate, listTemplates, renderTemplate, type ReportTemplate } from '@/lib/report-api'
+import { getApiErrorMessage } from '@/lib/api'
 
 export function ReportsPage() {
   const queryClient = useQueryClient()
@@ -18,7 +19,7 @@ export function ReportsPage() {
       queryClient.invalidateQueries({ queryKey: ['report-runs'] })
       toast.success('已开始生成，稍后可在「生成记录」下载。')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '生成失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
   const del = useMutation({
     mutationFn: (id: string) => deleteTemplate(id),
@@ -37,7 +38,7 @@ export function ReportsPage() {
       toast.success('已复制模板')
       queryClient.invalidateQueries({ queryKey: ['report-templates'] })
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '复制失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
 
   return (

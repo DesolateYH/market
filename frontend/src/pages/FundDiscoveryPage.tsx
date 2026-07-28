@@ -18,6 +18,7 @@ import { fmtPct } from '@/lib/format-pct'
 import { copyReportMarkdown, downloadReportMarkdown } from '@/lib/report-export'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusLabel } from '@/lib/run-labels'
+import { getApiErrorMessage } from '@/lib/api'
 
 export function FundDiscoveryPage() {
   const queryClient = useQueryClient()
@@ -63,7 +64,7 @@ export function FundDiscoveryPage() {
       const id = await enqueueIndustryRecommendation(industry)
       setTaskId(id)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '生成失败')
+      toast.error(getApiErrorMessage(err))
     }
   }
 
@@ -82,7 +83,7 @@ export function FundDiscoveryPage() {
       toast.success('已加入自选')
       queryClient.invalidateQueries({ queryKey: ['watchlists'] })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '加入失败')
+      toast.error(getApiErrorMessage(err))
     }
   }
 

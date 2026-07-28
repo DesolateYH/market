@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { PortfolioScreenshotImport } from '@/components/PortfolioScreenshotImport'
 import { parseHoldingsCSV } from '@/lib/csv-holdings'
+import { getApiErrorMessage } from '@/lib/api'
 // Mirrors the server's limits (domain.MaxNameRunes / MaxDescriptionRunes /
 // MaxCodeRunes) so a long paste is stopped at the keyboard rather than after
 // a round trip.
@@ -137,7 +138,7 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
       queryClient.invalidateQueries({ queryKey: ['portfolio', savedId] })
       navigate(`/portfolios/${savedId}`)
     },
-    onError: (err) => setError(err instanceof Error ? err.message : '保存失败'),
+    onError: (err) => setError(getApiErrorMessage(err)),
   })
 
   // Live totals of what is currently typed in, so the numbers can be checked

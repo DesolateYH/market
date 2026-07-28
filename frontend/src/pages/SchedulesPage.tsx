@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
+import { getApiErrorMessage } from '@/lib/api'
 import {
   JOB_KIND_LABELS,
   deleteSchedule,
@@ -30,7 +31,7 @@ export function SchedulesPage() {
   const runNow = useMutation({
     mutationFn: (id: string) => runScheduleNow(id),
     onSuccess: () => toast.success('已触发执行，稍后在详情页查看运行记录'),
-    onError: (err) => toast.error(err instanceof Error ? err.message : '触发失败'),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
   })
 
   return (

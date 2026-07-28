@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { importPortfolioScreenshot, type ImportedHoldingPreview } from '@/lib/portfolio-import-api'
 import type { HoldingInput } from '@/lib/portfolio-api'
+import { getApiErrorMessage } from '@/lib/api'
 
 type DraftRow = ImportedHoldingPreview & { code: string; amountText: string }
 type ApplyMode = 'append' | 'replace'
@@ -32,7 +33,7 @@ export function PortfolioScreenshotImport({ mode, onApply }: Props) {
         amountText: String(item.amount),
       })))
     } catch (err) {
-      setError(err instanceof Error ? err.message : '截图导入失败')
+      setError(getApiErrorMessage(err))
     } finally {
       setIsUploading(false)
     }
