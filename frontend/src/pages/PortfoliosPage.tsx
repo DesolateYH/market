@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Briefcase, Plus } from 'lucide-react'
@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { listPortfolios, type RiskProfile } from '@/lib/portfolio-api'
+import { compareRow, sharedCodes } from '@/lib/portfolio-compare'
 import { bookDayPnL } from '@/lib/day-pnl'
 import { useQuotesByCode } from '@/lib/use-quotes'
 
@@ -19,6 +20,7 @@ const RISK_LABELS: Record<RiskProfile, string> = {
 
 export function PortfoliosPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+  const [comparing, setComparing] = useState<string[]>([])
 
   // One live quote per distinct code across all portfolios (best-effort, no
   // retry) so each card can show an estimated day P&L.
@@ -27,6 +29,12 @@ export function PortfoliosPage() {
     [data],
   )
   const quoteByCode = useQuotesByCode(codes)
+
+  const toggleCompare = (id: string) =>
+    setComparing((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))
+  const selected = (data ?? []).filter((p) => comparing.includes(p.id))
+  const rows = selected.map((p) => compareRow(p, quoteByCode))
+  const overlap = sharedCodes(selected)
 
   return (
     <div className="space-y-5">
@@ -46,13 +54,74 @@ export function PortfoliosPage() {
         <EmptyState icon={<Briefcase className="h-8 w-8" />} title="还没有组合。点击「新建组合」开始。" />
       )}
 
+      {rows.length >= 2 && (
+        <Card>
+          <CardHeader className="flex-row items-center justify-between gap-2">
+            <CardTitle className="text-base">对比 {rows.length} 个组合</CardTitle>
+            <Button variant="outline" size="sm" onClick={() => setComparing([])}>清除对比</Button>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1">组合</th>
+                    <th className="py-1 text-right tabular-nums">总资产</th>
+                    <th className="py-1 text-right tabular-nums">持仓</th>
+                    <th className="py-1 text-right tabular-nums">现金占比</th>
+                    <th className="py-1 text-right tabular-nums">最大持仓</th>
+                    <th className="py-1 text-right tabular-nums">今日</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.id} className="border-t border-border">
+                      <td className="py-1.5 font-medium">
+                        <Link to={`/portfolios/${r.id}`} className="hover:underline">{r.name}</Link>
+                        <span className="ml-2 text-xs text-muted-foreground">{RISK_LABELS[r.riskProfile as RiskProfile]}</span>
+                      </td>
+                      <td className="py-1.5 text-right tabular-nums">{Math.round(r.totalAssets).toLocaleString('en-US')}</td>
+                      <td className="py-1.5 text-right tabular-nums text-muted-foreground">{r.holdingsCount}</td>
+                      <td className="py-1.5 text-right tabular-nums text-muted-foreground">{r.cashPct == null ? '—' : `${r.cashPct.toFixed(1)}%`}</td>
+                      <td className="py-1.5 text-right tabular-nums text-muted-foreground">{r.topWeight == null ? '—' : `${r.topCode} ${r.topWeight.toFixed(1)}%`}</td>
+                      <td className="py-1.5 text-right tabular-nums">
+                        {r.dayPnL == null ? <span className="text-muted-foreground">—</span> : (
+                          <span className="flex items-center justify-end gap-2">
+                            <Delta value={r.dayPnL} digits={0} />
+                            {r.dayPct != null ? <Delta value={r.dayPct} percent digits={1} className="text-xs" /> : null}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              共同持仓：{overlap.length ? overlap.join('、') : '无'}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {data?.map((p) => {
           const dayPnL = bookDayPnL(p.holdings, quoteByCode)
           return (
-          <Link key={p.id} to={`/portfolios/${p.id}`}>
+          <div key={p.id} className="relative">
+            {/* Outside the Link: ticking a box must not navigate away. */}
+            <label className="absolute right-3 top-3 z-10 flex cursor-pointer items-center gap-1 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                aria-label={`对比 ${p.name}`}
+                checked={comparing.includes(p.id)}
+                onChange={() => toggleCompare(p.id)}
+              />
+              对比
+            </label>
+            <Link to={`/portfolios/${p.id}`}>
             <Card className="transition-colors hover:border-border">
-              <CardHeader className="flex-row items-center justify-between gap-2">
+              <CardHeader className="flex-row items-center justify-between gap-2 pr-20">
                 <CardTitle>{p.name}</CardTitle>
                 {RISK_LABELS[p.risk_profile] ? (
                   <span className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
@@ -72,7 +141,8 @@ export function PortfoliosPage() {
                 ) : null}
               </CardContent>
             </Card>
-          </Link>
+            </Link>
+          </div>
           )
         })}
       </div>

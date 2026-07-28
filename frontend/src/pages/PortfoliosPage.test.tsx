@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { PortfoliosPage } from './PortfoliosPage'
@@ -85,5 +86,57 @@ describe('PortfoliosPage', () => {
     renderPage()
     await waitFor(() => screen.getByText('新建组合'))
     expect(screen.getByRole('link', { name: /新建组合/ })).toHaveAttribute('href', '/portfolios/new')
+  })
+})
+
+describe('PortfoliosPage comparison', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      {
+        id: 'p1', name: 'Growth', description: '', cash_amount: 200, risk_profile: 'balanced',
+        holdings_count: 2, invested_amount: 1000,
+        holdings: [{ code: 'AAPL', amount: 600 }, { code: '600519', amount: 400 }],
+        created_at: 0, updated_at: 0,
+      },
+      {
+        id: 'p2', name: 'Steady', description: '', cash_amount: 0, risk_profile: 'conservative',
+        holdings_count: 1, invested_amount: 5000,
+        holdings: [{ code: '600519', amount: 5000 }],
+        created_at: 0, updated_at: 0,
+      },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({})
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('compares the portfolios that are ticked', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+
+    // One selection is not a comparison yet.
+    await user.click(screen.getByLabelText('对比 Growth'))
+    expect(screen.queryByRole('table')).toBeNull()
+
+    await user.click(screen.getByLabelText('对比 Steady'))
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('1,200')).toBeInTheDocument() // Growth total assets
+    expect(within(table).getByText('5,000')).toBeInTheDocument() // Steady total assets
+    // 600519 is held by both.
+    expect(screen.getByText(/共同持仓/)).toHaveTextContent('600519')
+  })
+
+  it('clears the comparison', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+    await user.click(screen.getByLabelText('对比 Growth'))
+    await user.click(screen.getByLabelText('对比 Steady'))
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '清除对比' }))
+    expect(screen.queryByRole('table')).toBeNull()
   })
 })
