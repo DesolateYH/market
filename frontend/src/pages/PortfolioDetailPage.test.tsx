@@ -187,6 +187,44 @@ describe('HoldingsTab', () => {
     )
   })
 
+  const manyHoldings = Array.from({ length: 9 }, (_, i) => ({
+    code: `${600000 + i}`,
+    name: i === 3 ? '贵州茅台' : `标的${i}`,
+    amount: 1000 + i,
+  }))
+
+  it('offers a filter once the book is long enough to need one', async () => {
+    const user = userEvent.setup()
+    render(<HoldingsTab holdings={manyHoldings} />)
+    const box = screen.getByPlaceholderText('筛选代码或名称')
+
+    await user.type(box, '茅台')
+    const rows = screen.getAllByRole('row').slice(1, -1) // drop header + total
+    expect(rows).toHaveLength(1)
+    expect(rows[0].textContent).toContain('贵州茅台')
+  })
+
+  it('matches on code as well, case-insensitively', async () => {
+    const user = userEvent.setup()
+    render(<HoldingsTab holdings={[...manyHoldings, { code: 'AAPL', name: '苹果', amount: 500 }]} />)
+    await user.type(screen.getByPlaceholderText('筛选代码或名称'), 'aapl')
+    const rows = screen.getAllByRole('row').slice(1, -1)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].textContent).toContain('AAPL')
+  })
+
+  it('says so when the filter matches nothing', async () => {
+    const user = userEvent.setup()
+    render(<HoldingsTab holdings={manyHoldings} />)
+    await user.type(screen.getByPlaceholderText('筛选代码或名称'), 'zzzz')
+    expect(screen.getByText(/没有匹配的持仓/)).toBeInTheDocument()
+  })
+
+  it('stays out of the way for a short book', () => {
+    render(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]} />)
+    expect(screen.queryByPlaceholderText('筛选代码或名称')).toBeNull()
+  })
+
   it('shows per-holding weight and a total row', () => {
     render(
       <HoldingsTab

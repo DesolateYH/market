@@ -35,6 +35,7 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
   portfolioId?: string
 }) {
   const [sort, setSort] = useState<{ key: 'amount' | 'gain'; dir: 'desc' | 'asc' } | null>(null)
+  const [filter, setFilter] = useState('')
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
   const total = holdings.reduce((sum, h) => sum + h.amount, 0)
   // Cumulative return from the user-entered/imported cost basis (optional). Only
@@ -57,9 +58,17 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
   // position — a single holding is trivially 100%.
   const conc = holdings.length >= 2 ? concentration(holdings) : null
   const sortValue = (h: (typeof holdings)[number]) => (sort?.key === 'gain' ? (h.holding_gain ?? 0) : h.amount)
-  const rows = sort
-    ? [...holdings].sort((a, b) => (sort.dir === 'desc' ? sortValue(b) - sortValue(a) : sortValue(a) - sortValue(b)))
+  // A filter narrows what you look at; the totals below still describe the
+  // whole book, which is why they are computed from `holdings` above.
+  const needle = filter.trim().toLowerCase()
+  const visible = needle
+    ? holdings.filter((h) => h.code.toLowerCase().includes(needle) || (h.name ?? '').toLowerCase().includes(needle))
     : holdings
+  const rows = sort
+    ? [...visible].sort((a, b) => (sort.dir === 'desc' ? sortValue(b) - sortValue(a) : sortValue(a) - sortValue(b)))
+    : visible
+  // Below ~8 positions the eye is faster than a filter box.
+  const showFilter = holdings.length >= 8
   // desc -> asc -> off, per column.
   const cycleSort = (key: 'amount' | 'gain') =>
     setSort((s) => (s?.key !== key ? { key, dir: 'desc' } : s.dir === 'desc' ? { key, dir: 'asc' } : null))
@@ -74,7 +83,18 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
       : null
   return (
     <Card>
-      <CardHeader><CardTitle>持仓 ({holdings.length})</CardTitle></CardHeader>
+      <CardHeader className="flex-row items-center justify-between gap-2">
+        <CardTitle>持仓 ({holdings.length})</CardTitle>
+        {showFilter && (
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="筛选代码或名称"
+            aria-label="筛选持仓"
+            className="h-8 w-44 rounded-md border border-input bg-background px-2 text-sm"
+          />
+        )}
+      </CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -93,6 +113,9 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
             </tfoot>
           </table>
         </div>
+        {needle && rows.length === 0 && (
+          <p className="py-3 text-center text-sm text-muted-foreground">没有匹配的持仓。</p>
+        )}
         {conc ? (
           <p className="mt-1 text-sm text-muted-foreground">
             {`集中度 最大持仓 ${conc.top.code} ${conc.top.weight.toFixed(1)}% · 前三大 ${conc.topThreeWeight.toFixed(1)}% · 有效持仓数 ${conc.effectiveCount.toFixed(1)}`}
