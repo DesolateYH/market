@@ -40,7 +40,7 @@ func newAccountAIRouter(t *testing.T, role string, ai AccountAIUseCase) http.Han
 		AuthHandler:      NewAuthHandler(auth),
 		Accounts:         &fakeAccounts{},
 		AccountHandler:   NewAccountHandler(&fakeAccounts{}),
-		AccountAIHandler: NewAccountAIHandler(ai),
+		AccountAIHandler: NewAccountAIHandler(ai, &fakeAccounts{}),
 		AllowedOrigins:   []string{"*"},
 	}))
 }
@@ -68,7 +68,7 @@ func newAccountAITestRouter(t *testing.T, ai AccountAIUseCase, settings Settings
 		AuthHandler:      NewAuthHandler(auth),
 		Accounts:         &fakeAccounts{},
 		AccountHandler:   NewAccountHandler(&fakeAccounts{}),
-		AccountAIHandler: NewAccountAIHandler(ai),
+		AccountAIHandler: NewAccountAIHandler(ai, &fakeAccounts{}),
 		AIConfigTester:   gen,
 		AllowedOrigins:   []string{"*"},
 	}))
@@ -175,5 +175,51 @@ func TestAccountAIConfigRequiresAdmin(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for non-admin, got %d", rec.Code)
+	}
+}
+
+// Every /accounts/:id/ai-config route took the id straight from the path. A
+// typo'd or deleted account therefore read back the built-in defaults (200) and
+// PUT answered 204 while writing an ai_config row keyed to nobody — an admin
+// had no way to tell a saved config from a lost one.
+func TestAccountAIConfigUnknownAccountIs404(t *testing.T) {
+	ai := &fakeAccountAI{}
+	accounts := &fakeAccounts{absent: map[string]bool{"ghost": true}}
+	auth := newTestAuth("u-admin", "admin")
+	r := authInject(NewRouter(RouterArgs{
+		PortfolioUseCase: settingsTestPortfolioUseCase{},
+		SettingsUseCase:  &fakeSettings{},
+		Auth:             auth,
+		AuthHandler:      NewAuthHandler(auth),
+		Accounts:         accounts,
+		AccountHandler:   NewAccountHandler(accounts),
+		AccountAIHandler: NewAccountAIHandler(ai, accounts),
+		AIConfigTester:   &stubGenerator{reply: "pong"},
+		AllowedOrigins:   []string{"*"},
+	}))
+
+	for _, tc := range []struct {
+		method, path string
+		body         []byte
+	}{
+		{http.MethodGet, "/api/accounts/ghost/ai-config", nil},
+		{http.MethodPut, "/api/accounts/ghost/ai-config", []byte(`{"model_name":"x"}`)},
+		{http.MethodPost, "/api/accounts/ghost/ai-config/test", nil},
+	} {
+		var req *http.Request
+		if tc.body == nil {
+			req = httptest.NewRequest(tc.method, tc.path, nil)
+		} else {
+			req = httptest.NewRequest(tc.method, tc.path, bytes.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s %s: expected 404, got %d body=%s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+	if ai.lastPatch != nil {
+		t.Fatalf("nothing should have been written for a missing account: %+v", ai.lastPatch)
 	}
 }

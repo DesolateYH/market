@@ -42,6 +42,12 @@ func (s *AccountService) List(ctx context.Context) ([]domain.User, error) {
 	return accounts, nil
 }
 
+// Exists 报告账号是否存在，供只按路径 id 操作的管理端接口先行校验。
+func (s *AccountService) Exists(ctx context.Context, id string) (bool, error) {
+	_, ok, err := s.users.GetByID(ctx, id)
+	return ok, err
+}
+
 // Create 新建账号（user 或 admin）。
 func (s *AccountService) Create(ctx context.Context, in CreateAccountInput) (domain.User, error) {
 	if err := domain.ValidateName(in.Name); err != nil {

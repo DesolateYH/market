@@ -14,6 +14,12 @@ import (
 type fakeAccounts struct {
 	created []application.CreateAccountInput
 	deleted []string
+	// absent marks ids that do NOT exist; the zero value means every id does.
+	absent map[string]bool
+}
+
+func (f *fakeAccounts) Exists(_ context.Context, id string) (bool, error) {
+	return !f.absent[id], nil
 }
 
 func (f *fakeAccounts) List(_ context.Context) ([]domain.User, error) {

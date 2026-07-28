@@ -25,12 +25,38 @@ type AIConfigTester interface {
 	GenerateText(ctx context.Context, systemPrompt string, userPrompt string, config domain.AIConfig) (string, error)
 }
 
-type AccountAIHandler struct {
-	useCase AccountAIUseCase
+// AccountExistence answers whether an account id is real
+// (application.AccountService). Every route below takes the id from the path,
+// and the AI settings store happily reads defaults for — and writes rows keyed
+// to — an id that was never an account.
+type AccountExistence interface {
+	Exists(ctx context.Context, id string) (bool, error)
 }
 
-func NewAccountAIHandler(useCase AccountAIUseCase) AccountAIHandler {
-	return AccountAIHandler{useCase: useCase}
+type AccountAIHandler struct {
+	useCase  AccountAIUseCase
+	accounts AccountExistence
+}
+
+func NewAccountAIHandler(useCase AccountAIUseCase, accounts AccountExistence) AccountAIHandler {
+	return AccountAIHandler{useCase: useCase, accounts: accounts}
+}
+
+// accountMissing writes 404 and reports true when the path id is not an account.
+func (h AccountAIHandler) accountMissing(c *gin.Context) bool {
+	if h.accounts == nil {
+		return false
+	}
+	ok, err := h.accounts.Exists(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeInternalError(c, err)
+		return true
+	}
+	if !ok {
+		writeError(c, http.StatusNotFound, "NOT_FOUND", "账号不存在")
+		return true
+	}
+	return false
 }
 
 // aiTestTimeout bounds the probe: a misconfigured endpoint often hangs, and the
@@ -41,6 +67,9 @@ const aiTestTimeout = 30 * time.Second
 // config and reports the model's reply, or the upstream error verbatim.
 func (h AccountAIHandler) TestConfig(settings SettingsUseCase, tester AIConfigTester) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if h.accountMissing(c) {
+			return
+		}
 		cfg, err := settings.GetAIConfig(c.Request.Context(), c.Param("id"))
 		if err != nil {
 			writeInternalError(c, err)
@@ -82,6 +111,9 @@ func truncateRunes(s string, max int) string {
 }
 
 func (h AccountAIHandler) Get(c *gin.Context) {
+	if h.accountMissing(c) {
+		return
+	}
 	view, err := h.useCase.AIConfigViewFor(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		writeInternalError(c, err)
@@ -91,6 +123,9 @@ func (h AccountAIHandler) Get(c *gin.Context) {
 }
 
 func (h AccountAIHandler) Put(c *gin.Context) {
+	if h.accountMissing(c) {
+		return
+	}
 	var patch application.AIConfigUpdate
 	if err := c.ShouldBindJSON(&patch); err != nil {
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())

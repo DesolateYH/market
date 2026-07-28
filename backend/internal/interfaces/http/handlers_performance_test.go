@@ -8,12 +8,28 @@ import (
 	"testing"
 
 	"market-backend/internal/application"
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
 )
 
 type fakePerfUC struct{ perf application.Performance }
 
 func (f fakePerfUC) Series(_ context.Context, _, _, _ string) (application.Performance, error) {
 	return f.perf, nil
+}
+
+// existingPortfolio / missingPortfolios stand in for the portfolio store the
+// performance handler consults before answering.
+type existingPortfolio struct{}
+
+func (existingPortfolio) Get(_ context.Context, _, id string) (domain.Portfolio, error) {
+	return domain.Portfolio{ID: id}, nil
+}
+
+type missingPortfolios struct{}
+
+func (missingPortfolios) Get(_ context.Context, _, _ string) (domain.Portfolio, error) {
+	return domain.Portfolio{}, repository.ErrNotFound
 }
 
 type fakeDashUC struct{ ov application.Overview }
@@ -27,7 +43,7 @@ func newPerfRouter(t *testing.T, perf application.Performance, ov application.Ov
 	return newTestRouter(RouterArgs{
 		PortfolioUseCase:   settingsTestPortfolioUseCase{},
 		SettingsUseCase:    &fakeSettings{},
-		PerformanceHandler: NewPerformanceHandler(fakePerfUC{perf: perf}),
+		PerformanceHandler: NewPerformanceHandler(fakePerfUC{perf: perf}, existingPortfolio{}),
 		DashboardHandler:   NewDashboardHandler(fakeDashUC{ov: ov}),
 		AllowedOrigins:     []string{"*"},
 	})
@@ -60,5 +76,24 @@ func TestGetDashboardOverview(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &ov)
 	if ov.PortfolioCount != 4 || ov.TotalInvested != 1000 {
 		t.Fatalf("unexpected overview: %+v", ov)
+	}
+}
+
+// The series comes from completed analysis runs, and a portfolio that does not
+// exist (or belongs to someone else) simply has none — so the endpoint answered
+// 200 with an empty chart. Deleting a portfolio with its 表现 page open, or
+// following a stale link, then showed 暂无数据 as if the portfolio were merely
+// un-analysed.
+func TestGetPerformanceUnknownPortfolioIs404(t *testing.T) {
+	r := newTestRouter(RouterArgs{
+		PortfolioUseCase:   settingsTestPortfolioUseCase{},
+		SettingsUseCase:    &fakeSettings{},
+		PerformanceHandler: NewPerformanceHandler(fakePerfUC{}, missingPortfolios{}),
+		AllowedOrigins:     []string{"*"},
+	})
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/portfolios/gone/performance", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }

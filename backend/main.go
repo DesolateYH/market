@@ -428,7 +428,7 @@ func main() {
 		ScheduleHandler:        httpapi.NewScheduleHandler(scheduleService, jobRunRepo).WithBackground(newsCtx),
 		AlertHandler:           httpapi.NewAlertHandler(alertService),
 		NotificationHandler:    httpapi.NewNotificationHandler(notificationService),
-		PerformanceHandler:     httpapi.NewPerformanceHandler(performanceService),
+		PerformanceHandler:     httpapi.NewPerformanceHandler(performanceService, portfolioRepo),
 		DashboardHandler:       httpapi.NewDashboardHandler(dashboardService),
 		ReportHandler:          httpapi.NewReportHandler(reportService, reportsDir),
 		PortfolioImportHandler: httpapi.NewPortfolioImportHandler(importService),
@@ -440,7 +440,7 @@ func main() {
 		LoginEventHandler:      httpapi.NewLoginEventHandler(loginEventRepo),
 		BackupHandler:          httpapi.NewBackupHandler(portfolioMgmt, watchlistService, alertService),
 		RestoreHandler:         httpapi.NewRestoreHandler(portfolioMgmt, watchlistService, alertService),
-		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService),
+		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService, accountService),
 		AllowedOrigins:         allowedOrigins,
 	})
 
