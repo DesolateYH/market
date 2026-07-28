@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup, within } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -8,9 +8,10 @@ import { PortfoliosPage } from './PortfoliosPage'
 vi.mock('@/lib/portfolio-api', () => ({
   listPortfolios: vi.fn(),
   backupUrl: () => '/api/backup?access_token=test',
+  restoreBackup: vi.fn(),
 }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn() }))
-import { listPortfolios } from '@/lib/portfolio-api'
+import { listPortfolios, restoreBackup } from '@/lib/portfolio-api'
 import { getQuotes } from '@/lib/quote-api'
 
 function renderPage() {
@@ -157,5 +158,38 @@ describe('PortfoliosPage backup', () => {
     const link = await screen.findByRole('link', { name: /导出备份/ })
     expect(link.getAttribute('href')).toMatch(/\/backup/)
     expect(link).toHaveAttribute('download')
+  })
+})
+
+describe('PortfoliosPage restore', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([] as never)
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(restoreBackup).mockResolvedValue({ portfolios: 2, watchlists: 1, alerts: 3, skipped: [] })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+  })
+
+  it('restores a backup file and reports what came back', async () => {
+    renderPage()
+    const input = await screen.findByLabelText('恢复备份')
+    const file = new File([JSON.stringify({ version: 1, portfolios: [] })], 'backup.json', { type: 'application/json' })
+    fireEvent.change(input, { target: { files: [file] } })
+    await waitFor(() => expect(restoreBackup).toHaveBeenCalled())
+    // react-query passes a context alongside the variables, so check arg 0.
+    expect(vi.mocked(restoreBackup).mock.calls[0][0]).toEqual({ version: 1, portfolios: [] })
+    expect(await screen.findByText(/组合 2 · 观察名单 1 · 告警 3/)).toBeInTheDocument()
+  })
+
+  it('refuses a file that is not a backup', async () => {
+    renderPage()
+    const input = await screen.findByLabelText('恢复备份')
+    fireEvent.change(input, { target: { files: [new File(['not json'], 'x.json', { type: 'application/json' })] } })
+    expect(await screen.findByText(/不是有效的备份文件/)).toBeInTheDocument()
+    expect(restoreBackup).not.toHaveBeenCalled()
   })
 })

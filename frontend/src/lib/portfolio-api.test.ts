@@ -46,4 +46,12 @@ describe('portfolio-api', () => {
     const url = backupUrl()
     expect(url.startsWith('/api/backup')).toBe(true)
   })
+
+  it('restoreBackup POSTs the parsed file', async () => {
+    mockedAxios.post.mockResolvedValueOnce({ data: { portfolios: 2, watchlists: 1, alerts: 0, skipped: [] } })
+    const { restoreBackup } = await import('./portfolio-api')
+    const result = await restoreBackup({ version: 1, portfolios: [] })
+    expect(mockedAxios.post).toHaveBeenCalledWith('/backup/restore', { version: 1, portfolios: [] })
+    expect(result.portfolios).toBe(2)
+  })
 })

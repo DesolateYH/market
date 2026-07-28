@@ -94,6 +94,18 @@ export function portfolioExportUrl(id: string, format: 'json' | 'csv' = 'json'):
   const suffix = format === 'csv' ? '?format=csv' : ''
   return withAccessToken(`${base}/portfolios/${id}/export${suffix}`)
 }
+export type RestoreSummary = {
+  portfolios: number
+  watchlists: number
+  alerts: number
+  skipped: string[]
+}
+
+/** Re-creates the contents of a backup file. Adds only — never overwrites. */
+export async function restoreBackup(backup: unknown): Promise<RestoreSummary> {
+  return (await client.post<RestoreSummary>('/backup/restore', backup)).data
+}
+
 /** Everything the account owns (portfolios + watchlists + alert rules), one file. */
 export function backupUrl(): string {
   const base = import.meta.env.VITE_API_BASE_URL ?? '/api'

@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Briefcase, Download, Plus } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Briefcase, Download, Plus, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { backupUrl, listPortfolios, type RiskProfile } from '@/lib/portfolio-api'
+import { backupUrl, listPortfolios, restoreBackup, type RiskProfile } from '@/lib/portfolio-api'
 import { compareRow, sharedCodes } from '@/lib/portfolio-compare'
 import { bookDayPnL } from '@/lib/day-pnl'
 import { useQuotesByCode } from '@/lib/use-quotes'
@@ -21,6 +21,45 @@ const RISK_LABELS: Record<RiskProfile, string> = {
 export function PortfoliosPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
   const [comparing, setComparing] = useState<string[]>([])
+  const [restoreNote, setRestoreNote] = useState('')
+  const [restoreError, setRestoreError] = useState('')
+  const queryClient = useQueryClient()
+
+  const restore = useMutation({
+    mutationFn: restoreBackup,
+    onSuccess: (r) => {
+      setRestoreError('')
+      const skipped = r.skipped.length ? `，跳过 ${r.skipped.length} 项` : ''
+      setRestoreNote(`已恢复：组合 ${r.portfolios} · 观察名单 ${r.watchlists} · 告警 ${r.alerts}${skipped}`)
+      queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+      queryClient.invalidateQueries({ queryKey: ['watchlists'] })
+      queryClient.invalidateQueries({ queryKey: ['alerts'] })
+    },
+    onError: (err) => setRestoreError(err instanceof Error ? err.message : '恢复失败'),
+  })
+
+  // Restore only ever adds, so the risk is duplicates rather than data loss —
+  // still worth a confirm before it lands in a live account.
+  const onRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setRestoreNote('')
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(await file.text())
+    } catch {
+      setRestoreError('这不是有效的备份文件（JSON 解析失败）')
+      return
+    }
+    if (!parsed || typeof parsed !== 'object' || !('version' in parsed)) {
+      setRestoreError('这不是有效的备份文件（缺少 version 字段）')
+      return
+    }
+    if (!window.confirm('恢复只会新增，不会覆盖或删除现有数据。如果账号里已有同样的组合，会出现重复。确认继续？')) return
+    setRestoreError('')
+    restore.mutate(parsed)
+  }
 
   // One live quote per distinct code across all portfolios (best-effort, no
   // retry) so each card can show an estimated day P&L.
@@ -48,6 +87,19 @@ export function PortfoliosPage() {
               <Download className="h-4 w-4" /> 导出备份
             </a>
           </Button>
+          <Button asChild variant="outline">
+            <label className="cursor-pointer">
+              <Upload className="h-4 w-4" /> {restore.isPending ? '恢复中…' : '恢复备份'}
+              <input
+                type="file"
+                accept="application/json,.json"
+                aria-label="恢复备份"
+                className="sr-only"
+                onChange={onRestoreFile}
+                disabled={restore.isPending}
+              />
+            </label>
+          </Button>
           <Button asChild>
             <Link to="/portfolios/new">
               <Plus className="h-4 w-4" /> 新建组合
@@ -55,6 +107,9 @@ export function PortfoliosPage() {
           </Button>
         </div>
       </div>
+
+      {restoreNote && <p className="text-sm text-muted-foreground">{restoreNote}</p>}
+      {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
 
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
