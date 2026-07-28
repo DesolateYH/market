@@ -109,3 +109,87 @@ func TestEvaluate_LabelsTheNoDataMessagesToo(t *testing.T) {
 		t.Fatalf("expected the labelled code in the no-data message, got %q", msg)
 	}
 }
+
+// An alert that fires on garbage is worse than one that stays quiet: it trains
+// the user to ignore alerts. These pin "no data / bad data → no trigger".
+func TestEvaluateNeverFiresOnNonFiniteNumbers(t *testing.T) {
+	inf := math.Inf(1)
+	nan := math.NaN()
+
+	for _, tc := range []struct {
+		name   string
+		recent map[string][]float64
+	}{
+		{"NaN latest price", map[string][]float64{"AAPL": {nan, 100}}},
+		{"infinite latest price", map[string][]float64{"AAPL": {inf, 100}}},
+		{"NaN previous price", map[string][]float64{"AAPL": {100, nan}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := Evaluate(Inputs{
+				Rule: domain.AlertRule{
+					Metric: domain.MetricHoldingPricePct, Code: "AAPL",
+					Comparator: domain.ComparatorLT, Threshold: -5,
+				},
+				Recent: tc.recent,
+			})
+			if res.Triggered {
+				t.Fatalf("fired on %s: %+v", tc.name, res)
+			}
+		})
+	}
+}
+
+func TestEvaluateHandlesAThresholdExactlyOnTheBoundary(t *testing.T) {
+	// Comparators are strict: at exactly the threshold, nothing fires.
+	res := Evaluate(Inputs{
+		Rule: domain.AlertRule{
+			Metric: domain.MetricHoldingPriceAbs, Code: "AAPL",
+			Comparator: domain.ComparatorLT, Threshold: 100,
+		},
+		Recent: map[string][]float64{"AAPL": {100}},
+	})
+	if res.Triggered {
+		t.Fatalf("100 < 100 should not fire: %+v", res)
+	}
+	if res.Observed != 100 {
+		t.Fatalf("observed = %v, want 100", res.Observed)
+	}
+}
+
+func TestEvaluatePortfolioIgnoresPositionsWithoutTwoObservations(t *testing.T) {
+	res := Evaluate(Inputs{
+		Rule: domain.AlertRule{
+			Metric: domain.MetricPortfolioPricePct, Comparator: domain.ComparatorLT, Threshold: -1,
+		},
+		Holdings: []domain.Holding{
+			{Code: "A", Amount: 9000}, // only one observation: must not count
+			{Code: "B", Amount: 1000}, // -10%
+		},
+		Recent: map[string][]float64{
+			"A": {50},
+			"B": {90, 100},
+		},
+	})
+	// Weighted over B alone, not diluted by A's missing data.
+	if !res.Triggered {
+		t.Fatalf("expected -10%% to trip a -1%% threshold: %+v", res)
+	}
+	if res.Observed < -10.001 || res.Observed > -9.999 {
+		t.Fatalf("observed = %v, want -10 (A must not dilute it)", res.Observed)
+	}
+}
+
+func TestEvaluateSaysSoForAMetricItCannotHandle(t *testing.T) {
+	// Drawdown is evaluated by the service (it needs the performance series),
+	// so the pure engine can't do it — but a silent empty result is how a rule
+	// ends up permanently quiet with no explanation.
+	res := Evaluate(Inputs{
+		Rule: domain.AlertRule{Metric: domain.MetricPortfolioDrawdownPct, Comparator: domain.ComparatorLT},
+	})
+	if res.Triggered {
+		t.Fatal("an unsupported metric must not fire")
+	}
+	if res.Message == "" {
+		t.Fatal("an unsupported metric should say why nothing happened")
+	}
+}

@@ -44,7 +44,11 @@ func Evaluate(in Inputs) Result {
 	case domain.MetricPortfolioPricePct:
 		return evalPortfolioPct(in)
 	default:
-		return Result{}
+		// Drawdown is evaluated by the service (it needs the performance
+		// series). Anything reaching here is a metric this engine cannot do —
+		// say so, rather than returning a silent "did not fire" that leaves a
+		// rule permanently quiet with no explanation.
+		return Result{Message: fmt.Sprintf("指标 %q 无法在此评估", in.Rule.Metric)}
 	}
 }
 
