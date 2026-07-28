@@ -115,6 +115,11 @@ describe('HoldingsTab', () => {
     expect(screen.getByText('—')).toBeInTheDocument()
   })
 
+  it('lets the holdings table scroll on its own instead of stretching the page', () => {
+    render(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]} />)
+    expect(screen.getByRole('table').closest('.overflow-x-auto')).not.toBeNull()
+  })
+
   it('shows per-holding weight and a total row', () => {
     render(
       <HoldingsTab

@@ -39,29 +39,31 @@ export function ReportRunsPage() {
           </CardHeader>
           <CardContent>
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-muted-foreground"><th className="py-1">时间</th><th>模板</th><th>格式</th><th>状态</th><th>触发</th><th></th></tr>
-              </thead>
-              <tbody>
-                {filtered.map((run) => (
-                  <tr key={run.id} className="border-t border-border">
-                    <td className="py-1.5">{formatDateTime(run.generated_at)}</td>
-                    <td className="py-1.5">{templateName.get(run.template_id) ?? '—'}</td>
-                    <td className="py-1.5 uppercase">{run.output_format}</td>
-                    <td className="py-1.5">{statusLabels[run.status] ?? run.status}{run.error_message ? `: ${run.error_message}` : ''}</td>
-                    <td className="py-1.5">{triggerLabel(run.triggered_by)}</td>
-                    <td className="py-1.5">
-                      {run.status === 'completed' && (
-                        <a href={downloadUrl(run.id)} className="inline-flex items-center gap-1 text-primary hover:underline">
-                          <Download className="h-4 w-4" /> 下载
-                        </a>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground"><th className="py-1">时间</th><th>模板</th><th>格式</th><th>状态</th><th>触发</th><th></th></tr>
+                </thead>
+                <tbody>
+                  {filtered.map((run) => (
+                    <tr key={run.id} className="border-t border-border">
+                      <td className="py-1.5">{formatDateTime(run.generated_at)}</td>
+                      <td className="py-1.5">{templateName.get(run.template_id) ?? '—'}</td>
+                      <td className="py-1.5 uppercase">{run.output_format}</td>
+                      <td className="py-1.5">{statusLabels[run.status] ?? run.status}{run.error_message ? `: ${run.error_message}` : ''}</td>
+                      <td className="py-1.5">{triggerLabel(run.triggered_by)}</td>
+                      <td className="py-1.5">
+                        {run.status === 'completed' && (
+                          <a href={downloadUrl(run.id)} className="inline-flex items-center gap-1 text-primary hover:underline">
+                            <Download className="h-4 w-4" /> 下载
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </CardContent>
         </Card>
       )}

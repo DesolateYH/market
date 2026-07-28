@@ -63,21 +63,23 @@ export function HoldingsTab({ holdings, quoteByCode, cash }: {
     <Card>
       <CardHeader><CardTitle>持仓 ({holdings.length})</CardTitle></CardHeader>
       <CardContent>
-        <table className="w-full text-sm">
-          <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1"><button type="button" onClick={cycleSort} className="inline-flex items-center hover:text-foreground">金额{sortArrow}</button></th><th className="py-1">占比</th>{showDay && <th className="py-1">今日</th>}</tr></thead>
-          <tbody>
-            {rows.map((h) => {
-              const pnl = dayPnL(h)
-              const pct = dayPct(h)
-              return (
-                <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5">{h.amount.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{weight(h.amount)}</td>{showDay && <td className="py-1.5">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}</tr>
-              )
-            })}
-          </tbody>
-          <tfoot>
-            <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5">{total.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{showDay && <td className="py-1.5"><Delta value={totalDay} digits={0} /></td>}</tr>
-          </tfoot>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1"><button type="button" onClick={cycleSort} className="inline-flex items-center hover:text-foreground">金额{sortArrow}</button></th><th className="py-1">占比</th>{showDay && <th className="py-1">今日</th>}</tr></thead>
+            <tbody>
+              {rows.map((h) => {
+                const pnl = dayPnL(h)
+                const pct = dayPct(h)
+                return (
+                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5">{h.amount.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{weight(h.amount)}</td>{showDay && <td className="py-1.5">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}</tr>
+                )
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5">{total.toLocaleString()}</td><td className="py-1.5 text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{showDay && <td className="py-1.5"><Delta value={totalDay} digits={0} /></td>}</tr>
+            </tfoot>
+          </table>
+        </div>
         {hasCost ? (
           <p className="mt-3 text-sm text-muted-foreground">
             持有收益 <Delta value={totalGain} digits={0} /> · 累计收益率{' '}

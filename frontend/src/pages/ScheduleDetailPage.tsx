@@ -78,17 +78,19 @@ export function ScheduleDetailPage() {
         <CardHeader><CardTitle>最近运行</CardTitle></CardHeader>
         <CardContent>
           {runs && runs.length === 0 && <p className="text-sm text-muted-foreground">尚无运行记录。</p>}
-          <table className="w-full text-sm">
-            <tbody>
-              {runs?.map((run) => (
-                <tr key={run.id} className="border-t border-border">
-                  <td className="py-1.5">{formatDateTime(run.started_at)}</td>
-                  <td className="py-1.5">{statusLabels[run.status] ?? run.status}</td>
-                  <td className="py-1.5 text-muted-foreground">{run.log}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <tbody>
+                {runs?.map((run) => (
+                  <tr key={run.id} className="border-t border-border">
+                    <td className="py-1.5">{formatDateTime(run.started_at)}</td>
+                    <td className="py-1.5">{statusLabels[run.status] ?? run.status}</td>
+                    <td className="py-1.5 text-muted-foreground">{run.log}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </CardContent>
       </Card>
     </div>

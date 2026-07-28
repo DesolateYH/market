@@ -121,4 +121,10 @@ describe('AlertEventsPage', () => {
     fireEvent.change(screen.getByLabelText('严重级别筛选'), { target: { value: 'info' } })
     await waitFor(() => expect(screen.getByText('没有匹配的记录。')).toBeInTheDocument())
   })
+
+  it('lets a wide table scroll on its own instead of stretching the page', async () => {
+    renderPage()
+    const table = await screen.findByRole('table')
+    expect(table.closest('.overflow-x-auto')).not.toBeNull()
+  })
 })

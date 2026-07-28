@@ -56,30 +56,32 @@ export function AlertEventsPage() {
           </CardHeader>
           <CardContent>
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-muted-foreground">
-                  <th className="py-1 font-normal">时间</th>
-                  <th className="py-1 font-normal">级别</th>
-                  <th className="py-1 font-normal">规则</th>
-                  <th className="py-1 font-normal">消息</th>
-                  <th className="py-1 font-normal">观测值</th>
-                  <th className="py-1 font-normal">阈值</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((ev) => (
-                  <tr key={ev.id} className="border-t border-border">
-                    <td className="py-1.5 whitespace-nowrap">{formatDateTime(ev.fired_at)}</td>
-                    <td className="py-1.5">{severityLabels[ev.severity] ?? ev.severity}</td>
-                    <td className="py-1.5">{ruleName(ev.rule_id)}</td>
-                    <td className="py-1.5 text-muted-foreground">{ev.message}</td>
-                    <td className="py-1.5 tabular-nums">{ev.observed_value}</td>
-                    <td className="py-1.5 tabular-nums text-muted-foreground">{ev.threshold}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1 font-normal">时间</th>
+                    <th className="py-1 font-normal">级别</th>
+                    <th className="py-1 font-normal">规则</th>
+                    <th className="py-1 font-normal">消息</th>
+                    <th className="py-1 font-normal">观测值</th>
+                    <th className="py-1 font-normal">阈值</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {filtered.map((ev) => (
+                    <tr key={ev.id} className="border-t border-border">
+                      <td className="py-1.5 whitespace-nowrap">{formatDateTime(ev.fired_at)}</td>
+                      <td className="py-1.5">{severityLabels[ev.severity] ?? ev.severity}</td>
+                      <td className="py-1.5">{ruleName(ev.rule_id)}</td>
+                      <td className="py-1.5 text-muted-foreground">{ev.message}</td>
+                      <td className="py-1.5 tabular-nums">{ev.observed_value}</td>
+                      <td className="py-1.5 tabular-nums text-muted-foreground">{ev.threshold}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </CardContent>
         </Card>
       )}

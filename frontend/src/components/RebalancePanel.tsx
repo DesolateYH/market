@@ -71,38 +71,40 @@ export function RebalancePanel({ holdings, cash }: { holdings: Holding[]; cash?:
                 </label>
               ) : null}
             </div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-muted-foreground">
-                  <th className="py-1">代码</th>
-                  <th className="py-1">当前</th>
-                  <th className="py-1">目标 %</th>
-                  <th className="py-1">目标金额</th>
-                  <th className="py-1">调整</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.code} className="border-t border-border">
-                    <td className="py-1.5 font-medium">{row.code}</td>
-                    <td className="py-1.5">{Math.round(row.current).toLocaleString('en-US')}</td>
-                    <td className="py-1.5">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={targets[row.code] ?? ''}
-                        aria-label={`${row.code} 目标权重 %`}
-                        onChange={(e) => setTargets((t) => ({ ...t, [row.code]: e.target.value }))}
-                        className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
-                      />
-                    </td>
-                    <td className="py-1.5">{Math.round(row.targetAmount).toLocaleString('en-US')}</td>
-                    <td className="py-1.5"><Delta value={row.delta} digits={0} /></td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1">代码</th>
+                    <th className="py-1">当前</th>
+                    <th className="py-1">目标 %</th>
+                    <th className="py-1">目标金额</th>
+                    <th className="py-1">调整</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.code} className="border-t border-border">
+                      <td className="py-1.5 font-medium">{row.code}</td>
+                      <td className="py-1.5">{Math.round(row.current).toLocaleString('en-US')}</td>
+                      <td className="py-1.5">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={targets[row.code] ?? ''}
+                          aria-label={`${row.code} 目标权重 %`}
+                          onChange={(e) => setTargets((t) => ({ ...t, [row.code]: e.target.value }))}
+                          className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
+                        />
+                      </td>
+                      <td className="py-1.5">{Math.round(row.targetAmount).toLocaleString('en-US')}</td>
+                      <td className="py-1.5"><Delta value={row.delta} digits={0} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <p className={balanced ? 'text-sm text-muted-foreground' : 'text-sm text-destructive'}>
               {`合计 ${totalTargetWeight.toFixed(1)}%${balanced ? '' : '（需为 100%）'} · 可配置金额 ¥${Math.round(investable).toLocaleString('en-US')}`}
             </p>
