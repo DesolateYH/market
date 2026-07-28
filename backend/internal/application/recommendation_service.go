@@ -177,7 +177,10 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, portfol
 	if err != nil {
 		return domain.RecommendationRun{}, err
 	}
-	targets, warnings := s.validateTargets(ctx, draft.Targets, portfolio, aiConfig)
+	targets, warnings, err := s.validateTargets(ctx, draft.Targets, portfolio, aiConfig)
+	if err != nil {
+		return domain.RecommendationRun{}, err
+	}
 	actions, computeWarnings := domain.ComputeRecommendationActions(domain.ComputeRecommendationActionsArgs{
 		Positions:  positions,
 		Targets:    targets,
@@ -200,7 +203,9 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, portfol
 	}, nil
 }
 
-func (s *RecommendationService) validateTargets(ctx context.Context, targets []domain.RecommendationTarget, portfolio domain.Portfolio, aiConfig domain.AIConfig) ([]domain.RecommendationTarget, []string) {
+// validateTargets returns the validated targets and any warnings, or an error
+// if validation itself could not be carried out (see the err branch below).
+func (s *RecommendationService) validateTargets(ctx context.Context, targets []domain.RecommendationTarget, portfolio domain.Portfolio, aiConfig domain.AIConfig) ([]domain.RecommendationTarget, []string, error) {
 	existing := map[string]struct{}{}
 	for _, holding := range portfolio.Holdings {
 		existing[domain.NormalizeCode(holding.Code)] = struct{}{}
@@ -237,12 +242,16 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 			continue
 		}
 		quote, ok, err := s.validator.ValidateFundOrETF(ctx, target.Code, aiConfig.TushareToken)
-		if err != nil || !ok {
+		if err != nil {
+			// "Couldn't check" is not "isn't a fund". An unvalidated target is
+			// dropped from the target set, which makes every current holding
+			// weight-zero — i.e. a sell-everything plan. A few upstream timeouts
+			// must not produce that, so abandon the run instead.
+			return nil, nil, fmt.Errorf("校验标的 %s 失败：%w", target.Code, err)
+		}
+		if !ok {
 			target.Validated = false
-			target.Warning = "基金/ETF 校验失败"
-			if err != nil {
-				target.Warning = err.Error()
-			}
+			target.Warning = "不是场外基金或 ETF"
 			warnings = append(warnings, fmt.Sprintf("%s 未通过基金/ETF 校验", target.Code))
 			out = append(out, target)
 			continue
@@ -253,7 +262,7 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 		}
 		out = append(out, target)
 	}
-	return out, warnings
+	return out, warnings, nil
 }
 
 func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.RecommendationAction) (domain.Portfolio, error) {

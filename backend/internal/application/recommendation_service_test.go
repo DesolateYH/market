@@ -113,10 +113,11 @@ func (f fakeRecommendationAI) RecommendTargets(_ context.Context, _ domain.Recom
 type fakeRecommendationValidator struct {
 	valid bool
 	quote domain.AssetQuote
+	err   error
 }
 
 func (f fakeRecommendationValidator) ValidateFundOrETF(_ context.Context, _ string, _ string) (domain.AssetQuote, bool, error) {
-	return f.quote, f.valid, nil
+	return f.quote, f.valid, f.err
 }
 
 type fakeRecommendationQuotes struct{ quote domain.AssetQuote }
@@ -492,5 +493,77 @@ func TestGenerateMarksTheRunFailedWhenCompleteFails(t *testing.T) {
 	}
 	if got := repo.store[id].Status; got != domain.RecommendationRunFailed {
 		t.Fatalf("run status = %q, want failed — otherwise it spins in 'running' forever", got)
+	}
+}
+
+// An unvalidated target is excluded from the target set, and every current
+// holding that isn't in the target set gets weight zero — i.e. sold down to the
+// turnover cap. So treating "the validator errored" the same as "this isn't a
+// fund" turns a few upstream timeouts into a fully executable sell-everything
+// plan, with one line of warning.
+func TestGenerateAbandonsTheRunWhenValidationCannotBeCarriedOut(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	svc := NewRecommendationService(RecommendationServiceArgs{
+		Portfolios: &fakeRecommendationPortfolioRepo{portfolio: domain.Portfolio{
+			ID: "p1", Name: "Core", CashAmount: 200, RiskProfile: domain.RiskProfileBalanced,
+			Holdings: []domain.Holding{{Code: "110011", Amount: 1000}},
+		}},
+		Runs:   repo,
+		Config: fakeRecommendationConfig{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, APIKey: "key", BaseURL: "http://example.com"}},
+		AI: fakeRecommendationAI{draft: domain.RecommendationDraft{
+			Targets: []domain.RecommendationTarget{{Code: "510300", Name: "沪深300ETF", TargetWeight: 0.25, IsNew: true}},
+			Report:  "report",
+		}},
+		Validator: fakeRecommendationValidator{err: errors.New("upstream timeout")},
+		Quotes:    fakeRecommendationQuotes{},
+	})
+
+	id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{
+		PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual,
+	})
+	if err == nil {
+		t.Fatal("a validator failure should abandon the run, not produce a plan")
+	}
+	run := repo.store[id]
+	if run.Status != domain.RecommendationRunFailed {
+		t.Fatalf("run status = %q, want failed", run.Status)
+	}
+	for _, action := range run.Actions {
+		if action.Type == domain.RecommendationActionSell {
+			t.Fatalf("a sell action survived a validator failure: %+v", action)
+		}
+	}
+}
+
+// "Confirmed not a fund" still degrades to watch-only, as before.
+func TestGenerateKeepsTreatingANonFundAsUnvalidated(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	svc := NewRecommendationService(RecommendationServiceArgs{
+		Portfolios: &fakeRecommendationPortfolioRepo{portfolio: domain.Portfolio{
+			ID: "p1", Name: "Core", CashAmount: 200, RiskProfile: domain.RiskProfileBalanced,
+			Holdings: []domain.Holding{{Code: "110011", Amount: 1000}},
+		}},
+		Runs:   repo,
+		Config: fakeRecommendationConfig{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, APIKey: "key", BaseURL: "http://example.com"}},
+		AI: fakeRecommendationAI{draft: domain.RecommendationDraft{
+			Targets: []domain.RecommendationTarget{{Code: "NOTAFUND", Name: "?", TargetWeight: 0.25, IsNew: true}},
+			Report:  "report",
+		}},
+		Validator: fakeRecommendationValidator{valid: false},
+		Quotes:    fakeRecommendationQuotes{},
+	})
+
+	id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{
+		PortfolioID: "p1", TriggeredBy: domain.TriggeredByManual,
+	})
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	run := repo.store[id]
+	if run.Status != domain.RecommendationRunCompleted {
+		t.Fatalf("run status = %q, want completed", run.Status)
+	}
+	if len(run.Targets) != 1 || run.Targets[0].Validated {
+		t.Fatalf("the target should be present but unvalidated: %+v", run.Targets)
 	}
 }
