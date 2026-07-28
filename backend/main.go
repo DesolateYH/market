@@ -395,33 +395,13 @@ func main() {
 	// minutes), and nothing ever read an observation older than a couple of
 	// days. Left alone the table — and the single SQLite file it lives in —
 	// grows without bound.
+	housekeeping := housekeepingDeps{
+		marketCache: marketCacheRepo,
+		sessions:    sessionRepo,
+		loginEvents: loginEventRepo,
+	}
 	go func() {
-		sweep := func() {
-			defer func() {
-				if rec := recover(); rec != nil {
-					log.Printf("housekeeping panicked: %v\n%s", rec, debug.Stack())
-				}
-			}()
-			now := time.Now()
-			if n, err := marketCacheRepo.Prune(newsCtx, now.Add(-marketCacheRetention).Unix()); err != nil {
-				log.Printf("market cache prune: %v", err)
-			} else if n > 0 {
-				log.Printf("market cache prune: removed %d observations older than %s", n, marketCacheRetention)
-			}
-			// Expired sessions are dead rows that also happen to be stale
-			// credentials; the repository could always delete them, nothing
-			// ever called it.
-			if n, err := sessionRepo.DeleteExpired(newsCtx, now); err != nil {
-				log.Printf("session prune: %v", err)
-			} else if n > 0 {
-				log.Printf("session prune: removed %d expired sessions", n)
-			}
-			if n, err := loginEventRepo.Prune(newsCtx, now.Add(-loginEventRetention)); err != nil {
-				log.Printf("login event prune: %v", err)
-			} else if n > 0 {
-				log.Printf("login event prune: removed %d events older than %s", n, loginEventRetention)
-			}
-		}
+		sweep := func() { runHousekeeping(newsCtx, housekeeping, time.Now()) }
 		sweep()
 		ticker := time.NewTicker(12 * time.Hour)
 		defer ticker.Stop()
@@ -528,4 +508,53 @@ func allowedOriginsFromEnv(value string) []string {
 		origins = append(origins, origin)
 	}
 	return origins
+}
+
+// housekeepingDeps are the tables that only ever grow. Grouped so the sweep can
+// be exercised without standing up the whole process.
+type housekeepingDeps struct {
+	marketCache interface {
+		Prune(ctx context.Context, before int64) (int64, error)
+	}
+	sessions interface {
+		DeleteExpired(ctx context.Context, now time.Time) (int64, error)
+	}
+	loginEvents interface {
+		Prune(ctx context.Context, before time.Time) (int64, error)
+	}
+}
+
+// runHousekeeping expires what nothing reads any more. Every step is
+// best-effort and independent: one failing table must not stop the others, and
+// a panic here must not take the process down (this runs on a bare goroutine).
+func runHousekeeping(ctx context.Context, deps housekeepingDeps, now time.Time) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("housekeeping panicked: %v\n%s", rec, debug.Stack())
+		}
+	}()
+
+	if deps.marketCache != nil {
+		if n, err := deps.marketCache.Prune(ctx, now.Add(-marketCacheRetention).Unix()); err != nil {
+			log.Printf("market cache prune: %v", err)
+		} else if n > 0 {
+			log.Printf("market cache prune: removed %d observations older than %s", n, marketCacheRetention)
+		}
+	}
+	// Expired sessions are dead rows that also happen to be stale credentials;
+	// the repository could always delete them, nothing ever called it.
+	if deps.sessions != nil {
+		if n, err := deps.sessions.DeleteExpired(ctx, now); err != nil {
+			log.Printf("session prune: %v", err)
+		} else if n > 0 {
+			log.Printf("session prune: removed %d expired sessions", n)
+		}
+	}
+	if deps.loginEvents != nil {
+		if n, err := deps.loginEvents.Prune(ctx, now.Add(-loginEventRetention)); err != nil {
+			log.Printf("login event prune: %v", err)
+		} else if n > 0 {
+			log.Printf("login event prune: removed %d events older than %s", n, loginEventRetention)
+		}
+	}
 }

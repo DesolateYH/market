@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestAllowedOriginsFromEnvDefaultsToLocalhostAndLoopback(t *testing.T) {
@@ -19,4 +22,91 @@ func TestAllowedOriginsFromEnvTrimsEntries(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("allowedOriginsFromEnv trim = %+v, want %+v", got, want)
 	}
+}
+
+// --- housekeeping ---
+
+type stubPruner struct {
+	before int64
+	calls  int
+	err    error
+}
+
+func (s *stubPruner) Prune(_ context.Context, before int64) (int64, error) {
+	s.calls++
+	s.before = before
+	return 2, s.err
+}
+
+type stubSessions struct {
+	now   time.Time
+	calls int
+	err   error
+}
+
+func (s *stubSessions) DeleteExpired(_ context.Context, now time.Time) (int64, error) {
+	s.calls++
+	s.now = now
+	return 1, s.err
+}
+
+type stubEventPruner struct {
+	before time.Time
+	calls  int
+	err    error
+}
+
+func (s *stubEventPruner) Prune(_ context.Context, before time.Time) (int64, error) {
+	s.calls++
+	s.before = before
+	return 3, s.err
+}
+
+func TestHousekeepingExpiresEachTableByItsOwnWindow(t *testing.T) {
+	cache, sessions, events := &stubPruner{}, &stubSessions{}, &stubEventPruner{}
+	now := time.Date(2026, 7, 28, 3, 0, 0, 0, time.UTC)
+
+	runHousekeeping(context.Background(), housekeepingDeps{
+		marketCache: cache, sessions: sessions, loginEvents: events,
+	}, now)
+
+	if cache.calls != 1 || sessions.calls != 1 || events.calls != 1 {
+		t.Fatalf("calls: cache=%d sessions=%d events=%d, want 1 each", cache.calls, sessions.calls, events.calls)
+	}
+	if want := now.Add(-marketCacheRetention).Unix(); cache.before != want {
+		t.Fatalf("market cache cutoff = %d, want %d", cache.before, want)
+	}
+	if !sessions.now.Equal(now) {
+		t.Fatalf("sessions expired against %v, want %v", sessions.now, now)
+	}
+	if want := now.Add(-loginEventRetention); !events.before.Equal(want) {
+		t.Fatalf("login event cutoff = %v, want %v", events.before, want)
+	}
+}
+
+func TestHousekeepingKeepsGoingWhenOneTableFails(t *testing.T) {
+	cache := &stubPruner{err: errors.New("locked")}
+	sessions, events := &stubSessions{}, &stubEventPruner{}
+
+	runHousekeeping(context.Background(), housekeepingDeps{
+		marketCache: cache, sessions: sessions, loginEvents: events,
+	}, time.Now())
+
+	if sessions.calls != 1 || events.calls != 1 {
+		t.Fatalf("a failing table stopped the sweep: sessions=%d events=%d", sessions.calls, events.calls)
+	}
+}
+
+func TestHousekeepingSurvivesAPanickingDependency(t *testing.T) {
+	// The sweep runs on a bare goroutine: a panic here would take the backend
+	// down with it.
+	runHousekeeping(context.Background(), housekeepingDeps{marketCache: panickyPruner{}}, time.Now())
+}
+
+type panickyPruner struct{}
+
+func (panickyPruner) Prune(context.Context, int64) (int64, error) { panic("boom") }
+
+func TestHousekeepingSkipsUnconfiguredTables(t *testing.T) {
+	runHousekeeping(context.Background(), housekeepingDeps{}, time.Now()) // must not panic
 }
