@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -420,5 +421,61 @@ func TestScheduleService_RunLogFallsBackToOK(t *testing.T) {
 	_ = svc.RunNow(ctx, testUserID, id)
 	if got := runs.logs[runs.created[0]]; got != "ok" {
 		t.Fatalf("expected the ok fallback, got %q", got)
+	}
+}
+
+// Deleting a portfolio cascades its alert rules away but leaves any schedule
+// that targets it enabled, so it fails on every tick forever with "not found".
+func TestRunJobDisablesAScheduleWhoseTargetIsGone(t *testing.T) {
+	svc, schedules, runs, _ := newScheduleServiceForTest()
+	ctx := context.Background()
+	id, err := svc.Create(ctx, testUserID, CreateScheduleCommand{
+		Name: "评估", Kind: domain.JobKindEvaluateAlerts, CronExpr: "0 16 * * *",
+		Payload: []byte(`{"portfolio_id":"gone"}`), Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	svc.RegisterHandler(domain.JobKindEvaluateAlerts, func(context.Context, domain.ScheduledJob) (string, error) {
+		return "", fmt.Errorf("%w: 组合 gone", ErrJobTargetGone)
+	})
+
+	if err := svc.RunNow(ctx, testUserID, id); err != nil {
+		t.Fatalf("RunNow: %v", err)
+	}
+
+	job, err := schedules.Get(ctx, testUserID, id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if job.Enabled {
+		t.Fatal("a job whose target is gone should be disabled, not left to fail forever")
+	}
+	var logged string
+	for _, text := range runs.logs {
+		logged += text
+	}
+	if !strings.Contains(logged, "已自动停用") {
+		t.Fatalf("the run log should explain the shutdown, got %q", logged)
+	}
+}
+
+func TestRunJobLeavesAScheduleEnabledForAnOrdinaryFailure(t *testing.T) {
+	svc, schedules, _, _ := newScheduleServiceForTest()
+	ctx := context.Background()
+	id, _ := svc.Create(ctx, testUserID, CreateScheduleCommand{
+		Name: "评估", Kind: domain.JobKindEvaluateAlerts, CronExpr: "0 16 * * *",
+		Payload: []byte(`{"portfolio_id":"p1"}`), Enabled: true,
+	})
+	svc.RegisterHandler(domain.JobKindEvaluateAlerts, func(context.Context, domain.ScheduledJob) (string, error) {
+		return "", errors.New("upstream timeout")
+	})
+
+	if err := svc.RunNow(ctx, testUserID, id); err != nil {
+		t.Fatalf("RunNow: %v", err)
+	}
+	job, _ := schedules.Get(ctx, testUserID, id)
+	if !job.Enabled {
+		t.Fatal("a transient failure must not disable the schedule")
 	}
 }

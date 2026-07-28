@@ -220,6 +220,12 @@ func (s *ScheduleService) executeJob(ctx context.Context, jobID string) {
 	s.runJob(ctx, job)
 }
 
+// ErrJobTargetGone marks a failure a retry cannot fix: whatever the job points
+// at (a portfolio, a template) no longer exists. Deleting a portfolio cascades
+// its alert rules away but leaves the schedules that target it, and those would
+// otherwise fail on every tick forever.
+var ErrJobTargetGone = errors.New("job target no longer exists")
+
 // runJob records a job_run, dispatches by kind to the registered handler, then
 // finishes the run and updates the schedule's last/next run timestamps.
 func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
@@ -246,6 +252,10 @@ func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
 	logLine := "ok"
 	summary, err := runHandler(ctx, handler, job)
 	switch {
+	case errors.Is(err, ErrJobTargetGone):
+		status = domain.JobRunStatusFailed
+		logLine = err.Error() + "；任务已自动停用"
+		s.disableAfterTargetGone(ctx, job)
 	case err != nil:
 		status = domain.JobRunStatusFailed
 		logLine = err.Error()
@@ -273,4 +283,15 @@ func runHandler(ctx context.Context, handler JobHandler, job domain.ScheduledJob
 		}
 	}()
 	return handler(ctx, job)
+}
+
+// disableAfterTargetGone stops a job that can never succeed again, so it stops
+// filling the run history with the same failure.
+func (s *ScheduleService) disableAfterTargetGone(ctx context.Context, job domain.ScheduledJob) {
+	job.Enabled = false
+	if err := s.schedules.Update(ctx, job.UserID, job); err != nil {
+		log.Printf("schedule %s: target gone but could not disable: %v", job.ID, err)
+		return
+	}
+	s.cron.Unschedule(job.ID)
 }

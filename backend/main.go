@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -279,6 +280,10 @@ func main() {
 			return "", fmt.Errorf("payload missing portfolio_id")
 		}
 		summary, err := alertService.RefreshAndEvaluate(ctx, job.UserID, p.PortfolioID)
+		if errors.Is(err, repository.ErrNotFound) {
+			// The portfolio was deleted; this job can never succeed again.
+			return "", fmt.Errorf("%w：组合 %s 已删除", application.ErrJobTargetGone, p.PortfolioID)
+		}
 		if err != nil {
 			return "", err
 		}
