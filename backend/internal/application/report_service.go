@@ -26,6 +26,7 @@ type ReportRepo interface {
 	CreateRun(ctx context.Context, templateID, triggeredBy string) (string, error)
 	CompleteRun(ctx context.Context, id, filePath string, format domain.ReportFormat) error
 	FailRun(ctx context.Context, id, message string) error
+	NoteRunProblem(ctx context.Context, id, message string) error
 	GetRun(ctx context.Context, userID, id string) (domain.ReportRun, error)
 	ListRunsByTemplate(ctx context.Context, userID, templateID string, limit int) ([]domain.ReportRun, error)
 	ListRecentRuns(ctx context.Context, userID string, limit int) ([]domain.ReportRun, error)
@@ -168,12 +169,20 @@ func (s *ReportService) Render(ctx context.Context, userID, templateID, triggere
 		return runID, fmt.Errorf("report render: complete run: %w", err)
 	}
 
-	// Best-effort email; never fail the run on a mail error.
+	// The file is rendered, so the run stays completed and downloadable even if
+	// the mail fails. But a template with recipients is asking for the report to
+	// arrive: a run that reads "completed" and nothing else, when nothing was
+	// delivered, says the opposite of what happened. Record the problem against
+	// the run and log the upstream detail — which is a server fact, not something
+	// to hand a user.
 	if s.mailer != nil && len(tpl.EmailRecipients) > 0 {
 		subject := fmt.Sprintf("报表: %s", tpl.Name)
 		body := fmt.Sprintf("附件为报表「%s」，生成于 %s。\n\n%s",
 			tpl.Name, data.GeneratedAt.Format("2006-01-02 15:04"), reportgen.Disclaimer)
-		_ = s.mailer.Send(ctx, tpl.EmailRecipients, subject, body, outPath)
+		if err := s.mailer.Send(ctx, tpl.EmailRecipients, subject, body, outPath); err != nil {
+			log.Printf("report render %s: mail to %d recipient(s): %v", runID, len(tpl.EmailRecipients), err)
+			_ = s.reports.NoteRunProblem(ctx, runID, "报表已生成，但邮件发送失败，请检查邮件（SMTP）设置")
+		}
 	}
 	return runID, nil
 }

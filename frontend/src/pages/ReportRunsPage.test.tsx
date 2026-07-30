@@ -106,4 +106,15 @@ describe('ReportRunsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /删除本次报表/ }))
     expect(deleteReportRun).not.toHaveBeenCalled()
   })
+
+  it('shows a completed run\'s delivery problem, not just 已完成', async () => {
+    // The file rendered, so the run is completed and downloadable — but the
+    // email never went out, and "已完成" alone would read as "delivered".
+    vi.mocked(listRuns).mockResolvedValue([
+      { ...run, error_message: '报表已生成，但邮件发送失败，请检查邮件（SMTP）设置' },
+    ])
+    vi.mocked(listTemplates).mockResolvedValue([])
+    renderPage()
+    expect(await screen.findByText(/邮件发送失败/)).toBeInTheDocument()
+  })
 })

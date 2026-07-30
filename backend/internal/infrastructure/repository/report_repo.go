@@ -144,6 +144,22 @@ func (r *ReportRepository) FailRun(ctx context.Context, id, message string) erro
 	return nil
 }
 
+// NoteRunProblem records something that went wrong around a run without
+// changing its status. A report whose file rendered but whose email failed is
+// still completed and downloadable, so failing it would be wrong — but saying
+// nothing would let "completed" stand for "delivered".
+func (r *ReportRepository) NoteRunProblem(ctx context.Context, id, message string) error {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE report_run SET error_message = ? WHERE id = ?`, message, id)
+	if err != nil {
+		return fmt.Errorf("report run note problem: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 type reportRunRow struct {
 	ID           string        `db:"id"`
 	TemplateID   string        `db:"template_id"`

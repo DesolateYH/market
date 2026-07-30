@@ -79,6 +79,12 @@ func (f *fakeReportRepo) FailRun(_ context.Context, id, msg string) error {
 	f.runs[id] = r
 	return nil
 }
+func (f *fakeReportRepo) NoteRunProblem(_ context.Context, id, msg string) error {
+	r := f.runs[id]
+	r.ErrorMessage = msg
+	f.runs[id] = r
+	return nil
+}
 func (f *fakeReportRepo) GetRun(_ context.Context, _ string, id string) (domain.ReportRun, error) {
 	r, ok := f.runs[id]
 	if !ok {
@@ -356,12 +362,13 @@ type recordingMailer struct {
 	body       string
 	attachment string
 	calls      int
+	err        error
 }
 
 func (m *recordingMailer) Send(_ context.Context, recipients []string, subject, body, attachment string) error {
 	m.calls++
 	m.recipients, m.subject, m.body, m.attachment = recipients, subject, body, attachment
-	return nil
+	return m.err
 }
 
 func TestReportEmailCarriesTheDisclaimerAndTheAttachment(t *testing.T) {
