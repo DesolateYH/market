@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { BellPlus } from 'lucide-react'
+import { BellPlus, TrendingDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -94,6 +94,18 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
   // whether a position is pulling its weight, which the total alone hides.
   const alertLink = (h: { code: string; name?: string }) =>
     `/alerts/new?${new URLSearchParams({ portfolio_id: portfolioId ?? '', code: h.code, name: h.name?.trim() || h.code })}`
+  // A stop-loss is the rule people actually want off a holdings row, and it is
+  // the one the generic link cannot express without picking the metric,
+  // direction and sign by hand. -10% is a starting point, editable on the form.
+  const stopLossLink = (h: { code: string; name?: string }) =>
+    `/alerts/new?${new URLSearchParams({
+      portfolio_id: portfolioId ?? '',
+      code: h.code,
+      name: h.name?.trim() || h.code,
+      metric: 'holding_gain_pct',
+      comparator: 'lt',
+      threshold: '-10',
+    })}`
   const gainPct = (h: { cost_amount?: number; holding_gain?: number }) =>
     h.cost_amount != null && h.cost_amount > 0 && h.holding_gain != null
       ? (h.holding_gain / h.cost_amount) * 100
@@ -121,7 +133,7 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
                 const pnl = dayPnL(h)
                 const pct = dayPct(h)
                 return (
-                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{formatAmount(h.amount)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}{portfolioId && <td className="py-1.5 text-right"><Link to={alertLink(h)} aria-label={`为 ${h.code} 设置告警`} title="设置告警" className="inline-flex text-muted-foreground hover:text-foreground"><BellPlus className="h-4 w-4" /></Link></td>}</tr>
+                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{formatAmount(h.amount)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}{portfolioId && <td className="py-1.5 text-right"><span className="inline-flex items-center justify-end gap-2"><Link to={stopLossLink(h)} aria-label={`为 ${h.code} 设置止损`} title="设置止损（持有收益率跌破阈值）" className="inline-flex text-muted-foreground hover:text-foreground"><TrendingDown className="h-4 w-4" /></Link><Link to={alertLink(h)} aria-label={`为 ${h.code} 设置告警`} title="设置告警" className="inline-flex text-muted-foreground hover:text-foreground"><BellPlus className="h-4 w-4" /></Link></span></td>}</tr>
                 )
               })}
             </tbody>

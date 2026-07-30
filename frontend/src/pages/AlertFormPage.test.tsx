@@ -169,4 +169,30 @@ describe('AlertFormPage', () => {
     expect(await screen.findByText(/请填写完整的免打扰时段/)).toBeInTheDocument()
     expect(createAlert).not.toHaveBeenCalled()
   })
+
+  it('seeds a stop-loss rule from a holdings row so the numbers are not retyped', async () => {
+    renderNew('?portfolio_id=p1&code=110011&name=' + encodeURIComponent('易方达优质精选混合') +
+      '&metric=holding_gain_pct&comparator=lt&threshold=-15')
+    await waitFor(() => expect(screen.getByLabelText('组合')).toBeInTheDocument())
+    expect(screen.getByLabelText('指标')).toHaveValue('holding_gain_pct')
+    expect(screen.getByLabelText('条件')).toHaveValue('lt')
+    expect(screen.getByLabelText('阈值（%）')).toHaveValue('-15')
+    expect(screen.getByLabelText('标的代码')).toHaveValue('110011')
+    // The name reflects what the rule does, not a generic 价格提醒.
+    expect(screen.getByLabelText('名称')).toHaveValue('易方达优质精选混合 止损 -15%')
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(createAlert).toHaveBeenCalled())
+    expect(vi.mocked(createAlert).mock.calls[0][0]).toMatchObject({
+      metric: 'holding_gain_pct', comparator: 'lt', threshold: -15, code: '110011',
+    })
+  })
+
+  it('ignores a metric the app does not know instead of sending it', async () => {
+    renderNew('?portfolio_id=p1&code=AAPL&metric=drop_tables&comparator=sideways&threshold=abc')
+    await waitFor(() => expect(screen.getByLabelText('组合')).toBeInTheDocument())
+    expect(screen.getByLabelText('指标')).toHaveValue('holding_price_abs')
+    expect(screen.getByLabelText('条件')).toHaveValue('lt')
+    expect(screen.getByLabelText('阈值')).toHaveValue('')
+  })
 })

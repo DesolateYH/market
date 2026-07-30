@@ -187,6 +187,24 @@ describe('HoldingsTab', () => {
     )
   })
 
+  it('offers a stop-loss link that carries the metric, direction and sign', () => {
+    render(
+      <MemoryRouter>
+        <HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]} portfolioId="p1" />
+      </MemoryRouter>,
+    )
+    const href = screen.getByRole('link', { name: '为 600519 设置止损' }).getAttribute('href') ?? ''
+    const params = new URLSearchParams(href.slice(href.indexOf('?')))
+    expect(params.get('metric')).toBe('holding_gain_pct')
+    expect(params.get('comparator')).toBe('lt')
+    // A stop-loss threshold must be negative; a positive one is a take-profit
+    // that would fire the moment the position is up at all.
+    expect(Number(params.get('threshold'))).toBeLessThan(0)
+    expect(params.get('code')).toBe('600519')
+    // The generic 设置告警 link stays alongside it.
+    expect(screen.getByRole('link', { name: '为 600519 设置告警' })).toBeInTheDocument()
+  })
+
   const manyHoldings = Array.from({ length: 9 }, (_, i) => ({
     code: `${600000 + i}`,
     name: i === 3 ? '贵州茅台' : `标的${i}`,
@@ -456,4 +474,5 @@ describe('PortfolioDetailPage holdings news', () => {
     await waitFor(() => expect(listRelevantNews).toHaveBeenCalled())
     expect(screen.queryByText('相关资讯')).not.toBeInTheDocument()
   })
+
 })

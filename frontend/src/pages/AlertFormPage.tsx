@@ -30,19 +30,39 @@ const METRICS: AlertMetric[] = [
 ]
 
 /** Fields a deep link (e.g. from a holdings row) may seed a new rule with. */
-export type AlertPrefill = { portfolioId?: string; code?: string; name?: string }
+export type AlertPrefill = {
+  portfolioId?: string
+  code?: string
+  name?: string
+  metric?: AlertMetric
+  comparator?: Comparator
+  threshold?: string
+}
+
+// A prefilled rule should be named for what it does. "止损 -15%" is what the
+// holdings row's 止损 button means; a bare 价格提醒 is right only for the
+// generic 设置告警 link that carries no metric.
+function prefilledName(prefill?: AlertPrefill): string {
+  const subject = prefill?.name || prefill?.code
+  if (!subject) return ''
+  if (prefill?.metric === 'holding_gain_pct' && prefill.threshold) {
+    const value = Number(prefill.threshold)
+    if (Number.isFinite(value)) {
+      return `${subject} ${value < 0 ? '止损' : '止盈'} ${value > 0 ? '+' : ''}${value}%`
+    }
+  }
+  return `${subject} 价格提醒`
+}
 
 type FormProps = { initial?: AlertRule; prefill?: AlertPrefill; onDone: (id: string) => void }
 
 function AlertForm({ initial, prefill, onDone }: FormProps) {
   const isEdit = !!initial
   const [portfolioId, setPortfolioId] = useState(initial?.portfolio_id ?? prefill?.portfolioId ?? '')
-  const [name, setName] = useState(
-    initial?.name ?? (prefill?.name || prefill?.code ? `${prefill.name || prefill.code} 价格提醒` : ''),
-  )
-  const [metric, setMetric] = useState<AlertMetric>(initial?.metric ?? 'holding_price_abs')
-  const [comparator, setComparator] = useState<Comparator>(initial?.comparator ?? 'lt')
-  const [threshold, setThreshold] = useState(String(initial?.threshold ?? ''))
+  const [name, setName] = useState(initial?.name ?? prefilledName(prefill))
+  const [metric, setMetric] = useState<AlertMetric>(initial?.metric ?? prefill?.metric ?? 'holding_price_abs')
+  const [comparator, setComparator] = useState<Comparator>(initial?.comparator ?? prefill?.comparator ?? 'lt')
+  const [threshold, setThreshold] = useState(String(initial?.threshold ?? prefill?.threshold ?? ''))
   const [code, setCode] = useState(initial?.code ?? prefill?.code ?? '')
   const [channels, setChannels] = useState<string[]>(initial?.channels ?? ['inapp'])
   const [cooldown, setCooldown] = useState(String(initial?.cooldown_minutes ?? 60))
@@ -194,10 +214,19 @@ export function AlertFormPage() {
   if (isEdit && isLoading) return <Skeleton className="h-32 w-full" />
   // Seeded by "为 <code> 设置告警" on a holdings row, so the rule doesn't have
   // to be retyped from scratch.
+  // Only values the app recognises are honoured: these reach a rule that gets
+  // evaluated, so an unknown metric must fall back to the default rather than
+  // be sent on to the server.
+  const rawMetric = params.get('metric')
+  const rawComparator = params.get('comparator')
+  const rawThreshold = params.get('threshold')
   const prefill: AlertPrefill = {
     portfolioId: params.get('portfolio_id') ?? undefined,
     code: params.get('code') ?? undefined,
     name: params.get('name') ?? undefined,
+    metric: METRICS.includes(rawMetric as AlertMetric) ? (rawMetric as AlertMetric) : undefined,
+    comparator: rawComparator === 'gt' || rawComparator === 'lt' ? rawComparator : undefined,
+    threshold: rawThreshold && Number.isFinite(Number(rawThreshold)) ? rawThreshold : undefined,
   }
   return <AlertForm key={existing?.id ?? 'new'} initial={existing} prefill={prefill} onDone={onDone} />
 }
