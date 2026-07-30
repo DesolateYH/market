@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { QUOTES_QUERY_KEY, useQuotes } from '@/lib/use-quotes'
-import { getPortfolio, listPortfolios, updatePortfolio } from '@/lib/portfolio-api'
+import { addHolding, listPortfolios } from '@/lib/portfolio-api'
 import { looksLikeAShare, toQuoteDisplay } from '@/lib/quote-display'
 import {
   createWatchlist,
@@ -191,20 +191,14 @@ export function WatchlistsPage() {
       if (!raw?.trim()) return null
       const amount = Number(raw)
       if (!Number.isFinite(amount) || amount <= 0) throw new Error('金额需为正数')
-      const p = await getPortfolio(portfolioId)
-      if (p.holdings.some((h) => h.code === code)) throw new Error(`组合「${p.name}」已持有 ${code}`)
-      await updatePortfolio(p.id, {
-        name: p.name,
-        description: p.description,
-        cash_amount: p.cash_amount,
-        risk_profile: p.risk_profile,
-        holdings: [...p.holdings, { code, amount }],
-      })
-      return p.name
+      // One append, not read-the-book-and-write-it-all-back: that overwrote any
+      // other change made in between, and its duplicate check raced the server's.
+      await addHolding(portfolioId, { code, amount })
+      return portfolios.data?.find((p) => p.id === portfolioId)?.name ?? ''
     },
     onSuccess: (portfolioName) => {
-      if (!portfolioName) return
-      toast.success(`已加入组合「${portfolioName}」`)
+      if (portfolioName === null) return
+      toast.success(portfolioName ? `已加入组合「${portfolioName}」` : '已加入组合')
       queryClient.invalidateQueries({ queryKey: ['portfolios'] })
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),

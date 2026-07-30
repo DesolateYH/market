@@ -23,7 +23,17 @@ type fakePortfolioMgmt struct {
 	listResult []domain.Portfolio
 	deleted    string
 	updated    domain.Portfolio
+	added      domain.Holding
+	addErr     error
 	gotUserID  string // userID threaded into Create
+}
+
+func (f *fakePortfolioMgmt) AddHolding(_ context.Context, _ string, _ string, holding domain.Holding) error {
+	if f.addErr != nil {
+		return f.addErr
+	}
+	f.added = holding
+	return nil
 }
 
 func (f *fakePortfolioMgmt) Create(_ context.Context, userID string, cmd application.CreatePortfolioCommand) (string, error) {
@@ -536,5 +546,53 @@ func TestUpdatePortfolioKeepsTheHoldingName(t *testing.T) {
 	}
 	if len(uc.updated.Holdings) != 1 || uc.updated.Holdings[0].Name != "贵州茅台" {
 		t.Fatalf("updated holdings = %+v", uc.updated.Holdings)
+	}
+}
+
+func TestAddHoldingForwardsTheHoldingAndAnswers201(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+
+	body, _ := json.Marshal(map[string]any{"code": "600519", "name": "贵州茅台", "amount": 1000, "cost_amount": 900})
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolios/p1/holdings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if mgmt.added.Code != "600519" || mgmt.added.Amount != 1000 || mgmt.added.CostAmount != 900 || mgmt.added.Name != "贵州茅台" {
+		t.Fatalf("holding not forwarded: %+v", mgmt.added)
+	}
+}
+
+func TestAddHoldingDuplicateIsAConflict(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{addErr: application.ErrHoldingExists}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+
+	body, _ := json.Marshal(map[string]any{"code": "600519", "amount": 1000})
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolios/p1/holdings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for a duplicate, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAddHoldingMissingPortfolioIs404(t *testing.T) {
+	mgmt := &fakePortfolioMgmt{addErr: repository.ErrNotFound}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+
+	body, _ := json.Marshal(map[string]any{"code": "600519", "amount": 1000})
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolios/missing/holdings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
 	}
 }

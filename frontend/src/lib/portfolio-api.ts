@@ -87,6 +87,14 @@ export async function createPortfolio(input: PortfolioInput): Promise<{ id: stri
 export async function updatePortfolio(id: string, input: PortfolioInput): Promise<void> {
   await client.put(`/portfolios/${id}`, input)
 }
+/**
+ * Appends one position. Prefer this over reading the portfolio and PUTting the
+ * whole book back: that loses anything else that changed in between, and its
+ * duplicate check races the server. Answers 409 if the code is already held.
+ */
+export async function addHolding(portfolioId: string, holding: HoldingInput): Promise<void> {
+  await client.post(`/portfolios/${portfolioId}/holdings`, holding)
+}
 // Direct browser download URL (served as a file attachment by the backend).
 export function portfolioExportUrl(id: string, format: 'json' | 'csv' = 'json'): string {
   // <a> 直链下载无法设请求头，token 走 access_token 查询参数。

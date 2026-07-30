@@ -22,6 +22,7 @@ type PortfolioManagementUseCase interface {
 	Get(ctx context.Context, userID, id string) (domain.Portfolio, error)
 	List(ctx context.Context, userID string) ([]domain.Portfolio, error)
 	Update(ctx context.Context, userID, id string, cmd application.UpdatePortfolioCommand) error
+	AddHolding(ctx context.Context, userID, portfolioID string, holding domain.Holding) error
 	Delete(ctx context.Context, userID, id string) error
 }
 
@@ -173,6 +174,26 @@ func (h PortfolioHandler) Update(c *gin.Context) {
 	c.Status(http.StatusOK)
 }
 
+// AddHolding appends one position. Separate from Update so a caller with one
+// holding in hand (the watchlist's 加入组合) does not have to read the whole
+// portfolio, splice its list, and write it all back.
+func (h PortfolioHandler) AddHolding(c *gin.Context) {
+	var req holdingPayload
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	err := h.portfolios.AddHolding(c.Request.Context(), currentUserID(c), c.Param("id"), domain.Holding{
+		Code: req.Code, Name: req.Name, Amount: req.Amount,
+		CostAmount: req.CostAmount, YesterdayGain: req.YesterdayGain, HoldingGain: req.HoldingGain,
+	})
+	if err != nil {
+		writePortfolioError(c, err)
+		return
+	}
+	c.Status(http.StatusCreated)
+}
+
 // Export downloads the portfolio's holdings as an attachment.
 // ?format=csv returns BOM-prefixed code,name,amount,cost_amount,holding_gain,
 // weight_pct rows; default is the portfolio JSON (round-trippable back into
@@ -316,6 +337,8 @@ func writePortfolioError(c *gin.Context, err error) {
 		errors.Is(err, application.ErrPortfolioNotFound),
 		errors.Is(err, application.ErrWatchlistNotFound):
 		writeError(c, http.StatusNotFound, "NOT_FOUND", err.Error())
+	case errors.Is(err, application.ErrHoldingExists):
+		writeError(c, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, domain.ErrInvalidHolding),
 		errors.Is(err, domain.ErrInvalidPortfolio):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())

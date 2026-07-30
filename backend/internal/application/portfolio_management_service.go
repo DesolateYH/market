@@ -129,6 +129,32 @@ func (s *PortfolioManagementService) Update(ctx context.Context, userID, id stri
 	})
 }
 
+// ErrHoldingExists is returned when appending a code the portfolio already holds.
+var ErrHoldingExists = errors.New("持仓已存在")
+
+// AddHolding appends one position, leaving everything else untouched. Adding a
+// watchlist item to a portfolio through the full update path would mean the
+// client reading the portfolio, splicing the list, and writing it all back —
+// which loses whatever changed in between and risks dropping fields the client
+// does not know about (a cost basis, a resolved name).
+func (s *PortfolioManagementService) AddHolding(ctx context.Context, userID, portfolioID string, holding domain.Holding) error {
+	normalized, err := domain.NormalizeHolding(holding)
+	if err != nil {
+		return err
+	}
+	portfolio, err := s.repo.Get(ctx, userID, portfolioID)
+	if err != nil {
+		return err
+	}
+	for _, existing := range portfolio.Holdings {
+		if existing.Code == normalized.Code {
+			return fmt.Errorf("%w：%s 已在该组合中，请直接编辑该持仓", ErrHoldingExists, normalized.Code)
+		}
+	}
+	portfolio.Holdings = append(portfolio.Holdings, fillMissingHoldingNames(ctx, s.names, []domain.Holding{normalized})...)
+	return s.repo.Update(ctx, userID, portfolio)
+}
+
 func (s *PortfolioManagementService) Delete(ctx context.Context, userID, id string) error {
 	return s.repo.Delete(ctx, userID, id)
 }
