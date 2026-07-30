@@ -33,7 +33,19 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 			b.WriteString("\n")
 		}
 		if hasSection(sections, domain.SectionPerformance) {
-			fmt.Fprintf(&b, "### 绩效\n\n- 累计收益率: %.2f%%\n- 最大回撤: %.2f%%\n- 观测点: %d\n\n", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
+			fmt.Fprintf(&b, "### 绩效\n\n- 累计收益率: %.2f%%\n- 最大回撤: %.2f%%\n- 观测点: %d\n", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
+			if p.BenchmarkName != "" {
+				fmt.Fprintf(&b, "- %s 同期: %.2f%%\n- 超额收益: %.2f%%\n", p.BenchmarkName, p.BenchmarkReturnPct, p.ExcessReturnPct)
+			}
+			b.WriteString("\n")
+			// One month only restates the cumulative figure above.
+			if len(p.MonthlyReturns) > 1 {
+				b.WriteString("#### 月度收益率\n\n| 月份 | 收益率 |\n|---|---|\n")
+				for _, m := range p.MonthlyReturns {
+					fmt.Fprintf(&b, "| %s | %.2f%% |\n", m.Month, m.ReturnPct)
+				}
+				b.WriteString("\n")
+			}
 		}
 		if hasSection(sections, domain.SectionAISummary) && p.AISummaryMD != "" {
 			b.WriteString("### AI 分析摘要\n\n")

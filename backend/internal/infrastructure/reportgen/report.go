@@ -26,11 +26,24 @@ type PortfolioSection struct {
 	MaxDrawdownPct      float64
 	ValuePoints         []ValuePoint
 	RecentEvents        []domain.AlertEvent
+	// BenchmarkName is empty when no index comparison was available, in which
+	// case the two figures below are meaningless and must not be rendered.
+	BenchmarkName      string
+	BenchmarkReturnPct float64
+	ExcessReturnPct    float64
+	MonthlyReturns     []MonthlyReturn
 }
 
 type ValuePoint struct {
 	T     time.Time
 	Value float64
+}
+
+// MonthlyReturn is one calendar month's return, so a mailed report says which
+// months made money instead of only a single cumulative figure.
+type MonthlyReturn struct {
+	Month     string
+	ReturnPct float64
 }
 
 // Renderer writes a report file for the given data + selected sections to outPath.

@@ -54,7 +54,20 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 			b.WriteString("</table>")
 		}
 		if hasSection(sections, domain.SectionPerformance) {
-			fmt.Fprintf(&b, "<h3>绩效</h3><ul><li>累计收益率: %.2f%%</li><li>最大回撤: %.2f%%</li><li>观测点: %d</li></ul>", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
+			fmt.Fprintf(&b, "<h3>绩效</h3><ul><li>累计收益率: %.2f%%</li><li>最大回撤: %.2f%%</li><li>观测点: %d</li>", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
+			if p.BenchmarkName != "" {
+				fmt.Fprintf(&b, "<li>%s 同期: %.2f%%</li><li>超额收益: %.2f%%</li>",
+					html.EscapeString(p.BenchmarkName), p.BenchmarkReturnPct, p.ExcessReturnPct)
+			}
+			b.WriteString("</ul>")
+			// One month only restates the cumulative figure above.
+			if len(p.MonthlyReturns) > 1 {
+				b.WriteString("<h4>月度收益率</h4><table><tr><th>月份</th><th>收益率</th></tr>")
+				for _, m := range p.MonthlyReturns {
+					fmt.Fprintf(&b, "<tr><td>%s</td><td>%.2f%%</td></tr>", html.EscapeString(m.Month), m.ReturnPct)
+				}
+				b.WriteString("</table>")
+			}
 		}
 		if hasSection(sections, domain.SectionAISummary) && p.AISummaryMD != "" {
 			// AI summary is Markdown (may include GFM tables). Convert to safe HTML;

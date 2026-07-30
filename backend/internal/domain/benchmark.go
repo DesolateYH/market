@@ -22,6 +22,10 @@ var benchmarks = []Benchmark{
 	{Code: "sh000688", Name: "科创50"},
 }
 
+// DefaultBenchmarkCode is the index used where there is nobody to ask — the
+// broad-market default for the markets this app tracks.
+const DefaultBenchmarkCode = "sh000300"
+
 // Benchmarks lists the selectable indices.
 func Benchmarks() []Benchmark {
 	out := make([]Benchmark, len(benchmarks))

@@ -44,21 +44,41 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 		sheet := "Performance"
 		_, _ = f.NewSheet(sheet)
 		used = true
-		f.SetSheetRow(sheet, "A1", &[]any{"组合", "累计收益率%", "最大回撤%", "观测点"})
+		f.SetSheetRow(sheet, "A1", &[]any{"组合", "累计收益率%", "最大回撤%", "观测点", "对比基准", "基准同期%", "超额收益%"})
 		row := 2
 		for _, p := range data.Portfolios {
-			f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{p.Name, p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints)})
+			// Blank rather than 0 when there is no benchmark: a 0 in a return
+			// column reads as "the index went nowhere".
+			var benchReturn, excess any
+			if p.BenchmarkName != "" {
+				benchReturn, excess = p.BenchmarkReturnPct, p.ExcessReturnPct
+			}
+			f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
+				p.Name, p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints),
+				p.BenchmarkName, benchReturn, excess,
+			})
 			row++
 		}
 		// value series sheet
 		vsheet := "ValueSeries"
 		_, _ = f.NewSheet(vsheet)
-		f.SetSheetRow(vsheet, "A1", &[]any{"组合", "时间", "名义价值"})
+		f.SetSheetRow(vsheet, "A1", &[]any{"组合", "时间", "持仓市值"})
 		vrow := 2
 		for _, p := range data.Portfolios {
 			for _, vp := range p.ValuePoints {
 				f.SetSheetRow(vsheet, fmt.Sprintf("A%d", vrow), &[]any{p.Name, vp.T.Format("2006-01-02 15:04"), vp.Value})
 				vrow++
+			}
+		}
+		// monthly returns sheet
+		msheet := "MonthlyReturns"
+		_, _ = f.NewSheet(msheet)
+		f.SetSheetRow(msheet, "A1", &[]any{"组合", "月份", "收益率%"})
+		mrow := 2
+		for _, p := range data.Portfolios {
+			for _, m := range p.MonthlyReturns {
+				f.SetSheetRow(msheet, fmt.Sprintf("A%d", mrow), &[]any{p.Name, m.Month, m.ReturnPct})
+				mrow++
 			}
 		}
 	}

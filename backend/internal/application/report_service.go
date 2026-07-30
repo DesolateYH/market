@@ -222,11 +222,23 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 			}
 		}
 
-		if perf, err := s.perf.Series(ctx, userID, pid, "all", ""); err == nil {
+		// A mailed report is read away from the app, so it carries the index
+		// comparison too. The benchmark is not configurable per template: the
+		// broad-market default is what a report reader wants, and the performance
+		// page is where a different index gets picked.
+		if perf, err := s.perf.Series(ctx, userID, pid, "all", domain.DefaultBenchmarkCode); err == nil {
 			sec.CumulativeReturnPct = perf.CumulativeReturnPct
 			sec.MaxDrawdownPct = perf.MaxDrawdownPct
 			for _, p := range perf.Points {
 				sec.ValuePoints = append(sec.ValuePoints, reportgen.ValuePoint{T: p.T, Value: p.Value})
+			}
+			if perf.Benchmark != nil {
+				sec.BenchmarkName = perf.Benchmark.Name
+				sec.BenchmarkReturnPct = perf.Benchmark.CumulativeReturnPct
+				sec.ExcessReturnPct = perf.Benchmark.ExcessReturnPct
+			}
+			for _, m := range perf.MonthlyReturns {
+				sec.MonthlyReturns = append(sec.MonthlyReturns, reportgen.MonthlyReturn{Month: m.Month, ReturnPct: m.ReturnPct})
 			}
 		}
 		if events, err := s.alerts.ListEventsByPortfolio(ctx, userID, pid, 10); err == nil {
