@@ -24,6 +24,9 @@ type fakeScheduleUC struct {
 	deleted   string
 	ranNow    chan string
 	onRunNow  func(ctx context.Context)
+	updated   application.UpdateScheduleCommand
+	updateErr error
+	deleteErr error
 }
 
 func (f *fakeScheduleUC) Create(_ context.Context, _ string, cmd application.CreateScheduleCommand) (string, error) {
@@ -39,12 +42,16 @@ func (f *fakeScheduleUC) Get(_ context.Context, _, _ string) (domain.ScheduledJo
 func (f *fakeScheduleUC) List(_ context.Context, _ string) ([]domain.ScheduledJob, error) {
 	return []domain.ScheduledJob{{ID: "s1", Name: "daily", Kind: domain.JobKindRunPortfolioAnalysis}}, nil
 }
-func (f *fakeScheduleUC) Update(_ context.Context, _, _ string, _ application.UpdateScheduleCommand) error {
-	return nil
+func (f *fakeScheduleUC) Update(_ context.Context, _, _ string, cmd application.UpdateScheduleCommand) error {
+	f.updated = cmd
+	return f.updateErr
 }
 func (f *fakeScheduleUC) Enable(_ context.Context, _, id string) error  { f.enabled = id; return nil }
 func (f *fakeScheduleUC) Disable(_ context.Context, _, id string) error { f.disabled = id; return nil }
-func (f *fakeScheduleUC) Delete(_ context.Context, _, id string) error  { f.deleted = id; return nil }
+func (f *fakeScheduleUC) Delete(_ context.Context, _, id string) error {
+	f.deleted = id
+	return f.deleteErr
+}
 func (f *fakeScheduleUC) RunNow(ctx context.Context, _, id string) error {
 	if f.onRunNow != nil {
 		f.onRunNow(ctx)

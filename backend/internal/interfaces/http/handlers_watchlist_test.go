@@ -13,7 +13,12 @@ import (
 )
 
 type fakeWatchlistUC struct {
-	created domain.Watchlist
+	created   domain.Watchlist
+	updated   application.WatchlistCommand
+	updateErr error
+	getErr    error
+	deleted   string
+	deleteErr error
 }
 
 func (f *fakeWatchlistUC) Create(_ context.Context, _ string, cmd application.WatchlistCommand) (string, error) {
@@ -21,15 +26,22 @@ func (f *fakeWatchlistUC) Create(_ context.Context, _ string, cmd application.Wa
 	return "w-id", nil
 }
 func (f *fakeWatchlistUC) Get(_ context.Context, _, _ string) (domain.Watchlist, error) {
-	return domain.Watchlist{ID: "w1", Name: "W"}, nil
+	if f.getErr != nil {
+		return domain.Watchlist{}, f.getErr
+	}
+	return domain.Watchlist{ID: "w1", Name: "W", Items: []domain.WatchlistItem{{Code: "600519", Note: "等回调"}}}, nil
 }
 func (f *fakeWatchlistUC) List(_ context.Context, _ string) ([]domain.Watchlist, error) {
 	return []domain.Watchlist{{ID: "w1", Name: "W"}}, nil
 }
-func (f *fakeWatchlistUC) Update(_ context.Context, _, _ string, _ application.WatchlistCommand) error {
-	return nil
+func (f *fakeWatchlistUC) Update(_ context.Context, _, _ string, cmd application.WatchlistCommand) error {
+	f.updated = cmd
+	return f.updateErr
 }
-func (f *fakeWatchlistUC) Delete(_ context.Context, _, _ string) error { return nil }
+func (f *fakeWatchlistUC) Delete(_ context.Context, _, id string) error {
+	f.deleted = id
+	return f.deleteErr
+}
 
 func TestCreateWatchlist(t *testing.T) {
 	wuc := &fakeWatchlistUC{}
