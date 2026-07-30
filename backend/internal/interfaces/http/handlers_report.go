@@ -93,7 +93,7 @@ func (h ReportHandler) ListTemplates(c *gin.Context) {
 func (h ReportHandler) CreateTemplate(c *gin.Context) {
 	var req reportTemplatePayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	id, err := h.reports.CreateTemplate(c.Request.Context(), currentUserID(c), req.toDomain())
@@ -116,7 +116,7 @@ func (h ReportHandler) GetTemplate(c *gin.Context) {
 func (h ReportHandler) UpdateTemplate(c *gin.Context) {
 	var req reportTemplatePayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	if err := h.reports.UpdateTemplate(c.Request.Context(), currentUserID(c), c.Param("id"), req.toDomain()); err != nil {

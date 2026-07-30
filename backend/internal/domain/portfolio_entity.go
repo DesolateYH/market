@@ -9,6 +9,16 @@ import (
 
 var ErrInvalidPortfolio = errors.New("组合数据无效")
 
+// ErrInvalidWatchlist marks a watchlist the caller got wrong. Without a sentinel
+// these fell through to the handler's default branch and came back as 500, which
+// blamed the server for the caller's input and hid the reason.
+var ErrInvalidWatchlist = errors.New("观察名单无效")
+
+// MaxWatchlistItems bounds one list. The batch quote endpoint resolves at most
+// 60 codes per request, so a list far past that would silently show prices for
+// only part of itself.
+const MaxWatchlistItems = 200
+
 // Portfolio is a named, persisted set of holdings.
 type Portfolio struct {
 	ID          string      `json:"id"`

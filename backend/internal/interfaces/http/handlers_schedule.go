@@ -68,7 +68,7 @@ func (h ScheduleHandler) List(c *gin.Context) {
 func (h ScheduleHandler) Create(c *gin.Context) {
 	var req schedulePayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	id, err := h.schedules.Create(c.Request.Context(), currentUserID(c), application.CreateScheduleCommand{
@@ -93,7 +93,7 @@ func (h ScheduleHandler) Get(c *gin.Context) {
 func (h ScheduleHandler) Update(c *gin.Context) {
 	var req schedulePayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	err := h.schedules.Update(c.Request.Context(), currentUserID(c), c.Param("id"), application.UpdateScheduleCommand{

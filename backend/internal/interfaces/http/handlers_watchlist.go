@@ -56,7 +56,7 @@ func (h WatchlistHandler) List(c *gin.Context) {
 func (h WatchlistHandler) Create(c *gin.Context) {
 	var req watchlistPayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	id, err := h.watchlists.Create(c.Request.Context(), currentUserID(c), application.WatchlistCommand{
@@ -81,7 +81,7 @@ func (h WatchlistHandler) Get(c *gin.Context) {
 func (h WatchlistHandler) Update(c *gin.Context) {
 	var req watchlistPayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	err := h.watchlists.Update(c.Request.Context(), currentUserID(c), c.Param("id"), application.WatchlistCommand{

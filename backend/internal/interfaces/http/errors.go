@@ -23,6 +23,20 @@ func writeError(c *gin.Context, status int, code string, message string) {
 	})
 }
 
+// writeBindError answers a body the server could not decode at all. The
+// decoder's own message names the Go struct field and its type
+// ("json: cannot unmarshal string into Go struct field
+// portfolioPayload.cash_amount of type float64") — English, and a description of
+// the server rather than of anything the caller can act on. The detail goes to
+// the log; the caller gets told the request was malformed.
+//
+// Domain validation errors are a different thing and still pass through: those
+// name the field and the limit and are written to be read.
+func writeBindError(c *gin.Context, err error) {
+	log.Printf("bad request body: %s %s: %v", c.Request.Method, c.Request.URL.Path, err)
+	writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请求内容格式不正确，请检查后重试")
+}
+
 // writeInternalError logs the real error server-side and returns a generic
 // message so internal details (SQL text, driver errors) never reach the client.
 func writeInternalError(c *gin.Context, err error) {

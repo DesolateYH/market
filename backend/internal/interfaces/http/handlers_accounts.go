@@ -48,7 +48,7 @@ type createAccountRequest struct {
 func (h AccountHandler) Create(c *gin.Context) {
 	var req createAccountRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	acc, err := h.useCase.Create(c.Request.Context(), application.CreateAccountInput{
@@ -72,7 +72,7 @@ type updateAccountRequest struct {
 func (h AccountHandler) Update(c *gin.Context) {
 	var req updateAccountRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	in := application.UpdateAccountInput{Name: req.Name, Passphrase: req.Passphrase}

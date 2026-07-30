@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"market-backend/internal/domain"
 )
 
-var ErrWatchlistNotFound = errors.New("watchlist not found")
+var ErrWatchlistNotFound = errors.New("观察名单不存在")
 
 type WatchlistRepo interface {
 	Create(ctx context.Context, userID string, w domain.Watchlist) (string, error)
@@ -32,20 +33,34 @@ type WatchlistCommand struct {
 }
 
 func normalizeItems(in []domain.WatchlistItem) ([]domain.WatchlistItem, error) {
+	if len(in) > domain.MaxWatchlistItems {
+		return nil, fmt.Errorf("%w：一个名单最多 %d 个标的（当前 %d 个）",
+			domain.ErrInvalidWatchlist, domain.MaxWatchlistItems, len(in))
+	}
 	out := make([]domain.WatchlistItem, 0, len(in))
 	seen := make(map[string]bool, len(in))
 	for _, it := range in {
 		code := domain.NormalizeCode(it.Code)
 		if code == "" {
-			return nil, errors.New("watchlist item code is required")
+			return nil, fmt.Errorf("%w：请填写标的代码", domain.ErrInvalidWatchlist)
+		}
+		if len([]rune(code)) > domain.MaxCodeRunes {
+			return nil, fmt.Errorf("%w：代码 %q 超过 %d 个字符", domain.ErrInvalidWatchlist, code, domain.MaxCodeRunes)
 		}
 		if seen[code] {
-			return nil, fmt.Errorf("duplicate watchlist item code %q", code)
+			return nil, fmt.Errorf("%w：标的 %q 重复，请合并为一行", domain.ErrInvalidWatchlist, code)
+		}
+		if tooLongNote(it.Note) {
+			return nil, fmt.Errorf("%w：%q 的备注超过 %d 个字符", domain.ErrInvalidWatchlist, code, domain.MaxDescriptionRunes)
 		}
 		seen[code] = true
 		out = append(out, domain.WatchlistItem{Code: code, Note: it.Note})
 	}
 	return out, nil
+}
+
+func tooLongNote(note string) bool {
+	return len([]rune(strings.TrimSpace(note))) > domain.MaxDescriptionRunes
 }
 
 func (s *WatchlistService) Create(ctx context.Context, userID string, cmd WatchlistCommand) (string, error) {

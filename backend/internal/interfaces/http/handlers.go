@@ -52,7 +52,7 @@ type holdingRequest struct {
 func bindAnalyzeCommand(c *gin.Context, settings SettingsUseCase, userID string) (application.AnalyzePortfolioCommand, bool) {
 	var req analyzePortfolioRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return application.AnalyzePortfolioCommand{}, false
 	}
 	if len(req.Holdings) == 0 {

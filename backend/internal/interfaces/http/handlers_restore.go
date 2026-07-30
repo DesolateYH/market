@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 
 	"market-backend/internal/application"
@@ -46,7 +47,9 @@ type restoreResult struct {
 func (h RestoreHandler) Restore(c *gin.Context) {
 	var in backupEnvelope
 	if err := c.ShouldBindJSON(&in); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "备份文件格式不正确："+err.Error())
+		// The decoder's own text names the server's struct fields; the log gets it.
+		log.Printf("bad backup body: %s: %v", c.Request.URL.Path, err)
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "备份文件格式不正确，请确认是本服务导出的文件")
 		return
 	}
 	if in.Version != 1 {

@@ -80,7 +80,7 @@ type updateSettingsRequest struct {
 func (h SettingsHandler) Put(c *gin.Context) {
 	var req updateSettingsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	ctx := c.Request.Context()
@@ -171,7 +171,7 @@ func (h SettingsHandler) TestDigestAI(c *gin.Context) {
 func (h SettingsHandler) ProbeACP(c *gin.Context) {
 	var req probeACPRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	cfg := domain.AIConfig{

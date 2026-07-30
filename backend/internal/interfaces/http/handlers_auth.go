@@ -46,7 +46,7 @@ type loginRequest struct {
 func (h AuthHandler) Login(c *gin.Context) {
 	var req loginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	user, token, err := h.useCase.Login(c.Request.Context(), req.Passphrase, clientMeta(c))
@@ -82,7 +82,7 @@ type changePassphraseRequest struct {
 func (h AuthHandler) ChangePassphrase(c *gin.Context) {
 	var req changePassphraseRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	if err := h.useCase.ChangePassphrase(c.Request.Context(), currentUserID(c), req.OldPassphrase, req.NewPassphrase); err != nil {

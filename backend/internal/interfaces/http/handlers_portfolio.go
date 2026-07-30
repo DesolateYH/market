@@ -134,7 +134,7 @@ func (h PortfolioHandler) List(c *gin.Context) {
 func (h PortfolioHandler) Create(c *gin.Context) {
 	var req portfolioPayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	id, err := h.portfolios.Create(c.Request.Context(), currentUserID(c), application.CreatePortfolioCommand{
@@ -160,7 +160,7 @@ func (h PortfolioHandler) Get(c *gin.Context) {
 func (h PortfolioHandler) Update(c *gin.Context) {
 	var req portfolioPayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	err := h.portfolios.Update(c.Request.Context(), currentUserID(c), c.Param("id"), application.UpdatePortfolioCommand{
@@ -180,7 +180,7 @@ func (h PortfolioHandler) Update(c *gin.Context) {
 func (h PortfolioHandler) AddHolding(c *gin.Context) {
 	var req holdingPayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	err := h.portfolios.AddHolding(c.Request.Context(), currentUserID(c), c.Param("id"), domain.Holding{
@@ -343,7 +343,8 @@ func writePortfolioError(c *gin.Context, err error) {
 	case errors.Is(err, application.ErrHoldingExists):
 		writeError(c, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, domain.ErrInvalidHolding),
-		errors.Is(err, domain.ErrInvalidPortfolio):
+		errors.Is(err, domain.ErrInvalidPortfolio),
+		errors.Is(err, domain.ErrInvalidWatchlist):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
 		writeInternalError(c, err)

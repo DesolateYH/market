@@ -65,7 +65,7 @@ func (h AlertHandler) List(c *gin.Context) {
 func (h AlertHandler) Create(c *gin.Context) {
 	var req alertPayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	id, err := h.alerts.CreateRule(c.Request.Context(), currentUserID(c), req.toDomain())
@@ -88,7 +88,7 @@ func (h AlertHandler) Get(c *gin.Context) {
 func (h AlertHandler) Update(c *gin.Context) {
 	var req alertPayload
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	if err := h.alerts.UpdateRule(c.Request.Context(), currentUserID(c), c.Param("id"), req.toDomain()); err != nil {

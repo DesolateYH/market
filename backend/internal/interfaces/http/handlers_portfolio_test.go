@@ -25,6 +25,7 @@ type fakePortfolioMgmt struct {
 	updated    domain.Portfolio
 	added      domain.Holding
 	addErr     error
+	createErr  error
 	gotUserID  string // userID threaded into Create
 }
 
@@ -37,6 +38,9 @@ func (f *fakePortfolioMgmt) AddHolding(_ context.Context, _ string, _ string, ho
 }
 
 func (f *fakePortfolioMgmt) Create(_ context.Context, userID string, cmd application.CreatePortfolioCommand) (string, error) {
+	if f.createErr != nil {
+		return "", f.createErr
+	}
 	f.gotUserID = userID
 	f.created = domain.Portfolio{
 		Name:        cmd.Name,

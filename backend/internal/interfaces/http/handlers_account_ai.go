@@ -128,7 +128,7 @@ func (h AccountAIHandler) Put(c *gin.Context) {
 	}
 	var patch application.AIConfigUpdate
 	if err := c.ShouldBindJSON(&patch); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	if err := h.useCase.UpdateAIConfig(c.Request.Context(), c.Param("id"), patch); err != nil {
