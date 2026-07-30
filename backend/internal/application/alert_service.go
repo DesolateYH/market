@@ -79,6 +79,76 @@ type AlertService struct {
 	cacheWriter   MarketCacheWriter
 	config        ConfigSource
 	performance   PerformancePort
+	allPortfolios OwnedPortfolioLister
+	batchQuotes   BatchQuoteResolver
+}
+
+// WithAllPortfolios enables the periodic sweep across every account. Without it
+// EvaluateAll is a no-op.
+func (s *AlertService) WithAllPortfolios(all OwnedPortfolioLister) *AlertService {
+	s.allPortfolios = all
+	return s
+}
+
+// WithQuoteRefresher gives the sweep a batched way to freshen the market cache
+// before evaluating, so N holdings cost one round trip instead of N.
+func (s *AlertService) WithQuoteRefresher(q BatchQuoteResolver) *AlertService {
+	s.batchQuotes = q
+	return s
+}
+
+// EvaluateAll evaluates every account's enabled rules and returns how many
+// portfolios it looked at.
+//
+// Until this existed, rules were only evaluated by an analysis run or by a
+// separate evaluate_alerts schedule the user also had to create — so somebody who
+// set up a stop-loss and nothing else was never alerted, and the rule sat there
+// enabled and silent. Cooldown and quiet hours already bound how often a firing
+// rule can reach anyone, so running on a timer does not make alerts noisier.
+func (s *AlertService) EvaluateAll(ctx context.Context) (int, error) {
+	if s.allPortfolios == nil {
+		return 0, nil
+	}
+	owned, err := s.allPortfolios.ListAllOwned(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("alert sweep: list portfolios: %w", err)
+	}
+	evaluated := 0
+	for _, item := range owned {
+		if err := ctx.Err(); err != nil {
+			return evaluated, err
+		}
+		rules, err := s.alerts.ListEnabledByPortfolio(ctx, item.UserID, item.Portfolio.ID)
+		if err != nil {
+			log.Printf("alert sweep: rules for %s: %v", item.Portfolio.ID, err)
+			continue
+		}
+		// No rules means nothing to check, and no reason to spend an upstream
+		// quote fetch on it.
+		if len(rules) == 0 {
+			continue
+		}
+		s.refreshQuotes(ctx, item)
+		if _, err := s.EvaluatePortfolio(ctx, item.UserID, item.Portfolio.ID); err != nil {
+			// Best-effort per portfolio: one unreadable book must not stop the rest.
+			log.Printf("alert sweep: evaluate %s: %v", item.Portfolio.ID, err)
+		}
+		evaluated++
+	}
+	return evaluated, nil
+}
+
+// refreshQuotes tops up the market cache for one portfolio. The resolver writes
+// what it fetches to the same cache the evaluation reads, so this only has to ask.
+func (s *AlertService) refreshQuotes(ctx context.Context, item repository.OwnedPortfolio) {
+	if s.batchQuotes == nil || len(item.Portfolio.Holdings) == 0 {
+		return
+	}
+	codes := make([]string, 0, len(item.Portfolio.Holdings))
+	for _, h := range item.Portfolio.Holdings {
+		codes = append(codes, h.Code)
+	}
+	s.batchQuotes.Quotes(ctx, item.UserID, codes)
 }
 
 func NewAlertService(args AlertServiceArgs) *AlertService {

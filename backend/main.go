@@ -203,6 +203,11 @@ func main() {
 		Config: settingsService,
 	})
 
+	// Rules used to be evaluated only by an analysis run or by an evaluate_alerts
+	// schedule the user also had to create, so an account that set up a stop-loss
+	// and nothing else was never alerted.
+	alertService.WithAllPortfolios(portfolioRepo).WithQuoteRefresher(quoteBatchService)
+
 	snapshotService := application.NewPortfolioSnapshotService(application.PortfolioSnapshotServiceArgs{
 		Portfolios: portfolioRepo,
 		Snapshots:  snapshotRepo,
@@ -410,6 +415,39 @@ func main() {
 		sweep := func() { runHousekeeping(newsCtx, housekeeping, time.Now()) }
 		sweep()
 		ticker := time.NewTicker(12 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-newsCtx.Done():
+				return
+			case <-ticker.C:
+				sweep()
+			}
+		}
+	}()
+
+	// Alert sweep: every enabled rule, every account, on a timer. Per-rule cooldown
+	// and quiet hours already bound how often a firing rule can reach anyone, so
+	// the interval only decides how quickly a breach is noticed — not how noisy it
+	// is. Portfolios with no rules are skipped before any quote is fetched.
+	go func() {
+		sweep := func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("alert sweep panicked: %v\n%s", rec, debug.Stack())
+				}
+			}()
+			n, err := alertService.EvaluateAll(newsCtx)
+			if err != nil {
+				log.Printf("alert sweep: %v", err)
+				return
+			}
+			if n > 0 {
+				log.Printf("alert sweep: evaluated %d portfolio(s) with rules", n)
+			}
+		}
+		sweep()
+		ticker := time.NewTicker(15 * time.Minute)
 		defer ticker.Stop()
 		for {
 			select {
