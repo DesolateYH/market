@@ -2,9 +2,11 @@ package application
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
 )
 
 type DashPortfolioReader interface {
@@ -29,6 +31,12 @@ type DashReportReader interface {
 	ListRecentRuns(ctx context.Context, userID string, limit int) ([]domain.ReportRun, error)
 }
 
+// DashDailyTotalsReader sums the account's portfolio values per trading day
+// (repository.PortfolioSnapshotRepository).
+type DashDailyTotalsReader interface {
+	DailyTotals(ctx context.Context, userID string, sinceUnix int64) ([]repository.DailyTotal, error)
+}
+
 type DashboardServiceArgs struct {
 	Portfolios    DashPortfolioReader
 	Runs          DashRunReader
@@ -36,6 +44,7 @@ type DashboardServiceArgs struct {
 	Alerts        DashAlertReader
 	Schedules     DashScheduleReader
 	Reports       DashReportReader
+	DailyTotals   DashDailyTotalsReader
 }
 
 type DashboardService struct {
@@ -45,14 +54,20 @@ type DashboardService struct {
 	alerts        DashAlertReader
 	schedules     DashScheduleReader
 	reports       DashReportReader
+	dailyTotals   DashDailyTotalsReader
 }
 
 func NewDashboardService(args DashboardServiceArgs) *DashboardService {
 	return &DashboardService{
 		portfolios: args.Portfolios, runs: args.Runs, notifications: args.Notifications,
 		alerts: args.Alerts, schedules: args.Schedules, reports: args.Reports,
+		dailyTotals: args.DailyTotals,
 	}
 }
+
+// assetTrendDays is how far back the dashboard trend reaches. Long enough to
+// read as a trend, short enough that the overview payload stays small.
+const assetTrendDays = 90
 
 type Overview struct {
 	PortfolioCount      int                   `json:"portfolio_count"`
@@ -65,6 +80,9 @@ type Overview struct {
 	RecentAlertEvents   []domain.AlertEvent   `json:"recent_alert_events"`
 	UpcomingJobs        []domain.ScheduledJob `json:"upcoming_jobs"`
 	RecentReports       []domain.ReportRun    `json:"recent_reports"`
+	// AssetTrend is total value per trading day across all the account's
+	// portfolios, from the daily snapshots.
+	AssetTrend []repository.DailyTotal `json:"asset_trend"`
 }
 
 func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Overview, error) {
@@ -134,6 +152,21 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 	}
 	if ov.RecentReports == nil {
 		ov.RecentReports = []domain.ReportRun{}
+	}
+
+	// One card among many: a failure here logs and leaves the trend empty rather
+	// than taking the whole dashboard down.
+	if s.dailyTotals != nil {
+		since := time.Now().Add(-assetTrendDays * 24 * time.Hour).Unix()
+		trend, err := s.dailyTotals.DailyTotals(ctx, userID, since)
+		if err != nil {
+			log.Printf("dashboard: asset trend for %s: %v", userID, err)
+		} else {
+			ov.AssetTrend = trend
+		}
+	}
+	if ov.AssetTrend == nil {
+		ov.AssetTrend = []repository.DailyTotal{}
 	}
 
 	if ov.LatestNotifications == nil {

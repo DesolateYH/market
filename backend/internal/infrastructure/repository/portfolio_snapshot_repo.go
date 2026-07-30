@@ -101,6 +101,30 @@ func (r *PortfolioSnapshotRepository) ListSince(ctx context.Context, userID, por
 	return out, nil
 }
 
+// DailyTotal is one day's total across every portfolio an account recorded that
+// day. PortfolioCount is how many contributed, so a jump can be read as "a
+// portfolio joined" rather than "the market moved".
+type DailyTotal struct {
+	TradeDate      string  `db:"trade_date" json:"date"`
+	TotalValue     float64 `db:"total_value" json:"value"`
+	PortfolioCount int     `db:"portfolio_count" json:"portfolio_count"`
+}
+
+// DailyTotals sums the account's portfolio values per trading day, oldest first.
+func (r *PortfolioSnapshotRepository) DailyTotals(ctx context.Context, userID string, sinceUnix int64) ([]DailyTotal, error) {
+	var out []DailyTotal
+	if err := r.db.SelectContext(ctx, &out, `
+		SELECT trade_date, SUM(total_value) AS total_value, COUNT(*) AS portfolio_count
+		FROM portfolio_snapshot
+		WHERE user_id = ? AND observed_at >= ?
+		GROUP BY trade_date
+		ORDER BY trade_date ASC`,
+		userID, sinceUnix); err != nil {
+		return nil, fmt.Errorf("portfolio snapshot daily totals: %w", err)
+	}
+	return out, nil
+}
+
 // LatestTradeDate is the most recent day already recorded for a portfolio, used
 // to skip work the daily job has already done.
 func (r *PortfolioSnapshotRepository) LatestTradeDate(ctx context.Context, portfolioID string) (string, bool, error) {

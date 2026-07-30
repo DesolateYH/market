@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { AssetTrendCard } from '@/components/AssetTrendCard'
 import { getOverview } from '@/lib/dashboard-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { bookDayPnL } from '@/lib/day-pnl'
@@ -158,6 +159,8 @@ export function DashboardPage() {
         <StatCard title="未读通知">{data.unread_notifications}</StatCard>
         <StatCard title="活跃告警" hint="条规则">{data.active_alert_count}</StatCard>
       </div>
+
+      <AssetTrendCard points={data.asset_trend} />
 
       {/* 需要关注 */}
       <Card className={attention > 0 ? 'border-primary/40' : undefined}>

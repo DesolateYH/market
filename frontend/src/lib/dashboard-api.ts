@@ -18,6 +18,15 @@ export type Overview = {
   recent_alert_events: DashAlertEvent[]
   upcoming_jobs: DashJob[]
   recent_reports: DashReport[]
+  asset_trend?: DashAssetPoint[]
+}
+
+export type DashAssetPoint = {
+  /** Shanghai trading day, "2026-03-04". */
+  date: string
+  value: number
+  /** How many portfolios contributed that day — a jump can be a new portfolio. */
+  portfolio_count: number
 }
 
 export async function getOverview(): Promise<Overview> {

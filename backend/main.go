@@ -183,6 +183,7 @@ func main() {
 		Alerts:        alertRepo,
 		Schedules:     scheduleRepo,
 		Reports:       reportRepo,
+		DailyTotals:   snapshotRepo,
 	})
 
 	alertService := application.NewAlertService(application.AlertServiceArgs{
