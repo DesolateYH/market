@@ -1,3 +1,4 @@
+import { withAccessToken } from './auth-token'
 import { createClient } from './http'
 
 const client = createClient(30_000)
@@ -65,6 +66,17 @@ export async function getPerformance(
  */
 export async function recordSnapshot(portfolioId: string): Promise<{ trade_date: string; total_value: number }> {
   return (await client.post<{ trade_date: string; total_value: number }>(`/portfolios/${portfolioId}/snapshot`)).data
+}
+
+/**
+ * Direct browser download URL for the whole series as CSV. An <a> cannot set
+ * request headers, so the token rides the query string like the other exports.
+ */
+export function performanceExportUrl(portfolioId: string, range: PerfRange = 'all', benchmark = ''): string {
+  const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+  const params = new URLSearchParams({ range })
+  if (benchmark) params.set('benchmark', benchmark)
+  return withAccessToken(`${base}/portfolios/${portfolioId}/performance/export?${params}`)
 }
 
 export async function listBenchmarks(): Promise<Benchmark[]> {

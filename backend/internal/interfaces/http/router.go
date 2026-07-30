@@ -191,6 +191,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 
 		api.GET("/portfolios/:id/performance", args.PerformanceHandler.Get)
 		api.POST("/portfolios/:id/snapshot", args.SnapshotHandler.Record)
+		api.GET("/portfolios/:id/performance/export", args.PerformanceHandler.ExportCSV)
 		api.GET("/benchmarks", args.PerformanceHandler.ListBenchmarks)
 		api.GET("/dashboard/overview", args.DashboardHandler.Overview)
 

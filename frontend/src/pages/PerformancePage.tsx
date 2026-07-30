@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { getPerformance, listBenchmarks, recordSnapshot, type PerfRange } from '@/lib/performance-api'
+import { getPerformance, listBenchmarks, performanceExportUrl, recordSnapshot, type PerfRange } from '@/lib/performance-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { formatMoney } from '@/lib/format-number'
 
@@ -93,6 +93,9 @@ export function PerformancePage() {
             title="按当前持仓和最新行情记录今天的市值；每天一个点，重复记录会覆盖当天"
           >
             {snapshot.isPending ? '记录中…' : '记录今日市值'}
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <a href={performanceExportUrl(id!, range, benchmark)} download>导出 CSV</a>
           </Button>
           <Button asChild variant="outline" size="sm"><Link to={`/portfolios/${id}`}>返回</Link></Button>
         </div>
