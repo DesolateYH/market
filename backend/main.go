@@ -199,6 +199,14 @@ func main() {
 		Config: settingsService,
 	})
 
+	snapshotRepo := repository.NewPortfolioSnapshotRepository(conn)
+	snapshotService := application.NewPortfolioSnapshotService(application.PortfolioSnapshotServiceArgs{
+		Portfolios: portfolioRepo,
+		Snapshots:  snapshotRepo,
+		Quotes:     marketProvider,
+		Config:     settingsService,
+	})
+
 	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo, nameResolver)
 	watchlistService := application.NewWatchlistService(watchlistRepo)
 	orchestrator := application.NewAnalysisOrchestrator(application.AnalysisOrchestratorArgs{
@@ -400,6 +408,41 @@ func main() {
 		sweep := func() { runHousekeeping(newsCtx, housekeeping, time.Now()) }
 		sweep()
 		ticker := time.NewTicker(12 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-newsCtx.Done():
+				return
+			case <-ticker.C:
+				sweep()
+			}
+		}
+	}()
+
+	// Daily value snapshots: the performance curve used to be built from
+	// completed analysis runs, so it only moved when the user asked an AI to look
+	// at the portfolio. This records every portfolio's market value once per
+	// Shanghai trading day, independent of analyses. Hourly ticks with a
+	// per-portfolio "already done today" guard means a restart or a machine that
+	// was asleep at the scheduled hour still gets the day's point.
+	go func() {
+		sweep := func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("snapshot sweep panicked: %v\n%s", rec, debug.Stack())
+				}
+			}()
+			n, err := snapshotService.RecordAll(newsCtx)
+			if err != nil {
+				log.Printf("snapshot sweep: %v", err)
+				return
+			}
+			if n > 0 {
+				log.Printf("snapshot sweep: recorded %d portfolio value points", n)
+			}
+		}
+		sweep()
+		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		for {
 			select {

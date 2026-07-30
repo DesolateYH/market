@@ -130,6 +130,37 @@ func (r *PortfolioRepository) List(ctx context.Context, userID string) ([]domain
 }
 
 // Update replaces the portfolio metadata and holdings (delete-then-insert) in one tx.
+// OwnedPortfolio is a portfolio together with the account that owns it, for the
+// background sweeps that work across accounts.
+type OwnedPortfolio struct {
+	UserID    string
+	Portfolio domain.Portfolio
+}
+
+// ListAllOwned returns every account's portfolios in one pass. The daily value
+// snapshot needs all of them and has no user to scope to.
+func (r *PortfolioRepository) ListAllOwned(ctx context.Context) ([]OwnedPortfolio, error) {
+	type ownedRow struct {
+		portfolioRow
+		UserID string `db:"user_id"`
+	}
+	var rows []ownedRow
+	if err := r.db.SelectContext(ctx, &rows,
+		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at, user_id
+		 FROM portfolio ORDER BY user_id, created_at`); err != nil {
+		return nil, fmt.Errorf("portfolio list all: %w", err)
+	}
+	out := make([]OwnedPortfolio, 0, len(rows))
+	for _, row := range rows {
+		holdings, err := r.holdingsFor(ctx, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, OwnedPortfolio{UserID: row.UserID, Portfolio: rowToPortfolio(row.portfolioRow, holdings)})
+	}
+	return out, nil
+}
+
 func (r *PortfolioRepository) Update(ctx context.Context, userID string, p domain.Portfolio) error {
 	now := time.Now().Unix()
 	tx, err := r.db.BeginTxx(ctx, nil)

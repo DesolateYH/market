@@ -1,0 +1,247 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
+)
+
+type fakeOwnedPortfolios struct {
+	items []repository.OwnedPortfolio
+	err   error
+}
+
+func (f *fakeOwnedPortfolios) ListAllOwned(_ context.Context) ([]repository.OwnedPortfolio, error) {
+	return f.items, f.err
+}
+
+type fakeSnapshotStore struct {
+	written []repository.PortfolioSnapshot
+	latest  map[string]string
+	err     error
+}
+
+func (f *fakeSnapshotStore) Upsert(_ context.Context, s repository.PortfolioSnapshot) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.written = append(f.written, s)
+	return nil
+}
+
+func (f *fakeSnapshotStore) LatestTradeDate(_ context.Context, portfolioID string) (string, bool, error) {
+	d, ok := f.latest[portfolioID]
+	return d, ok, nil
+}
+
+type fakeQuoteFetcher struct {
+	prices map[string]float64
+	fail   map[string]bool
+	calls  int
+}
+
+func (f *fakeQuoteFetcher) Quote(_ context.Context, code string, _ string) (domain.AssetQuote, error) {
+	f.calls++
+	if f.fail[code] {
+		return domain.AssetQuote{}, errors.New("upstream down")
+	}
+	p, ok := f.prices[code]
+	if !ok {
+		return domain.AssetQuote{}, errors.New("unknown code")
+	}
+	return domain.AssetQuote{Code: code, Name: code, Price: p, Close: p}, nil
+}
+
+func owned(userID, id string, cash float64, holdings ...domain.Holding) repository.OwnedPortfolio {
+	return repository.OwnedPortfolio{
+		UserID:    userID,
+		Portfolio: domain.Portfolio{ID: id, Name: id, CashAmount: cash, Holdings: holdings},
+	}
+}
+
+func snapshotSvc(t *testing.T, portfolios *fakeOwnedPortfolios, store *fakeSnapshotStore, quotes *fakeQuoteFetcher, at time.Time) *PortfolioSnapshotService {
+	t.Helper()
+	svc := NewPortfolioSnapshotService(PortfolioSnapshotServiceArgs{
+		Portfolios: portfolios,
+		Snapshots:  store,
+		Quotes:     quotes,
+	})
+	svc.now = func() time.Time { return at }
+	return svc
+}
+
+func TestSnapshotService_RecordsTodaysValuePerPortfolio(t *testing.T) {
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{
+		owned("u1", "p1", 500, domain.Holding{Code: "600519", Amount: 2000}, domain.Holding{Code: "000001", Amount: 1000}),
+		owned("u2", "p2", 0, domain.Holding{Code: "600519", Amount: 3000}),
+	}}
+	store := &fakeSnapshotStore{}
+	quotes := &fakeQuoteFetcher{prices: map[string]float64{"600519": 100, "000001": 10}}
+	svc := snapshotSvc(t, portfolios, store, quotes, time.Date(2026, 3, 4, 16, 0, 0, 0, time.UTC))
+
+	n, err := svc.RecordAll(context.Background())
+	if err != nil {
+		t.Fatalf("RecordAll: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("recorded %d portfolios, want 2", n)
+	}
+	if len(store.written) != 2 {
+		t.Fatalf("wrote %d rows", len(store.written))
+	}
+	first := store.written[0]
+	if first.UserID != "u1" || first.PortfolioID != "p1" {
+		t.Fatalf("first row = %+v", first)
+	}
+	// Amounts are market values already, so the total is holdings + cash.
+	if first.TotalValue != 3500 {
+		t.Fatalf("total = %v, want 3500 (2000+1000+500 cash)", first.TotalValue)
+	}
+	if first.CashAmount != 500 {
+		t.Fatalf("cash = %v", first.CashAmount)
+	}
+	if len(first.Holdings) != 2 {
+		t.Fatalf("expected the priced holdings stored for the curve, got %+v", first.Holdings)
+	}
+	if first.Holdings[0].Quote.Price != 100 {
+		t.Fatalf("the day's price was not stored: %+v", first.Holdings[0].Quote)
+	}
+}
+
+func TestSnapshotService_TradeDateIsTheShanghaiDay(t *testing.T) {
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{owned("u1", "p1", 0, domain.Holding{Code: "600519", Amount: 100})}}
+	store := &fakeSnapshotStore{}
+	quotes := &fakeQuoteFetcher{prices: map[string]float64{"600519": 10}}
+	// 2026-03-04 20:00 UTC is already 2026-03-05 in Shanghai.
+	svc := snapshotSvc(t, portfolios, store, quotes, time.Date(2026, 3, 4, 20, 0, 0, 0, time.UTC))
+
+	if _, err := svc.RecordAll(context.Background()); err != nil {
+		t.Fatalf("RecordAll: %v", err)
+	}
+	if store.written[0].TradeDate != "2026-03-05" {
+		t.Fatalf("trade date = %q, want the Shanghai day 2026-03-05", store.written[0].TradeDate)
+	}
+}
+
+func TestSnapshotService_SkipsPortfoliosAlreadyRecordedToday(t *testing.T) {
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{
+		owned("u1", "p1", 0, domain.Holding{Code: "600519", Amount: 100}),
+		owned("u1", "p2", 0, domain.Holding{Code: "600519", Amount: 200}),
+	}}
+	store := &fakeSnapshotStore{latest: map[string]string{"p1": "2026-03-04"}}
+	quotes := &fakeQuoteFetcher{prices: map[string]float64{"600519": 10}}
+	svc := snapshotSvc(t, portfolios, store, quotes, time.Date(2026, 3, 4, 8, 0, 0, 0, time.UTC))
+
+	n, err := svc.RecordAll(context.Background())
+	if err != nil {
+		t.Fatalf("RecordAll: %v", err)
+	}
+	if n != 1 || len(store.written) != 1 || store.written[0].PortfolioID != "p2" {
+		t.Fatalf("expected only p2 recorded, got n=%d rows=%+v", n, store.written)
+	}
+	if quotes.calls != 1 {
+		t.Fatalf("a portfolio already recorded today should not cost an upstream fetch (calls=%d)", quotes.calls)
+	}
+}
+
+func TestSnapshotService_ReRecordsTodayWhenForced(t *testing.T) {
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{owned("u1", "p1", 0, domain.Holding{Code: "600519", Amount: 100})}}
+	store := &fakeSnapshotStore{latest: map[string]string{"p1": "2026-03-04"}}
+	quotes := &fakeQuoteFetcher{prices: map[string]float64{"600519": 10}}
+	svc := snapshotSvc(t, portfolios, store, quotes, time.Date(2026, 3, 4, 8, 0, 0, 0, time.UTC))
+
+	n, err := svc.RecordPortfolio(context.Background(), "u1", "p1")
+	if err != nil {
+		t.Fatalf("RecordPortfolio: %v", err)
+	}
+	if n.TotalValue != 100 {
+		t.Fatalf("value = %v, want 100", n.TotalValue)
+	}
+	if len(store.written) != 1 {
+		t.Fatalf("an explicit record must overwrite today, got %d rows", len(store.written))
+	}
+}
+
+func TestSnapshotService_UnpricedHoldingKeepsItsEnteredAmount(t *testing.T) {
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{
+		owned("u1", "p1", 0, domain.Holding{Code: "600519", Amount: 1000}, domain.Holding{Code: "BADCODE", Amount: 400}),
+	}}
+	store := &fakeSnapshotStore{}
+	quotes := &fakeQuoteFetcher{prices: map[string]float64{"600519": 100}, fail: map[string]bool{"BADCODE": true}}
+	svc := snapshotSvc(t, portfolios, store, quotes, time.Date(2026, 3, 4, 8, 0, 0, 0, time.UTC))
+
+	if _, err := svc.RecordAll(context.Background()); err != nil {
+		t.Fatalf("RecordAll: %v", err)
+	}
+	row := store.written[0]
+	// Dropping the unpriced position would look like the user sold it — a fake
+	// loss on the curve. Its entered amount stands in instead.
+	if row.TotalValue != 1400 {
+		t.Fatalf("total = %v, want 1400", row.TotalValue)
+	}
+	if len(row.Holdings) != 2 {
+		t.Fatalf("expected both holdings kept, got %+v", row.Holdings)
+	}
+}
+
+func TestSnapshotService_SkipsEmptyPortfolios(t *testing.T) {
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{owned("u1", "p1", 0)}}
+	store := &fakeSnapshotStore{}
+	svc := snapshotSvc(t, portfolios, store, &fakeQuoteFetcher{}, time.Date(2026, 3, 4, 8, 0, 0, 0, time.UTC))
+
+	n, err := svc.RecordAll(context.Background())
+	if err != nil {
+		t.Fatalf("RecordAll: %v", err)
+	}
+	if n != 0 || len(store.written) != 0 {
+		t.Fatalf("a portfolio with no holdings has no value to record: n=%d rows=%d", n, len(store.written))
+	}
+}
+
+func TestSnapshotService_OnePortfolioFailingDoesNotStopTheRest(t *testing.T) {
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{
+		owned("u1", "p1", 0, domain.Holding{Code: "BADCODE", Amount: 100}),
+		owned("u1", "p2", 0, domain.Holding{Code: "600519", Amount: 200}),
+	}}
+	store := &fakeSnapshotStore{}
+	quotes := &fakeQuoteFetcher{prices: map[string]float64{"600519": 10}, fail: map[string]bool{"BADCODE": true}}
+	svc := snapshotSvc(t, portfolios, store, quotes, time.Date(2026, 3, 4, 8, 0, 0, 0, time.UTC))
+
+	n, err := svc.RecordAll(context.Background())
+	if err != nil {
+		t.Fatalf("RecordAll: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("recorded %d, want both", n)
+	}
+}
+
+func TestSnapshotService_SurfacesAListingFailure(t *testing.T) {
+	svc := snapshotSvc(t, &fakeOwnedPortfolios{err: errors.New("db gone")}, &fakeSnapshotStore{}, &fakeQuoteFetcher{}, time.Now())
+	if _, err := svc.RecordAll(context.Background()); err == nil {
+		t.Fatal("expected the listing error to surface")
+	}
+}
+
+func TestSnapshotService_RespectsCancellation(t *testing.T) {
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{
+		owned("u1", "p1", 0, domain.Holding{Code: "600519", Amount: 100}),
+		owned("u1", "p2", 0, domain.Holding{Code: "600519", Amount: 200}),
+	}}
+	store := &fakeSnapshotStore{}
+	quotes := &fakeQuoteFetcher{prices: map[string]float64{"600519": 10}}
+	svc := snapshotSvc(t, portfolios, store, quotes, time.Now())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := svc.RecordAll(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if len(store.written) != 0 {
+		t.Fatal("a cancelled sweep should not keep writing")
+	}
+}
