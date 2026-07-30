@@ -9,8 +9,9 @@ vi.mock('@/lib/performance-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
   getPerformance: vi.fn(),
   listBenchmarks: vi.fn(),
+  recordSnapshot: vi.fn(),
 }))
-import { getPerformance, listBenchmarks } from '@/lib/performance-api'
+import { getPerformance, listBenchmarks, recordSnapshot } from '@/lib/performance-api'
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -160,5 +161,19 @@ describe('PerformancePage', () => {
     renderAt('/portfolios/p1/performance?benchmark=sh000300')
     expect(await screen.findByText('指数行情获取失败，暂时无法对比')).toBeInTheDocument()
     expect(screen.queryByText(/超额收益/)).not.toBeInTheDocument()
+  })
+
+  it('records today\'s value on demand and refreshes the curve', async () => {
+    const user = userEvent.setup()
+    vi.mocked(recordSnapshot).mockResolvedValue({ trade_date: '2026-03-04', total_value: 12345 })
+    renderAt('/portfolios/p1/performance')
+    await waitFor(() => expect(getPerformance).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: '记录今日市值' }))
+    await waitFor(() => expect(recordSnapshot).toHaveBeenCalledWith('p1'))
+  })
+
+  it('tells an empty curve to wait for the daily point, not to run more analyses', async () => {
+    renderAt('/portfolios/p1/performance')
+    expect(await screen.findByText(/每个交易日会自动记录一次/)).toBeInTheDocument()
   })
 })

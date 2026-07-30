@@ -1,12 +1,14 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { getPerformance, listBenchmarks, type PerfRange } from '@/lib/performance-api'
+import { getPerformance, listBenchmarks, recordSnapshot, type PerfRange } from '@/lib/performance-api'
+import { getApiErrorMessage } from '@/lib/api'
 import { formatMoney } from '@/lib/format-number'
 
 const RANGES: { label: string; value: PerfRange }[] = [
@@ -40,6 +42,16 @@ export function PerformancePage() {
     enabled: !!id,
   })
   const { data: benchmarks } = useQuery({ queryKey: ['benchmarks'], queryFn: listBenchmarks })
+  const queryClient = useQueryClient()
+  const snapshot = useMutation({
+    mutationFn: () => recordSnapshot(id!),
+    onSuccess: (result) => {
+      toast.success(`已记录 ${result.trade_date} 的市值`)
+      queryClient.invalidateQueries({ queryKey: ['performance'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
 
   const bench = data?.benchmark
   // Newest month on top: that is the one the user came to check.
@@ -73,6 +85,15 @@ export function PerformancePage() {
           {RANGES.map((r) => (
             <Button key={r.value} size="sm" variant={range === r.value ? 'secondary' : 'outline'} onClick={() => setQuery({ range: r.value })}>{r.label}</Button>
           ))}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={snapshot.isPending}
+            onClick={() => snapshot.mutate()}
+            title="按当前持仓和最新行情记录今天的市值；每天一个点，重复记录会覆盖当天"
+          >
+            {snapshot.isPending ? '记录中…' : '记录今日市值'}
+          </Button>
           <Button asChild variant="outline" size="sm"><Link to={`/portfolios/${id}`}>返回</Link></Button>
         </div>
       </div>
@@ -86,7 +107,11 @@ export function PerformancePage() {
 
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
-      {data && data.count === 0 && <p className="text-sm text-muted-foreground">暂无足够的分析历史。先对该组合多跑几次分析。</p>}
+      {data && data.count === 0 && (
+        <p className="text-sm text-muted-foreground">
+          还没有观测点。市值每个交易日会自动记录一次，攒够两天就有曲线；也可以点「记录今日市值」立刻记下第一个点。
+        </p>
+      )}
 
       {data && data.count > 0 && (
         <>

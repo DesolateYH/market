@@ -485,6 +485,7 @@ func main() {
 		LoginEventHandler:      httpapi.NewLoginEventHandler(loginEventRepo),
 		BackupHandler:          httpapi.NewBackupHandler(portfolioMgmt, watchlistService, alertService),
 		RestoreHandler:         httpapi.NewRestoreHandler(portfolioMgmt, watchlistService, alertService),
+		SnapshotHandler:        httpapi.NewSnapshotHandler(snapshotService),
 		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService, accountService),
 		AllowedOrigins:         allowedOrigins,
 	})

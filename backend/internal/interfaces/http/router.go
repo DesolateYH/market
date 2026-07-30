@@ -48,6 +48,7 @@ type RouterArgs struct {
 	BackupHandler          BackupHandler
 	RestoreHandler         RestoreHandler
 	AccountAIHandler       AccountAIHandler
+	SnapshotHandler        SnapshotHandler
 	AllowedOrigins         []string
 }
 
@@ -189,6 +190,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.DELETE("/notifications/:id", args.NotificationHandler.Delete)
 
 		api.GET("/portfolios/:id/performance", args.PerformanceHandler.Get)
+		api.POST("/portfolios/:id/snapshot", args.SnapshotHandler.Record)
 		api.GET("/benchmarks", args.PerformanceHandler.ListBenchmarks)
 		api.GET("/dashboard/overview", args.DashboardHandler.Overview)
 

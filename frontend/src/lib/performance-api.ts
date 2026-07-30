@@ -59,6 +59,14 @@ export async function getPerformance(
   ).data
 }
 
+/**
+ * Records (or corrects) today's value point now. The background sweep only ticks
+ * hourly, so after editing holdings the curve lags the book until then.
+ */
+export async function recordSnapshot(portfolioId: string): Promise<{ trade_date: string; total_value: number }> {
+  return (await client.post<{ trade_date: string; total_value: number }>(`/portfolios/${portfolioId}/snapshot`)).data
+}
+
 export async function listBenchmarks(): Promise<Benchmark[]> {
   return (await client.get<{ benchmarks: Benchmark[] }>('/benchmarks')).data.benchmarks ?? []
 }
