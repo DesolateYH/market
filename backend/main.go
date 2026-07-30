@@ -206,8 +206,7 @@ func main() {
 	snapshotService := application.NewPortfolioSnapshotService(application.PortfolioSnapshotServiceArgs{
 		Portfolios: portfolioRepo,
 		Snapshots:  snapshotRepo,
-		Quotes:     marketProvider,
-		Config:     settingsService,
+		Quotes:     quoteBatchService,
 	})
 
 	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo, nameResolver)

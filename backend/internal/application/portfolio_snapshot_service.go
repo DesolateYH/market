@@ -24,11 +24,18 @@ type PortfolioSnapshotStore interface {
 	LatestTradeDate(ctx context.Context, portfolioID string) (string, bool, error)
 }
 
+// BatchQuoteResolver resolves many codes in one call, sharing the market cache
+// (application.QuoteBatchService). Fetching code by code meant one sequential
+// upstream request per holding — each with its own 10s timeout — and none of them
+// benefited from the cache the rest of the app reads.
+type BatchQuoteResolver interface {
+	Quotes(ctx context.Context, userID string, codes []string) (map[string]domain.AssetQuote, []string)
+}
+
 type PortfolioSnapshotServiceArgs struct {
 	Portfolios OwnedPortfolioLister
 	Snapshots  PortfolioSnapshotStore
-	Quotes     QuoteFetcher
-	Config     ConfigSource
+	Quotes     BatchQuoteResolver
 }
 
 // PortfolioSnapshotService records each portfolio's market value once a trading
@@ -37,8 +44,7 @@ type PortfolioSnapshotServiceArgs struct {
 type PortfolioSnapshotService struct {
 	portfolios OwnedPortfolioLister
 	snapshots  PortfolioSnapshotStore
-	quotes     QuoteFetcher
-	config     ConfigSource
+	quotes     BatchQuoteResolver
 	now        func() time.Time
 }
 
@@ -47,7 +53,6 @@ func NewPortfolioSnapshotService(args PortfolioSnapshotServiceArgs) *PortfolioSn
 		portfolios: args.Portfolios,
 		snapshots:  args.Snapshots,
 		quotes:     args.Quotes,
-		config:     args.Config,
 		now:        time.Now,
 	}
 }
@@ -115,28 +120,31 @@ func (s *PortfolioSnapshotService) RecordPortfolio(ctx context.Context, userID, 
 }
 
 func (s *PortfolioSnapshotService) record(ctx context.Context, userID string, p domain.Portfolio, tradeDate string) (repository.PortfolioSnapshot, error) {
-	var tushareToken string
-	if s.config != nil {
-		if ai, err := s.config.GetAIConfig(ctx, userID); err == nil {
-			tushareToken = ai.TushareToken
+	if err := ctx.Err(); err != nil {
+		return repository.PortfolioSnapshot{}, err
+	}
+
+	// One batch for the whole portfolio: the resolver dedupes, caps its own
+	// concurrency, bounds itself with a budget, and shares the market cache.
+	quoteByCode := map[string]domain.AssetQuote{}
+	if s.quotes != nil {
+		codes := make([]string, 0, len(p.Holdings))
+		for _, h := range p.Holdings {
+			codes = append(codes, h.Code)
 		}
+		quoteByCode, _ = s.quotes.Quotes(ctx, userID, codes)
 	}
 
 	holdingsValue := 0.0
 	holdings := make([]domain.AnalyzedHolding, 0, len(p.Holdings))
 	for _, h := range p.Holdings {
-		if err := ctx.Err(); err != nil {
-			return repository.PortfolioSnapshot{}, err
-		}
 		// Amount is the position's market value as the user entered it. A quote
 		// that resolves attaches the day's price so the curve can tell a price
 		// move from a top-up; one that fails leaves the entered amount, because
 		// dropping the position would read as a sale and show a fake loss.
 		analyzed := domain.AnalyzedHolding{Code: h.Code, Amount: h.Amount}
-		if s.quotes != nil {
-			if quote, err := s.quotes.Quote(ctx, h.Code, tushareToken); err == nil && quote.Code != "" {
-				analyzed.Quote = quote
-			}
+		if quote, ok := quoteByCode[domain.NormalizeCode(h.Code)]; ok {
+			analyzed.Quote = quote
 		}
 		holdingsValue += h.Amount
 		holdings = append(holdings, analyzed)

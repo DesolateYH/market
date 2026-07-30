@@ -41,19 +41,30 @@ func (f *fakeSnapshotStore) LatestTradeDate(_ context.Context, portfolioID strin
 type fakeQuoteFetcher struct {
 	prices map[string]float64
 	fail   map[string]bool
-	calls  int
+	// calls counts batch requests, and batches records what each asked for, so a
+	// test can assert the sweep resolves a portfolio in one round trip.
+	calls   int
+	batches [][]string
 }
 
-func (f *fakeQuoteFetcher) Quote(_ context.Context, code string, _ string) (domain.AssetQuote, error) {
+func (f *fakeQuoteFetcher) Quotes(_ context.Context, _ string, codes []string) (map[string]domain.AssetQuote, []string) {
 	f.calls++
-	if f.fail[code] {
-		return domain.AssetQuote{}, errors.New("upstream down")
+	f.batches = append(f.batches, codes)
+	out := map[string]domain.AssetQuote{}
+	var failed []string
+	for _, code := range codes {
+		if f.fail[code] {
+			failed = append(failed, code)
+			continue
+		}
+		p, ok := f.prices[code]
+		if !ok {
+			failed = append(failed, code)
+			continue
+		}
+		out[code] = domain.AssetQuote{Code: code, Name: code, Price: p, Close: p}
 	}
-	p, ok := f.prices[code]
-	if !ok {
-		return domain.AssetQuote{}, errors.New("unknown code")
-	}
-	return domain.AssetQuote{Code: code, Name: code, Price: p, Close: p}, nil
+	return out, failed
 }
 
 func owned(userID, id string, cash float64, holdings ...domain.Holding) repository.OwnedPortfolio {
@@ -243,5 +254,36 @@ func TestSnapshotService_RespectsCancellation(t *testing.T) {
 	}
 	if len(store.written) != 0 {
 		t.Fatal("a cancelled sweep should not keep writing")
+	}
+}
+
+func TestSnapshotService_ResolvesAPortfolioInOneBatch(t *testing.T) {
+	// Fetching code by code meant N sequential upstream calls per portfolio, each
+	// with its own timeout, and none of them shared the market cache the rest of
+	// the app reads. One batch per portfolio bounds the sweep and reuses the cache.
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{
+		owned("u1", "p1", 0,
+			domain.Holding{Code: "600519", Amount: 100},
+			domain.Holding{Code: "000001", Amount: 200},
+			domain.Holding{Code: "AAPL", Amount: 300},
+		),
+	}}
+	store := &fakeSnapshotStore{}
+	quotes := &fakeQuoteFetcher{prices: map[string]float64{"600519": 10, "000001": 20, "AAPL": 30}}
+	svc := snapshotSvc(t, portfolios, store, quotes, time.Date(2026, 3, 4, 8, 0, 0, 0, time.UTC))
+
+	if _, err := svc.RecordAll(context.Background()); err != nil {
+		t.Fatalf("RecordAll: %v", err)
+	}
+	if quotes.calls != 1 {
+		t.Fatalf("expected one batch for the portfolio, got %d", quotes.calls)
+	}
+	if len(quotes.batches[0]) != 3 {
+		t.Fatalf("the batch should carry every code at once: %v", quotes.batches[0])
+	}
+	for _, h := range store.written[0].Holdings {
+		if h.Quote.Code == "" {
+			t.Fatalf("holding %s came back without its quote", h.Code)
+		}
 	}
 }
