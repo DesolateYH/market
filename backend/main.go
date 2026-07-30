@@ -110,6 +110,7 @@ func main() {
 	recommendationRepo := repository.NewRecommendationRepository(conn)
 	alertRepo := repository.NewAlertRepository(conn)
 	notificationRepo := repository.NewNotificationRepository(conn)
+	snapshotRepo := repository.NewPortfolioSnapshotRepository(conn)
 
 	smtpChannel := notifier.NewSMTPChannel(settingsService)
 	notificationService := application.NewNotificationService(notificationRepo, smtpChannel)
@@ -118,7 +119,9 @@ func main() {
 	scheduleRepo := repository.NewScheduleRepository(conn)
 	jobRunRepo := repository.NewJobRunRepository(conn)
 
-	performanceService := application.NewPerformanceService(runRepo, marketdata.NewIndexHistoryProvider(marketdata.IndexHistoryArgs{}))
+	performanceService := application.
+		NewPerformanceService(runRepo, marketdata.NewIndexHistoryProvider(marketdata.IndexHistoryArgs{})).
+		WithDailyValues(snapshotRepo)
 
 	reportRepo := repository.NewReportRepository(conn)
 	reportMailer := notifier.NewReportMailer(settingsService)
@@ -199,7 +202,6 @@ func main() {
 		Config: settingsService,
 	})
 
-	snapshotRepo := repository.NewPortfolioSnapshotRepository(conn)
 	snapshotService := application.NewPortfolioSnapshotService(application.PortfolioSnapshotServiceArgs{
 		Portfolios: portfolioRepo,
 		Snapshots:  snapshotRepo,

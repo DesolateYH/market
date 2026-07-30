@@ -30,6 +30,8 @@ export type Performance = {
   start_value: number
   end_value: number
   count: number
+  /** 'daily' = one point per trading day; 'analysis' = one point per completed analysis. */
+  source?: 'daily' | 'analysis'
   benchmark?: BenchmarkSeries
   benchmark_error?: string
 }

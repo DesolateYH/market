@@ -150,6 +150,60 @@ func TestPerformance_BenchmarkLeavesEarlyPointsBlankAndComparesOverTheSharedWind
 	}
 }
 
+func TestPerformance_BenchmarkExcessStopsAtTheLastIndexClose(t *testing.T) {
+	// The daily sweep records today's portfolio value at midday, but the index
+	// has no bar for today yet — a real, everyday situation. The excess must
+	// compare both sides through the last day the index covers, not the
+	// portfolio through today against the index through yesterday.
+	src := &fakePerfSource{snaps: []repository.HoldingsSnapshot{
+		daySnap(day(2026, 3, 2).Add(10*time.Hour), 100, 100),
+		daySnap(day(2026, 3, 3).Add(10*time.Hour), 110, 110),
+		daySnap(day(2026, 3, 4).Add(10*time.Hour), 220, 220),
+	}}
+	bench := &fakeBenchSource{closes: []domain.IndexClose{
+		{Date: day(2026, 3, 2), Close: 1000},
+		{Date: day(2026, 3, 3), Close: 1020},
+	}}
+	perf, err := NewPerformanceService(src, bench).Series(context.Background(), testUserID, "p1", "all", "sh000300")
+	if err != nil {
+		t.Fatalf("Series: %v", err)
+	}
+	if perf.Benchmark == nil {
+		t.Fatal("expected a benchmark series")
+	}
+	if len(perf.Benchmark.Points) != 3 || perf.Benchmark.Points[2].ReturnPct != nil {
+		t.Fatalf("today's point has no index close and must stay blank: %+v", perf.Benchmark.Points)
+	}
+	if !approxEq(perf.Benchmark.CumulativeReturnPct, 2) {
+		t.Fatalf("benchmark cumulative = %v, want 2", perf.Benchmark.CumulativeReturnPct)
+	}
+	// Portfolio is +120% overall but +10% through 3/3, the last day the index
+	// covers; excess is 10 - 2, not 120 - 2.
+	if !approxEq(perf.Benchmark.ExcessReturnPct, 8) {
+		t.Fatalf("excess = %v, want 8", perf.Benchmark.ExcessReturnPct)
+	}
+}
+
+func TestPerformance_BenchmarkNeedsTwoCoveredObservations(t *testing.T) {
+	// Only the first observation has a close, so there is no index move to
+	// compare — reporting 0%/0% would read as "the index went nowhere".
+	src := &fakePerfSource{snaps: []repository.HoldingsSnapshot{
+		daySnap(day(2026, 3, 2).Add(10*time.Hour), 100, 100),
+		daySnap(day(2026, 3, 3).Add(10*time.Hour), 130, 130),
+	}}
+	bench := &fakeBenchSource{closes: []domain.IndexClose{{Date: day(2026, 3, 2), Close: 1000}}}
+	perf, err := NewPerformanceService(src, bench).Series(context.Background(), testUserID, "p1", "all", "sh000300")
+	if err != nil {
+		t.Fatalf("Series: %v", err)
+	}
+	if perf.Benchmark != nil {
+		t.Fatalf("expected no benchmark series, got %+v", perf.Benchmark)
+	}
+	if perf.BenchmarkError == "" {
+		t.Fatal("expected an explanation instead of a silent 0%")
+	}
+}
+
 func TestPerformance_BenchmarkFetchFailureDoesNotFailTheSeries(t *testing.T) {
 	src := &fakePerfSource{snaps: []repository.HoldingsSnapshot{
 		daySnap(day(2026, 3, 2), 100, 100),

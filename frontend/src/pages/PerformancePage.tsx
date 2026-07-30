@@ -69,7 +69,10 @@ export function PerformancePage() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        收益率按时间加权计算（加仓/减仓不计为盈亏），观测点来自该组合每次已完成的分析。需要 ≥2 次已完成分析才有曲线。
+        收益率按时间加权计算（加仓/减仓不计为盈亏）。观测点
+        {data?.source === 'daily'
+          ? '每个交易日记录一次，与是否跑过分析无关。'
+          : '来自该组合每次已完成的分析；日度快照攒够两天后会自动切换为按日曲线。'}
       </p>
 
       {isLoading && <Skeleton className="h-32 w-full" />}
@@ -96,11 +99,11 @@ export function PerformancePage() {
           {data.benchmark_error && <p className="text-sm text-muted-foreground">{data.benchmark_error}</p>}
 
           <p className="text-sm text-muted-foreground">
-            组合市值 {formatMoney(data.start_value)} → {formatMoney(data.end_value)}
+            持仓市值 {formatMoney(data.start_value)} → {formatMoney(data.end_value)}
           </p>
 
           <Card>
-            <CardHeader><CardTitle className="text-base">组合市值曲线</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-base">持仓市值曲线</CardTitle></CardHeader>
             <CardContent>
               <ResponsiveContainer width="100%" height={240}>
                 <AreaChart data={chartData}>

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"log"
 	"sort"
 	"time"
 
@@ -20,14 +21,39 @@ type BenchmarkHistorySource interface {
 	DailyCloses(ctx context.Context, symbol string, bars int) ([]domain.IndexClose, error)
 }
 
+// DailyValueSource yields a portfolio's once-a-trading-day value points
+// (repository.PortfolioSnapshotRepository).
+type DailyValueSource interface {
+	ListSince(ctx context.Context, userID, portfolioID string, sinceUnix int64) ([]repository.PortfolioSnapshot, error)
+}
+
+// Where a series' observations came from.
+const (
+	// PerfSourceDaily is the once-a-trading-day value snapshot: evenly spaced,
+	// present whether or not anyone ran an analysis.
+	PerfSourceDaily = "daily"
+	// PerfSourceAnalysis is the older source — completed analysis runs — used
+	// until a portfolio has two days of snapshots.
+	PerfSourceAnalysis = "analysis"
+)
+
 type PerformanceService struct {
 	src   PerformanceSnapshotSource
 	bench BenchmarkHistorySource
+	daily DailyValueSource
 }
 
 // NewPerformanceService takes a nil bench when index comparison is unavailable.
 func NewPerformanceService(src PerformanceSnapshotSource, bench BenchmarkHistorySource) *PerformanceService {
 	return &PerformanceService{src: src, bench: bench}
+}
+
+// WithDailyValues makes the daily value snapshots the preferred observation
+// source, with analysis runs as the fallback for portfolios that do not have two
+// days of them yet.
+func (s *PerformanceService) WithDailyValues(daily DailyValueSource) *PerformanceService {
+	s.daily = daily
+	return s
 }
 
 // PerfPoint is one point on the performance series.
@@ -65,6 +91,9 @@ type Performance struct {
 	StartValue          float64     `json:"start_value"`
 	EndValue            float64     `json:"end_value"`
 	Count               int         `json:"count"`
+	// Source is which observations the series was built from, so the UI can say
+	// whether the curve is daily or only moves when an analysis runs.
+	Source string `json:"source"`
 	// Benchmark is absent when none was asked for, the code is unknown, there is
 	// nothing to compare, or the fetch failed — BenchmarkError explains the last.
 	Benchmark      *BenchmarkSeries `json:"benchmark,omitempty"`
@@ -85,13 +114,40 @@ func rangeToSince(rng string, now time.Time) int64 {
 }
 
 func (s *PerformanceService) Series(ctx context.Context, userID, portfolioID, rng, benchmarkCode string) (Performance, error) {
-	since := rangeToSince(rng, time.Now())
+	perf, err := s.series(ctx, userID, portfolioID, rangeToSince(rng, time.Now()))
+	if err != nil {
+		return Performance{}, err
+	}
+	s.attachBenchmark(ctx, &perf, benchmarkCode)
+	return perf, nil
+}
+
+// series builds the observation series, preferring the daily value snapshots.
+// Analysis runs remain the fallback: portfolios predating the daily sweep keep
+// the history they already have, and a brand-new portfolio shows a curve on its
+// first analysis rather than waiting two days.
+func (s *PerformanceService) series(ctx context.Context, userID, portfolioID string, since int64) (Performance, error) {
+	if s.daily != nil {
+		rows, err := s.daily.ListSince(ctx, userID, portfolioID, since)
+		if err != nil {
+			// A daily-source failure must not lose the curve entirely.
+			log.Printf("performance: daily values for %s: %v", portfolioID, err)
+		} else if len(rows) >= 2 {
+			snaps := make([]repository.HoldingsSnapshot, 0, len(rows))
+			for _, row := range rows {
+				snaps = append(snaps, repository.HoldingsSnapshot{StartedAt: row.ObservedAt, Holdings: row.Holdings})
+			}
+			perf := computePerformance(snaps)
+			perf.Source = PerfSourceDaily
+			return perf, nil
+		}
+	}
 	snaps, err := s.src.ListCompletedHoldings(ctx, userID, portfolioID, since)
 	if err != nil {
 		return Performance{}, err
 	}
 	perf := computePerformance(snaps)
-	s.attachBenchmark(ctx, &perf, benchmarkCode)
+	perf.Source = PerfSourceAnalysis
 	return perf, nil
 }
 
@@ -118,34 +174,37 @@ func (s *PerformanceService) attachBenchmark(ctx context.Context, perf *Performa
 		return
 	}
 
-	points, cumulative, from, ok := alignBenchmark(perf.Points, closes)
-	if !ok {
+	aligned, ok := alignBenchmark(perf.Points, closes)
+	if !ok || aligned.to <= aligned.from {
+		// One covered observation gives 0% on both sides, which reads as "the
+		// index went nowhere" rather than "there is nothing to compare yet".
 		perf.BenchmarkError = "指数行情没有覆盖该区间，暂时无法对比"
 		return
 	}
 	perf.Benchmark = &BenchmarkSeries{
 		Code:                benchmark.Code,
 		Name:                benchmark.Name,
-		Points:              points,
-		CumulativeReturnPct: cumulative,
-		ExcessReturnPct:     portfolioReturnSince(perf.Points, from) - cumulative,
+		Points:              aligned.points,
+		CumulativeReturnPct: aligned.cumulative,
+		ExcessReturnPct:     portfolioReturnOver(perf.Points, aligned.from, aligned.to) - aligned.cumulative,
 	}
 }
 
-// portfolioReturnSince re-bases the portfolio's chained return on point `from`,
-// so it covers the same window as a benchmark whose history starts late.
-// Comparing a portfolio's full-history return against a shorter index window
-// would credit the difference in windows as outperformance.
-func portfolioReturnSince(points []PerfPoint, from int) float64 {
-	last := points[len(points)-1].CumulativeReturnPct
+// portfolioReturnOver re-bases the portfolio's chained return onto the window the
+// index actually covers. Both ends matter: the index history may start after the
+// portfolio's first observation, and — every day until the exchange publishes
+// today's close — it stops before the last one. Comparing across different
+// windows books the difference in windows as out/underperformance.
+func portfolioReturnOver(points []PerfPoint, from, to int) float64 {
+	end := 1 + points[to].CumulativeReturnPct/100
 	if from <= 0 {
-		return last
+		return (end - 1) * 100
 	}
 	base := 1 + points[from].CumulativeReturnPct/100
 	if base <= 0 {
-		return last
+		return (end - 1) * 100
 	}
-	return ((1+last/100)/base - 1) * 100
+	return (end/base - 1) * 100
 }
 
 // benchmarkBars asks for enough daily bars to reach back past the first
@@ -162,75 +221,109 @@ func benchmarkBars(first, last time.Time) int {
 	return days
 }
 
+// alignedBenchmark is the index read at the portfolio's observation times, plus
+// the span of observations it actually covers.
+type alignedBenchmark struct {
+	points     []BenchPoint
+	cumulative float64
+	// from/to bracket the observations that have an index close: the history can
+	// start after the first observation and, until today's close is published,
+	// stops before the last one.
+	from, to int
+}
+
 // alignBenchmark reads the index at each of the portfolio's observation times,
 // taking the last close on or before that moment — an observation on a Sunday
 // compares against Friday. The series is normalized to 0% at the first
-// observation that has a close, whose position is returned as `from` so the
-// portfolio can be re-based on the same point. Returns false when no observation
-// has a close to stand on.
-func alignBenchmark(points []PerfPoint, closes []domain.IndexClose) (series []BenchPoint, cumulative float64, from int, ok bool) {
+// observation that has a close. Returns false when no observation has a close to
+// stand on.
+func alignBenchmark(points []PerfPoint, closes []domain.IndexClose) (alignedBenchmark, bool) {
 	sorted := make([]domain.IndexClose, len(closes))
 	copy(sorted, closes)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Date.Before(sorted[j].Date) })
+	if len(sorted) == 0 {
+		return alignedBenchmark{}, false
+	}
+	newest := sorted[len(sorted)-1].Date
 
-	base := 0.0
-	from = -1
+	base, lastLevel := 0.0, 0.0
 	out := make([]BenchPoint, 0, len(points))
-	last := 0.0
+	result := alignedBenchmark{from: -1, to: -1}
 	for i, p := range points {
-		level, found := closeAsOf(sorted, p.T)
+		level, matched, found := closeAsOf(sorted, p.T)
 		if !found || level <= 0 {
 			out = append(out, BenchPoint{T: p.T})
 			continue
 		}
 		if base == 0 {
-			base, from = level, i
+			base, result.from = level, i
 		}
+		// Coverage ends at the FIRST observation that falls back on the newest
+		// close available. A later observation standing on that same close is past
+		// where the index has data — typically today, before the exchange
+		// publishes its close — and gets a blank rather than a flat segment
+		// implying the index did not move. An observation on a non-trading day is
+		// a different case: it legitimately carries the previous close forward,
+		// and stays on the line.
+		if result.to >= 0 {
+			out = append(out, BenchPoint{T: p.T})
+			continue
+		}
+		if matched.Equal(newest) {
+			result.to = i
+		}
+		lastLevel = level
 		ret := (level/base - 1) * 100
-		last = ret
 		out = append(out, BenchPoint{T: p.T, ReturnPct: &ret})
 	}
-	if from < 0 {
-		return nil, 0, 0, false
+	if result.from < 0 {
+		return alignedBenchmark{}, false
 	}
-	return out, last, from, true
+	if result.to < result.from {
+		result.to = len(out) - 1
+		for result.to > result.from && out[result.to].ReturnPct == nil {
+			result.to--
+		}
+	}
+	result.points = out
+	result.cumulative = (lastLevel/base - 1) * 100
+	return result, true
 }
 
-// closeAsOf finds the last close dated on or before at. Closes are date-only, so
-// an observation any time on day D can use D's close.
-func closeAsOf(sorted []domain.IndexClose, at time.Time) (float64, bool) {
-	level, found := 0.0, false
+// closeAsOf finds the last close dated on or before at, and which day it came
+// from. Closes are date-only, so an observation any time on day D can use D's
+// close.
+func closeAsOf(sorted []domain.IndexClose, at time.Time) (level float64, on time.Time, found bool) {
 	for _, c := range sorted {
 		if c.Date.After(at) {
 			break
 		}
-		level, found = c.Close, true
+		level, on, found = c.Close, c.Date, true
 	}
-	return level, found
+	return level, on, found
 }
 
 // CurrentDrawdownPct is how far below its peak the portfolio is right now,
 // over all completed history. This is what a drawdown alert wants: the max is
 // monotonic, so a rule keyed on it fires forever once it has fired once.
 func (s *PerformanceService) CurrentDrawdownPct(ctx context.Context, userID, portfolioID string) (float64, error) {
-	snaps, err := s.src.ListCompletedHoldings(ctx, userID, portfolioID, 0)
+	perf, err := s.series(ctx, userID, portfolioID, 0)
 	if err != nil {
 		return 0, err
 	}
-	points := computePerformance(snaps).Points
-	if len(points) == 0 {
+	if len(perf.Points) == 0 {
 		return 0, nil
 	}
-	return points[len(points)-1].DrawdownPct, nil
+	return perf.Points[len(perf.Points)-1].DrawdownPct, nil
 }
 
 // MaxDrawdownPct is the worst drawdown over ALL completed history (reports).
 func (s *PerformanceService) MaxDrawdownPct(ctx context.Context, userID, portfolioID string) (float64, error) {
-	snaps, err := s.src.ListCompletedHoldings(ctx, userID, portfolioID, 0)
+	perf, err := s.series(ctx, userID, portfolioID, 0)
 	if err != nil {
 		return 0, err
 	}
-	return computePerformance(snaps).MaxDrawdownPct, nil
+	return perf.MaxDrawdownPct, nil
 }
 
 // computePerformance builds the value series and a time-weighted return.

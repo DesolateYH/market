@@ -60,7 +60,7 @@ describe('PerformancePage', () => {
     } as never)
     renderAt('/portfolios/p1/performance')
     await waitFor(() => expect(screen.getByText('累计收益')).toBeInTheDocument())
-    expect(screen.getByText(/组合市值 ¥1,000 → ¥1,100/)).toBeInTheDocument()
+    expect(screen.getByText(/持仓市值 ¥1,000 → ¥1,100/)).toBeInTheDocument()
   })
 
   it('switches range when a range button is clicked', async () => {
@@ -100,6 +100,26 @@ describe('PerformancePage', () => {
     expect(await screen.findByText('超额收益 (对比沪深300)')).toBeInTheDocument()
     expect(screen.getByText('+6.00%')).toBeInTheDocument()
     expect(screen.getByText(/沪深300 同期 \+4\.00%/)).toBeInTheDocument()
+  })
+
+  it('explains a daily curve', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints,
+      cumulative_return_pct: 10, max_drawdown_pct: 0, start_value: 1000, end_value: 1100, count: 2,
+      source: 'daily',
+    } as never)
+    renderAt('/portfolios/p1/performance')
+    expect(await screen.findByText(/每个交易日记录一次/)).toBeInTheDocument()
+  })
+
+  it('explains an analysis-driven curve so an empty chart makes sense', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints,
+      cumulative_return_pct: 10, max_drawdown_pct: 0, start_value: 1000, end_value: 1100, count: 2,
+      source: 'analysis',
+    } as never)
+    renderAt('/portfolios/p1/performance')
+    expect(await screen.findByText(/每次已完成的分析/)).toBeInTheDocument()
   })
 
   it('says why the comparison is missing instead of drawing a flat line', async () => {
