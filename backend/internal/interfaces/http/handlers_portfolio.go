@@ -291,6 +291,9 @@ func (h PortfolioHandler) Analyze(c *gin.Context) {
 }
 
 func (h PortfolioHandler) ListRuns(c *gin.Context) {
+	if !portfolioExists(c, h.portfolios) {
+		return
+	}
 	limit := parseLimit(c.Query("limit"), 50)
 	runs, err := h.history.ListByPortfolio(c.Request.Context(), currentUserID(c), c.Param("id"), limit)
 	if err != nil {

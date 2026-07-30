@@ -20,11 +20,16 @@ type RecommendationUseCase interface {
 }
 
 type RecommendationHandler struct {
-	useCase RecommendationUseCase
+	useCase    RecommendationUseCase
+	portfolios PerformancePortfolios
 }
 
-func NewRecommendationHandler(useCase RecommendationUseCase) RecommendationHandler {
-	return RecommendationHandler{useCase: useCase}
+// NewRecommendationHandler takes a portfolio reader so a portfolio-scoped list
+// can tell "this portfolio has no recommendations" from "this portfolio does not
+// exist"; the list itself cannot, since a missing portfolio has none either. Nil
+// skips the check.
+func NewRecommendationHandler(useCase RecommendationUseCase, portfolios PerformancePortfolios) RecommendationHandler {
+	return RecommendationHandler{useCase: useCase, portfolios: portfolios}
 }
 
 func (h RecommendationHandler) Generate(c *gin.Context) {
@@ -40,6 +45,9 @@ func (h RecommendationHandler) Generate(c *gin.Context) {
 }
 
 func (h RecommendationHandler) ListByPortfolio(c *gin.Context) {
+	if !portfolioExists(c, h.portfolios) {
+		return
+	}
 	limit := parseLimit(c.Query("limit"), 50)
 	runs, err := h.useCase.ListByPortfolio(c.Request.Context(), currentUserID(c), c.Param("id"), limit)
 	if err != nil {

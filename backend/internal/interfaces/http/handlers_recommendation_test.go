@@ -47,7 +47,7 @@ func (f *fakeRecommendationUseCase) Execute(_ context.Context, _ string, _ strin
 func TestRecommendationHandlerGenerateListGetExecute(t *testing.T) {
 	useCase := newFakeRecommendationUseCase()
 	router := newTestRouter(RouterArgs{
-		RecommendationHandler: NewRecommendationHandler(useCase),
+		RecommendationHandler: NewRecommendationHandler(useCase, nil),
 		AllowedOrigins:        []string{"http://localhost:5173"},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/portfolios/p1/recommendations", nil)
@@ -87,7 +87,7 @@ func TestRecommendationHandlerGenerateListGetExecute(t *testing.T) {
 func TestRecommendationHandlerExecuteConflict(t *testing.T) {
 	useCase := newFakeRecommendationUseCase()
 	useCase.executeErr = application.ErrRecommendationConflict
-	router := newTestRouter(RouterArgs{RecommendationHandler: NewRecommendationHandler(useCase), AllowedOrigins: []string{"http://localhost:5173"}})
+	router := newTestRouter(RouterArgs{RecommendationHandler: NewRecommendationHandler(useCase, nil), AllowedOrigins: []string{"http://localhost:5173"}})
 	req := httptest.NewRequest(http.MethodPost, "/api/recommendation-runs/r1/execute", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)

@@ -464,7 +464,7 @@ func main() {
 		SMTPTester:             smtpChannel,
 		AIConfigTester:         ai.NewAnalyzerDispatcher(),
 		PortfolioHandler:       httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
-		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService),
+		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService, portfolioRepo),
 		IndustryFundHandler:    httpapi.NewIndustryFundHandler(industryFundService),
 		NewsHandler:            httpapi.NewNewsHandler(newsService),
 		NewsDigestHandler:      httpapi.NewNewsDigestHandler(newsDigestService),
