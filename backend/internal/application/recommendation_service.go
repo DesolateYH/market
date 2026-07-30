@@ -289,6 +289,13 @@ func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.Rec
 			ordered = append(ordered, action)
 		}
 	}
+	// Running balances stay unrounded. Rounding cash to whole cents after every
+	// step lost up to half a cent each time, so a swap that funds itself exactly
+	// — sell 33.333 of A, buy 33.333 of B — saw only 33.33 in cash and came back
+	// as a 409. Across a 20-position rebalance the shortfall compounded. Whole
+	// cents are a property of what gets stored, so the rounding happens once, at
+	// the end; the epsilon then only has to absorb float64 representation error.
+	const epsilon = 1e-6
 	for _, action := range ordered {
 		if !action.Executable {
 			continue
@@ -300,33 +307,34 @@ func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.Rec
 		holding := amounts[code]
 		switch action.Type {
 		case domain.RecommendationActionSell:
-			if holding.Amount+0.0001 < action.Amount {
+			if holding.Amount+epsilon < action.Amount {
 				return domain.Portfolio{}, ErrRecommendationConflict
 			}
-			holding.Amount = domainAmountRound(holding.Amount - action.Amount)
-			cash = domainAmountRound(cash + action.Amount)
+			holding.Amount -= action.Amount
+			cash += action.Amount
 			amounts[code] = holding
 		case domain.RecommendationActionBuy:
-			if cash+0.0001 < action.Amount {
+			if cash+epsilon < action.Amount {
 				return domain.Portfolio{}, ErrRecommendationConflict
 			}
 			if holding.Code == "" {
 				holding = domain.Holding{Code: code, Name: action.Name}
 				order = append(order, code)
 			}
-			holding.Amount = domainAmountRound(holding.Amount + action.Amount)
-			cash = domainAmountRound(cash - action.Amount)
+			holding.Amount += action.Amount
+			cash -= action.Amount
 			amounts[code] = holding
 		}
 	}
 	holdings := make([]domain.Holding, 0, len(order))
 	for _, code := range order {
 		holding := amounts[code]
+		holding.Amount = domainAmountRound(holding.Amount)
 		if holding.Amount > 0.009 {
 			holdings = append(holdings, holding)
 		}
 	}
-	portfolio.CashAmount = cash
+	portfolio.CashAmount = domainAmountRound(cash)
 	portfolio.Holdings = holdings
 	return portfolio, nil
 }
