@@ -14,7 +14,7 @@ import (
 
 type fakePerfUC struct{ perf application.Performance }
 
-func (f fakePerfUC) Series(_ context.Context, _, _, _ string) (application.Performance, error) {
+func (f fakePerfUC) Series(_ context.Context, _, _, _, _ string) (application.Performance, error) {
 	return f.perf, nil
 }
 

@@ -35,9 +35,9 @@ func TestPerformance_Series(t *testing.T) {
 		snap(2000, "AAPL", 110, 110),
 		snap(3000, "AAPL", 99, 99),
 	}}
-	svc := NewPerformanceService(src)
+	svc := NewPerformanceService(src, nil)
 
-	perf, err := svc.Series(context.Background(), testUserID, "p1", "all")
+	perf, err := svc.Series(context.Background(), testUserID, "p1", "all", "")
 	if err != nil {
 		t.Fatalf("Series: %v", err)
 	}
@@ -65,8 +65,8 @@ func TestPerformance_Series(t *testing.T) {
 }
 
 func TestPerformance_EmptyHistory(t *testing.T) {
-	svc := NewPerformanceService(&fakePerfSource{})
-	perf, err := svc.Series(context.Background(), testUserID, "p1", "all")
+	svc := NewPerformanceService(&fakePerfSource{}, nil)
+	perf, err := svc.Series(context.Background(), testUserID, "p1", "all", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +88,8 @@ func TestPerformance_MultiHoldingWeighted(t *testing.T) {
 			{Code: "MSFT", Amount: 300, Quote: domain.AssetQuote{Code: "MSFT", Price: 100}},
 		}},
 	}}
-	svc := NewPerformanceService(src)
-	perf, _ := svc.Series(context.Background(), testUserID, "p1", "all")
+	svc := NewPerformanceService(src, nil)
+	perf, _ := svc.Series(context.Background(), testUserID, "p1", "all", "")
 	if !approxEq(perf.Points[0].Value, 400) || !approxEq(perf.Points[1].Value, 420) {
 		t.Fatalf("weighted values wrong: %+v", perf.Points)
 	}
@@ -104,7 +104,7 @@ func TestPerformance_MaxDrawdownPct(t *testing.T) {
 		snap(2000, "AAPL", 100, 120), // peak value 120
 		snap(3000, "AAPL", 100, 90),  // trough 90 -> dd (120-90)/120 = 25%
 	}}
-	svc := NewPerformanceService(src)
+	svc := NewPerformanceService(src, nil)
 	dd, err := svc.MaxDrawdownPct(context.Background(), testUserID, "p1")
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestPerformance_PerPointDrawdown(t *testing.T) {
 		snap(2000, "AAPL", 100, 110), // value 110, running peak 110, dd 0
 		snap(3000, "AAPL", 100, 99),  // value 99, running peak 110
 	}}
-	perf, err := NewPerformanceService(src).Series(context.Background(), testUserID, "p1", "all")
+	perf, err := NewPerformanceService(src, nil).Series(context.Background(), testUserID, "p1", "all", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestCurrentDrawdownRecoversWhileTheMaxDoesNot(t *testing.T) {
 		snap(2000, "AAPL", 80, 80),   // -20%: drawdown 20%
 		snap(3000, "AAPL", 120, 120), // new high: drawdown back to 0
 	}}
-	svc := NewPerformanceService(src)
+	svc := NewPerformanceService(src, nil)
 	ctx := context.Background()
 
 	worst, err := svc.MaxDrawdownPct(ctx, testUserID, "p1")
@@ -291,7 +291,7 @@ func TestCurrentDrawdownRecoversWhileTheMaxDoesNot(t *testing.T) {
 }
 
 func TestCurrentDrawdownIsZeroWithoutHistory(t *testing.T) {
-	svc := NewPerformanceService(&fakePerfSource{})
+	svc := NewPerformanceService(&fakePerfSource{}, nil)
 	got, err := svc.CurrentDrawdownPct(context.Background(), testUserID, "p1")
 	if err != nil {
 		t.Fatalf("CurrentDrawdownPct: %v", err)

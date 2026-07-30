@@ -107,7 +107,7 @@ func (f fakeLatestRun) GetLatestCompleted(_ context.Context, _ string, _ string)
 
 type fakePerfReader struct{ perf Performance }
 
-func (f fakePerfReader) Series(_ context.Context, _, _, _ string) (Performance, error) {
+func (f fakePerfReader) Series(_ context.Context, _, _, _, _ string) (Performance, error) {
 	return f.perf, nil
 }
 

@@ -188,6 +188,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.DELETE("/notifications/:id", args.NotificationHandler.Delete)
 
 		api.GET("/portfolios/:id/performance", args.PerformanceHandler.Get)
+		api.GET("/benchmarks", args.PerformanceHandler.ListBenchmarks)
 		api.GET("/dashboard/overview", args.DashboardHandler.Overview)
 
 		api.GET("/report-templates", args.ReportHandler.ListTemplates)

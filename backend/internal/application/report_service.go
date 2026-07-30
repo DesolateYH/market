@@ -38,7 +38,7 @@ type LatestRunReader interface {
 
 // PerformanceReader computes a portfolio's performance series.
 type PerformanceReader interface {
-	Series(ctx context.Context, userID, portfolioID, rng string) (Performance, error)
+	Series(ctx context.Context, userID, portfolioID, rng, benchmarkCode string) (Performance, error)
 }
 
 // AlertEventReader lists recent alert events.
@@ -222,7 +222,7 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 			}
 		}
 
-		if perf, err := s.perf.Series(ctx, userID, pid, "all"); err == nil {
+		if perf, err := s.perf.Series(ctx, userID, pid, "all", ""); err == nil {
 			sec.CumulativeReturnPct = perf.CumulativeReturnPct
 			sec.MaxDrawdownPct = perf.MaxDrawdownPct
 			for _, p := range perf.Points {

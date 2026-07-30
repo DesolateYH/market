@@ -1,12 +1,12 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { getPerformance, type PerfRange } from '@/lib/performance-api'
+import { getPerformance, listBenchmarks, type PerfRange } from '@/lib/performance-api'
 import { formatMoney } from '@/lib/format-number'
 
 const RANGES: { label: string; value: PerfRange }[] = [
@@ -21,34 +21,55 @@ export function PerformancePage() {
   const [params, setParams] = useSearchParams()
   const rangeParam = params.get('range')
   const range: PerfRange = RANGES.some((r) => r.value === rangeParam) ? (rangeParam as PerfRange) : 'all'
-  const setRange = (value: PerfRange) => setParams({ range: value }, { replace: true })
+  const benchmark = params.get('benchmark') ?? ''
+  // Both selections live in the URL, so a reload or a shared link keeps them.
+  const setQuery = (next: { range?: PerfRange; benchmark?: string }) => {
+    const merged = { range, benchmark, ...next }
+    setParams(merged.benchmark ? { range: merged.range, benchmark: merged.benchmark } : { range: merged.range }, { replace: true })
+  }
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['performance', id, range],
-    queryFn: () => getPerformance(id!, range),
+    queryKey: ['performance', id, range, benchmark],
+    queryFn: () => getPerformance(id!, range, benchmark),
     enabled: !!id,
   })
+  const { data: benchmarks } = useQuery({ queryKey: ['benchmarks'], queryFn: listBenchmarks })
 
+  const bench = data?.benchmark
+  const benchByTime = new Map((bench?.points ?? []).map((p) => [p.t, p.return_pct]))
   const chartData = (data?.points ?? []).map((p) => ({
     t: new Date(p.t).toLocaleDateString(),
     value: Number(p.value.toFixed(2)),
     ret: Number(p.cumulative_return_pct.toFixed(2)),
     dd: Number(p.drawdown_pct.toFixed(2)),
+    bench: benchByTime.get(p.t) ?? null,
   }))
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-foreground">绩效</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="benchmark" className="text-sm text-muted-foreground">对比基准</label>
+          <select
+            id="benchmark"
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            value={benchmark}
+            onChange={(e) => setQuery({ benchmark: e.target.value })}
+          >
+            <option value="">不对比</option>
+            {(benchmarks ?? []).map((b) => (
+              <option key={b.code} value={b.code}>{b.name}</option>
+            ))}
+          </select>
           {RANGES.map((r) => (
-            <Button key={r.value} size="sm" variant={range === r.value ? 'secondary' : 'outline'} onClick={() => setRange(r.value)}>{r.label}</Button>
+            <Button key={r.value} size="sm" variant={range === r.value ? 'secondary' : 'outline'} onClick={() => setQuery({ range: r.value })}>{r.label}</Button>
           ))}
           <Button asChild variant="outline" size="sm"><Link to={`/portfolios/${id}`}>返回</Link></Button>
         </div>
       </div>
 
       <p className="text-xs text-muted-foreground">
-        基于「首次分析价格买入并持有」的名义模型（非真实市值）。需要该组合有 ≥2 次已完成分析才有曲线。
+        收益率按时间加权计算（加仓/减仓不计为盈亏），观测点来自该组合每次已完成的分析。需要 ≥2 次已完成分析才有曲线。
       </p>
 
       {isLoading && <Skeleton className="h-32 w-full" />}
@@ -57,18 +78,29 @@ export function PerformancePage() {
 
       {data && data.count > 0 && (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">累计收益</CardTitle></CardHeader><CardContent><Delta className="text-2xl font-bold" value={data.cumulative_return_pct} percent /></CardContent></Card>
             <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">最大回撤</CardTitle></CardHeader><CardContent><Delta className="text-2xl font-bold" value={-Math.abs(data.max_drawdown_pct)} percent /></CardContent></Card>
+            {bench && (
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">超额收益 (对比{bench.name})</CardTitle></CardHeader>
+                <CardContent>
+                  <Delta className="text-2xl font-bold" value={bench.excess_return_pct} percent />
+                  <p className="mt-1 text-xs text-muted-foreground">{bench.name} 同期 {bench.cumulative_return_pct >= 0 ? '+' : ''}{bench.cumulative_return_pct.toFixed(2)}%</p>
+                </CardContent>
+              </Card>
+            )}
             <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">观测点</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-foreground">{data.count}</p></CardContent></Card>
           </div>
 
+          {data.benchmark_error && <p className="text-sm text-muted-foreground">{data.benchmark_error}</p>}
+
           <p className="text-sm text-muted-foreground">
-            名义价值 {formatMoney(data.start_value)} → {formatMoney(data.end_value)}
+            组合市值 {formatMoney(data.start_value)} → {formatMoney(data.end_value)}
           </p>
 
           <Card>
-            <CardHeader><CardTitle className="text-base">名义价值曲线</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-base">组合市值曲线</CardTitle></CardHeader>
             <CardContent>
               <ResponsiveContainer width="100%" height={240}>
                 <AreaChart data={chartData}>
@@ -92,7 +124,9 @@ export function PerformancePage() {
                     <XAxis dataKey="t" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} />
                     <Tooltip />
-                    <Line type="monotone" dataKey="ret" stroke="hsl(var(--primary))" dot={false} />
+                    {bench && <Legend />}
+                    <Line type="monotone" dataKey="ret" name="本组合" stroke="hsl(var(--primary))" dot={false} />
+                    {bench && <Line type="monotone" dataKey="bench" name={bench.name} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 3" dot={false} connectNulls={false} />}
                   </LineChart>
                 </ResponsiveContainer>
               </CardContent>

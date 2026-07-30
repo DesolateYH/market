@@ -118,7 +118,7 @@ func main() {
 	scheduleRepo := repository.NewScheduleRepository(conn)
 	jobRunRepo := repository.NewJobRunRepository(conn)
 
-	performanceService := application.NewPerformanceService(runRepo)
+	performanceService := application.NewPerformanceService(runRepo, marketdata.NewIndexHistoryProvider(marketdata.IndexHistoryArgs{}))
 
 	reportRepo := repository.NewReportRepository(conn)
 	reportMailer := notifier.NewReportMailer(settingsService)

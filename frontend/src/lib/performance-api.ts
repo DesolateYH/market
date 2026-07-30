@@ -9,6 +9,20 @@ export type PerfPoint = {
   drawdown_pct: number
 }
 
+export type BenchPoint = {
+  t: string
+  /** null where the index history does not reach that observation. */
+  return_pct: number | null
+}
+
+export type BenchmarkSeries = {
+  code: string
+  name: string
+  points: BenchPoint[]
+  cumulative_return_pct: number
+  excess_return_pct: number
+}
+
 export type Performance = {
   points: PerfPoint[]
   cumulative_return_pct: number
@@ -16,10 +30,26 @@ export type Performance = {
   start_value: number
   end_value: number
   count: number
+  benchmark?: BenchmarkSeries
+  benchmark_error?: string
 }
+
+export type Benchmark = { code: string; name: string }
 
 export type PerfRange = '7d' | '30d' | '90d' | 'all'
 
-export async function getPerformance(portfolioId: string, range: PerfRange = 'all'): Promise<Performance> {
-  return (await client.get<Performance>(`/portfolios/${portfolioId}/performance`, { params: { range } })).data
+export async function getPerformance(
+  portfolioId: string,
+  range: PerfRange = 'all',
+  benchmark = '',
+): Promise<Performance> {
+  return (
+    await client.get<Performance>(`/portfolios/${portfolioId}/performance`, {
+      params: benchmark ? { range, benchmark } : { range },
+    })
+  ).data
+}
+
+export async function listBenchmarks(): Promise<Benchmark[]> {
+  return (await client.get<{ benchmarks: Benchmark[] }>('/benchmarks')).data.benchmarks ?? []
 }

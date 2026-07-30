@@ -13,7 +13,7 @@ import (
 )
 
 type PerformanceUseCase interface {
-	Series(ctx context.Context, userID, portfolioID, rng string) (application.Performance, error)
+	Series(ctx context.Context, userID, portfolioID, rng, benchmarkCode string) (application.Performance, error)
 }
 
 // PerformancePortfolios confirms the portfolio exists and belongs to the caller
@@ -48,10 +48,16 @@ func (h PerformanceHandler) Get(c *gin.Context) {
 	if rng == "" {
 		rng = "all"
 	}
-	perf, err := h.perf.Series(c.Request.Context(), currentUserID(c), c.Param("id"), rng)
+	perf, err := h.perf.Series(c.Request.Context(), currentUserID(c), c.Param("id"), rng, c.Query("benchmark"))
 	if err != nil {
 		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, perf)
+}
+
+// ListBenchmarks tells the client which indices it may ask for, so the choices
+// stay in one place instead of being duplicated in the UI.
+func (h PerformanceHandler) ListBenchmarks(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"benchmarks": domain.Benchmarks()})
 }
