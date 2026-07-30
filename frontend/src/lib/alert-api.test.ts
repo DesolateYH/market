@@ -40,6 +40,19 @@ describe('alert-api', () => {
   it('metricRequiresCode is true only for holding metrics', async () => {
     const { metricRequiresCode } = await import('./alert-api')
     expect(metricRequiresCode('holding_price_abs')).toBe(true)
+    expect(metricRequiresCode('holding_gain_pct')).toBe(true)
     expect(metricRequiresCode('portfolio_price_pct')).toBe(false)
+    expect(metricRequiresCode('portfolio_gain_pct')).toBe(false)
+  })
+
+  it('every metric has a label and a hint, so no rule form shows a bare key', async () => {
+    const { METRIC_LABELS, METRIC_HINTS } = await import('./alert-api')
+    for (const key of Object.keys(METRIC_LABELS)) {
+      expect(METRIC_LABELS[key as keyof typeof METRIC_LABELS]).toBeTruthy()
+      expect(METRIC_HINTS[key as keyof typeof METRIC_HINTS]).toBeTruthy()
+    }
+    // The gain hints must say the threshold is signed: a stop-loss is negative.
+    expect(METRIC_HINTS.holding_gain_pct).toMatch(/-15/)
+    expect(METRIC_HINTS.portfolio_gain_pct).toMatch(/负数/)
   })
 })

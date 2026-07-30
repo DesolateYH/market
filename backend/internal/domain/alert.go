@@ -17,11 +17,18 @@ const (
 	MetricHoldingPricePct      AlertMetric = "holding_price_pct"
 	MetricPortfolioPricePct    AlertMetric = "portfolio_price_pct"
 	MetricPortfolioDrawdownPct AlertMetric = "portfolio_drawdown_pct"
+	// MetricHoldingGainPct is a position's return against its own cost — the
+	// stop-loss / take-profit rule. The price metrics above only see today's
+	// move, which says nothing about whether the position is up or down overall.
+	MetricHoldingGainPct AlertMetric = "holding_gain_pct"
+	// MetricPortfolioGainPct is the same against the whole book's cost.
+	MetricPortfolioGainPct AlertMetric = "portfolio_gain_pct"
 )
 
 func (m AlertMetric) Valid() bool {
 	switch m {
-	case MetricHoldingPriceAbs, MetricHoldingPricePct, MetricPortfolioPricePct, MetricPortfolioDrawdownPct:
+	case MetricHoldingPriceAbs, MetricHoldingPricePct, MetricPortfolioPricePct,
+		MetricPortfolioDrawdownPct, MetricHoldingGainPct, MetricPortfolioGainPct:
 		return true
 	}
 	return false
@@ -29,7 +36,7 @@ func (m AlertMetric) Valid() bool {
 
 // RequiresCode reports whether the metric targets a single holding (needs a code).
 func (m AlertMetric) RequiresCode() bool {
-	return m == MetricHoldingPriceAbs || m == MetricHoldingPricePct
+	return m == MetricHoldingPriceAbs || m == MetricHoldingPricePct || m == MetricHoldingGainPct
 }
 
 type Comparator string

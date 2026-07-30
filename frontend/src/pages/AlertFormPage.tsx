@@ -20,7 +20,14 @@ import {
   type Comparator,
 } from '@/lib/alert-api'
 
-const METRICS: AlertMetric[] = ['holding_price_abs', 'holding_price_pct', 'portfolio_price_pct', 'portfolio_drawdown_pct']
+const METRICS: AlertMetric[] = [
+  'holding_price_abs',
+  'holding_price_pct',
+  'holding_gain_pct',
+  'portfolio_price_pct',
+  'portfolio_gain_pct',
+  'portfolio_drawdown_pct',
+]
 
 /** Fields a deep link (e.g. from a holdings row) may seed a new rule with. */
 export type AlertPrefill = { portfolioId?: string; code?: string; name?: string }

@@ -49,6 +49,10 @@ func Evaluate(in Inputs) Result {
 		return evalHoldingPct(in)
 	case domain.MetricPortfolioPricePct:
 		return evalPortfolioPct(in)
+	case domain.MetricHoldingGainPct:
+		return evalHoldingGainPct(in)
+	case domain.MetricPortfolioGainPct:
+		return evalPortfolioGainPct(in)
 	default:
 		// Drawdown is evaluated by the service (it needs the performance
 		// series). Anything reaching here is a metric this engine cannot do —
@@ -104,6 +108,64 @@ func evalPortfolioPct(in Inputs) Result {
 		Triggered: triggered,
 		Observed:  observed,
 		Message:   fmt.Sprintf("组合加权涨跌幅 %.2f%% %s 阈值 %.2f%%", observed, comparatorWord(in.Rule.Comparator), in.Rule.Threshold),
+	}
+}
+
+// evalHoldingGainPct is the position's return against its own cost — a stop-loss
+// or take-profit. It reads the amounts the user recorded, so it needs no quote:
+// "down 15% since I bought" does not depend on today's price move.
+func evalHoldingGainPct(in Inputs) Result {
+	for _, h := range in.Holdings {
+		if h.Code != in.Rule.Code {
+			continue
+		}
+		if h.CostAmount <= 0 {
+			return Result{Message: fmt.Sprintf("%s 未记录成本，无法计算持有收益率", in.subject())}
+		}
+		pct := h.HoldingGain / h.CostAmount * 100
+		if !isFinite(pct) {
+			return Result{Message: fmt.Sprintf("%s 的成本或收益数据异常", in.subject())}
+		}
+		return Result{
+			Triggered: in.Rule.Comparator.Compare(pct, in.Rule.Threshold),
+			Observed:  pct,
+			Message: fmt.Sprintf("%s 持有收益率 %.2f%% %s 阈值 %.2f%%",
+				in.subject(), pct, comparatorWord(in.Rule.Comparator), in.Rule.Threshold),
+		}
+	}
+	return Result{Message: fmt.Sprintf("组合中没有持仓 %s", in.Rule.Code)}
+}
+
+// evalPortfolioGainPct is the whole book's return against its cost. Positions
+// with no recorded cost are left out of both sides rather than counted at zero
+// gain, which would dilute a real loss; the message says how many.
+func evalPortfolioGainPct(in Inputs) Result {
+	var gain, cost float64
+	missing := 0
+	for _, h := range in.Holdings {
+		if h.CostAmount <= 0 {
+			missing++
+			continue
+		}
+		gain += h.HoldingGain
+		cost += h.CostAmount
+	}
+	if cost <= 0 {
+		return Result{Message: "组合内没有记录成本的持仓，无法计算持有收益率"}
+	}
+	pct := gain / cost * 100
+	if !isFinite(pct) {
+		return Result{Message: "组合的成本或收益数据异常"}
+	}
+	message := fmt.Sprintf("组合持有收益率 %.2f%% %s 阈值 %.2f%%",
+		pct, comparatorWord(in.Rule.Comparator), in.Rule.Threshold)
+	if missing > 0 {
+		message += fmt.Sprintf("（%d 个持仓未记录成本，未计入）", missing)
+	}
+	return Result{
+		Triggered: in.Rule.Comparator.Compare(pct, in.Rule.Threshold),
+		Observed:  pct,
+		Message:   message,
 	}
 }
 

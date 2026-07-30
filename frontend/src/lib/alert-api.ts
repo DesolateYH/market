@@ -2,7 +2,13 @@ import { createClient } from './http'
 
 const client = createClient(30_000)
 
-export type AlertMetric = 'holding_price_abs' | 'holding_price_pct' | 'portfolio_price_pct' | 'portfolio_drawdown_pct'
+export type AlertMetric =
+  | 'holding_price_abs'
+  | 'holding_price_pct'
+  | 'portfolio_price_pct'
+  | 'portfolio_drawdown_pct'
+  | 'holding_gain_pct'
+  | 'portfolio_gain_pct'
 export type Comparator = 'gt' | 'lt'
 export type AlertSeverity = 'info' | 'warning' | 'critical'
 
@@ -58,6 +64,8 @@ export const METRIC_LABELS: Record<AlertMetric, string> = {
   holding_price_pct: '持仓涨跌幅',
   portfolio_price_pct: '组合加权涨跌幅',
   portfolio_drawdown_pct: '组合最大回撤',
+  holding_gain_pct: '持仓持有收益率（止盈止损）',
+  portfolio_gain_pct: '组合持有收益率',
 }
 
 // What each metric actually measures, and how to sign the threshold. The names
@@ -67,10 +75,12 @@ export const METRIC_HINTS: Record<AlertMetric, string> = {
   holding_price_pct: '标的今日涨跌幅（%）。下跌用负数：跌超 3% 请选「低于」并填 -3。',
   portfolio_price_pct: '按持仓金额加权的今日涨跌幅（%）。下跌用负数，如「低于 -2」。',
   portfolio_drawdown_pct: '组合当前距历史峰值的回撤（%）。回撤为正数，如「高于 10」表示已回撤超过 10%。',
+  holding_gain_pct: '该持仓相对成本的累计盈亏（%），与今日涨跌无关。止损填负数，如「低于 -15」；止盈如「高于 30」。需要该持仓已记录成本。',
+  portfolio_gain_pct: '整个组合相对总成本的累计盈亏（%）。未记录成本的持仓不计入。亏损用负数，如「低于 -10」。',
 }
 
 export function metricRequiresCode(m: AlertMetric): boolean {
-  return m === 'holding_price_abs' || m === 'holding_price_pct'
+  return m === 'holding_price_abs' || m === 'holding_price_pct' || m === 'holding_gain_pct'
 }
 
 export async function listAlerts(portfolioId?: string): Promise<AlertRule[]> {
