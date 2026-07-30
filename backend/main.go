@@ -119,8 +119,12 @@ func main() {
 	scheduleRepo := repository.NewScheduleRepository(conn)
 	jobRunRepo := repository.NewJobRunRepository(conn)
 
+	// Index closes change once a day; without the cache every performance view —
+	// and the detail page's comparison tile — hit the exchange again.
+	indexHistory := marketdata.NewCachingIndexHistory(
+		marketdata.NewIndexHistoryProvider(marketdata.IndexHistoryArgs{}), 30*time.Minute)
 	performanceService := application.
-		NewPerformanceService(runRepo, marketdata.NewIndexHistoryProvider(marketdata.IndexHistoryArgs{})).
+		NewPerformanceService(runRepo, indexHistory).
 		WithDailyValues(snapshotRepo)
 
 	reportRepo := repository.NewReportRepository(conn)
