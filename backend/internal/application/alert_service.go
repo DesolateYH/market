@@ -96,6 +96,17 @@ func defaultChannels(ch []string) []string {
 	return ch
 }
 
+// outboundChannels is where a firing rule may deliver right now. Inside a quiet
+// window nothing goes out — the notification is still archived in-app by
+// Dispatch, so the alert is waiting on the page rather than lost.
+func outboundChannels(rule domain.AlertRule, now time.Time) []string {
+	channels := defaultChannels(rule.Channels)
+	if rule.InQuietHours(now) {
+		return nil
+	}
+	return channels
+}
+
 func defaultSeverity(s domain.AlertSeverity) domain.AlertSeverity {
 	if s == "" {
 		return domain.SeverityWarning
@@ -370,8 +381,12 @@ func (s *AlertService) fire(ctx context.Context, userID string, rule domain.Aler
 		Message: res.Message, ObservedValue: res.Observed, Threshold: rule.Threshold,
 	})
 	payload, _ := json.Marshal(map[string]string{"rule_id": rule.ID, "portfolio_id": rule.PortfolioID})
+	body := res.Message
+	if rule.InQuietHours(now) {
+		body += fmt.Sprintf("（%s-%s 免打扰时段内触发，仅站内记录）", rule.QuietFrom, rule.QuietTo)
+	}
 	_, _ = s.notifications.Dispatch(ctx, userID, domain.Notification{
 		Kind: domain.NotificationKindAlert, Severity: severity,
-		Title: fmt.Sprintf("告警：%s", rule.Name), BodyMD: res.Message, Payload: payload,
-	}, defaultChannels(rule.Channels))
+		Title: fmt.Sprintf("告警：%s", rule.Name), BodyMD: body, Payload: payload,
+	}, outboundChannels(rule, now))
 }

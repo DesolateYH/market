@@ -35,10 +35,10 @@ func (r *AlertRepository) CreateRule(ctx context.Context, userID string, rule do
 		enabled = 1
 	}
 	if _, err := r.db.ExecContext(ctx, `
-		INSERT INTO alert_rule (id, user_id, portfolio_id, name, metric, comparator, threshold, code, severity, channels_json, cooldown_minutes, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO alert_rule (id, user_id, portfolio_id, name, metric, comparator, threshold, code, severity, channels_json, cooldown_minutes, quiet_from, quiet_to, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, userID, rule.PortfolioID, rule.Name, string(rule.Metric), string(rule.Comparator), rule.Threshold,
-		rule.Code, string(severity), string(channels), rule.CooldownMinutes, enabled, now, now,
+		rule.Code, string(severity), string(channels), rule.CooldownMinutes, rule.QuietFrom, rule.QuietTo, enabled, now, now,
 	); err != nil {
 		return "", fmt.Errorf("alert create rule: %w", err)
 	}
@@ -56,13 +56,15 @@ type alertRuleRow struct {
 	Severity        string        `db:"severity"`
 	ChannelsJSON    string        `db:"channels_json"`
 	CooldownMinutes int           `db:"cooldown_minutes"`
+	QuietFrom       string        `db:"quiet_from"`
+	QuietTo         string        `db:"quiet_to"`
 	Enabled         int           `db:"enabled"`
 	LastTriggeredAt sql.NullInt64 `db:"last_triggered_at"`
 	CreatedAt       int64         `db:"created_at"`
 	UpdatedAt       int64         `db:"updated_at"`
 }
 
-const alertRuleCols = `id, portfolio_id, name, metric, comparator, threshold, code, severity, channels_json, cooldown_minutes, enabled, last_triggered_at, created_at, updated_at`
+const alertRuleCols = `id, portfolio_id, name, metric, comparator, threshold, code, severity, channels_json, cooldown_minutes, quiet_from, quiet_to, enabled, last_triggered_at, created_at, updated_at`
 
 func (r *AlertRepository) GetRule(ctx context.Context, userID, id string) (domain.AlertRule, error) {
 	var row alertRuleRow
@@ -112,10 +114,10 @@ func (r *AlertRepository) UpdateRule(ctx context.Context, userID string, rule do
 		enabled = 1
 	}
 	res, err := r.db.ExecContext(ctx, `
-		UPDATE alert_rule SET portfolio_id = ?, name = ?, metric = ?, comparator = ?, threshold = ?, code = ?, severity = ?, channels_json = ?, cooldown_minutes = ?, enabled = ?, updated_at = ?
+		UPDATE alert_rule SET portfolio_id = ?, name = ?, metric = ?, comparator = ?, threshold = ?, code = ?, severity = ?, channels_json = ?, cooldown_minutes = ?, quiet_from = ?, quiet_to = ?, enabled = ?, updated_at = ?
 		WHERE id = ? AND user_id = ?`,
 		rule.PortfolioID, rule.Name, string(rule.Metric), string(rule.Comparator), rule.Threshold, rule.Code,
-		string(severity), string(channels), rule.CooldownMinutes, enabled, now, rule.ID, userID,
+		string(severity), string(channels), rule.CooldownMinutes, rule.QuietFrom, rule.QuietTo, enabled, now, rule.ID, userID,
 	)
 	if err != nil {
 		return fmt.Errorf("alert update rule: %w", err)
@@ -222,7 +224,8 @@ func rowToAlertRule(row alertRuleRow) domain.AlertRule {
 		ID: row.ID, PortfolioID: row.PortfolioID, Name: row.Name,
 		Metric: domain.AlertMetric(row.Metric), Comparator: domain.Comparator(row.Comparator),
 		Threshold: row.Threshold, Code: row.Code, Severity: domain.AlertSeverity(row.Severity),
-		CooldownMinutes: row.CooldownMinutes, Enabled: row.Enabled == 1,
+		CooldownMinutes: row.CooldownMinutes, QuietFrom: row.QuietFrom, QuietTo: row.QuietTo,
+		Enabled:   row.Enabled == 1,
 		CreatedAt: time.Unix(row.CreatedAt, 0).UTC(), UpdatedAt: time.Unix(row.UpdatedAt, 0).UTC(),
 	}
 	_ = json.Unmarshal([]byte(row.ChannelsJSON), &rule.Channels)

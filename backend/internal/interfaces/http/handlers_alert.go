@@ -38,6 +38,8 @@ type alertPayload struct {
 	Severity        string   `json:"severity"`
 	Channels        []string `json:"channels"`
 	CooldownMinutes int      `json:"cooldown_minutes"`
+	QuietFrom       string   `json:"quiet_from"`
+	QuietTo         string   `json:"quiet_to"`
 	Enabled         bool     `json:"enabled"`
 }
 
@@ -46,7 +48,8 @@ func (p alertPayload) toDomain() domain.AlertRule {
 		PortfolioID: p.PortfolioID, Name: p.Name, Metric: domain.AlertMetric(p.Metric),
 		Comparator: domain.Comparator(p.Comparator), Threshold: p.Threshold, Code: p.Code,
 		Severity: domain.AlertSeverity(p.Severity), Channels: p.Channels,
-		CooldownMinutes: p.CooldownMinutes, Enabled: p.Enabled,
+		CooldownMinutes: p.CooldownMinutes, QuietFrom: p.QuietFrom, QuietTo: p.QuietTo,
+		Enabled: p.Enabled,
 	}
 }
 

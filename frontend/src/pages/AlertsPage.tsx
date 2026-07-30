@@ -43,6 +43,8 @@ export function AlertsPage() {
         severity: rule.severity,
         channels: rule.channels,
         cooldown_minutes: rule.cooldown_minutes,
+        quiet_from: rule.quiet_from ?? '',
+        quiet_to: rule.quiet_to ?? '',
         enabled: false,
       }),
     onSuccess: () => {
@@ -90,7 +92,10 @@ export function AlertsPage() {
               <p className="text-muted-foreground">
                 {METRIC_LABELS[rule.metric]}{rule.code ? ` · ${rule.code}` : ''} · {rule.comparator === 'lt' ? '低于' : '高于'} {rule.threshold}
               </p>
-              <p className="text-xs text-muted-foreground">渠道：{rule.channels.join(', ')} · 冷却 {rule.cooldown_minutes} 分钟</p>
+              <p className="text-xs text-muted-foreground">
+                渠道：{rule.channels.join(', ')} · 冷却 {rule.cooldown_minutes} 分钟
+                {rule.quiet_from && rule.quiet_to ? ` · 免打扰 ${rule.quiet_from}–${rule.quiet_to}` : ''}
+              </p>
               {rule.last_triggered_at ? (
                 <p className="text-xs text-muted-foreground">上次触发 {formatDateTime(rule.last_triggered_at)}</p>
               ) : null}

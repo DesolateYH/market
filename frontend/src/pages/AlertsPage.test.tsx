@@ -52,6 +52,9 @@ describe('AlertsPage', () => {
         severity: 'warning',
         channels: ['inapp'],
         cooldown_minutes: 60,
+        // A copy carries the original's quiet window; the fixture has none.
+        quiet_from: '',
+        quiet_to: '',
         // A copy starts disabled so an unedited duplicate can't fire.
         enabled: false,
       }),
@@ -120,5 +123,17 @@ describe('AlertsPage', () => {
     await waitFor(() =>
       expect(vi.mocked(toast)).toHaveBeenCalledWith('会触发', { description: '当前价低于阈值' }),
     )
+  })
+
+  it('shows a rule\'s quiet window so a muted rule is not mistaken for a broken one', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      {
+        id: 'a1', portfolio_id: 'p1', name: '夜间静音', metric: 'portfolio_price_pct', comparator: 'lt',
+        threshold: -3, code: '', severity: 'warning', channels: ['inapp', 'smtp'], cooldown_minutes: 60,
+        quiet_from: '22:00', quiet_to: '08:00', enabled: true, created_at: '', updated_at: '',
+      },
+    ] as never)
+    renderPage()
+    expect(await screen.findByText(/免打扰 22:00–08:00/)).toBeInTheDocument()
   })
 })

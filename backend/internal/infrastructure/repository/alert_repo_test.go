@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/db"
@@ -269,5 +270,57 @@ func TestAlertRepository_UpdateMovesTheRuleToAnotherPortfolio(t *testing.T) {
 	}
 	if rules, _ := repo.ListRulesByPortfolio(ctx, owner, from); len(rules) != 0 {
 		t.Fatalf("the old portfolio still lists %d rules", len(rules))
+	}
+}
+
+func TestAlertRepository_QuietHoursRoundTrip(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+
+	id, err := repo.CreateRule(ctx, userID, domain.AlertRule{
+		PortfolioID: pid, Name: "quiet", Metric: domain.MetricPortfolioPricePct,
+		Comparator: domain.ComparatorLT, Threshold: -3, Enabled: true,
+		QuietFrom: "22:00", QuietTo: "08:00",
+	})
+	if err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+	got, err := repo.GetRule(ctx, userID, id)
+	if err != nil {
+		t.Fatalf("GetRule: %v", err)
+	}
+	if got.QuietFrom != "22:00" || got.QuietTo != "08:00" {
+		t.Fatalf("quiet window did not survive the write: %+v", got)
+	}
+
+	// And clearing it must actually clear it, not leave the old window in place.
+	got.QuietFrom, got.QuietTo = "", ""
+	if err := repo.UpdateRule(ctx, userID, got); err != nil {
+		t.Fatalf("UpdateRule: %v", err)
+	}
+	after, err := repo.GetRule(ctx, userID, id)
+	if err != nil {
+		t.Fatalf("GetRule after update: %v", err)
+	}
+	if after.QuietFrom != "" || after.QuietTo != "" {
+		t.Fatalf("quiet window was not cleared: %+v", after)
+	}
+
+	// A rule written before this column existed must read back as "no window".
+	legacy, err := repo.CreateRule(ctx, userID, domain.AlertRule{
+		PortfolioID: pid, Name: "legacy", Metric: domain.MetricPortfolioPricePct,
+		Comparator: domain.ComparatorLT, Threshold: -3, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRule legacy: %v", err)
+	}
+	plain, err := repo.GetRule(ctx, userID, legacy)
+	if err != nil {
+		t.Fatalf("GetRule legacy: %v", err)
+	}
+	if plain.InQuietHours(time.Date(2026, 3, 4, 3, 0, 0, 0, time.UTC)) {
+		t.Fatal("a rule with no window must never be quiet")
 	}
 }

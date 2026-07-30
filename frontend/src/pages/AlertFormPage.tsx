@@ -46,6 +46,9 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
   const [code, setCode] = useState(initial?.code ?? prefill?.code ?? '')
   const [channels, setChannels] = useState<string[]>(initial?.channels ?? ['inapp'])
   const [cooldown, setCooldown] = useState(String(initial?.cooldown_minutes ?? 60))
+  const [quietEnabled, setQuietEnabled] = useState(!!(initial?.quiet_from && initial?.quiet_to))
+  const [quietFrom, setQuietFrom] = useState(initial?.quiet_from ?? '22:00')
+  const [quietTo, setQuietTo] = useState(initial?.quiet_to ?? '08:00')
   const [enabled, setEnabled] = useState(initial?.enabled ?? true)
   const [error, setError] = useState('')
 
@@ -61,11 +64,17 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
       const thr = Number(threshold)
       if (!Number.isFinite(thr)) throw new Error('阈值必须是数字')
       if (metricRequiresCode(metric) && !code.trim()) throw new Error('该指标需要填写标的代码')
+      if (quietEnabled && !(quietFrom.trim() && quietTo.trim())) {
+        throw new Error('请填写完整的免打扰时段（开始和结束时间）')
+      }
       const input = {
         portfolio_id: portfolioId, name: name.trim(), metric, comparator, threshold: thr,
         code: metricRequiresCode(metric) ? code.trim() : '',
         severity: 'warning' as const, channels: channels.length ? channels : ['inapp'],
-        cooldown_minutes: Number(cooldown) || 60, enabled,
+        cooldown_minutes: Number(cooldown) || 60,
+        quiet_from: quietEnabled ? quietFrom.trim() : '',
+        quiet_to: quietEnabled ? quietTo.trim() : '',
+        enabled,
       }
       if (isEdit) {
         await updateAlert(initial!.id, input)
@@ -129,6 +138,30 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
           <div className="space-y-2">
             <Label htmlFor="cooldown">冷却时间（分钟）</Label>
             <Input id="cooldown" value={cooldown} onChange={(e) => setCooldown(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                id="quiet-enabled"
+                type="checkbox"
+                checked={quietEnabled}
+                onChange={(e) => setQuietEnabled(e.target.checked)}
+              />
+              免打扰时段
+            </label>
+            {quietEnabled && (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label htmlFor="quiet-from" className="text-xs text-muted-foreground">免打扰开始</Label>
+                  <Input id="quiet-from" type="time" className="w-32" value={quietFrom} onChange={(e) => setQuietFrom(e.target.value)} />
+                  <Label htmlFor="quiet-to" className="text-xs text-muted-foreground">免打扰结束</Label>
+                  <Input id="quiet-to" type="time" className="w-32" value={quietTo} onChange={(e) => setQuietTo(e.target.value)} />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  该时段内触发只记录到站内告警和通知，不发邮件。跨零点可以正常填写（如 22:00–08:00）。按交易所时间（北京时间）判断。
+                </p>
+              </>
+            )}
           </div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> 启用</label>
           {error && <p className="text-sm text-destructive">{error}</p>}

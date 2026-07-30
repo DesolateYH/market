@@ -87,10 +87,16 @@ type AlertRule struct {
 	Severity        AlertSeverity `json:"severity"`
 	Channels        []string      `json:"channels"`
 	CooldownMinutes int           `json:"cooldown_minutes"`
-	Enabled         bool          `json:"enabled"`
-	LastTriggeredAt *time.Time    `json:"last_triggered_at,omitempty"`
-	CreatedAt       time.Time     `json:"created_at"`
-	UpdatedAt       time.Time     `json:"updated_at"`
+	// QuietFrom/QuietTo bound a "HH:MM" window, in market time, during which the
+	// rule still records its event but sends nothing outward — so a rule that
+	// trips at 03:00 is waiting on the alerts page in the morning instead of
+	// arriving as an email in the night. Both empty means no quiet window.
+	QuietFrom       string     `json:"quiet_from,omitempty"`
+	QuietTo         string     `json:"quiet_to,omitempty"`
+	Enabled         bool       `json:"enabled"`
+	LastTriggeredAt *time.Time `json:"last_triggered_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 // AlertEvent is a record of a rule firing.
@@ -127,7 +133,78 @@ func ValidateAlertRule(r AlertRule) error {
 	if r.Severity != "" && !r.Severity.Valid() {
 		return fmt.Errorf("%w：未知严重级别 %q", ErrInvalidAlert, r.Severity)
 	}
+	if err := validateQuietWindow(r.QuietFrom, r.QuietTo); err != nil {
+		return err
+	}
 	return nil
+}
+
+func validateQuietWindow(from, to string) error {
+	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+	if from == "" && to == "" {
+		return nil
+	}
+	if from == "" || to == "" {
+		return fmt.Errorf("%w：免打扰时段需要同时填写开始和结束时间", ErrInvalidAlert)
+	}
+	start, okStart := parseClock(from)
+	end, okEnd := parseClock(to)
+	if !okStart || !okEnd {
+		return fmt.Errorf("%w：免打扰时段请填 HH:MM，如 22:00", ErrInvalidAlert)
+	}
+	if start == end {
+		return fmt.Errorf("%w：免打扰时段的开始和结束时间不能相同", ErrInvalidAlert)
+	}
+	return nil
+}
+
+// parseClock turns "22:00" into minutes since midnight.
+func parseClock(value string) (int, bool) {
+	parts := strings.Split(strings.TrimSpace(value), ":")
+	if len(parts) != 2 || len(parts[0]) == 0 || len(parts[1]) != 2 {
+		return 0, false
+	}
+	hour, err := strconv.Atoi(parts[0])
+	if err != nil || hour < 0 || hour > 23 {
+		return 0, false
+	}
+	minute, err := strconv.Atoi(parts[1])
+	if err != nil || minute < 0 || minute > 59 {
+		return 0, false
+	}
+	return hour*60 + minute, true
+}
+
+// marketZone is the clock a quiet window is read in: the exchange's, not the
+// server's. A container running in UTC must still go quiet at the user's 22:00.
+func marketZone() *time.Location {
+	if loc, err := time.LoadLocation("Asia/Shanghai"); err == nil {
+		return loc
+	}
+	return time.FixedZone("CST", 8*60*60)
+}
+
+// InQuietHours reports whether now falls inside the rule's quiet window. A window
+// whose end is before its start wraps midnight (22:00–08:00). The start is
+// inclusive and the end exclusive, so 08:00–22:00 and 22:00–08:00 tile the day.
+func (r AlertRule) InQuietHours(now time.Time) bool {
+	if validateQuietWindow(r.QuietFrom, r.QuietTo) != nil {
+		return false
+	}
+	start, ok := parseClock(r.QuietFrom)
+	if !ok {
+		return false
+	}
+	end, ok := parseClock(r.QuietTo)
+	if !ok {
+		return false
+	}
+	local := now.In(marketZone())
+	minute := local.Hour()*60 + local.Minute()
+	if start < end {
+		return minute >= start && minute < end
+	}
+	return minute >= start || minute < end
 }
 
 // QuotePrice extracts a numeric price from a quote: Price, else Close, else a

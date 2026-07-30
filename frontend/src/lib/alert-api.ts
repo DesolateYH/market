@@ -23,6 +23,9 @@ export type AlertRule = {
   severity: AlertSeverity
   channels: string[]
   cooldown_minutes: number
+  /** "HH:MM"; both empty = no quiet window. */
+  quiet_from?: string
+  quiet_to?: string
   enabled: boolean
   last_triggered_at?: string
   created_at: string
@@ -39,6 +42,9 @@ export type AlertRuleInput = {
   severity: AlertSeverity
   channels: string[]
   cooldown_minutes: number
+  /** "HH:MM"; both empty = no quiet window. */
+  quiet_from?: string
+  quiet_to?: string
   enabled: boolean
 }
 
