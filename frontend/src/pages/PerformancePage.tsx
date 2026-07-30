@@ -16,6 +16,13 @@ const RANGES: { label: string; value: PerfRange }[] = [
   { label: '全部', value: 'all' },
 ]
 
+// The backend already resolved the Shanghai calendar month, so this only
+// reformats the key — parsing it as a Date would re-apply the browser's zone.
+function formatMonth(key: string): string {
+  const [year, month] = key.split('-')
+  return month ? `${year}年${Number(month)}月` : key
+}
+
 export function PerformancePage() {
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
@@ -35,6 +42,8 @@ export function PerformancePage() {
   const { data: benchmarks } = useQuery({ queryKey: ['benchmarks'], queryFn: listBenchmarks })
 
   const bench = data?.benchmark
+  // Newest month on top: that is the one the user came to check.
+  const monthly = [...(data?.monthly_returns ?? [])].reverse()
   const benchByTime = new Map((bench?.points ?? []).map((p) => [p.t, p.return_pct]))
   const chartData = (data?.points ?? []).map((p) => ({
     t: new Date(p.t).toLocaleDateString(),
@@ -116,6 +125,32 @@ export function PerformancePage() {
               </ResponsiveContainer>
             </CardContent>
           </Card>
+
+          {monthly.length > 1 && (
+            <Card>
+              <CardHeader><CardTitle className="text-base">月度收益率</CardTitle></CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-muted-foreground">
+                        <th className="py-1 font-normal">月份</th>
+                        <th className="py-1 text-right font-normal">收益率</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {monthly.map((m) => (
+                        <tr key={m.month} className="border-t border-border">
+                          <td className="py-1.5 whitespace-nowrap">{formatMonth(m.month)}</td>
+                          <td className="py-1.5 text-right"><Delta value={m.return_pct} percent /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card>

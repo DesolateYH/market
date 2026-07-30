@@ -83,14 +83,23 @@ type BenchmarkSeries struct {
 	ExcessReturnPct     float64      `json:"excess_return_pct"`
 }
 
+// MonthlyReturn is one calendar month's time-weighted return, so a long curve
+// can be read as "which months made money" instead of eyeballing a line.
+type MonthlyReturn struct {
+	// Month is a Shanghai calendar month, "2006-01".
+	Month     string  `json:"month"`
+	ReturnPct float64 `json:"return_pct"`
+}
+
 // Performance is the full series + summary stats.
 type Performance struct {
-	Points              []PerfPoint `json:"points"`
-	CumulativeReturnPct float64     `json:"cumulative_return_pct"`
-	MaxDrawdownPct      float64     `json:"max_drawdown_pct"`
-	StartValue          float64     `json:"start_value"`
-	EndValue            float64     `json:"end_value"`
-	Count               int         `json:"count"`
+	Points              []PerfPoint     `json:"points"`
+	CumulativeReturnPct float64         `json:"cumulative_return_pct"`
+	MaxDrawdownPct      float64         `json:"max_drawdown_pct"`
+	StartValue          float64         `json:"start_value"`
+	EndValue            float64         `json:"end_value"`
+	Count               int             `json:"count"`
+	MonthlyReturns      []MonthlyReturn `json:"monthly_returns"`
 	// Source is which observations the series was built from, so the UI can say
 	// whether the curve is daily or only moves when an analysis runs.
 	Source string `json:"source"`
@@ -344,7 +353,7 @@ func (s *PerformanceService) MaxDrawdownPct(ctx context.Context, userID, portfol
 // contribution: unattributable movement must not become return.
 func computePerformance(snaps []repository.HoldingsSnapshot) Performance {
 	if len(snaps) == 0 {
-		return Performance{Points: []PerfPoint{}}
+		return Performance{Points: []PerfPoint{}, MonthlyReturns: []MonthlyReturn{}}
 	}
 
 	type position struct {
@@ -433,5 +442,38 @@ func computePerformance(snaps []repository.HoldingsSnapshot) Performance {
 		StartValue:          start,
 		EndValue:            end,
 		Count:               len(points),
+		MonthlyReturns:      monthlyReturns(points),
 	}
+}
+
+// monthlyReturns splits the chained return index by Shanghai calendar month. Each
+// month's figure is the index at its last observation over the index at the
+// previous month's last observation, so a month with no observations does not
+// reset the baseline — the next month measures across the gap. Because it reads
+// the chained index, contributions and withdrawals stay out of it.
+func monthlyReturns(points []PerfPoint) []MonthlyReturn {
+	out := make([]MonthlyReturn, 0, 12)
+	if len(points) == 0 {
+		return out
+	}
+	loc := marketLocation()
+	base := 1.0    // index at the previous month's last observation
+	current := 1.0 // index at the latest observation seen
+	month := ""
+	for _, p := range points {
+		key := p.T.In(loc).Format("2006-01")
+		index := 1 + p.CumulativeReturnPct/100
+		if key != month {
+			if month != "" {
+				base = current
+			}
+			out = append(out, MonthlyReturn{Month: key})
+			month = key
+		}
+		current = index
+		if base > 0 {
+			out[len(out)-1].ReturnPct = (index/base - 1) * 100
+		}
+	}
+	return out
 }

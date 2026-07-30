@@ -23,8 +23,15 @@ export type BenchmarkSeries = {
   excess_return_pct: number
 }
 
+export type MonthlyReturn = {
+  /** Shanghai calendar month, "2026-03". */
+  month: string
+  return_pct: number
+}
+
 export type Performance = {
   points: PerfPoint[]
+  monthly_returns?: MonthlyReturn[]
   cumulative_return_pct: number
   max_drawdown_pct: number
   start_value: number

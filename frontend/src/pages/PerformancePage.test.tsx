@@ -122,6 +122,35 @@ describe('PerformancePage', () => {
     expect(await screen.findByText(/每次已完成的分析/)).toBeInTheDocument()
   })
 
+  it('lists each month newest first so the recent months are on top', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints,
+      cumulative_return_pct: 10, max_drawdown_pct: 0, start_value: 1000, end_value: 1100, count: 2,
+      monthly_returns: [
+        { month: '2026-01', return_pct: 0 },
+        { month: '2026-02', return_pct: -3.5 },
+        { month: '2026-03', return_pct: 13.9 },
+      ],
+    } as never)
+    renderAt('/portfolios/p1/performance')
+    expect(await screen.findByText('月度收益率')).toBeInTheDocument()
+    const months = screen.getAllByRole('cell').filter((c) => /^2026年\d+月$/.test(c.textContent ?? ''))
+    expect(months.map((c) => c.textContent)).toEqual(['2026年3月', '2026年2月', '2026年1月'])
+    expect(screen.getByText('-3.50%')).toBeInTheDocument()
+    expect(screen.getByText('+13.90%')).toBeInTheDocument()
+  })
+
+  it('hides the monthly table when there is only one month', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints,
+      cumulative_return_pct: 10, max_drawdown_pct: 0, start_value: 1000, end_value: 1100, count: 2,
+      monthly_returns: [{ month: '2026-03', return_pct: 10 }],
+    } as never)
+    renderAt('/portfolios/p1/performance')
+    await waitFor(() => expect(screen.getByText('累计收益')).toBeInTheDocument())
+    expect(screen.queryByText('月度收益率')).not.toBeInTheDocument()
+  })
+
   it('says why the comparison is missing instead of drawing a flat line', async () => {
     vi.mocked(getPerformance).mockResolvedValue({
       points: twoPoints,
