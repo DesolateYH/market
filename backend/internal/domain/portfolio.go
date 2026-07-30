@@ -51,6 +51,18 @@ func NormalizeHolding(holding Holding) (Holding, error) {
 	if !isFiniteAmount(holding.HoldingGain) {
 		return Holding{}, fmt.Errorf("%w：持有收益必须为有效数字", ErrInvalidHolding)
 	}
+	// Finite is not sufficient: amounts get summed across a book and across
+	// portfolios, and a sum that reaches +Inf cannot be serialized at all.
+	for label, value := range map[string]float64{
+		"金额":   holding.Amount,
+		"成本":   holding.CostAmount,
+		"昨日收益": holding.YesterdayGain,
+		"持有收益": holding.HoldingGain,
+	} {
+		if !withinMoneyRange(value) {
+			return Holding{}, fmt.Errorf("%w：%s超出可处理范围（上限 %.0f）", ErrInvalidHolding, label, MaxMoneyAmount)
+		}
+	}
 	holding.Name = strings.TrimSpace(holding.Name)
 	holding.Code = normalizedCode
 	return holding, nil

@@ -63,8 +63,8 @@ func validateHoldings(in []domain.Holding) ([]domain.Holding, error) {
 }
 
 func validatePortfolioFinancials(cashAmount float64, riskProfile domain.RiskProfile) error {
-	if cashAmount < 0 {
-		return fmt.Errorf("%w：可用现金不能为负", domain.ErrInvalidPortfolio)
+	if err := domain.ValidateCashAmount(cashAmount); err != nil {
+		return err
 	}
 	if !riskProfile.Valid() {
 		return fmt.Errorf("%w：风险档位无效", domain.ErrInvalidPortfolio)
