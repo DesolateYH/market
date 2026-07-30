@@ -152,48 +152,73 @@ describe('WatchlistsPage', () => {
     expect(await screen.findByText('还没有观察名单')).toBeInTheDocument()
   })
 
-  it('appends the holding through the append endpoint, not a whole-book rewrite', async () => {
+  it('takes an amount and an optional cost in a form, not a browser prompt', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
       { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0 },
     ])
     vi.mocked(addHolding).mockResolvedValue()
-    vi.spyOn(window, 'prompt').mockReturnValue('1000')
+    const promptSpy = vi.spyOn(window, 'prompt')
     renderPage()
     await waitFor(() => screen.getByText('NVIDIA'))
     fireEvent.change(screen.getByLabelText('加入组合目标'), { target: { value: 'p1' } })
     fireEvent.click(screen.getByRole('button', { name: '加入组合 NVDA' }))
-    await waitFor(() => expect(addHolding).toHaveBeenCalledWith('p1', { code: 'NVDA', amount: 1000 }))
-    // Reading the portfolio and PUTting it all back would overwrite whatever
-    // else changed in between.
+
+    // A cost basis is what the stop-loss alert needs, and a window.prompt can
+    // only ask for one number.
+    fireEvent.change(await screen.findByLabelText('买入金额 NVDA'), { target: { value: '1000' } })
+    fireEvent.change(screen.getByLabelText('成本 NVDA'), { target: { value: '900' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认加入 NVDA' }))
+
+    await waitFor(() =>
+      expect(addHolding).toHaveBeenCalledWith('p1', {
+        code: 'NVDA', amount: 1000, cost_amount: 900, holding_gain: 100,
+      }),
+    )
+    expect(promptSpy).not.toHaveBeenCalled()
     expect(updatePortfolio).not.toHaveBeenCalled()
     expect(getPortfolio).not.toHaveBeenCalled()
   })
 
-  it('leaves the duplicate check to the server, which cannot race itself', async () => {
+  it('omits the cost fields when no cost was entered', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
       { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0 },
     ])
-    vi.mocked(addHolding).mockRejectedValue(new Error('已在该组合中'))
-    vi.spyOn(window, 'prompt').mockReturnValue('1000')
+    vi.mocked(addHolding).mockResolvedValue()
     renderPage()
     await waitFor(() => screen.getByText('NVIDIA'))
     fireEvent.change(screen.getByLabelText('加入组合目标'), { target: { value: 'p1' } })
     fireEvent.click(screen.getByRole('button', { name: '加入组合 NVDA' }))
-    await waitFor(() => expect(addHolding).toHaveBeenCalled())
-    expect(updatePortfolio).not.toHaveBeenCalled()
+    fireEvent.change(await screen.findByLabelText('买入金额 NVDA'), { target: { value: '1000' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认加入 NVDA' }))
+    await waitFor(() => expect(addHolding).toHaveBeenCalledWith('p1', { code: 'NVDA', amount: 1000 }))
   })
 
-  it('does not call the server when the amount prompt is cancelled', async () => {
+  it('refuses a non-positive amount before calling the server', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
       { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0 },
     ])
     vi.mocked(addHolding).mockClear()
-    vi.spyOn(window, 'prompt').mockReturnValue(null)
     renderPage()
     await waitFor(() => screen.getByText('NVIDIA'))
     fireEvent.change(screen.getByLabelText('加入组合目标'), { target: { value: 'p1' } })
     fireEvent.click(screen.getByRole('button', { name: '加入组合 NVDA' }))
-    await waitFor(() => expect(window.prompt).toHaveBeenCalled())
+    fireEvent.change(await screen.findByLabelText('买入金额 NVDA'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认加入 NVDA' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(addHolding).not.toHaveBeenCalled()
+  })
+
+  it('cancelling the form calls nothing', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0 },
+    ])
+    vi.mocked(addHolding).mockClear()
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.change(screen.getByLabelText('加入组合目标'), { target: { value: 'p1' } })
+    fireEvent.click(screen.getByRole('button', { name: '加入组合 NVDA' }))
+    fireEvent.click(await screen.findByRole('button', { name: '取消加入 NVDA' }))
+    await waitFor(() => expect(screen.queryByLabelText('买入金额 NVDA')).not.toBeInTheDocument())
     expect(addHolding).not.toHaveBeenCalled()
   })
 

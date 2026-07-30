@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { QUOTES_QUERY_KEY, useQuotes } from '@/lib/use-quotes'
-import { addHolding, listPortfolios } from '@/lib/portfolio-api'
+import { addHolding, listPortfolios, type HoldingInput } from '@/lib/portfolio-api'
 import { looksLikeAShare, toQuoteDisplay } from '@/lib/quote-display'
 import {
   createWatchlist,
@@ -185,20 +185,41 @@ export function WatchlistsPage() {
 
   const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
   const [portfolioId, setPortfolioId] = useState('')
+  // Which code is being added, and the two numbers for it. A window.prompt can
+  // only ask for one value, so the cost basis — what the stop-loss alert and the
+  // 持有收益 columns read — had nowhere to go.
+  const [adding, setAdding] = useState<string | null>(null)
+  const [addAmount, setAddAmount] = useState('')
+  const [addCost, setAddCost] = useState('')
+  const closeAddForm = () => {
+    setAdding(null)
+    setAddAmount('')
+    setAddCost('')
+  }
   const addToPortfolio = useMutation({
     mutationFn: async (code: string) => {
-      const raw = window.prompt(`买入金额（${code}）`)
-      if (!raw?.trim()) return null
-      const amount = Number(raw)
-      if (!Number.isFinite(amount) || amount <= 0) throw new Error('金额需为正数')
+      const amount = Number(addAmount)
+      if (addAmount.trim() === '' || !Number.isFinite(amount) || amount <= 0) {
+        throw new Error('买入金额需为正数')
+      }
+      const holding: HoldingInput = { code, amount }
+      if (addCost.trim() !== '') {
+        const cost = Number(addCost)
+        if (!Number.isFinite(cost) || cost <= 0) throw new Error('成本需为正数')
+        holding.cost_amount = cost
+        // A position's return is read as holding_gain / cost_amount, so deriving
+        // the gain here is what makes the 持有收益 columns and a stop-loss alert
+        // work for a position added this way.
+        holding.holding_gain = Number((amount - cost).toFixed(2))
+      }
       // One append, not read-the-book-and-write-it-all-back: that overwrote any
       // other change made in between, and its duplicate check raced the server's.
-      await addHolding(portfolioId, { code, amount })
+      await addHolding(portfolioId, holding)
       return portfolios.data?.find((p) => p.id === portfolioId)?.name ?? ''
     },
     onSuccess: (portfolioName) => {
-      if (portfolioName === null) return
       toast.success(portfolioName ? `已加入组合「${portfolioName}」` : '已加入组合')
+      closeAddForm()
       queryClient.invalidateQueries({ queryKey: ['portfolios'] })
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
@@ -208,7 +229,9 @@ export function WatchlistsPage() {
       toast.error('先选择目标组合')
       return
     }
-    addToPortfolio.mutate(code)
+    setAdding(code)
+    setAddAmount('')
+    setAddCost('')
   }
 
   return (
@@ -375,6 +398,37 @@ export function WatchlistsPage() {
                       >
                         <X className="h-4 w-4" />
                       </Button>
+                      {adding === it.code && (
+                        <form
+                          className="flex w-full flex-wrap items-center gap-2 pl-2"
+                          onSubmit={(e) => {
+                            e.preventDefault()
+                            addToPortfolio.mutate(it.code)
+                          }}
+                        >
+                          <Input
+                            aria-label={`买入金额 ${it.code}`}
+                            placeholder="买入金额"
+                            autoFocus
+                            className="h-8 max-w-[8rem]"
+                            value={addAmount}
+                            onChange={(e) => setAddAmount(e.target.value)}
+                          />
+                          <Input
+                            aria-label={`成本 ${it.code}`}
+                            placeholder="成本（选填）"
+                            className="h-8 max-w-[8rem]"
+                            value={addCost}
+                            onChange={(e) => setAddCost(e.target.value)}
+                          />
+                          <Button type="submit" size="sm" aria-label={`确认加入 ${it.code}`} disabled={addToPortfolio.isPending}>
+                            {addToPortfolio.isPending ? '加入中…' : '确认'}
+                          </Button>
+                          <Button type="button" variant="ghost" size="sm" aria-label={`取消加入 ${it.code}`} onClick={closeAddForm}>
+                            取消
+                          </Button>
+                        </form>
+                      )}
                     </li>
                   ))}
                 </ul>
