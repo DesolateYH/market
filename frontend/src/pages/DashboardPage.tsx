@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Bell, BellRing, Briefcase, CalendarClock, FileText, Newspaper, TrendingUp } from 'lucide-react'
@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { AssetTrendCard } from '@/components/AssetTrendCard'
 import { getOverview } from '@/lib/dashboard-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { bookDayPnL } from '@/lib/day-pnl'
@@ -17,6 +16,14 @@ import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 import { formatAmount } from '@/lib/format-number'
+
+// The trend card is the only thing on this page that pulls in the chart library,
+// and it sits below the fold and renders nothing until there are two days of
+// snapshots. Loading it eagerly nearly doubled the entry chunk (119 kB -> 220 kB
+// gzip), which every visitor paid on first load.
+const AssetTrendCard = lazy(async () => ({
+  default: (await import('@/components/AssetTrendCard')).AssetTrendCard,
+}))
 
 function DigestTeaser() {
   const digest = useQuery({ queryKey: ['news-digest'], queryFn: getNewsDigest, staleTime: 5 * 60_000 })
@@ -160,7 +167,11 @@ export function DashboardPage() {
         <StatCard title="活跃告警" hint="条规则">{data.active_alert_count}</StatCard>
       </div>
 
-      <AssetTrendCard points={data.asset_trend} />
+      {(data.asset_trend?.length ?? 0) >= 2 && (
+        <Suspense fallback={<Skeleton className="h-56 w-full" />}>
+          <AssetTrendCard points={data.asset_trend} />
+        </Suspense>
+      )}
 
       {/* 需要关注 */}
       <Card className={attention > 0 ? 'border-primary/40' : undefined}>

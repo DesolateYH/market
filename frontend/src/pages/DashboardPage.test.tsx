@@ -156,6 +156,36 @@ describe('DashboardPage', () => {
     const { container } = renderPage()
     expect(container.querySelector('.animate-pulse')).not.toBeNull()
   })
+
+  it('renders the lazily-loaded trend card once there are two days of data', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 10000, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+      recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+      asset_trend: [
+        { date: '2026-03-02', value: 100000, portfolio_count: 1 },
+        { date: '2026-03-03', value: 104000, portfolio_count: 1 },
+      ],
+    } as never)
+    renderPage()
+    // The card lives behind React.lazy so the chart library stays out of the
+    // first-load bundle; it still has to actually arrive. The generous timeout is
+    // for parsing the chart library on a cold dynamic import, which exceeds the
+    // 1s default here.
+    expect(await screen.findByText('总资产走势', {}, { timeout: 5000 })).toBeInTheDocument()
+  })
+
+  it('does not mount the trend card with a single day, so its chunk is never fetched', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 10000, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+      recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+      asset_trend: [{ date: '2026-03-02', value: 100000, portfolio_count: 1 }],
+    } as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('仪表盘')).toBeInTheDocument())
+    expect(screen.queryByText('总资产走势')).not.toBeInTheDocument()
+  })
 })
 
 describe('DashboardPage day P&L percentage', () => {
