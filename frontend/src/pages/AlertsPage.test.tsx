@@ -136,4 +136,9 @@ describe('AlertsPage', () => {
     renderPage()
     expect(await screen.findByText(/免打扰 22:00–08:00/)).toBeInTheDocument()
   })
+
+  it('says rules are checked automatically, so nobody goes looking for a schedule', async () => {
+    renderPage()
+    expect(await screen.findByText(/每 15 分钟自动检查一次/)).toBeInTheDocument()
+  })
 })

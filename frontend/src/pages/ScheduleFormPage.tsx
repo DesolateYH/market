@@ -12,6 +12,7 @@ import { getApiErrorMessage } from '@/lib/api'
 import {
   CRON_PRESETS,
   JOB_KIND_LABELS,
+  JOB_KIND_HINTS,
   createSchedule,
   getSchedule,
   updateSchedule,
@@ -100,6 +101,7 @@ function ScheduleForm({ initial, onDone }: FormProps) {
                 <option key={k} value={k}>{JOB_KIND_LABELS[k]}</option>
               ))}
             </select>
+            <p className="text-xs text-muted-foreground">{JOB_KIND_HINTS[kind]}</p>
           </div>
 
           {kind === 'generate_report' ? (

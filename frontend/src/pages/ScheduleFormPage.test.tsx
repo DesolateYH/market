@@ -60,4 +60,14 @@ describe('ScheduleFormPage', () => {
       payload: { portfolio_id: 'p1' },
     })))
   })
+
+  it('explains each job kind, including that the alert check is now optional', async () => {
+    const user = userEvent.setup()
+    renderForm()
+    await waitFor(() => expect(screen.getByLabelText('任务类型')).toBeInTheDocument())
+    await user.selectOptions(screen.getByLabelText('任务类型'), 'evaluate_alerts')
+    // Alerts run on their own now; this schedule kind used to be the only way to
+    // get one to fire, and the form should not still imply that.
+    expect(await screen.findByText(/已经每 15 分钟自动检查一次/)).toBeInTheDocument()
+  })
 })

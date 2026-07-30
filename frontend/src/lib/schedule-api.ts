@@ -6,9 +6,17 @@ export type JobKind = 'run_portfolio_analysis' | 'evaluate_alerts' | 'generate_r
 
 export const JOB_KIND_LABELS: Record<JobKind, string> = {
   run_portfolio_analysis: '组合分析',
-  evaluate_alerts: '告警检查',
+  evaluate_alerts: '告警检查（可选）',
   generate_report: '生成报表',
   generate_recommendation: '生成调仓建议',
+}
+
+/** What each kind does, and when it is worth scheduling at all. */
+export const JOB_KIND_HINTS: Record<JobKind, string> = {
+  run_portfolio_analysis: '按计划让 AI 分析该组合，结果进入分析历史。',
+  evaluate_alerts: '告警规则本身已经每 15 分钟自动检查一次，这个调度只在你想按固定时间额外检查一次时才需要。',
+  generate_report: '按计划生成报表；模板里填了收件人就会同时发邮件。',
+  generate_recommendation: '按计划生成调仓建议，仍需你手动确认执行。',
 }
 
 export type ScheduledJob = {

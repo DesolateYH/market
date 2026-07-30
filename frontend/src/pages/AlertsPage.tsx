@@ -66,6 +66,10 @@ export function AlertsPage() {
         <Button asChild><Link to="/alerts/new"><Plus className="h-4 w-4" /> 新建告警</Link></Button>
       </div>
 
+      <p className="text-xs text-muted-foreground">
+        启用的规则每 15 分钟自动检查一次，不需要额外配置调度。触发后按各自的冷却时间和免打扰时段决定是否通知。
+      </p>
+
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
       {data && data.length === 0 && (
