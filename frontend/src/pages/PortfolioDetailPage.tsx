@@ -29,6 +29,17 @@ const TABS = ['overview', 'recommendations', 'performance', 'alerts', 'history']
 type TabKey = (typeof TABS)[number]
 const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', recommendations: '调仓建议', performance: '绩效', alerts: '告警', history: '历史' }
 
+// The broad-market index, matching what the reports use. The full 绩效 page is
+// where a different one gets picked; this summary does not need a selector.
+const DEFAULT_BENCHMARK = 'sh000300'
+
+// The month key is already the Shanghai calendar month; parsing it as a Date
+// would re-apply the browser's zone.
+function formatMonthKey(key: string): string {
+  const [year, month] = key.split('-')
+  return month ? `${year}年${Number(month)}月` : key
+}
+
 export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
   holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]
   quoteByCode?: Map<string, AssetQuote>
@@ -207,15 +218,51 @@ function HoldingNews({ portfolioId }: { portfolioId: string }) {
   )
 }
 
+function StatTile({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+  return (
+    <Card>
+      <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">{label}</CardTitle></CardHeader>
+      <CardContent>
+        <div className="text-2xl">{children}</div>
+        {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+      </CardContent>
+    </Card>
+  )
+}
+
 function PerformanceTab({ id }: { id: string }) {
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['performance', id, 'all'], queryFn: () => getPerformance(id, 'all') })
+  // The comparison is requested here too: 累计收益 on its own does not answer
+  // "am I beating the market", which is the question this tab is opened for.
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['performance', id, 'all', DEFAULT_BENCHMARK],
+    queryFn: () => getPerformance(id, 'all', DEFAULT_BENCHMARK),
+  })
   if (isLoading) return <Skeleton className="h-40 w-full" />
   if (isError || !data) return <ErrorState onRetry={() => refetch()} />
-  if (data.count === 0) return <EmptyState title="暂无绩效数据" hint="执行一次分析后即可查看" />
+  if (data.count === 0) {
+    return <EmptyState title="暂无绩效数据" hint="市值每个交易日会自动记录一次，攒够两天即可查看" />
+  }
+  const bench = data.benchmark
+  const months = data.monthly_returns ?? []
+  const thisMonth = months.length > 0 ? months[months.length - 1] : undefined
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">累计收益</CardTitle></CardHeader><CardContent><div className="text-2xl"><Delta value={data.cumulative_return_pct} percent /></div></CardContent></Card>
-      <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">最大回撤</CardTitle></CardHeader><CardContent><div className="text-2xl"><Delta value={-Math.abs(data.max_drawdown_pct)} percent /></div></CardContent></Card>
+      <StatTile label="累计收益"><Delta value={data.cumulative_return_pct} percent /></StatTile>
+      <StatTile label="最大回撤"><Delta value={-Math.abs(data.max_drawdown_pct)} percent /></StatTile>
+      {thisMonth && (
+        <StatTile label="本月收益" hint={formatMonthKey(thisMonth.month)}>
+          <Delta value={thisMonth.return_pct} percent />
+        </StatTile>
+      )}
+      {bench && (
+        <StatTile
+          label={`超额收益 (对比${bench.name})`}
+          hint={`${bench.name} 同期 ${bench.cumulative_return_pct >= 0 ? '+' : ''}${bench.cumulative_return_pct.toFixed(2)}%`}
+        >
+          <Delta value={bench.excess_return_pct} percent />
+        </StatTile>
+      )}
+      {data.benchmark_error && <p className="text-sm text-muted-foreground sm:col-span-2">{data.benchmark_error}</p>}
       <div className="sm:col-span-2"><Button asChild variant="outline"><Link to={`/portfolios/${id}/performance`}>查看完整绩效图表 →</Link></Button></div>
     </div>
   )

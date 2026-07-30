@@ -14,6 +14,7 @@ vi.mock('@/lib/portfolio-api', () => ({
     `/api/portfolios/${id}/export${format === 'csv' ? '?format=csv' : ''}`,
 }))
 vi.mock('@/lib/performance-api', () => ({ getPerformance: vi.fn().mockResolvedValue({ points: [], cumulative_return_pct: 0, max_drawdown_pct: 0, start_value: 0, end_value: 0, count: 0 }) }))
+import { getPerformance } from '@/lib/performance-api'
 vi.mock('@/lib/alert-api', async (importOriginal) => ({ ...(await importOriginal() as object), listAlerts: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/components/RecommendationTab', () => ({ RecommendationTab: () => <div>调仓建议内容</div> }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn().mockRejectedValue(new Error('no quote')) }))
@@ -475,4 +476,40 @@ describe('PortfolioDetailPage holdings news', () => {
     expect(screen.queryByText('相关资讯')).not.toBeInTheDocument()
   })
 
+
+  it('shows this month and the index comparison on the performance tab', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: [{ t: '2026-03-01T00:00:00Z', value: 1000, cumulative_return_pct: 12, drawdown_pct: 2 }],
+      cumulative_return_pct: 12, max_drawdown_pct: 2, start_value: 1000, end_value: 1120, count: 5,
+      monthly_returns: [{ month: '2026-02', return_pct: 3 }, { month: '2026-03', return_pct: -1.25 }],
+      benchmark: {
+        code: 'sh000300', name: '沪深300', cumulative_return_pct: 4, excess_return_pct: 8,
+        points: [{ t: '2026-03-01T00:00:00Z', return_pct: 4 }],
+      },
+    } as never)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/portfolios/p1?tab=performance']}>
+          <Routes><Route path="/portfolios/:id" element={<PortfolioDetailPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    // The comparison and the current month are the two numbers a daily visitor
+    // wants; both previously required navigating to the full 绩效 page.
+    expect(await screen.findByText('超额收益 (对比沪深300)')).toBeInTheDocument()
+    expect(screen.getByText('+8.00%')).toBeInTheDocument()
+    expect(screen.getByText('本月收益')).toBeInTheDocument()
+    expect(screen.getByText('-1.25%')).toBeInTheDocument()
+  })
+
+  it('asks for the benchmark so the tab can show a comparison at all', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/portfolios/p1?tab=performance']}>
+          <Routes><Route path="/portfolios/:id" element={<PortfolioDetailPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(getPerformance).toHaveBeenCalledWith('p1', 'all', expect.stringMatching(/^sh|sz/)))
+  })
 })
