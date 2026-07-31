@@ -122,7 +122,8 @@ Preview 新增 `declared_total` / `items_total` / `total_diff` 三个字段。�
 
 识别再准也会剩几只匹配不上，需要一个不必退回去重传截图的补录口子。
 
-新端点 `POST /api/portfolios/import/text`，body `{"text": "..."}`：
+新端点 `POST /api/portfolio-imports/text`（与现有 `/api/portfolio-imports/screenshot` 同前缀），
+body `{"text": "..."}`：
 
 - 一行一只，`名称 金额`；分隔符认 Tab、逗号、连续空格；金额认 `¥` 前缀与千分位逗号。
 - **不走 AI**——两列数据用 LLM 是杀鸡用牛刀，且平白引入不确定性。
@@ -145,8 +146,10 @@ Preview 新增 `declared_total` / `items_total` / `total_diff` 三个字段。�
 
 上传后的流程：解码 → 切片 → 逐片结构化 → 合并去重 → 逐条匹配代码 → 组装 Preview。
 
-- 图片解码失败 → 400，提示格式不支持（现有校验只看 Content-Type，
-  `portfolio_import_service.go:159-170`，需补一层真实解码校验）。
+- 图片解码失败 → 400，提示图片无法解析。视觉路径由切片阶段的解码天然覆盖（错误用
+  `domain.ErrInvalidHolding` 包装，handler 已据此返回 400）。OCR 路径不额外加解码校验：
+  现有校验只看 Content-Type（`portfolio_import_service.go:159-170`），坏图交由上游 OCR 拒绝。
+  为它补一层本地解码只能让错误文案更好看，却要求所有既有测试改用真实图片字节，不划算。
 - 单片结构化失败 → 该片跳过，其余照常，Preview 加 warning 指明第几片失败。
 - 全部片失败 → 走 OCR 回退；回退也失败则 502，错误信息包含两条路径各自的失败原因。
 - 匹配代码失败 → 维持现状：该条 warning，保留行让用户手填（`portfolio_import_service.go:140`）。
