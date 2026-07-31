@@ -334,3 +334,75 @@ func TestImportScreenshotReportsBothFailuresWhenNeitherPathWorks(t *testing.T) {
 		t.Fatalf("error should mention the OCR fallback, got %v", err)
 	}
 }
+
+func TestImportScreenshotFlagsTotalMismatch(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config: fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision: &fakeVisionStructurer{perCall: [][]domain.ImportedHoldingDraft{{
+			{Name: "华夏成长混合", Amount: 500},
+			{Name: "中欧医疗创新股票C", Amount: 300},
+		}}},
+		Matcher: fakeFundMatcher{},
+	})
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image:       ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		TotalAmount: 1200,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.ItemsTotal != 800 {
+		t.Fatalf("expected items total 800, got %v", preview.ItemsTotal)
+	}
+	if preview.DeclaredTotal != 1200 {
+		t.Fatalf("expected declared total 1200, got %v", preview.DeclaredTotal)
+	}
+	if preview.TotalDiff != -400 {
+		t.Fatalf("expected diff -400, got %v", preview.TotalDiff)
+	}
+	if !strings.Contains(strings.Join(preview.Warnings, " "), "合计") {
+		t.Fatalf("expected a total mismatch warning, got %v", preview.Warnings)
+	}
+}
+
+func TestImportScreenshotAcceptsTotalWithinTolerance(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config: fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision: &fakeVisionStructurer{perCall: [][]domain.ImportedHoldingDraft{{
+			{Name: "华夏成长混合", Amount: 800},
+		}}},
+		Matcher: fakeFundMatcher{},
+	})
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image:       ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		TotalAmount: 800.5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(preview.Warnings, " "), "合计") {
+		t.Fatalf("rounding-level gaps should not warn, got %v", preview.Warnings)
+	}
+}
+
+func TestImportScreenshotSkipsTotalCheckWhenNotProvided(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config: fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision: &fakeVisionStructurer{perCall: [][]domain.ImportedHoldingDraft{{
+			{Name: "华夏成长混合", Amount: 800},
+		}}},
+		Matcher: fakeFundMatcher{},
+	})
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.DeclaredTotal != 0 || preview.TotalDiff != 0 {
+		t.Fatalf("expected no total check, got declared=%v diff=%v", preview.DeclaredTotal, preview.TotalDiff)
+	}
+	if preview.ItemsTotal != 800 {
+		t.Fatalf("items total should still be reported, got %v", preview.ItemsTotal)
+	}
+}

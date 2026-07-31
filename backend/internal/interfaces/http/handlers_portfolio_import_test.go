@@ -31,6 +31,32 @@ func (f *fakePortfolioImporter) ImportScreenshot(_ context.Context, args applica
 	}, nil
 }
 
+func TestPortfolioImportHandlerRejectsUnparsableTotal(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	handler := NewPortfolioImportHandler(&fakePortfolioImporter{})
+	router.POST("/api/portfolio-imports/screenshot", handler.UploadScreenshot)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("image", "holdings.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte("png-bytes"))
+	_ = writer.WriteField("total_amount", "一万二")
+	_ = writer.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolio-imports/screenshot", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for an unparsable total, got %d", rec.Code)
+	}
+}
+
 func TestPortfolioImportHandlerUploadScreenshot(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	importer := &fakePortfolioImporter{}

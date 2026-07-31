@@ -83,10 +83,13 @@ const (
 )
 
 type PortfolioImportPreview struct {
-	ID          string                   `json:"id"`
-	Items       []ImportedHoldingPreview `json:"items"`
-	Warnings    []string                 `json:"warnings"`
-	Engine      string                   `json:"engine"`
-	OCRProvider string                   `json:"ocr_provider"`
-	GeneratedAt time.Time                `json:"generated_at"`
+	ID            string                   `json:"id"`
+	Items         []ImportedHoldingPreview `json:"items"`
+	Warnings      []string                 `json:"warnings"`
+	Engine        string                   `json:"engine"`
+	OCRProvider   string                   `json:"ocr_provider"`
+	DeclaredTotal float64                  `json:"declared_total,omitempty"`
+	ItemsTotal    float64                  `json:"items_total"`
+	TotalDiff     float64                  `json:"total_diff,omitempty"`
+	GeneratedAt   time.Time                `json:"generated_at"`
 }

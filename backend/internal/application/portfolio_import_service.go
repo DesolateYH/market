@@ -82,6 +82,11 @@ func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportS
 type ImportPortfolioScreenshotArgs struct {
 	UserID string
 	Image  ImportImage
+	// TotalAmount is the total the user copied off the Alipay screen. It must
+	// come from the user, not from the same image the numbers were read from:
+	// a total read by the same model on the same picture fails together with
+	// the rows it is meant to check.
+	TotalAmount float64
 }
 
 func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args ImportPortfolioScreenshotArgs) (domain.PortfolioImportPreview, error) {
@@ -102,7 +107,7 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 	}
 	merged, mergeWarnings := mergeImportDrafts(drafts)
 	warnings = append(warnings, mergeWarnings...)
-	return s.buildPreview(ctx, merged, warnings, engine), nil
+	return s.buildPreview(ctx, merged, warnings, engine, args.TotalAmount), nil
 }
 
 // recognize picks the reading path. Vision reads the layout directly, which is
@@ -173,7 +178,7 @@ func (s PortfolioImportService) recognizeWithOCR(ctx context.Context, img Import
 	return drafts, nil
 }
 
-func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domain.ImportedHoldingDraft, warnings []string, engine string) domain.PortfolioImportPreview {
+func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domain.ImportedHoldingDraft, warnings []string, engine string, declaredTotal float64) domain.PortfolioImportPreview {
 	preview := domain.PortfolioImportPreview{
 		ID:          uuid.NewString(),
 		Items:       []domain.ImportedHoldingPreview{},
@@ -221,6 +226,22 @@ func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domai
 	}
 	if len(preview.Items) == 0 {
 		preview.Warnings = append(preview.Warnings, "未识别到可导入的持仓")
+	}
+
+	itemsTotal := 0.0
+	for _, item := range preview.Items {
+		itemsTotal += item.Amount
+	}
+	preview.ItemsTotal = math.Round(itemsTotal*100) / 100
+	if declaredTotal > 0 {
+		preview.DeclaredTotal = declaredTotal
+		preview.TotalDiff = math.Round((preview.ItemsTotal-declaredTotal)*100) / 100
+		tolerance := math.Max(1, declaredTotal*0.005)
+		if math.Abs(preview.TotalDiff) > tolerance {
+			preview.Warnings = append(preview.Warnings, fmt.Sprintf(
+				"识别出的合计 %.2f 与你填写的 %.2f 相差 %.2f，可能有漏读或读错，请逐行核对",
+				preview.ItemsTotal, declaredTotal, preview.TotalDiff))
+		}
 	}
 	return preview
 }

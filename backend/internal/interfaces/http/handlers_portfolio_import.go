@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 
 	"market-backend/internal/application"
@@ -53,9 +54,20 @@ func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
 		writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "image exceeds 8MB limit")
 		return
 	}
+	totalAmount := 0.0
+	if raw := strings.TrimSpace(c.PostForm("total_amount")); raw != "" {
+		parsed, parseErr := strconv.ParseFloat(raw, 64)
+		if parseErr != nil || parsed < 0 {
+			writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "total_amount must be a non-negative number")
+			return
+		}
+		totalAmount = parsed
+	}
+
 	preview, err := h.importer.ImportScreenshot(c.Request.Context(), application.ImportPortfolioScreenshotArgs{
-		UserID: currentUserID(c),
-		Image:  application.ImportImage{Filename: file.Filename, ContentType: contentType, Bytes: bytes},
+		UserID:      currentUserID(c),
+		Image:       application.ImportImage{Filename: file.Filename, ContentType: contentType, Bytes: bytes},
+		TotalAmount: totalAmount,
 	})
 	if err != nil {
 		writePortfolioImportError(c, err)
