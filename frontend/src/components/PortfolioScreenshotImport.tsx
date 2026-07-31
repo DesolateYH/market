@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Loader2, Trash2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { importPortfolioScreenshot, type ImportedHoldingPreview } from '@/lib/portfolio-import-api'
+import { importPortfolioScreenshot, importPortfolioText, type ImportedHoldingPreview, type PortfolioImportPreview } from '@/lib/portfolio-import-api'
 import type { HoldingInput } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
 
@@ -19,23 +19,56 @@ export function PortfolioScreenshotImport({ mode, onApply }: Props) {
   const [warnings, setWarnings] = useState<string[]>([])
   const [error, setError] = useState('')
   const [isUploading, setIsUploading] = useState(false)
+  const [totalText, setTotalText] = useState('')
+  const [pasteText, setPasteText] = useState('')
+  const [isPasting, setIsPasting] = useState(false)
+  const [totals, setTotals] = useState<{ items?: number; declared?: number; diff?: number }>({})
+  const [engine, setEngine] = useState('')
+
+  // Pasted rows are appended: they exist to fill the gaps recognition left, so
+  // replacing the preview would undo the work they are meant to complete.
+  const applyPreview = (preview: PortfolioImportPreview, mode: ApplyMode) => {
+    const incoming = preview.items.map((item) => ({
+      ...item,
+      code: item.recommended_code ?? '',
+      amountText: String(item.amount),
+    }))
+    setRows((current) => (mode === 'append' ? [...current, ...incoming] : incoming))
+    setWarnings(preview.warnings ?? [])
+    setEngine(preview.engine ?? '')
+    setTotals({ items: preview.items_total, declared: preview.declared_total, diff: preview.total_diff })
+  }
 
   const upload = async (file: File | undefined) => {
     if (!file) return
     setError('')
     setIsUploading(true)
     try {
-      const preview = await importPortfolioScreenshot(file)
-      setWarnings(preview.warnings ?? [])
-      setRows(preview.items.map((item) => ({
-        ...item,
-        code: item.recommended_code ?? '',
-        amountText: String(item.amount),
-      })))
+      const declared = Number(totalText)
+      const preview = await importPortfolioScreenshot(
+        file,
+        totalText.trim() !== '' && Number.isFinite(declared) ? declared : undefined,
+      )
+      applyPreview(preview, 'replace')
     } catch (err) {
       setError(getApiErrorMessage(err))
     } finally {
       setIsUploading(false)
+    }
+  }
+
+  const appendPasted = async () => {
+    if (pasteText.trim() === '') return
+    setError('')
+    setIsPasting(true)
+    try {
+      const preview = await importPortfolioText(pasteText)
+      applyPreview(preview, 'append')
+      setPasteText('')
+    } catch (err) {
+      setError(getApiErrorMessage(err))
+    } finally {
+      setIsPasting(false)
     }
   }
 
@@ -78,6 +111,33 @@ export function PortfolioScreenshotImport({ mode, onApply }: Props) {
         </label>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="text-xs text-muted-foreground" htmlFor="import-total">
+          持仓总金额
+        </label>
+        <Input
+          id="import-total"
+          aria-label="持仓总金额"
+          className="w-40"
+          inputMode="decimal"
+          placeholder="选填，用于核对"
+          value={totalText}
+          onChange={(event) => setTotalText(event.target.value)}
+        />
+        {totals.items !== undefined && (
+          <span className="text-xs text-muted-foreground">
+            识别合计 {totals.items.toFixed(2)}
+            {totals.declared ? ` · 你填写 ${totals.declared.toFixed(2)}` : ''}
+            {totals.diff ? <span className="ml-1 font-medium text-destructive">相差 {totals.diff.toFixed(2)}</span> : ''}
+          </span>
+        )}
+        {engine && (
+          <span className="text-xs text-muted-foreground">
+            识别方式：{engine === 'vision' ? '视觉模型' : engine === 'text' ? '手工粘贴' : '腾讯云 OCR'}
+          </span>
+        )}
+      </div>
+
       {warnings.map((warning) => <p key={warning} className="text-xs text-amber-600">{warning}</p>)}
       {error && <p className="text-sm text-destructive">{error}</p>}
 
@@ -114,6 +174,21 @@ export function PortfolioScreenshotImport({ mode, onApply }: Props) {
               {row.warnings?.map((warning) => <p key={warning} className="text-xs text-amber-600 md:col-span-5">{warning}</p>)}
             </div>
           ))}
+          <div className="space-y-2 rounded-md border border-dashed border-border p-3">
+            <label className="text-xs text-muted-foreground" htmlFor="import-paste">
+              没识别出来的，一行一只贴在这里：名称 金额
+            </label>
+            <textarea
+              id="import-paste"
+              aria-label="粘贴补录"
+              className="min-h-20 w-full rounded-md border border-input bg-transparent p-2 text-sm"
+              value={pasteText}
+              onChange={(event) => setPasteText(event.target.value)}
+            />
+            <Button type="button" variant="outline" size="sm" disabled={isPasting} onClick={() => void appendPasted()}>
+              解析并追加
+            </Button>
+          </div>
           <div className="flex flex-wrap gap-2">
             {mode === 'edit' && <Button type="button" variant="outline" onClick={() => apply('append')}>追加到当前持仓</Button>}
             <Button type="button" onClick={() => apply('replace')}>{mode === 'edit' ? '覆盖当前持仓' : '应用到表单'}</Button>
