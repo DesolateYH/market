@@ -94,6 +94,23 @@ func TestSliceLongScreenshotReportsTruncation(t *testing.T) {
 	}
 }
 
+// The whole point of overlapping is that a row straddling a cut stays whole in
+// one of the two neighbours. That only holds while the overlap is taller than a
+// row: shrink sliceOverlapRatio past that and rows start falling into the gap,
+// readable in neither slice and silently missing from the import.
+func TestSliceOverlapExceedsATypicalRowHeight(t *testing.T) {
+	// A phone screenshot of the Alipay holdings list: ~1170px wide, and each
+	// fund occupies roughly 150px (name, amount, and two lines of small print).
+	const phoneWidth = 1170
+	const typicalRowHeight = 150
+
+	sliceHeight := int(float64(phoneWidth) * sliceHeightRatio)
+	overlap := int(float64(sliceHeight) * sliceOverlapRatio)
+	if overlap <= typicalRowHeight {
+		t.Fatalf("overlap %dpx must exceed a %dpx row, otherwise rows on a cut are lost", overlap, typicalRowHeight)
+	}
+}
+
 func TestSliceLongScreenshotRejectsUndecodableBytes(t *testing.T) {
 	img := ImportImage{ContentType: "image/png", Bytes: []byte("not an image")}
 	if _, _, err := SliceLongScreenshot(img); err == nil {
