@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 
@@ -156,6 +157,34 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 	return ocrDrafts, domain.ImportEngineOCR, append(warnings, "视觉识别失败，已回退到 OCR"), nil
 }
 
+var pureFundCodePattern = regexp.MustCompile(`^\d{6}$`)
+
+type ImportPortfolioTextArgs struct {
+	UserID      string
+	Text        string
+	TotalAmount float64
+}
+
+// ImportText is the manual fallback: recognition will always leave a few rows
+// unmatched, and retyping them must not mean re-uploading the screenshot.
+func (s PortfolioImportService) ImportText(ctx context.Context, args ImportPortfolioTextArgs) (domain.PortfolioImportPreview, error) {
+	if strings.TrimSpace(args.Text) == "" {
+		return domain.PortfolioImportPreview{}, fmt.Errorf("%w：请粘贴至少一行持仓", domain.ErrInvalidHolding)
+	}
+	if s.matcher == nil {
+		return domain.PortfolioImportPreview{}, fmt.Errorf("portfolio import service is not configured")
+	}
+	drafts, problems := ParseHoldingsText(args.Text)
+	return s.buildPreview(ctx, drafts, problems, domain.ImportEngineText, args.TotalAmount), nil
+}
+
+func (s PortfolioImportService) resolveCandidates(ctx context.Context, name string) ([]domain.FundMatchCandidate, error) {
+	if pureFundCodePattern.MatchString(name) {
+		return []domain.FundMatchCandidate{{Code: name, Name: name, Source: "input", Confidence: 1}}, nil
+	}
+	return s.matcher.Match(ctx, name)
+}
+
 func (s PortfolioImportService) recognizeWithOCR(ctx context.Context, img ImportImage, aiConfig domain.AIConfig) ([]domain.ImportedHoldingDraft, error) {
 	if s.ocr == nil || s.structurer == nil {
 		return nil, fmt.Errorf("%w：当前 AI 模型无法读图，请配置腾讯云 OCR", domain.ErrInvalidOCRConfig)
@@ -209,7 +238,7 @@ func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domai
 			Candidates:    []domain.FundMatchCandidate{},
 			Warnings:      []string{},
 		}
-		candidates, err := s.matcher.Match(ctx, name)
+		candidates, err := s.resolveCandidates(ctx, name)
 		if err != nil {
 			item.Warnings = append(item.Warnings, fmt.Sprintf("基金代码匹配失败: %v", err))
 		} else {

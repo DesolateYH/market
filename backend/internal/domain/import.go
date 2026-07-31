@@ -80,6 +80,7 @@ type ImportedHoldingPreview struct {
 const (
 	ImportEngineVision = "vision"
 	ImportEngineOCR    = "tencent_cloud"
+	ImportEngineText   = "text"
 )
 
 type PortfolioImportPreview struct {

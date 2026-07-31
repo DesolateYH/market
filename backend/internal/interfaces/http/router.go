@@ -121,6 +121,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		loginEvents.GET("", args.LoginEventHandler.List)
 
 		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
+		api.POST("/portfolio-imports/text", args.PortfolioImportHandler.ImportText)
 		api.Use(requestSizeLimit(1 << 20))
 		api.GET("/assets/quote", handler.GetQuote)
 		api.GET("/assets/quotes", args.QuoteBatchHandler.List)

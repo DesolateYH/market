@@ -17,6 +17,7 @@ import (
 
 type PortfolioImportUseCase interface {
 	ImportScreenshot(ctx context.Context, args application.ImportPortfolioScreenshotArgs) (domain.PortfolioImportPreview, error)
+	ImportText(ctx context.Context, args application.ImportPortfolioTextArgs) (domain.PortfolioImportPreview, error)
 }
 
 type PortfolioImportHandler struct {
@@ -68,6 +69,33 @@ func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
 		UserID:      currentUserID(c),
 		Image:       application.ImportImage{Filename: file.Filename, ContentType: contentType, Bytes: bytes},
 		TotalAmount: totalAmount,
+	})
+	if err != nil {
+		writePortfolioImportError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, preview)
+}
+
+type importTextRequest struct {
+	Text        string  `json:"text"`
+	TotalAmount float64 `json:"total_amount"`
+}
+
+func (h PortfolioImportHandler) ImportText(c *gin.Context) {
+	var req importTextRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	if req.TotalAmount < 0 {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "total_amount must be a non-negative number")
+		return
+	}
+	preview, err := h.importer.ImportText(c.Request.Context(), application.ImportPortfolioTextArgs{
+		UserID:      currentUserID(c),
+		Text:        req.Text,
+		TotalAmount: req.TotalAmount,
 	})
 	if err != nil {
 		writePortfolioImportError(c, err)

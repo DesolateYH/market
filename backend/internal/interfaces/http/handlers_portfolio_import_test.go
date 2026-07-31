@@ -6,6 +6,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"market-backend/internal/application"
@@ -15,8 +16,14 @@ import (
 )
 
 type fakePortfolioImporter struct {
-	got    application.ImportImage
-	called bool
+	got     application.ImportImage
+	called  bool
+	gotText string
+}
+
+func (f *fakePortfolioImporter) ImportText(_ context.Context, args application.ImportPortfolioTextArgs) (domain.PortfolioImportPreview, error) {
+	f.gotText = args.Text
+	return domain.PortfolioImportPreview{ID: "preview-text", Engine: domain.ImportEngineText}, nil
 }
 
 func (f *fakePortfolioImporter) ImportScreenshot(_ context.Context, args application.ImportPortfolioScreenshotArgs) (domain.PortfolioImportPreview, error) {
@@ -29,6 +36,27 @@ func (f *fakePortfolioImporter) ImportScreenshot(_ context.Context, args applica
 		}},
 		OCRProvider: "tencent_cloud",
 	}, nil
+}
+
+func TestPortfolioImportHandlerImportText(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	importer := &fakePortfolioImporter{}
+	router := gin.New()
+	handler := NewPortfolioImportHandler(importer)
+	router.POST("/api/portfolio-imports/text", handler.ImportText)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolio-imports/text",
+		strings.NewReader(`{"text":"华夏成长混合 500"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if importer.gotText != "华夏成长混合 500" {
+		t.Fatalf("unexpected text passed through: %q", importer.gotText)
+	}
 }
 
 func TestPortfolioImportHandlerRejectsUnparsableTotal(t *testing.T) {

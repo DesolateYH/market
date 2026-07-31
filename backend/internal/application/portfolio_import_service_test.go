@@ -406,3 +406,63 @@ func TestImportScreenshotSkipsTotalCheckWhenNotProvided(t *testing.T) {
 		t.Fatalf("items total should still be reported, got %v", preview.ItemsTotal)
 	}
 }
+
+func TestImportTextBuildsPreviewWithoutAI(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Matcher: fakeFundMatcher{},
+	})
+	preview, err := svc.ImportText(context.Background(), ImportPortfolioTextArgs{Text: "华夏成长混合 500"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Engine != domain.ImportEngineText {
+		t.Fatalf("expected text engine, got %q", preview.Engine)
+	}
+	if len(preview.Items) != 1 || preview.Items[0].Amount != 500 {
+		t.Fatalf("unexpected items: %+v", preview.Items)
+	}
+}
+
+// A six-digit fund code needs no fuzzy matching, and sending it through the
+// name matcher would risk swapping it for a similarly named fund.
+func TestImportTextUsesSixDigitCodeDirectly(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Matcher: fakeFundMatcher{},
+	})
+	preview, err := svc.ImportText(context.Background(), ImportPortfolioTextArgs{Text: "016067 1503.04"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Items) != 1 {
+		t.Fatalf("unexpected items: %+v", preview.Items)
+	}
+	if preview.Items[0].RecommendedCode != "016067" || preview.Items[0].MatchConfidence != 1 {
+		t.Fatalf("expected the code used as-is, got %+v", preview.Items[0])
+	}
+}
+
+func TestImportTextSurfacesBadLines(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Matcher: fakeFundMatcher{},
+	})
+	preview, err := svc.ImportText(context.Background(), ImportPortfolioTextArgs{Text: "华夏成长混合 500\n坏行"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(preview.Warnings, " "), "第 2 行") {
+		t.Fatalf("expected the bad line reported, got %v", preview.Warnings)
+	}
+}
+
+func TestImportTextRejectsEmptyInput(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{},
+		Matcher: fakeFundMatcher{},
+	})
+	if _, err := svc.ImportText(context.Background(), ImportPortfolioTextArgs{Text: "   "}); err == nil {
+		t.Fatal("expected an error for empty text")
+	}
+}
