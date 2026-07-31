@@ -76,10 +76,17 @@ type ImportedHoldingPreview struct {
 	Warnings        []string             `json:"warnings"`
 }
 
+// Which recognition path produced a preview.
+const (
+	ImportEngineVision = "vision"
+	ImportEngineOCR    = "tencent_cloud"
+)
+
 type PortfolioImportPreview struct {
 	ID          string                   `json:"id"`
 	Items       []ImportedHoldingPreview `json:"items"`
 	Warnings    []string                 `json:"warnings"`
+	Engine      string                   `json:"engine"`
 	OCRProvider string                   `json:"ocr_provider"`
 	GeneratedAt time.Time                `json:"generated_at"`
 }

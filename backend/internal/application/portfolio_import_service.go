@@ -33,6 +33,10 @@ type ImportStructurer interface {
 	Structure(ctx context.Context, ocrText string, config domain.AIConfig) ([]domain.ImportedHoldingDraft, error)
 }
 
+type VisionStructurer interface {
+	StructureImage(ctx context.Context, img ImportImage, config domain.AIConfig) ([]domain.ImportedHoldingDraft, error)
+}
+
 type FundMatcher interface {
 	Match(ctx context.Context, name string) ([]domain.FundMatchCandidate, error)
 }
@@ -46,6 +50,7 @@ type PortfolioImportServiceArgs struct {
 	Config     PortfolioImportConfig
 	OCR        OCRRecognizer
 	Structurer ImportStructurer
+	Vision     VisionStructurer
 	Matcher    FundMatcher
 	Now        func() time.Time
 }
@@ -54,6 +59,7 @@ type PortfolioImportService struct {
 	config     PortfolioImportConfig
 	ocr        OCRRecognizer
 	structurer ImportStructurer
+	vision     VisionStructurer
 	matcher    FundMatcher
 	now        func() time.Time
 }
@@ -67,6 +73,7 @@ func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportS
 		config:     args.Config,
 		ocr:        args.OCR,
 		structurer: args.Structurer,
+		vision:     args.Vision,
 		matcher:    args.Matcher,
 		now:        now,
 	}
@@ -81,44 +88,106 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 	if err := validateImportImage(args.Image); err != nil {
 		return domain.PortfolioImportPreview{}, err
 	}
-	if s.config == nil || s.ocr == nil || s.structurer == nil || s.matcher == nil {
+	if s.config == nil || s.matcher == nil {
 		return domain.PortfolioImportPreview{}, fmt.Errorf("portfolio import service is not configured")
-	}
-
-	ocrConfig, err := s.config.GetOCRConfig(ctx)
-	if err != nil {
-		return domain.PortfolioImportPreview{}, err
-	}
-	if err := ocrConfig.Validate(); err != nil {
-		return domain.PortfolioImportPreview{}, err
 	}
 	aiConfig, err := s.config.GetAIConfig(ctx, args.UserID)
 	if err != nil {
 		return domain.PortfolioImportPreview{}, err
 	}
 
-	lines, err := s.ocr.Recognize(ctx, RecognizeImageArgs{Image: args.Image, Config: ocrConfig})
+	drafts, engine, warnings, err := s.recognize(ctx, args.Image, aiConfig)
 	if err != nil {
-		return domain.PortfolioImportPreview{}, fmt.Errorf("ocr recognize: %w", err)
+		return domain.PortfolioImportPreview{}, err
+	}
+	merged, mergeWarnings := mergeImportDrafts(drafts)
+	warnings = append(warnings, mergeWarnings...)
+	return s.buildPreview(ctx, merged, warnings, engine), nil
+}
+
+// recognize picks the reading path. Vision reads the layout directly, which is
+// why it is preferred; OCR flattens the table into bare text lines and leaves
+// the model guessing which amount belongs to which fund.
+func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, aiConfig domain.AIConfig) ([]domain.ImportedHoldingDraft, string, []string, error) {
+	warnings := []string{}
+	canUseVision := s.vision != nil && aiConfig.NormalizedProvider() == domain.AIProviderOpenAICompatible
+	if !canUseVision {
+		drafts, err := s.recognizeWithOCR(ctx, img, aiConfig)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		return drafts, domain.ImportEngineOCR, warnings, nil
+	}
+
+	slices, truncated, err := SliceLongScreenshot(img)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if truncated {
+		warnings = append(warnings, fmt.Sprintf("图片太长，只识别了前 %d 段，剩余部分请再传一次", maxImageSlices))
+	}
+
+	drafts := []domain.ImportedHoldingDraft{}
+	failed := 0
+	var lastErr error
+	for i, slice := range slices {
+		got, err := s.vision.StructureImage(ctx, slice, aiConfig)
+		if err != nil {
+			failed++
+			lastErr = err
+			warnings = append(warnings, fmt.Sprintf("第 %d 段识别失败：%v", i+1, err))
+			continue
+		}
+		drafts = append(drafts, got...)
+	}
+	if failed < len(slices) {
+		return drafts, domain.ImportEngineVision, warnings, nil
+	}
+
+	ocrDrafts, ocrErr := s.recognizeWithOCR(ctx, img, aiConfig)
+	if ocrErr != nil {
+		return nil, "", nil, fmt.Errorf("视觉识别失败（%v）；OCR 回退也失败：%w", lastErr, ocrErr)
+	}
+	return ocrDrafts, domain.ImportEngineOCR, append(warnings, "视觉识别失败，已回退到 OCR"), nil
+}
+
+func (s PortfolioImportService) recognizeWithOCR(ctx context.Context, img ImportImage, aiConfig domain.AIConfig) ([]domain.ImportedHoldingDraft, error) {
+	if s.ocr == nil || s.structurer == nil {
+		return nil, fmt.Errorf("%w：当前 AI 模型无法读图，请配置腾讯云 OCR", domain.ErrInvalidOCRConfig)
+	}
+	ocrConfig, err := s.config.GetOCRConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := ocrConfig.Validate(); err != nil {
+		return nil, err
+	}
+	lines, err := s.ocr.Recognize(ctx, RecognizeImageArgs{Image: img, Config: ocrConfig})
+	if err != nil {
+		return nil, fmt.Errorf("ocr recognize: %w", err)
 	}
 	drafts, err := s.structurer.Structure(ctx, strings.Join(lines, "\n"), aiConfig)
 	if err != nil {
-		return domain.PortfolioImportPreview{}, fmt.Errorf("structure import text: %w", err)
+		return nil, fmt.Errorf("structure import text: %w", err)
 	}
+	return drafts, nil
+}
 
+func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domain.ImportedHoldingDraft, warnings []string, engine string) domain.PortfolioImportPreview {
 	preview := domain.PortfolioImportPreview{
 		ID:          uuid.NewString(),
 		Items:       []domain.ImportedHoldingPreview{},
-		Warnings:    []string{},
-		OCRProvider: string(ocrConfig.NormalizedProvider()),
+		Warnings:    append([]string{}, warnings...),
+		Engine:      engine,
+		OCRProvider: engine,
 		GeneratedAt: s.now(),
 	}
 	nameless := 0
 	for _, draft := range drafts {
 		name := strings.TrimSpace(draft.Name)
 		if name == "" {
-			// An amount with no name is what OCR produces when it misses the
-			// name column; dropping it in silence made the preview look
+			// An amount with no name is what a misread produces when it misses
+			// the name column; dropping it in silence made the preview look
 			// complete when it wasn't.
 			nameless++
 			continue
@@ -153,7 +222,7 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 	if len(preview.Items) == 0 {
 		preview.Warnings = append(preview.Warnings, "未识别到可导入的持仓")
 	}
-	return preview, nil
+	return preview
 }
 
 func validateImportImage(image ImportImage) error {

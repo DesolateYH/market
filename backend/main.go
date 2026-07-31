@@ -89,6 +89,7 @@ func main() {
 		Config:     settingsService,
 		OCR:        ocrinfra.NewTencentRecognizer(),
 		Structurer: ai.NewImportStructurer(),
+		Vision:     ai.NewVisionImportStructurer(),
 		Matcher:    marketdata.NewFundSearcher(10 * time.Second),
 	})
 

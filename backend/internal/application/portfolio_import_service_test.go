@@ -177,3 +177,160 @@ func TestPortfolioImportServiceKeepsGoingWhenMatcherFails(t *testing.T) {
 		t.Fatalf("expected item warning, got %+v", preview.Items[0])
 	}
 }
+
+func validImportOCRConfig() domain.OCRConfig {
+	return domain.OCRConfig{Provider: domain.OCRProviderTencentCloud, SecretID: "sid", SecretKey: "skey", Region: "ap-guangzhou"}
+}
+
+type fakeVisionStructurer struct {
+	perCall [][]domain.ImportedHoldingDraft
+	errs    []error
+	calls   int
+}
+
+func (f *fakeVisionStructurer) StructureImage(_ context.Context, _ ImportImage, _ domain.AIConfig) ([]domain.ImportedHoldingDraft, error) {
+	idx := f.calls
+	f.calls++
+	if idx < len(f.errs) && f.errs[idx] != nil {
+		return nil, f.errs[idx]
+	}
+	if idx < len(f.perCall) {
+		return f.perCall[idx], nil
+	}
+	return []domain.ImportedHoldingDraft{}, nil
+}
+
+func TestImportScreenshotUsesVisionForOpenAICompatibleProvider(t *testing.T) {
+	vision := &fakeVisionStructurer{perCall: [][]domain.ImportedHoldingDraft{{
+		{Name: "华夏成长混合", Amount: 500},
+	}}}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Engine != domain.ImportEngineVision {
+		t.Fatalf("expected vision engine, got %q", preview.Engine)
+	}
+	if len(preview.Items) != 1 || preview.Items[0].Name != "华夏成长混合" {
+		t.Fatalf("unexpected items: %+v", preview.Items)
+	}
+	if vision.calls != 1 {
+		t.Fatalf("expected 1 vision call for a normal-shaped image, got %d", vision.calls)
+	}
+}
+
+func TestImportScreenshotCallsVisionOncePerSlice(t *testing.T) {
+	vision := &fakeVisionStructurer{}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if vision.calls != 5 {
+		t.Fatalf("expected 5 vision calls for a 100x500 image, got %d", vision.calls)
+	}
+}
+
+// One unreadable slice must not sink the rest of the import.
+func TestImportScreenshotSurvivesSingleSliceFailure(t *testing.T) {
+	vision := &fakeVisionStructurer{
+		errs: []error{nil, errors.New("rate limited")},
+		perCall: [][]domain.ImportedHoldingDraft{
+			{{Name: "华夏成长混合", Amount: 500}},
+		},
+	}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Items) != 1 {
+		t.Fatalf("expected the readable slice to survive, got %+v", preview.Items)
+	}
+	joined := strings.Join(preview.Warnings, " ")
+	if !strings.Contains(joined, "第 2 段") {
+		t.Fatalf("expected a warning naming the failed slice, got %v", preview.Warnings)
+	}
+}
+
+// ACP is a stdio protocol; it cannot carry an image, so that provider must go
+// straight to OCR rather than failing.
+func TestImportScreenshotUsesOCRForACPProvider(t *testing.T) {
+	vision := &fakeVisionStructurer{}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderACP}, ocr: validImportOCRConfig()},
+		Vision:     vision,
+		OCR:        fakeOCRRecognizer{lines: []string{"华夏成长混合 500"}},
+		Structurer: fakeImportStructurer{drafts: []domain.ImportedHoldingDraft{{Name: "华夏成长混合", Amount: 500}}},
+		Matcher:    fakeFundMatcher{},
+	})
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vision.calls != 0 {
+		t.Fatalf("expected no vision calls for ACP, got %d", vision.calls)
+	}
+	if preview.Engine != domain.ImportEngineOCR {
+		t.Fatalf("expected OCR engine, got %q", preview.Engine)
+	}
+}
+
+func TestImportScreenshotFallsBackToOCRWhenVisionFails(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}, ocr: validImportOCRConfig()},
+		Vision:     &fakeVisionStructurer{errs: []error{errors.New("no vision support")}},
+		OCR:        fakeOCRRecognizer{lines: []string{"华夏成长混合 500"}},
+		Structurer: fakeImportStructurer{drafts: []domain.ImportedHoldingDraft{{Name: "华夏成长混合", Amount: 500}}},
+		Matcher:    fakeFundMatcher{},
+	})
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Engine != domain.ImportEngineOCR {
+		t.Fatalf("expected OCR engine after fallback, got %q", preview.Engine)
+	}
+	if len(preview.Items) != 1 {
+		t.Fatalf("expected the OCR result, got %+v", preview.Items)
+	}
+}
+
+func TestImportScreenshotReportsBothFailuresWhenNeitherPathWorks(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  &fakeVisionStructurer{errs: []error{errors.New("no vision support")}},
+		Matcher: fakeFundMatcher{},
+	})
+	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+	})
+	if err == nil {
+		t.Fatal("expected an error when neither vision nor OCR can run")
+	}
+	if !strings.Contains(err.Error(), "OCR") {
+		t.Fatalf("error should mention the OCR fallback, got %v", err)
+	}
+}
