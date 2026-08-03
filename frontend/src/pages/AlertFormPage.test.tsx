@@ -10,20 +10,32 @@ vi.mock('@/lib/alert-api', async () => {
   return { ...actual, createAlert: vi.fn(), updateAlert: vi.fn(), getAlert: vi.fn() }
 })
 import { listPortfolios } from '@/lib/portfolio-api'
-import { createAlert } from '@/lib/alert-api'
+import { createAlert, getAlert, updateAlert } from '@/lib/alert-api'
 
-function renderNew(search = '') {
+function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[`/alerts/new${search}`]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/alerts/new" element={<AlertFormPage />} />
+          <Route path="/alerts/:id/edit" element={<AlertFormPage />} />
           <Route path="/alerts" element={<div>ALERTS LIST</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+function renderNew(search = '') {
+  return renderAt(`/alerts/new${search}`)
+}
+
+const existingRule = {
+  id: 'a9', portfolio_id: 'p1', name: '茅台止损', metric: 'holding_gain_pct',
+  comparator: 'lt', threshold: -15, code: '600519', severity: 'warning',
+  channels: ['inapp'], cooldown_minutes: 60, enabled: true,
+  created_at: '', updated_at: '',
 }
 
 describe('AlertFormPage', () => {
@@ -257,6 +269,33 @@ describe('AlertFormPage', () => {
 
     await waitFor(() => expect(createAlert).toHaveBeenCalled())
     expect(vi.mocked(createAlert).mock.calls[0][0]).toMatchObject({ severity: 'critical' })
+  })
+
+  // A failed detail fetch used to leave a blank 「新建告警」 form behind: the user
+  // retyped the rule, hit 保存, and got a second identical rule firing alongside
+  // the one that was never gone.
+  it('refuses to degrade into a blank 新建告警 form when the rule cannot be loaded', async () => {
+    vi.mocked(getAlert).mockRejectedValue(new Error('boom'))
+    renderAt('/alerts/a9/edit')
+
+    expect(await screen.findByText('无法读取该规则')).toBeInTheDocument()
+    expect(screen.queryByText('新建告警')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
+    expect(createAlert).not.toHaveBeenCalled()
+  })
+
+  it('loads the rule on retry and then updates it in place', async () => {
+    vi.mocked(getAlert).mockRejectedValueOnce(new Error('boom')).mockResolvedValue(existingRule as never)
+    vi.mocked(updateAlert).mockResolvedValue(undefined as never)
+    renderAt('/alerts/a9/edit')
+
+    fireEvent.click(await screen.findByRole('button', { name: '重试' }))
+    expect(await screen.findByText('编辑告警')).toBeInTheDocument()
+    expect(screen.getByLabelText('名称')).toHaveValue('茅台止损')
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updateAlert).toHaveBeenCalledWith('a9', expect.objectContaining({ name: '茅台止损' })))
+    expect(createAlert).not.toHaveBeenCalled()
   })
 
   it('ignores a metric the app does not know instead of sending it', async () => {

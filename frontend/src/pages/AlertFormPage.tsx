@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
 import {
@@ -56,10 +57,9 @@ function prefilledName(prefill?: AlertPrefill): string {
   return `${subject} 价格提醒`
 }
 
-type FormProps = { initial?: AlertRule; prefill?: AlertPrefill; onDone: (id: string) => void }
+type FormProps = { isEdit: boolean; initial?: AlertRule; prefill?: AlertPrefill; onDone: (id: string) => void }
 
-function AlertForm({ initial, prefill, onDone }: FormProps) {
-  const isEdit = !!initial
+function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
   const [portfolioId, setPortfolioId] = useState(initial?.portfolio_id ?? prefill?.portfolioId ?? '')
   const [name, setName] = useState(initial?.name ?? prefilledName(prefill))
   const [metric, setMetric] = useState<AlertMetric>(initial?.metric ?? prefill?.metric ?? 'holding_price_abs')
@@ -106,8 +106,12 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
         enabled,
       }
       if (isEdit) {
-        await updateAlert(initial!.id, input)
-        return initial!.id
+        // The mode comes from the route, not from whether `initial` arrived:
+        // a detail fetch that failed must never fall through to create and
+        // leave a duplicate rule firing next to the original.
+        if (!initial) throw new Error('原规则没有加载成功，请刷新后重试')
+        await updateAlert(initial.id, input)
+        return initial.id
       }
       return (await createAlert(input)).id
     },
@@ -230,7 +234,7 @@ export function AlertFormPage() {
   const queryClient = useQueryClient()
   const isEdit = !!id
 
-  const { data: existing, isLoading } = useQuery({
+  const { data: existing, isLoading, isError, refetch } = useQuery({
     queryKey: ['alert', id],
     queryFn: () => getAlert(id!),
     enabled: isEdit,
@@ -243,6 +247,11 @@ export function AlertFormPage() {
   }
 
   if (isEdit && isLoading) return <Skeleton className="h-32 w-full" />
+  // Falling through here used to render an empty 「新建告警」 form, so a retyped
+  // rule was saved as a second copy of one that still exists.
+  if (isEdit && (isError || !existing)) {
+    return <ErrorState hint="无法读取该规则" onRetry={() => refetch()} />
+  }
   // Seeded by "为 <code> 设置告警" on a holdings row, so the rule doesn't have
   // to be retyped from scratch.
   // Only values the app recognises are honoured: these reach a rule that gets
@@ -259,5 +268,5 @@ export function AlertFormPage() {
     comparator: rawComparator === 'gt' || rawComparator === 'lt' ? rawComparator : undefined,
     threshold: rawThreshold && Number.isFinite(Number(rawThreshold)) ? rawThreshold : undefined,
   }
-  return <AlertForm key={existing?.id ?? 'new'} initial={existing} prefill={prefill} onDone={onDone} />
+  return <AlertForm key={existing?.id ?? 'new'} isEdit={isEdit} initial={existing} prefill={prefill} onDone={onDone} />
 }

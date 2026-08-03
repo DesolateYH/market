@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
 import {
@@ -22,10 +23,9 @@ import {
 const FORMATS: ReportFormat[] = ['markdown', 'html', 'xlsx']
 const SECTIONS: ReportSection[] = ['portfolio_overview', 'ai_summary', 'performance', 'alerts']
 
-type FormProps = { initial?: ReportTemplate; onDone: (id: string) => void }
+type FormProps = { isEdit: boolean; initial?: ReportTemplate; onDone: (id: string) => void }
 
-function ReportForm({ initial, onDone }: FormProps) {
-  const isEdit = !!initial
+function ReportForm({ isEdit, initial, onDone }: FormProps) {
   const [name, setName] = useState(initial?.name ?? '')
   const [format, setFormat] = useState<ReportFormat>(initial?.output_format ?? 'xlsx')
   const [sections, setSections] = useState<string[]>(initial?.sections ?? ['portfolio_overview', 'performance'])
@@ -49,8 +49,12 @@ function ReportForm({ initial, onDone }: FormProps) {
         email_recipients: recipients.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean),
       }
       if (isEdit) {
-        await updateTemplate(initial!.id, input)
-        return initial!.id
+        // The mode comes from the route, not from whether `initial` arrived: a
+        // detail fetch that failed must never fall through to create and leave
+        // two templates behind.
+        if (!initial) throw new Error('原模板没有加载成功，请刷新后重试')
+        await updateTemplate(initial.id, input)
+        return initial.id
       }
       return (await createTemplate(input)).id
     },
@@ -114,7 +118,7 @@ export function ReportFormPage() {
   const queryClient = useQueryClient()
   const isEdit = !!id
 
-  const { data: existing, isLoading } = useQuery({ queryKey: ['report-template', id], queryFn: () => getTemplate(id!), enabled: isEdit })
+  const { data: existing, isLoading, isError, refetch } = useQuery({ queryKey: ['report-template', id], queryFn: () => getTemplate(id!), enabled: isEdit })
 
   const onDone = (savedId: string) => {
     queryClient.invalidateQueries({ queryKey: ['report-templates'] })
@@ -123,5 +127,10 @@ export function ReportFormPage() {
   }
 
   if (isEdit && isLoading) return <Skeleton className="h-32 w-full" />
-  return <ReportForm key={existing?.id ?? 'new'} initial={existing} onDone={onDone} />
+  // Falling through here used to render an empty 「新建报表模板」 form, so a
+  // retyped template was created a second time instead of updating the old one.
+  if (isEdit && (isError || !existing)) {
+    return <ErrorState hint="无法读取该模板" onRetry={() => refetch()} />
+  }
+  return <ReportForm key={existing?.id ?? 'new'} isEdit={isEdit} initial={existing} onDone={onDone} />
 }

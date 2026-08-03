@@ -96,6 +96,34 @@ describe('ReportFormPage', () => {
     )
   })
 
+  // Without this the failed fetch left a blank 「新建报表模板」 behind, and the
+  // retyped template was created as a duplicate instead of updating the old one.
+  it('refuses to degrade into a blank 新建报表模板 form when the template cannot be loaded', async () => {
+    vi.mocked(getTemplate).mockRejectedValue(new Error('boom'))
+    renderAt('/reports/t9/edit')
+
+    expect(await screen.findByText('无法读取该模板')).toBeInTheDocument()
+    expect(screen.queryByText('新建报表模板')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
+    expect(createTemplate).not.toHaveBeenCalled()
+  })
+
+  it('loads the template on retry and then updates it in place', async () => {
+    vi.mocked(getTemplate).mockRejectedValueOnce(new Error('boom')).mockResolvedValue({
+      id: 't9', name: '月报', output_format: 'xlsx',
+      sections: ['portfolio_overview'], portfolio_ids: ['p2'],
+      email_recipients: [], created_at: '', updated_at: '',
+    } as never)
+    renderAt('/reports/t9/edit')
+
+    fireEvent.click(await screen.findByRole('button', { name: '重试' }))
+    expect(await screen.findByText('编辑报表模板')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updateTemplate).toHaveBeenCalledWith('t9', expect.objectContaining({ name: '月报' })))
+    expect(createTemplate).not.toHaveBeenCalled()
+  })
+
   it('shows the server\'s own message when a save is rejected', async () => {
     // The backend answers 400 with a Chinese explanation
     // ("报表模板无效：请至少选择一个区块"); err.message on an AxiosError is

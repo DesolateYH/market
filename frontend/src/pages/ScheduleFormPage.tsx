@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { listTemplates } from '@/lib/report-api'
 import { getApiErrorMessage } from '@/lib/api'
@@ -22,12 +23,12 @@ import {
 } from '@/lib/schedule-api'
 
 type FormProps = {
+  isEdit: boolean
   initial?: ScheduledJob
   onDone: (id: string) => void
 }
 
-function ScheduleForm({ initial, onDone }: FormProps) {
-  const isEdit = !!initial
+function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
   const [name, setName] = useState(initial?.name ?? '')
   const [kind, setKind] = useState<JobKind>(initial?.kind ?? 'run_portfolio_analysis')
   const [cronExpr, setCronExpr] = useState(initial?.cron_expr ?? '0 16 * * *')
@@ -63,8 +64,12 @@ function ScheduleForm({ initial, onDone }: FormProps) {
         enabled,
       }
       if (isEdit) {
-        await updateSchedule(initial!.id, input)
-        return initial!.id
+        // The mode comes from the route, not from whether `initial` arrived: a
+        // detail fetch that failed must never fall through to create, or the
+        // same cron ends up scheduled twice and every run costs double.
+        if (!initial) throw new Error('原调度没有加载成功，请刷新后重试')
+        await updateSchedule(initial.id, input)
+        return initial.id
       }
       return (await createSchedule(input)).id
     },
@@ -191,7 +196,7 @@ export function ScheduleFormPage() {
   const queryClient = useQueryClient()
   const isEdit = !!id
 
-  const { data: existing, isLoading } = useQuery({
+  const { data: existing, isLoading, isError, refetch } = useQuery({
     queryKey: ['schedule', id],
     queryFn: () => getSchedule(id!),
     enabled: isEdit,
@@ -204,6 +209,11 @@ export function ScheduleFormPage() {
   }
 
   if (isEdit && isLoading) return <Skeleton className="h-32 w-full" />
+  // Falling through here used to render an empty 「新建调度」 form, so a retyped
+  // job was saved as a second cron alongside the one that still exists.
+  if (isEdit && (isError || !existing)) {
+    return <ErrorState hint="无法读取该调度" onRetry={() => refetch()} />
+  }
   // key forces a fresh form instance once `existing` arrives (no useEffect needed)
-  return <ScheduleForm key={existing?.id ?? 'new'} initial={existing} onDone={onDone} />
+  return <ScheduleForm key={existing?.id ?? 'new'} isEdit={isEdit} initial={existing} onDone={onDone} />
 }
