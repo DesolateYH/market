@@ -38,3 +38,26 @@ describe('ChangePassphraseDialog', () => {
     await waitFor(() => expect(screen.queryByText('口令已更新')).not.toBeInTheDocument())
   })
 })
+
+describe('ChangePassphraseDialog feedback', () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(() => cleanup())
+
+  it('announces a failure', async () => {
+    vi.mocked(authApi.changePassphrase).mockRejectedValueOnce(new Error('当前口令不正确'))
+    render(<ChangePassphraseDialog open onOpenChange={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('当前口令'), { target: { value: 'wrong' } })
+    fireEvent.change(screen.getByLabelText('新口令'), { target: { value: 'brand-new' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('当前口令不正确')
+  })
+
+  it('announces success', async () => {
+    vi.mocked(authApi.changePassphrase).mockResolvedValueOnce()
+    render(<ChangePassphraseDialog open onOpenChange={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('当前口令'), { target: { value: 'admin12345' } })
+    fireEvent.change(screen.getByLabelText('新口令'), { target: { value: 'brand-new' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('口令已更新')
+  })
+})

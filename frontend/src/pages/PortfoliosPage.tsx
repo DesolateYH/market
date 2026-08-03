@@ -84,7 +84,9 @@ export function PortfoliosPage() {
             </a>
           </Button>
           <Button asChild variant="outline">
-            <label className="cursor-pointer">
+            {/* The input is sr-only, so its focus ring lands in a 1px clipped
+                  box; the label has to show it instead. */}
+            <label className="cursor-pointer rounded-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
               <Upload className="h-4 w-4" /> {restore.isPending ? '恢复中…' : '恢复备份'}
               <input
                 type="file"

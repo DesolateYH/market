@@ -64,7 +64,9 @@ export function LoginPage() {
                 required
               />
             </div>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {/* role=alert: focus stays on the submit button, so a message merely
+                inserted into the DOM is never announced. */}
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             <Button type="submit" disabled={submitting} className="mt-1">
               {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               登录

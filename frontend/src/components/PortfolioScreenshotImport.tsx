@@ -100,7 +100,7 @@ export function PortfolioScreenshotImport({ mode, onApply }: Props) {
           <h3 className="text-sm font-semibold text-foreground">截图导入</h3>
           <p className="text-xs text-muted-foreground">收益数据仅用于核对，不会保存到组合。</p>
         </div>
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-2 text-sm font-medium hover:bg-accent">
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-2 text-sm font-medium hover:bg-accent focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
           {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
           上传截图
           <input

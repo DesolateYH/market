@@ -61,3 +61,16 @@ describe('LoginPage', () => {
     await waitFor(() => expect(screen.getByText('HOME')).toBeInTheDocument())
   })
 })
+
+// The submit button keeps focus, so a message merely inserted into the DOM is
+// never announced — the user hears nothing and presses Enter again.
+describe('LoginPage feedback', () => {
+  it('announces a rejected passphrase', async () => {
+    const login = vi.fn().mockRejectedValue(new Error('口令错误'))
+    renderLogin({ login })
+    fireEvent.change(screen.getByLabelText('口令'), { target: { value: 'nope' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('口令错误')
+  })
+})
