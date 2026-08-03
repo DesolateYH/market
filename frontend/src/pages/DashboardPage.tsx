@@ -5,13 +5,13 @@ import { Bell, BellRing, Briefcase, CalendarClock, FileText, Newspaper, Trending
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { PageHeader, ErrorState } from '@/components/states'
+import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { getOverview } from '@/lib/dashboard-api'
 import { listPortfolios } from '@/lib/portfolio-api'
-import { bookDayPnL } from '@/lib/day-pnl'
+import { bookDayPnLBreakdown } from '@/lib/day-pnl'
 import { dayMovers } from '@/lib/movers'
-import { useQuotesByCode } from '@/lib/use-quotes'
+import { useQuotes } from '@/lib/use-quotes'
 import { describeCron } from '@/lib/cron-describe'
 import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
@@ -89,7 +89,41 @@ function HoldingNewsCard() {
 const DASHBOARD_PREVIEW_LIMIT = 5
 const previewCount = (n: number) => (n >= DASHBOARD_PREVIEW_LIMIT ? `${DASHBOARD_PREVIEW_LIMIT}+` : String(n))
 
-function StatCard({ title, children, hint }: { title: string; children: React.ReactNode; hint?: string }) {
+// Alerts that are still worth looking at. Module-level with an injectable
+// clock, because eslint's react-hooks/purity rejects Date.now() during render.
+const ALERT_ATTENTION_WINDOW_MS = 48 * 60 * 60 * 1000
+function countFreshAlerts(
+  events: { fired_at: string }[],
+  now: number = Date.now(),
+): number {
+  return events.filter((e) => {
+    const at = Date.parse(e.fired_at)
+    return Number.isFinite(at) && now - at <= ALERT_ATTENTION_WINDOW_MS
+  }).length
+}
+
+// A bare 「—」 meant "still loading", "the quote source is down" and "nothing
+// could be priced" all at once — so an outage read as a flat market, with no
+// hint that only 6 of 20 holdings had a price.
+function dayHint(
+  quotes: { isPending: boolean; isError: boolean; refetch: () => void },
+  priced: number,
+  total: number,
+): React.ReactNode {
+  if (quotes.isPending) return '按最新行情估算'
+  if (quotes.isError) {
+    return (
+      <>
+        行情获取失败 ·{' '}
+        <button type="button" className="text-primary hover:underline" onClick={quotes.refetch}>重试</button>
+      </>
+    )
+  }
+  if (total > 0 && priced < total) return `按最新行情估算 · 已覆盖 ${priced}/${total} 个持仓`
+  return '按最新行情估算'
+}
+
+function StatCard({ title, children, hint }: { title: string; children: React.ReactNode; hint?: React.ReactNode }) {
   return (
     <Card data-testid={`stat-${title}`}>
       <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle></CardHeader>
@@ -149,15 +183,14 @@ export function DashboardPage() {
     [portfolios.data],
   )
   const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
-  const quoteByCode = useQuotesByCode(codes)
-  const dayPnL = bookDayPnL(holdings, quoteByCode)
+  const quotes = useQuotes(codes)
+  const quoteByCode = quotes.byCode
   // +500 means one thing on a 50k book and another on 500k, so show the share
-  // as well. Against the priced book, not the whole one: an unpriced holding
-  // contributes nothing to the numerator and must not dilute the denominator.
-  const pricedAmount = holdings.reduce(
-    (sum, h) => (quoteByCode.has(h.code) ? sum + h.amount : sum),
-    0,
-  )
+  // as well — over the slice the sum was actually measured on. "Has a quote
+  // object" is a different test from "contributed": a fund still carrying last
+  // session's NAV has one and adds nothing, and counting it in the denominator
+  // halved the reported move.
+  const { pnl: dayPnL, pricedAmount, pricedCount } = bookDayPnLBreakdown(holdings, quoteByCode)
   const dayPct = dayPnL != null && pricedAmount > 0 ? (dayPnL / pricedAmount) * 100 : null
   const movers = dayMovers(holdings, quoteByCode, 3)
   // Quotes for US/A-shares come back with the ticker as their name, so prefer
@@ -168,9 +201,40 @@ export function DashboardPage() {
   if (isLoading) return <DashboardSkeleton />
   if (isError || !data) return <ErrorState onRetry={() => refetch()} />
 
-  const attention =
-    data.unread_notifications + data.recent_alert_events.length + data.upcoming_jobs.length + data.recent_reports.length
+  // Only things the user has to act on. Enabled schedules and finished report
+  // runs are neither, and counting them kept this card permanently lit for
+  // anyone actually using the app — burying the unread notification that did
+  // need attention. Alerts age out, since a fortnight-old one is history.
+  const failedReports = data.recent_reports.filter((r) => r.status === 'failed').length
+  const freshAlerts = countFreshAlerts(data.recent_alert_events)
+  const attention = data.unread_notifications + failedReports + freshAlerts
   const totalCost = data.total_cost ?? 0
+
+  if (data.portfolio_count === 0) {
+    return (
+      <div className="space-y-5">
+        <PageHeader title="仪表盘" />
+        <EmptyState
+          icon={<Briefcase className="h-8 w-8" />}
+          title="还没有组合"
+          hint="建一个组合后，这里会显示总资产、今日盈亏和持仓异动。"
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button asChild><Link to="/portfolios/new">新建组合</Link></Button>
+              <Button asChild variant="outline"><Link to="/quick-analyze">先试试快速分析</Link></Button>
+            </div>
+          }
+        />
+        {data.unread_notifications > 0 && (
+          <p className="text-sm text-muted-foreground">
+            <Link className="text-primary hover:underline" to="/notifications">
+              {data.unread_notifications} 条未读通知
+            </Link>
+          </p>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-5">
@@ -186,11 +250,15 @@ export function DashboardPage() {
         >
           {formatMoney(data.total_invested + data.total_cash)}
         </StatCard>
-        <StatCard title="今日盈亏" hint="按最新行情估算">
-          <span className="flex items-baseline gap-2">
-            <Delta value={dayPnL ?? NaN} digits={0} />
-            {dayPct != null && <Delta value={dayPct} percent className="text-base" />}
-          </span>
+        <StatCard title="今日盈亏" hint={dayHint(quotes, pricedCount, holdings.length)}>
+          {quotes.isPending ? (
+            <Skeleton className="h-8 w-32" />
+          ) : (
+            <span className="flex items-baseline gap-2">
+              <Delta value={dayPnL ?? NaN} digits={0} />
+              {dayPct != null && <Delta value={dayPct} percent className="text-base" />}
+            </span>
+          )}
         </StatCard>
         {/* Only when something carries a cost basis: gain/cost of 0/0 would
             print a confident 0%, which claims "flat" rather than "unknown". */}
@@ -220,7 +288,7 @@ export function DashboardPage() {
       )}
 
       {/* 需要关注 */}
-      <Card className={attention > 0 ? 'border-primary/40' : undefined}>
+      <Card data-testid="attention-card" className={attention > 0 ? 'border-primary/40' : undefined}>
         <CardHeader className="pb-2 flex-row items-center gap-2">
           <BellRing className="h-4 w-4 text-primary" />
           <CardTitle className="text-base">需要关注</CardTitle>
@@ -230,13 +298,12 @@ export function DashboardPage() {
             <p>暂无待办，一切就绪。</p>
           ) : (
             <ul className="space-y-1">
-              {data.unread_notifications > 0 && <li>· <Link className="text-primary hover:underline" to="/notifications">{data.unread_notifications} 条未读通知</Link></li>}
-              {data.upcoming_jobs.length > 0 && <li>· <Link className="text-primary hover:underline" to="/schedules">{data.upcoming_jobs.length} 个即将执行的调度</Link></li>}
-              {/* The backend caps both preview lists at 5, so these are "at
-                  least N" — printing a bare 5 reads as an exact count that
-                  never grows no matter how many fired. */}
-              {data.recent_alert_events.length > 0 && <li>· <Link className="text-primary hover:underline" to="/alert-events">最近告警 {previewCount(data.recent_alert_events.length)} 条</Link></li>}
-              {data.recent_reports.length > 0 && <li>· <Link className="text-primary hover:underline" to="/reports">最近报表 {previewCount(data.recent_reports.length)} 份</Link></li>}
+              {data.unread_notifications > 0 && <li>· <Link className="text-primary hover:underline" to="/notifications">处理 {data.unread_notifications} 条未读通知</Link></li>}
+              {/* The backend caps both preview lists at 5, so a filtered count
+                  that still reaches 5 means "at least 5" — a bare 5 reads as an
+                  exact total that never grows no matter how many there are. */}
+              {freshAlerts > 0 && <li>· <Link className="text-primary hover:underline" to="/alert-events">核对近 48 小时的 {previewCount(freshAlerts)} 条告警</Link></li>}
+              {failedReports > 0 && <li>· <Link className="text-primary hover:underline" to="/report-runs">排查 {previewCount(failedReports)} 份报表生成失败</Link></li>}
             </ul>
           )}
         </CardContent>
@@ -255,10 +322,13 @@ export function DashboardPage() {
                 {list.length === 0 ? <p className="text-muted-foreground">—</p> : null}
                 {list.map((m) => (
                   <div key={m.code} className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-foreground">
+                    <Link
+                      to={`/quick-analyze?code=${encodeURIComponent(m.code)}`}
+                      className="min-w-0 truncate text-foreground hover:text-primary"
+                    >
                       {quoteName(m.code)}
                       <span className="ml-1 text-xs text-muted-foreground">{m.code}</span>
-                    </span>
+                    </Link>
                     <span className="flex shrink-0 items-center gap-2">
                       <Delta value={m.pnl} digits={0} />
                       <Delta value={m.pct} percent className="text-xs" />

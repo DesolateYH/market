@@ -15,6 +15,8 @@ export type QuotesState = {
   isFetching: boolean
   /** Epoch ms of the last successful fetch; 0 when nothing has arrived yet. */
   dataUpdatedAt: number
+  /** Re-issue the batch, so a failure can offer the user a way out. */
+  refetch: () => void
 }
 
 /**
@@ -30,7 +32,7 @@ export type QuotesState = {
 export function useQuotes(codes: string[]): QuotesState {
   const sorted = [...codes].sort()
   const enabled = sorted.length > 0
-  const { data, isPending, isError, isFetching, dataUpdatedAt } = useQuery({
+  const { data, isPending, isError, isFetching, dataUpdatedAt, refetch } = useQuery({
     queryKey: [QUOTES_QUERY_KEY, sorted.join(',')],
     queryFn: () => getQuotes(sorted),
     enabled,
@@ -47,6 +49,7 @@ export function useQuotes(codes: string[]): QuotesState {
     isError,
     isFetching,
     dataUpdatedAt,
+    refetch: () => void refetch(),
   }
 }
 

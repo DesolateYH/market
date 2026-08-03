@@ -84,6 +84,103 @@ describe('DashboardPage', () => {
     await waitFor(() => expect(screen.getByText('需要关注')).toBeInTheDocument())
   })
 
+  // The numerator skips a holding whose quote is a previous session's NAV; the
+  // denominator counted it in full, so a book that is half such funds reported
+  // half the move it actually made.
+  it('divides the day move by the priced book, not by every holding with a quote', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'P', holdings: [{ code: 'AAPL', amount: 10000 }, { code: '110011', amount: 10000 }] },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({
+      AAPL: { code: 'AAPL', name: 'AAPL', price: 110, close: 100 },
+      // Has a quote, but its NAV is last session's, so it contributes nothing.
+      '110011': { code: '110011', name: '易方达', pct_chg: 2, date: '2026-01-01' },
+    } as never)
+    renderPage()
+    const card = await screen.findByTestId('stat-今日盈亏')
+    await waitFor(() => expect(within(card).getByText('+1,000')).toBeInTheDocument())
+    expect(within(card).getByText('+10.00%')).toBeInTheDocument()
+  })
+
+  // A dash meant "loading", "the quote source is down" and "nothing could be
+  // priced" all at once, so an outage looked like a flat market.
+  it('says the quotes failed rather than showing a dash', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'P', holdings: [{ code: 'AAPL', amount: 1000 }] },
+    ] as never)
+    vi.mocked(getQuotes).mockRejectedValue(new Error('upstream down'))
+    renderPage()
+    const card = await screen.findByTestId('stat-今日盈亏')
+    await waitFor(() => expect(within(card).getByText(/行情获取失败/)).toBeInTheDocument())
+    expect(within(card).getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+
+  it('says how much of the book the quotes actually cover', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'P', holdings: [{ code: 'AAPL', amount: 1000 }, { code: '600519', amount: 2000 }] },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({
+      AAPL: { code: 'AAPL', name: 'AAPL', price: 110, close: 100 },
+    } as never)
+    renderPage()
+    const card = await screen.findByTestId('stat-今日盈亏')
+    await waitFor(() => expect(within(card).getByText(/已覆盖 1\/2 个持仓/)).toBeInTheDocument())
+  })
+
+  // Enabled schedules and finished reports are not things to do, so the card
+  // was permanently lit for anyone who uses the app, burying the one item that
+  // does need action.
+  it('does not count enabled schedules or completed reports as todos', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 100, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+      recent_alert_events: [],
+      upcoming_jobs: [{ id: 'j1', name: '每日分析', cron_expr: '0 16 * * *' }],
+      recent_reports: [{ id: 'r1', status: 'completed', output_format: 'markdown', generated_at: '2026-08-01T00:00:00Z' }],
+    } as never)
+    renderPage()
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByText(/暂无待办/)).toBeInTheDocument()
+  })
+
+  it('does surface a failed report', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 100, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+      recent_alert_events: [], upcoming_jobs: [],
+      recent_reports: [{ id: 'r1', status: 'failed', output_format: 'markdown', generated_at: '2026-08-01T00:00:00Z' }],
+    } as never)
+    renderPage()
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByText(/1 份报表生成失败/)).toBeInTheDocument()
+  })
+
+  // A wall of zeros, five 「暂无」 cards and 「一切就绪」, with the only route to
+  // a portfolio a small text link at the very bottom.
+  it('guides a brand-new account to build a portfolio', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 0, total_invested: 0, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+      recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+    expect(await screen.findByText('还没有组合')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /新建组合/ })).toHaveAttribute('href', '/portfolios/new')
+    expect(screen.queryByText(/一切就绪/)).toBeNull()
+  })
+
+  it('links each mover to a quick analysis of that code', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'A', holdings: [{ code: '300750', name: '宁德时代', amount: 1000 }] },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({
+      '300750': { code: '300750', name: '宁德时代', pct_chg: 3, date: TODAY },
+    } as never)
+    renderPage()
+    const link = await screen.findByRole('link', { name: /宁德时代/ })
+    expect(link.getAttribute('href')).toContain('/quick-analyze?code=300750')
+  })
+
   // "How much do I have" is the question this page is opened for. It used to be
   // grey hint text under a bold portfolio count.
   it('leads with total assets, not the portfolio count', async () => {

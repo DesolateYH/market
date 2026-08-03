@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookDayPnL, holdingDayPnL } from './day-pnl'
+import { bookDayPnL, bookDayPnLBreakdown, holdingDayPnL } from './day-pnl'
 import type { AssetQuote } from '../types'
 
 // Real upstreams always stamp the change with a date (EastMoney PDATE,
@@ -36,6 +36,33 @@ describe('bookDayPnL', () => {
   it('is null when nothing in the book could be priced', () => {
     expect(bookDayPnL([{ code: 'A', amount: 1000 }], new Map())).toBeNull()
     expect(bookDayPnL([], new Map([['A', quote('A', 2)]]))).toBeNull()
+  })
+})
+
+describe('bookDayPnLBreakdown', () => {
+  it('reports the amount behind the sum, so a percentage divides by the same book', () => {
+    const now = new Date('2026-07-28T09:30:00+08:00')
+    const quotes = new Map<string, AssetQuote>([
+      // A fund whose published NAV is still yesterday's: contributes nothing.
+      ['110011', { code: '110011', name: 'F', pct_chg: 5, date: '2026-07-27' } as AssetQuote],
+      ['AAPL', { code: 'AAPL', name: 'A', price: 110, close: 100 } as AssetQuote],
+    ])
+    const holdings = [
+      { code: '110011', amount: 10000 },
+      { code: 'AAPL', amount: 10000 },
+      { code: 'NOQUOTE', amount: 5000 },
+    ]
+    const { pnl, pricedAmount, pricedCount } = bookDayPnLBreakdown(holdings, quotes, now)
+    expect(pnl).toBeCloseTo(1000, 5)
+    expect(pricedAmount).toBe(10000)
+    expect(pricedCount).toBe(1)
+  })
+
+  it('is a null sum over an empty priced book', () => {
+    const { pnl, pricedAmount, pricedCount } = bookDayPnLBreakdown([{ code: 'A', amount: 1000 }], new Map())
+    expect(pnl).toBeNull()
+    expect(pricedAmount).toBe(0)
+    expect(pricedCount).toBe(0)
   })
 })
 
