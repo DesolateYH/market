@@ -27,9 +27,13 @@ func (f *fakeIndustryQuotes) Quote(_ context.Context, code, _ string) (domain.As
 	return q, nil
 }
 
-type fakeIndustryAI struct{ draft domain.IndustryCurationDraft }
+type fakeIndustryAI struct {
+	draft     domain.IndustryCurationDraft
+	lastInput domain.IndustryCurationInput
+}
 
-func (f *fakeIndustryAI) CurateFunds(_ context.Context, _ domain.IndustryCurationInput, _ domain.AIConfig) (domain.IndustryCurationDraft, error) {
+func (f *fakeIndustryAI) CurateFunds(_ context.Context, input domain.IndustryCurationInput, _ domain.AIConfig) (domain.IndustryCurationDraft, error) {
+	f.lastInput = input
 	return f.draft, nil
 }
 
@@ -101,6 +105,66 @@ func TestIndustryServiceGenerateHappyPath(t *testing.T) {
 	}
 	if len(run.Picks) != 1 || run.Picks[0].Code != "161725" || run.Picks[0].Name != "白酒A" {
 		t.Fatalf("unexpected picks: %+v", run.Picks)
+	}
+}
+
+func TestIndustryServicePassesMarketContextAndDrawdownToAI(t *testing.T) {
+	runs := newFakeIndustryRuns()
+	ai := &fakeIndustryAI{draft: domain.IndustryCurationDraft{
+		Picks: []domain.IndustryCurationDraftPick{{Code: "161725", Reason: "龙头", RiskNote: "波动", PositionNote: "距高点回撤 20%，未追高"}},
+	}}
+	svc := newServiceForTest(ai, runs)
+	svc.quotes = &fakeIndustryQuotes{byCode: map[string]domain.AssetQuote{
+		"161725": {Code: "161725", Name: "白酒A",
+			Performance: &domain.FundPerformance{Return1Y: 20},
+			Profile: &domain.FundProfile{ScaleYi: 10, NetValueTrend: []domain.FundNetValuePoint{
+				{Date: "2026-07-01", NetValue: 1.00},
+				{Date: "2026-07-02", NetValue: 1.25},
+				{Date: "2026-07-03", NetValue: 1.00},
+			}},
+		},
+	}}
+	svc.flows = fakeMarketFlows{mc: domain.MarketContext{AsOf: "2026-07-31 14:30", TopInflows: []domain.SectorFlow{{Name: "电子", MainInflowYi: 222.06}}}}
+	if _, err := svc.Generate(context.Background(), "u1", "baijiu"); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if ai.lastInput.MarketContext == nil || ai.lastInput.MarketContext.AsOf != "2026-07-31 14:30" {
+		t.Fatalf("AI input missing market context: %+v", ai.lastInput.MarketContext)
+	}
+	var candidate *domain.IndustryCurationCandidate
+	for i := range ai.lastInput.Candidates {
+		if ai.lastInput.Candidates[i].Code == "161725" {
+			candidate = &ai.lastInput.Candidates[i]
+		}
+	}
+	if candidate == nil {
+		t.Fatalf("161725 not in AI candidates: %+v", ai.lastInput.Candidates)
+	}
+	if candidate.DrawdownFromRecentHighPct == nil || *candidate.DrawdownFromRecentHighPct != -20.0 {
+		t.Fatalf("expected drawdown -20.0, got %+v", candidate.DrawdownFromRecentHighPct)
+	}
+}
+
+func TestIndustryServiceStillCompletesWithAWarningWhenFlowsFail(t *testing.T) {
+	runs := newFakeIndustryRuns()
+	ai := &fakeIndustryAI{draft: domain.IndustryCurationDraft{
+		Picks: []domain.IndustryCurationDraftPick{{Code: "161725", Reason: "龙头", RiskNote: "波动", PositionNote: "未追高"}},
+	}}
+	svc := newServiceForTest(ai, runs)
+	svc.flows = fakeMarketFlows{err: context.DeadlineExceeded}
+	id, err := svc.Generate(context.Background(), "u1", "baijiu")
+	if err != nil {
+		t.Fatalf("a flows failure must not fail the run: %v", err)
+	}
+	if ai.lastInput.MarketContext != nil {
+		t.Fatalf("failed flows must not reach the AI as data: %+v", ai.lastInput.MarketContext)
+	}
+	run := runs.store[id]
+	if run.Status != domain.IndustryRunCompleted {
+		t.Fatalf("run not completed: %+v", run)
+	}
+	if !containsWarning(run.Warnings, "资金流向") {
+		t.Fatalf("expected a missing-资金面 warning, got %v", run.Warnings)
 	}
 }
 

@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestIndustriesNonEmptyAndUniqueKeys(t *testing.T) {
 	all := Industries()
@@ -67,9 +70,9 @@ func TestBuildIndustryPicksWhitelistsCodes(t *testing.T) {
 	}
 	draft := IndustryCurationDraft{
 		Picks: []IndustryCurationDraftPick{
-			{Code: "161725", Reason: "龙头", RiskNote: "单一行业波动"},
-			{Code: "999999", Reason: "编造", RiskNote: "x"},
-			{Code: "", Reason: "空", RiskNote: "y"},
+			{Code: "161725", Reason: "龙头", RiskNote: "单一行业波动", PositionNote: "未追高"},
+			{Code: "999999", Reason: "编造", RiskNote: "x", PositionNote: "未追高"},
+			{Code: "", Reason: "空", RiskNote: "y", PositionNote: "未追高"},
 		},
 		Report: "报告",
 	}
@@ -85,8 +88,8 @@ func TestBuildIndustryPicksWhitelistsCodes(t *testing.T) {
 func TestBuildIndustryPicksWarnsOnDuplicate(t *testing.T) {
 	cands := []IndustryCurationCandidate{{Code: "161725", Name: "白酒A", Score: 0.9}}
 	draft := IndustryCurationDraft{Picks: []IndustryCurationDraftPick{
-		{Code: "161725", Reason: "一次", RiskNote: "x"},
-		{Code: "161725", Reason: "重复", RiskNote: "y"},
+		{Code: "161725", Reason: "一次", RiskNote: "x", PositionNote: "未追高"},
+		{Code: "161725", Reason: "重复", RiskNote: "y", PositionNote: "未追高"},
 	}}
 	picks, warnings := BuildIndustryPicks(cands, draft)
 	if len(picks) != 1 {
@@ -94,6 +97,41 @@ func TestBuildIndustryPicksWarnsOnDuplicate(t *testing.T) {
 	}
 	if len(warnings) != 1 {
 		t.Fatalf("expected 1 duplicate warning, got %d: %v", len(warnings), warnings)
+	}
+}
+
+// 位置判断 (the borrowed research discipline: "今天涨了不构成买入理由") rides
+// on the pick as its own field so its absence is machine-checkable, and the
+// deterministic drawdown metric it rests on travels with it for the UI.
+func TestBuildIndustryPicksCarriesPositionNoteAndDrawdown(t *testing.T) {
+	dd := -12.5
+	cands := []IndustryCurationCandidate{{Code: "161725", Name: "白酒A", Score: 0.9, DrawdownFromRecentHighPct: &dd}}
+	draft := IndustryCurationDraft{Picks: []IndustryCurationDraftPick{
+		{Code: "161725", Reason: "龙头", RiskNote: "波动", PositionNote: "  距近期高点回撤 12.5%，未追高  "},
+	}}
+	picks, warnings := BuildIndustryPicks(cands, draft)
+	if len(warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", warnings)
+	}
+	if picks[0].PositionNote != "距近期高点回撤 12.5%，未追高" {
+		t.Fatalf("position note not trimmed/mapped: %q", picks[0].PositionNote)
+	}
+	if picks[0].DrawdownFromRecentHighPct == nil || *picks[0].DrawdownFromRecentHighPct != -12.5 {
+		t.Fatalf("drawdown not carried: %+v", picks[0].DrawdownFromRecentHighPct)
+	}
+}
+
+func TestBuildIndustryPicksWarnsWhenPositionNoteMissing(t *testing.T) {
+	cands := []IndustryCurationCandidate{{Code: "161725", Name: "白酒A", Score: 0.9}}
+	draft := IndustryCurationDraft{Picks: []IndustryCurationDraftPick{
+		{Code: "161725", Reason: "龙头", RiskNote: "波动", PositionNote: "   "},
+	}}
+	picks, warnings := BuildIndustryPicks(cands, draft)
+	if len(picks) != 1 {
+		t.Fatalf("the pick itself must survive (its metrics are real): %+v", picks)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "位置判断") {
+		t.Fatalf("expected a missing-位置判断 warning, got %v", warnings)
 	}
 }
 

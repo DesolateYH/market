@@ -146,6 +146,12 @@ func main() {
 		Mailer:     reportMailer,
 	})
 
+	// Sector flows change all session, but a burst of recommendation runs must
+	// not turn into a burst of upstream requests; 15 minutes is fresh enough for
+	// a 资金面 signal that itself is delayed data.
+	sectorFlows := marketdata.NewCachingSectorFlow(
+		marketdata.NewSectorFlowProvider(marketdata.SectorFlowArgs{}), 15*time.Minute)
+
 	recommendationService := application.NewRecommendationService(application.RecommendationServiceArgs{
 		Portfolios: portfolioRepo,
 		Runs:       recommendationRepo,
@@ -153,6 +159,7 @@ func main() {
 		AI:         ai.NewRecommendationStructurer(),
 		Validator:  marketdata.NewFundETFValidator(marketProvider),
 		Quotes:     marketProvider,
+		Flows:      sectorFlows,
 		Names:      nameResolver,
 	})
 
@@ -164,6 +171,7 @@ func main() {
 		AI:         ai.NewIndustryFundStructurer(),
 		Runs:       industryRunRepo,
 		Config:     settingsService,
+		Flows:      sectorFlows,
 	})
 
 	newsService := application.NewNewsService(application.NewsServiceArgs{

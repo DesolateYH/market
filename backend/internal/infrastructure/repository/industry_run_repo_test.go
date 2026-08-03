@@ -34,11 +34,13 @@ func TestIndustryRunCompleteAndGet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
+	drawdown := -12.5
 	run := domain.IndustryFundRun{
 		Report:   "报告",
 		Warnings: []string{"仅供研究"},
 		Picks: []domain.IndustryFundPick{
-			{Code: "161725", Name: "白酒A", Return1Y: 12.3, Score: 0.91, Reason: "龙头", RiskNote: "波动", Position: 0},
+			{Code: "161725", Name: "白酒A", Return1Y: 12.3, Score: 0.91, Reason: "龙头", RiskNote: "波动",
+				PositionNote: "距近期高点回撤 12.5%，未追高", DrawdownFromRecentHighPct: &drawdown, Position: 0},
 		},
 	}
 	if err := repo.Complete(ctx, id, run); err != nil {
@@ -53,6 +55,12 @@ func TestIndustryRunCompleteAndGet(t *testing.T) {
 	}
 	if len(got.Picks) != 1 || got.Picks[0].Code != "161725" || got.Picks[0].Score != 0.91 {
 		t.Fatalf("unexpected picks: %+v", got.Picks)
+	}
+	if got.Picks[0].PositionNote != "距近期高点回撤 12.5%，未追高" {
+		t.Fatalf("position note lost in round-trip: %+v", got.Picks[0])
+	}
+	if got.Picks[0].DrawdownFromRecentHighPct == nil || *got.Picks[0].DrawdownFromRecentHighPct != -12.5 {
+		t.Fatalf("drawdown lost in round-trip: %+v", got.Picks[0].DrawdownFromRecentHighPct)
 	}
 	if len(got.Warnings) != 1 {
 		t.Fatalf("unexpected warnings: %+v", got.Warnings)

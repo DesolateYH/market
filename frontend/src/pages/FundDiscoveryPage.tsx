@@ -177,7 +177,9 @@ export function FundDiscoveryPage() {
                   {pick.manager ? `经理 ${pick.manager}（${pick.manager_star ?? 0}★）· ` : ''}
                   {pick.rank_in_category && pick.category_total ? `同类 ${pick.rank_in_category}/${pick.category_total} · ` : ''}
                   {pick.scale_yi ? `规模 ${pick.scale_yi}亿` : ''}
+                  {pick.drawdown_from_recent_high_pct != null ? `${pick.scale_yi ? ' · ' : ''}距近期高点 ${pick.drawdown_from_recent_high_pct}%` : ''}
                 </div>
+                {pick.position_note ? <p><span className="font-medium">位置判断：</span>{pick.position_note}</p> : null}
                 <p><span className="font-medium">推荐理由：</span>{pick.reason}</p>
                 {pick.risk_note ? <p className="text-muted-foreground"><span className="font-medium">风险提示：</span>{pick.risk_note}</p> : null}
               </CardContent>

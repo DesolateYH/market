@@ -57,6 +57,7 @@ type IndustryFundServiceArgs struct {
 	AI         IndustryFundAI
 	Runs       IndustryRunRepo
 	Config     IndustryAIConfigSource
+	Flows      MarketContextProvider // optional
 	Now        func() time.Time
 }
 
@@ -67,6 +68,7 @@ type IndustryFundService struct {
 	ai         IndustryFundAI
 	runs       IndustryRunRepo
 	config     IndustryAIConfigSource
+	flows      MarketContextProvider
 	now        func() time.Time
 }
 
@@ -77,7 +79,7 @@ func NewIndustryFundService(args IndustryFundServiceArgs) *IndustryFundService {
 	}
 	return &IndustryFundService{
 		candidates: args.Candidates, quotes: args.Quotes, cache: args.Cache,
-		ai: args.AI, runs: args.Runs, config: args.Config, now: now,
+		ai: args.AI, runs: args.Runs, config: args.Config, flows: args.Flows, now: now,
 	}
 }
 
@@ -131,7 +133,10 @@ func (s *IndustryFundService) buildRun(ctx context.Context, industry domain.Indu
 	if len(scored) > industryShortlistLimit {
 		scored = scored[:industryShortlistLimit]
 	}
-	draft, err := s.ai.CurateFunds(ctx, domain.IndustryCurationInput{Industry: industry, Candidates: scored}, aiConfig)
+	marketContext, contextWarnings := loadMarketContext(ctx, s.flows)
+	draft, err := s.ai.CurateFunds(ctx, domain.IndustryCurationInput{
+		Industry: industry, Candidates: scored, MarketContext: marketContext,
+	}, aiConfig)
 	if err != nil {
 		return domain.IndustryFundRun{}, err
 	}
@@ -139,7 +144,8 @@ func (s *IndustryFundService) buildRun(ctx context.Context, industry domain.Indu
 	if len(picks) == 0 {
 		return domain.IndustryFundRun{}, fmt.Errorf("AI 未返回有效的基金推荐")
 	}
-	allWarnings := append([]string{}, draft.Warnings...)
+	allWarnings := append([]string{}, contextWarnings...)
+	allWarnings = append(allWarnings, draft.Warnings...)
 	allWarnings = append(allWarnings, warnings...)
 	return domain.IndustryFundRun{
 		IndustryKey: industry.Key, IndustryLabel: industry.Label,
@@ -230,6 +236,9 @@ func candidateFromQuote(q domain.AssetQuote) domain.IndustryCurationCandidate {
 		c.RankInCategory = q.Profile.RankInCategory
 		c.CategoryTotal = q.Profile.CategoryTotal
 		c.ScaleYi = q.Profile.ScaleYi
+		if dd, ok := domain.DrawdownFromRecentHigh(q.Profile.NetValueTrend); ok {
+			c.DrawdownFromRecentHighPct = &dd
+		}
 	}
 	return c
 }

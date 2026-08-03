@@ -164,10 +164,12 @@ func replaceIndustryPicks(ctx context.Context, tx *sqlx.Tx, runID string, picks 
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO industry_recommendation_pick
 			  (industry_recommendation_run_id, code, name, fund_type, return_1m, return_3m, return_6m, return_1y,
-			   manager, manager_star, rank_in_category, category_total, scale_yi, score, reason, risk_note, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			   manager, manager_star, rank_in_category, category_total, scale_yi, score, reason, risk_note, position,
+			   position_note, drawdown_from_recent_high_pct)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			runID, p.Code, p.Name, p.FundType, p.Return1M, p.Return3M, p.Return6M, p.Return1Y,
-			p.Manager, p.ManagerStar, p.RankInCategory, p.CategoryTotal, p.ScaleYi, p.Score, p.Reason, p.RiskNote, i); err != nil {
+			p.Manager, p.ManagerStar, p.RankInCategory, p.CategoryTotal, p.ScaleYi, p.Score, p.Reason, p.RiskNote, i,
+			p.PositionNote, p.DrawdownFromRecentHighPct); err != nil {
 			return fmt.Errorf("industry pick insert: %w", err)
 		}
 	}
@@ -176,27 +178,30 @@ func replaceIndustryPicks(ctx context.Context, tx *sqlx.Tx, runID string, picks 
 
 func (r *IndustryRunRepository) picksFor(ctx context.Context, runID string) ([]domain.IndustryFundPick, error) {
 	type row struct {
-		Code           string  `db:"code"`
-		Name           string  `db:"name"`
-		FundType       string  `db:"fund_type"`
-		Return1M       float64 `db:"return_1m"`
-		Return3M       float64 `db:"return_3m"`
-		Return6M       float64 `db:"return_6m"`
-		Return1Y       float64 `db:"return_1y"`
-		Manager        string  `db:"manager"`
-		ManagerStar    int     `db:"manager_star"`
-		RankInCategory int     `db:"rank_in_category"`
-		CategoryTotal  int     `db:"category_total"`
-		ScaleYi        float64 `db:"scale_yi"`
-		Score          float64 `db:"score"`
-		Reason         string  `db:"reason"`
-		RiskNote       string  `db:"risk_note"`
-		Position       int     `db:"position"`
+		Code           string   `db:"code"`
+		Name           string   `db:"name"`
+		FundType       string   `db:"fund_type"`
+		Return1M       float64  `db:"return_1m"`
+		Return3M       float64  `db:"return_3m"`
+		Return6M       float64  `db:"return_6m"`
+		Return1Y       float64  `db:"return_1y"`
+		Manager        string   `db:"manager"`
+		ManagerStar    int      `db:"manager_star"`
+		RankInCategory int      `db:"rank_in_category"`
+		CategoryTotal  int      `db:"category_total"`
+		ScaleYi        float64  `db:"scale_yi"`
+		Score          float64  `db:"score"`
+		Reason         string   `db:"reason"`
+		RiskNote       string   `db:"risk_note"`
+		Position       int      `db:"position"`
+		PositionNote   string   `db:"position_note"`
+		DrawdownPct    *float64 `db:"drawdown_from_recent_high_pct"`
 	}
 	var rows []row
 	if err := r.db.SelectContext(ctx, &rows, `
 		SELECT code, name, fund_type, return_1m, return_3m, return_6m, return_1y,
-		       manager, manager_star, rank_in_category, category_total, scale_yi, score, reason, risk_note, position
+		       manager, manager_star, rank_in_category, category_total, scale_yi, score, reason, risk_note, position,
+		       position_note, drawdown_from_recent_high_pct
 		FROM industry_recommendation_pick WHERE industry_recommendation_run_id = ? ORDER BY position`, runID); err != nil {
 		return nil, fmt.Errorf("industry picks: %w", err)
 	}
@@ -208,6 +213,7 @@ func (r *IndustryRunRepository) picksFor(ctx context.Context, runID string) ([]d
 			Manager: row.Manager, ManagerStar: row.ManagerStar, RankInCategory: row.RankInCategory,
 			CategoryTotal: row.CategoryTotal, ScaleYi: row.ScaleYi, Score: row.Score,
 			Reason: row.Reason, RiskNote: row.RiskNote, Position: row.Position,
+			PositionNote: row.PositionNote, DrawdownFromRecentHighPct: row.DrawdownPct,
 		})
 	}
 	return out, nil

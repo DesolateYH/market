@@ -18,9 +18,11 @@ export type IndustryFundPick = {
   rank_in_category?: number
   category_total?: number
   scale_yi?: number
+  drawdown_from_recent_high_pct?: number | null
   score: number
   reason: string
   risk_note: string
+  position_note?: string
   position: number
 }
 

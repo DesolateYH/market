@@ -15,7 +15,7 @@ vi.mock('@/lib/industry-api', () => ({
   getIndustryRun: vi.fn().mockResolvedValue({
     id: 'ir1', industry_key: 'baijiu', industry_label: '食品饮料/白酒', status: 'completed',
     report: '# 报告', warnings: [], created_at: '2026-06-27T00:00:00Z',
-    picks: [{ code: '161725', name: '招商中证白酒指数C', score: 0.9, reason: '龙头集中度高', risk_note: '单一行业波动', position: 0, return_1y: 12.3 }],
+    picks: [{ code: '161725', name: '招商中证白酒指数C', score: 0.9, reason: '龙头集中度高', risk_note: '单一行业波动', position_note: '距高点回撤 12.5%，未追高', drawdown_from_recent_high_pct: -12.5, position: 0, return_1y: 12.3 }],
   }),
 }))
 
@@ -58,6 +58,8 @@ describe('FundDiscoveryPage', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('招商中证白酒指数C')).toBeInTheDocument())
     expect(screen.getByText('龙头集中度高')).toBeInTheDocument()
+    expect(screen.getByText('距高点回撤 12.5%，未追高')).toBeInTheDocument()
+    expect(screen.getByText(/距近期高点 -12\.5%/)).toBeInTheDocument()
   })
 
   it('explains a failed run instead of showing a bare "failed"', async () => {

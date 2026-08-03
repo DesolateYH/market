@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -83,10 +84,17 @@ type IndustryFundPick struct {
 	RankInCategory int     `json:"rank_in_category,omitempty"`
 	CategoryTotal  int     `json:"category_total,omitempty"`
 	ScaleYi        float64 `json:"scale_yi,omitempty"`
-	Score          float64 `json:"score"`
-	Reason         string  `json:"reason"`
-	RiskNote       string  `json:"risk_note"`
-	Position       int     `json:"position"`
+	// DrawdownFromRecentHighPct is how far the latest net value sits below the
+	// recent (≈30 trading days) high, in percent (≤0). Nil means the net-value
+	// curve was unavailable — unknown must not display as "at the high".
+	DrawdownFromRecentHighPct *float64 `json:"drawdown_from_recent_high_pct,omitempty"`
+	Score                     float64  `json:"score"`
+	Reason                    string   `json:"reason"`
+	RiskNote                  string   `json:"risk_note"`
+	// PositionNote is the AI's mandatory 位置判断: where the fund sits relative
+	// to its recent range and whether picking it means chasing a run-up.
+	PositionNote string `json:"position_note,omitempty"`
+	Position     int    `json:"position"`
 }
 
 // IndustryCurationCandidate is an enriched candidate fed to scoring + the AI.
@@ -103,13 +111,21 @@ type IndustryCurationCandidate struct {
 	RankInCategory int     `json:"rank_in_category,omitempty"`
 	CategoryTotal  int     `json:"category_total,omitempty"`
 	ScaleYi        float64 `json:"scale_yi,omitempty"`
-	Score          float64 `json:"score"`
+	// DrawdownFromRecentHighPct feeds the AI's mandatory 位置判断: paired with
+	// Return1M it separates "still near its recent low" from "buying the top".
+	// Nil (absent in JSON) when the net-value curve was unavailable — 0 would
+	// falsely read as "sitting exactly at the high".
+	DrawdownFromRecentHighPct *float64 `json:"drawdown_from_recent_high_pct,omitempty"`
+	Score                     float64  `json:"score"`
 }
 
 // IndustryCurationInput is the AI request payload.
 type IndustryCurationInput struct {
 	Industry   Industry                    `json:"industry"`
 	Candidates []IndustryCurationCandidate `json:"candidates"`
+	// MarketContext carries the day's sector money flows when available; nil
+	// means "no 资金面 evidence this run" and the prompt forbids inventing it.
+	MarketContext *MarketContext `json:"market_context,omitempty"`
 }
 
 // IndustryCurationDraftPick is one AI-selected fund (code MUST be in the input).
@@ -117,6 +133,9 @@ type IndustryCurationDraftPick struct {
 	Code     string `json:"code"`
 	Reason   string `json:"reason"`
 	RiskNote string `json:"risk_note"`
+	// PositionNote is required: the 位置判断 (未追高 / 追高但有依据) with the
+	// numbers it rests on. Missing notes surface as run warnings.
+	PositionNote string `json:"position_note"`
 }
 
 // IndustryCurationDraft is the AI's parsed JSON output.
@@ -272,12 +291,20 @@ func BuildIndustryPicks(candidates []IndustryCurationCandidate, draft IndustryCu
 			continue
 		}
 		seen[code] = true
+		positionNote := strings.TrimSpace(dp.PositionNote)
+		if positionNote == "" {
+			// 位置判断 is a mandatory field, not a nicety: a pick without it may be
+			// chasing a run-up unexamined. Keep the pick (its metrics are real) but
+			// tell the user the judgment is missing.
+			warnings = append(warnings, fmt.Sprintf("AI 未对 %s 给出位置判断（是否追高）", code))
+		}
 		picks = append(picks, IndustryFundPick{
 			Code: code, Name: c.Name, FundType: c.FundType,
 			Return1M: c.Return1M, Return3M: c.Return3M, Return6M: c.Return6M, Return1Y: c.Return1Y,
 			Manager: c.Manager, ManagerStar: c.ManagerStar, RankInCategory: c.RankInCategory,
-			CategoryTotal: c.CategoryTotal, ScaleYi: c.ScaleYi, Score: c.Score,
-			Reason: dp.Reason, RiskNote: dp.RiskNote, Position: len(picks),
+			CategoryTotal: c.CategoryTotal, ScaleYi: c.ScaleYi,
+			DrawdownFromRecentHighPct: c.DrawdownFromRecentHighPct, Score: c.Score,
+			Reason: dp.Reason, RiskNote: dp.RiskNote, PositionNote: positionNote, Position: len(picks),
 		})
 	}
 	return picks, warnings
