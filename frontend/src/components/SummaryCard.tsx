@@ -1,6 +1,7 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 
 import type { PortfolioAnalysis } from '../types'
+import { chartTooltipProps } from '@/lib/chart-theme'
 import { formatMoney } from '@/lib/format-number'
 
 const COLORS = ['#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
@@ -34,7 +35,7 @@ export function SummaryCard({ analysis }: SummaryCardProps) {
                   <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />
                 ))}
               </Pie>
-              <Tooltip />
+              <Tooltip {...chartTooltipProps} formatter={(v) => formatMoney(Number(v))} />
             </PieChart>
           </ResponsiveContainer>
         </div>

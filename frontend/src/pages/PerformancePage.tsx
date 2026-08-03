@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { chartAxisProps, chartGridStroke, chartTooltipProps } from '@/lib/chart-theme'
 import { getPerformance, listBenchmarks, performanceExportUrl, recordSnapshot, type PerfRange } from '@/lib/performance-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { formatMoney } from '@/lib/format-number'
@@ -144,11 +145,11 @@ export function PerformancePage() {
             <CardContent>
               <ResponsiveContainer width="100%" height={240}>
                 <AreaChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="t" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
-                  <Tooltip />
-                  <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.25} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={chartGridStroke} />
+                  <XAxis dataKey="t" {...chartAxisProps} />
+                  <YAxis {...chartAxisProps} domain={['auto', 'auto']} />
+                  <Tooltip {...chartTooltipProps} formatter={(v) => formatMoney(Number(v))} />
+                  <Area type="monotone" dataKey="value" name="持仓市值" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.25} />
                 </AreaChart>
               </ResponsiveContainer>
             </CardContent>
@@ -186,10 +187,10 @@ export function PerformancePage() {
               <CardContent>
                 <ResponsiveContainer width="100%" height={200}>
                   <LineChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis dataKey="t" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip />
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartGridStroke} />
+                    <XAxis dataKey="t" {...chartAxisProps} />
+                    <YAxis {...chartAxisProps} />
+                    <Tooltip {...chartTooltipProps} formatter={(v) => `${Number(v).toFixed(2)}%`} />
                     {bench && <Legend />}
                     <Line type="monotone" dataKey="ret" name="本组合" stroke="hsl(var(--primary))" dot={false} />
                     {bench && <Line type="monotone" dataKey="bench" name={bench.name} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 3" dot={false} connectNulls={false} />}
@@ -202,11 +203,11 @@ export function PerformancePage() {
               <CardContent>
                 <ResponsiveContainer width="100%" height={200}>
                   <AreaChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis dataKey="t" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="dd" stroke="hsl(var(--down))" fill="hsl(var(--down))" fillOpacity={0.2} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartGridStroke} />
+                    <XAxis dataKey="t" {...chartAxisProps} />
+                    <YAxis {...chartAxisProps} />
+                    <Tooltip {...chartTooltipProps} formatter={(v) => `${Number(v).toFixed(2)}%`} />
+                    <Area type="monotone" dataKey="dd" name="回撤" stroke="hsl(var(--down))" fill="hsl(var(--down))" fillOpacity={0.2} />
                   </AreaChart>
                 </ResponsiveContainer>
               </CardContent>
