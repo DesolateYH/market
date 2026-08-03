@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { PortfolioFormPage, PortfolioForm } from './PortfolioFormPage'
 
 vi.mock('@/components/PortfolioScreenshotImport', () => ({
@@ -17,15 +17,25 @@ vi.mock('@/lib/portfolio-api', () => ({
 
 import { createPortfolio } from '@/lib/portfolio-api'
 
+// A data router, not <MemoryRouter>: the form uses useBlocker to catch a
+// navigation away from unsaved edits, and that hook only exists on this side.
+// The 去资讯 link stands in for the sidebar, which is where the loss happened.
 function renderNewForm() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/portfolios/new',
+        element: <><PortfolioFormPage /><Link to="/news">去资讯</Link></>,
+      },
+      { path: '/news', element: <p>财经资讯页</p> },
+      { path: '/portfolios/:id', element: <p>组合详情页</p> },
+    ],
+    { initialEntries: ['/portfolios/new'] },
+  )
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/portfolios/new']}>
-        <Routes>
-          <Route path="/portfolios/new" element={<PortfolioFormPage />} />
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
 }
@@ -95,6 +105,53 @@ describe('PortfolioFormPage', () => {
     expect(createPortfolio).not.toHaveBeenCalled()
   })
 
+  // The row counted toward 持仓合计 but never reached the API, so the form
+  // agreed the book was ¥1,500 and then saved ¥1,000 without saying so.
+  it('refuses a row that has an amount but no code, instead of dropping it', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByLabelText('名称'), 'P')
+    await user.click(screen.getByRole('button', { name: /添加持仓/ }))
+    const codes = screen.getAllByPlaceholderText('代码')
+    const amounts = screen.getAllByPlaceholderText('金额')
+    await user.type(codes[0], '510300')
+    await user.type(amounts[0], '1000')
+    await user.type(amounts[1], '500')
+    expect(screen.getByText(/持仓合计 ¥1,500/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.getByText(/第 2 行/)).toBeInTheDocument())
+    expect(createPortfolio).not.toHaveBeenCalled()
+  })
+
+  // An entirely blank trailing row is how the form starts and how "添加持仓"
+  // leaves it — that one is not a mistake worth blocking a save over.
+  it('still ignores a row where nothing was typed at all', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByLabelText('名称'), 'P')
+    await user.click(screen.getByRole('button', { name: /添加持仓/ }))
+    const codes = screen.getAllByPlaceholderText('代码')
+    const amounts = screen.getAllByPlaceholderText('金额')
+    await user.type(codes[0], '510300')
+    await user.type(amounts[0], '1000')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(createPortfolio).toHaveBeenCalled())
+  })
+
+  // Placeholders are the only thing naming these six columns, and they vanish
+  // the moment a value is typed — after which 成本 / 昨日收益 / 持有收益 are
+  // three identical boxes of digits.
+  it('keeps the holding columns named after they are filled in', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByPlaceholderText('昨日收益'), '12.5')
+    const header = screen.getByTestId('holding-columns')
+    for (const col of ['代码', '中文名', '金额', '成本', '昨日收益', '持有收益']) {
+      expect(within(header).getByText(col)).toBeInTheDocument()
+    }
+  })
+
   it('totals the holdings and cash as they are typed', async () => {
     const user = userEvent.setup()
     renderNewForm()
@@ -113,9 +170,10 @@ describe('PortfolioFormPage', () => {
 
 function renderNamedForm() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={qc}>
-      <MemoryRouter>
+  const router = createMemoryRouter([
+    {
+      path: '/',
+      element: (
         <PortfolioForm
           portfolioId={undefined}
           isEdit={false}
@@ -127,7 +185,13 @@ function renderNamedForm() {
             holdings: [{ code: '600519', name: '贵州茅台', amount: '1000', cost_amount: '', yesterday_gain: '', holding_gain: '' }],
           }}
         />
-      </MemoryRouter>
+      ),
+    },
+    { path: '/portfolios/:id', element: <p>组合详情页</p> },
+  ])
+  return render(
+    <QueryClientProvider client={qc}>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
 }
@@ -155,6 +219,66 @@ describe('PortfolioForm Chinese name', () => {
     await waitFor(() => expect(createPortfolio).toHaveBeenCalled())
     const arg = vi.mocked(createPortfolio).mock.calls[0][0]
     expect(arg.holdings[0]).toMatchObject({ code: '600519', name: '贵州茅台', amount: 1000 })
+  })
+})
+
+// 30 holdings is ~120 boxes typed off a brokerage app. A stray click on the
+// sidebar, or a trackpad swipe back, used to discard all of it silently.
+describe('PortfolioFormPage unsaved changes', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('lets an untouched form navigate away freely', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.click(screen.getByRole('link', { name: '去资讯' }))
+    expect(await screen.findByText('财经资讯页')).toBeInTheDocument()
+  })
+
+  it('holds the navigation and offers to stay', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByPlaceholderText('代码'), '510300')
+
+    await user.click(screen.getByRole('link', { name: '去资讯' }))
+    expect(await screen.findByText(/尚未保存/)).toBeInTheDocument()
+    expect(screen.queryByText('财经资讯页')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '留在此页' }))
+    expect(screen.queryByText(/尚未保存/)).not.toBeInTheDocument()
+    expect((screen.getByPlaceholderText('代码') as HTMLInputElement).value).toBe('510300')
+  })
+
+  it('lets the edits go once that is what the user chose', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByPlaceholderText('代码'), '510300')
+    await user.click(screen.getByRole('link', { name: '去资讯' }))
+    await user.click(await screen.findByRole('button', { name: '放弃修改离开' }))
+    expect(await screen.findByText('财经资讯页')).toBeInTheDocument()
+  })
+
+  // Saving is the one navigation that must not be challenged — the edits are
+  // no longer unsaved by the time it runs.
+  it('does not challenge the redirect after a successful save', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByLabelText('名称'), 'P')
+    await user.type(screen.getByPlaceholderText('代码'), '510300')
+    await user.type(screen.getByPlaceholderText('金额'), '1000')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('组合详情页')).toBeInTheDocument()
+  })
+
+  it('asks the browser to confirm a refresh or a close', async () => {
+    const user = userEvent.setup()
+    renderNewForm()
+    await user.type(screen.getByPlaceholderText('代码'), '510300')
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
   })
 })
 
