@@ -12,7 +12,7 @@ vi.mock('@/lib/notification-api', async () => {
     deleteNotification: vi.fn(), deleteReadNotifications: vi.fn().mockResolvedValue(3),
   }
 })
-import { deleteReadNotifications, listNotifications } from '@/lib/notification-api'
+import { deleteNotification, deleteReadNotifications, listNotifications, markRead } from '@/lib/notification-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -25,6 +25,8 @@ function renderPage() {
 
 describe('NotificationsPage', () => {
   beforeEach(() => {
+    vi.mocked(markRead).mockClear().mockResolvedValue(undefined)
+    vi.mocked(deleteNotification).mockClear().mockResolvedValue(undefined)
     vi.mocked(listNotifications).mockResolvedValue([
       { id: 'n1', kind: 'alert', severity: 'warning', title: 'AAPL 告警', body_md: '价格跌破阈值', created_at: '2026-06-02T00:00:00Z' },
     ])
@@ -47,7 +49,8 @@ describe('NotificationsPage', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 告警')).toBeInTheDocument())
     expect(screen.getByText('严重')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /查看详情/ })).toHaveAttribute('href', '/portfolios/p1?tab=alerts')
+    // The rule list under the portfolio tab is not what fired; the event list is.
+    expect(screen.getByRole('link', { name: /查看详情/ })).toHaveAttribute('href', '/alert-events?portfolio=p1')
   })
 
   it('links an alert without a portfolio to the event list, and a digest to the news page', async () => {
@@ -100,6 +103,37 @@ describe('NotificationsPage', () => {
     await waitFor(() => expect(screen.getByText('通知 0')).toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: '加载更多' }))
     await waitFor(() => expect(vi.mocked(listNotifications).mock.calls.at(-1)?.[1]).toBe(100))
+  })
+
+  it('marks the notifications it just rendered as read, and leaves the rest alone', async () => {
+    vi.mocked(listNotifications).mockResolvedValue([
+      { id: 'n1', kind: 'alert', severity: 'warning', title: '未读一', body_md: '', created_at: '2026-06-02T00:00:00Z' },
+      { id: 'n2', kind: 'alert', severity: 'info', title: '已读一', body_md: '', created_at: '2026-06-01T00:00:00Z', read_at: '2026-06-01T01:00:00Z' },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(markRead).toHaveBeenCalledWith('n1'))
+    expect(markRead).toHaveBeenCalledTimes(1) // the already-read one is not touched
+  })
+
+  it('does not re-mark the same notification on a later render', async () => {
+    renderPage()
+    await waitFor(() => expect(markRead).toHaveBeenCalledWith('n1'))
+    fireEvent.click(screen.getByRole('button', { name: /只看未读/ }))
+    await waitFor(() => expect(listNotifications).toHaveBeenLastCalledWith(true, 50))
+    await waitFor(() => expect(markRead).toHaveBeenCalledTimes(1))
+  })
+
+  it('asks before deleting a single notification', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 告警')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '删除通知' }))
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(deleteNotification).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '删除通知' }))
+    await waitFor(() => expect(deleteNotification).toHaveBeenCalledWith('n1'))
   })
 
   it('clears the read notifications after confirming', async () => {

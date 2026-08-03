@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
@@ -15,13 +15,16 @@ import {
   markRead,
   type Notification,
 } from '@/lib/notification-api'
+import { getApiErrorMessage } from '@/lib/api'
 import { severityStyle } from '@/lib/severity'
 import { formatDateTime } from '@/lib/format-date'
 
 /** Where a notification came from, so the reader can jump straight to it. */
 function detailLink(n: Notification): string | null {
   if (n.kind === 'alert') {
-    return n.payload?.portfolio_id ? `/portfolios/${n.payload.portfolio_id}?tab=alerts` : '/alert-events'
+    // The portfolio's 告警 tab lists the *rules*, not the trigger this
+    // notification is about; the event list is the record of what fired.
+    return n.payload?.portfolio_id ? `/alert-events?portfolio=${n.payload.portfolio_id}` : '/alert-events'
   }
   return n.payload?.digest_id ? '/news' : null
 }
@@ -58,7 +61,30 @@ export function NotificationsPage() {
       invalidate()
     },
   })
-  const del = useMutation({ mutationFn: (id: string) => deleteNotification(id), onSuccess: invalidate })
+  const del = useMutation({
+    mutationFn: (id: string) => deleteNotification(id),
+    onSuccess: () => {
+      toast.success('已删除通知')
+      invalidate()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e)),
+  })
+
+  // Reading the inbox is what "read" means: without this the bell keeps its
+  // count after the user has been through every row, and stops meaning anything.
+  const autoMarked = useRef(new Set<string>())
+  useEffect(() => {
+    if (!data) return
+    // Only the rows actually on screen — the unfetched tail stays unread.
+    const ids = data.filter((n) => !n.read_at && !autoMarked.current.has(n.id)).map((n) => n.id)
+    if (ids.length === 0) return
+    for (const id of ids) autoMarked.current.add(id)
+    void Promise.allSettled(ids.map((id) => markRead(id))).then(() => {
+      // Only the badge is refreshed: refetching the list here would dim every
+      // row (or empty 只看未读) under the reader mid-read.
+      queryClient.invalidateQueries({ queryKey: ['unread-count'] })
+    })
+  }, [data, queryClient])
 
   return (
     <div className="space-y-5">
@@ -97,7 +123,17 @@ export function NotificationsPage() {
                 </CardTitle>
                 <div className="flex shrink-0 gap-2">
                   {!n.read_at && <Button variant="ghost" size="sm" onClick={() => read.mutate(n.id)}>标记已读</Button>}
-                  <Button variant="ghost" size="icon" aria-label="删除通知" onClick={() => del.mutate(n.id)}><Trash2 className="h-4 w-4" /></Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="删除通知"
+                    // Same guard as 清空已读: deleting is not undoable.
+                    onClick={() => {
+                      if (window.confirm('删除这条通知？')) del.mutate(n.id)
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
                 </div>
               </CardHeader>
               <CardContent>

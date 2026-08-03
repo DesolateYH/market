@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { TaskCenterContext, type TaskCenterValue } from './task-center-context'
 import { TaskCenter } from './TaskCenter'
 import type { Task } from '@/types'
 
-function renderWith(tasks: Task[]) {
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+import { toast } from 'sonner'
+
+function renderWith(tasks: Task[], overrides: Partial<TaskCenterValue> = {}) {
   const value: TaskCenterValue = {
     tasks,
     enqueuePortfolioAnalysis: vi.fn(),
@@ -16,6 +19,7 @@ function renderWith(tasks: Task[]) {
     retry: vi.fn(),
     clear: vi.fn(),
     clearFinished: vi.fn(),
+    ...overrides,
   } as unknown as TaskCenterValue
   return render(
     <MemoryRouter>
@@ -36,11 +40,45 @@ describe('TaskCenter', () => {
     expect(screen.getByText('1')).toBeInTheDocument()
   })
 
-  it('renders nothing visible when there are no tasks', () => {
-    const { container } = renderWith([])
-    expect(container.textContent).not.toContain('组合分析')
+  it('keeps the launcher and explains the emptiness when there are no tasks', () => {
+    renderWith([])
+    // The pill is the only entry point to the task list; hiding it strands the user.
+    fireEvent.click(screen.getByRole('button', { name: /任务/ }))
+    expect(screen.getByText('暂无进行中的任务')).toBeInTheDocument()
+  })
+
+  it('reports a failed cancel instead of swallowing it', async () => {
+    const cancel = vi.fn().mockRejectedValue(new Error('任务已结束'))
+    renderWith(
+      [{ id: 'a', type: 'portfolio_analysis', label: '组合分析', status: 'running', created_at: 1, can_retry: false }],
+      { cancel },
+    )
+    fireEvent.click(screen.getByRole('button', { name: /任务/ }))
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('任务已结束'))
+  })
+
+  it('disables a retry while it is in flight', async () => {
+    let resolve: (id: string) => void = () => {}
+    const retry = vi.fn().mockReturnValue(new Promise<string>((r) => { resolve = r }))
+    renderWith(
+      [{ id: 'a', type: 'quick_analysis', label: '快速分析', status: 'failed', created_at: 1, can_retry: true }],
+      { retry },
+    )
+    fireEvent.click(screen.getByRole('button', { name: /任务/ }))
+    const button = screen.getByRole('button', { name: '重试' })
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    resolve('b')
+    await waitFor(() => expect(button).not.toBeDisabled())
+    expect(retry).toHaveBeenCalledTimes(1)
   })
 })
+
+function Where() {
+  const { pathname, search } = useLocation()
+  return <div>AT {pathname}{search}</div>
+}
 
 describe('TaskCenter result links', () => {
   afterEach(cleanup)
@@ -59,6 +97,7 @@ describe('TaskCenter result links', () => {
             <Route path="/" element={<div>HOME</div>} />
             <Route path="/fund-discovery" element={<div>FUND PAGE</div>} />
             <Route path="/runs/:runId" element={<div>ANALYSIS RUN PAGE</div>} />
+            <Route path="/portfolios/:id" element={<Where />} />
           </Routes>
         </TaskCenterContext.Provider>
       </MemoryRouter>,
@@ -77,5 +116,17 @@ describe('TaskCenter result links', () => {
     fireEvent.click(screen.getByRole('button', { name: /任务/ }))
     fireEvent.click(await screen.findByRole('button', { name: '基金发现' }))
     expect(screen.getByText('FUND PAGE')).toBeInTheDocument()
+  })
+
+  it('opens the recommendations tab for a finished 调仓建议 task', async () => {
+    renderWithRoutes([
+      {
+        id: 't2', type: 'recommendation', label: '调仓建议', status: 'succeeded',
+        portfolio_id: 'p1', created_at: 1,
+      } as unknown as Task,
+    ])
+    fireEvent.click(screen.getByRole('button', { name: /任务/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '调仓建议' }))
+    expect(screen.getByText('AT /portfolios/p1?tab=recommendations')).toBeInTheDocument()
   })
 })

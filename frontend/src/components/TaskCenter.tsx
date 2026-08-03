@@ -1,13 +1,17 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ListChecks, Loader2, X, RotateCcw, Ban } from 'lucide-react'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { getApiErrorMessage } from '@/lib/api'
 import { useTaskCenter } from './task-center-context'
 import type { Task } from '@/types'
 
 function resultPath(t: Task): string | null {
   if (!t.result_run_id && t.type !== 'recommendation') return null
-  if (t.type === 'recommendation') return t.portfolio_id ? `/portfolios/${t.portfolio_id}` : null
+  // The detail page opens on 总览 by default; a finished recommendation run
+  // lives under its own tab, so land there instead of one click short.
+  if (t.type === 'recommendation') return t.portfolio_id ? `/portfolios/${t.portfolio_id}?tab=recommendations` : null
   if (t.type === 'portfolio_analysis') return `/portfolios/${t.portfolio_id}/runs/${t.result_run_id}`
   // An industry run id is not an analysis run id: /runs/:id would 404. The
   // fund page reselects the newest succeeded run itself.
@@ -26,10 +30,26 @@ const STATUS_LABEL: Record<Task['status'], string> = {
 export function TaskCenter() {
   const { tasks, cancel, retry, clear, clearFinished } = useTaskCenter()
   const [open, setOpen] = useState(false)
+  // Which actions are in flight, so a button says so instead of looking dead.
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const navigate = useNavigate()
 
   const active = tasks.filter((t) => t.status === 'running' || t.status === 'queued').length
-  if (tasks.length === 0) return null
+
+  // These all hit the API and can fail; without this the rejection was swallowed
+  // and the button looked like it did nothing.
+  const run = (key: string, op: () => Promise<unknown>) => {
+    setPending((p) => new Set(p).add(key))
+    op()
+      .catch((e: unknown) => toast.error(getApiErrorMessage(e)))
+      .finally(() =>
+        setPending((p) => {
+          const next = new Set(p)
+          next.delete(key)
+          return next
+        }),
+      )
+  }
 
   return (
     <div className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)]">
@@ -37,13 +57,19 @@ export function TaskCenter() {
         <div className="mb-2 max-h-[60vh] overflow-auto rounded-lg border border-border bg-card shadow-lg">
           <div className="flex items-center justify-between border-b border-border px-3 py-2 text-sm font-medium">
             <span>任务</span>
-            <button
-              className="text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => clearFinished()}
-            >
-              清除已完成
-            </button>
+            {tasks.length > 0 && (
+              <button
+                className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+                disabled={pending.has('clear-finished')}
+                onClick={() => run('clear-finished', () => clearFinished())}
+              >
+                清除已完成
+              </button>
+            )}
           </div>
+          {tasks.length === 0 && (
+            <p className="px-3 py-4 text-sm text-muted-foreground">暂无进行中的任务</p>
+          )}
           <ul className="divide-y divide-border">
             {tasks.map((t) => {
               const path = resultPath(t)
@@ -73,8 +99,9 @@ export function TaskCenter() {
                   <div className="mt-1 flex gap-3 text-xs">
                     {(t.status === 'running' || t.status === 'queued') && (
                       <button
-                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-                        onClick={() => cancel(t.id)}
+                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                        disabled={pending.has(`cancel:${t.id}`)}
+                        onClick={() => run(`cancel:${t.id}`, () => cancel(t.id))}
                       >
                         <Ban className="h-3 w-3" />
                         取消
@@ -82,8 +109,9 @@ export function TaskCenter() {
                     )}
                     {t.can_retry && (
                       <button
-                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-                        onClick={() => retry(t.id)}
+                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                        disabled={pending.has(`retry:${t.id}`)}
+                        onClick={() => run(`retry:${t.id}`, () => retry(t.id))}
                       >
                         <RotateCcw className="h-3 w-3" />
                         重试
@@ -91,8 +119,9 @@ export function TaskCenter() {
                     )}
                     {(t.status === 'succeeded' || t.status === 'failed' || t.status === 'canceled') && (
                       <button
-                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-                        onClick={() => clear(t.id)}
+                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                        disabled={pending.has(`clear:${t.id}`)}
+                        onClick={() => run(`clear:${t.id}`, () => clear(t.id))}
                       >
                         <X className="h-3 w-3" />
                         清除
