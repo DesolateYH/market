@@ -85,7 +85,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
   const execute = useMutation({
     mutationFn: (id: string) => executeRecommendation(id),
     onSuccess: () => {
-      toast.success('已按建议更新组合')
+      toast.success('已按建议执行：持仓和现金已被覆盖，成本基准需要重新录入')
       queryClient.invalidateQueries({ queryKey: ['portfolio', portfolioId] })
       queryClient.invalidateQueries({ queryKey: ['recommendations', portfolioId] })
       queryClient.invalidateQueries({ queryKey: ['recommendation-run', activeId] })
@@ -166,8 +166,8 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
 
                 <p className="text-sm text-muted-foreground">
                   {(() => {
-                    const buy = detail.data.actions.filter((a) => a.type === 'buy').reduce((s, a) => s + a.amount, 0)
-                    const sell = detail.data.actions.filter((a) => a.type === 'sell').reduce((s, a) => s + a.amount, 0)
+                    const buy = grouped.buy.reduce((s, a) => s + a.amount, 0)
+                    const sell = grouped.sell.reduce((s, a) => s + a.amount, 0)
                     return `买入合计 ${formatMoney(buy)} · 卖出合计 ${formatMoney(sell)} · 净现金变动 ${formatMoney(sell - buy)}`
                   })()}
                 </p>
@@ -182,12 +182,15 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
                     <Button
                       variant="outline"
                       onClick={() => {
-                        // Executing rewrites the portfolio's holdings, so make it deliberate.
-                        if (confirm('确认按该建议更新组合持仓？')) execute.mutate(detail.data.id)
+                        // Executing replaces the whole holdings table server-side: the
+                        // manually entered cost basis is dropped and cannot be restored,
+                        // so the prompt has to name that instead of sounding like a flag.
+                        const warning = `确认改写这个组合的持仓？将执行 ${grouped.buy.length} 笔买入、${grouped.sell.length} 笔卖出，直接覆盖当前持仓和现金，成本基准会丢失，此操作无法撤销。建议先在组合页导出备份。`
+                        if (confirm(warning)) execute.mutate(detail.data.id)
                       }}
                       disabled={execute.isPending}
                     >
-                      标记已执行
+                      按建议更新持仓
                     </Button>
                   ) : null}
                   {prevRunId ? (
