@@ -17,7 +17,10 @@ export const SheetContent = React.forwardRef<
     <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in" />
     <DialogPrimitive.Content
       ref={ref}
-      className={cn('fixed inset-y-0 left-0 z-50 w-64 border-r border-border bg-background p-4 shadow-lg focus:outline-none', className)}
+      // inset-y-0 pins the panel to the viewport height, so anything taller
+      // than the screen was simply cut off with no way to reach it — an admin's
+      // 12-item nav does not fit an iPhone SE, and nothing fits in landscape.
+      className={cn('fixed inset-y-0 left-0 z-50 w-64 overflow-y-auto overscroll-contain border-r border-border bg-background p-4 shadow-lg focus:outline-none', className)}
       {...props}
     >
       <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>

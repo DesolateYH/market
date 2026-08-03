@@ -91,4 +91,53 @@ describe('AppLayout', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('仪表盘')).toBeInTheDocument()
   })
+
+  // An admin has 12 nav items plus the brand and the build line — about 590px
+  // of drawer inside a 560px viewport on an iPhone SE, and taller than any
+  // phone in landscape. The last items were simply unreachable.
+  it('lets the mobile drawer scroll when the nav is taller than the screen', async () => {
+    const user = userEvent.setup()
+    renderLayout('admin')
+    await user.click(screen.getByRole('button', { name: '打开菜单' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.className).toContain('overflow-y-auto')
+  })
+
+  // 16 tabs from a fresh page load to the first control in the content —
+  // the whole sidebar, then the utility bar — repeated on every refresh.
+  it('offers a skip link to the content as the first stop', () => {
+    const { container } = renderLayout('admin')
+    const skip = screen.getByRole('link', { name: '跳到主要内容' })
+    expect(skip).toHaveAttribute('href', '#main-content')
+    // First focusable thing in the document, or it does not save any tabs.
+    const focusable = container.querySelectorAll('a[href], button, input, [tabindex="0"]')
+    expect(focusable[0]).toBe(skip)
+    expect(container.querySelector('#main-content')?.tagName).toBe('MAIN')
+  })
+
+  // The sidebar sat in a stretched flex row with no sticky, so it scrolled
+  // away on any long page — taking the model and version lines with it, which
+  // mt-auto then parked at the bottom of the document instead.
+  it('keeps the sidebar in view on a long page', () => {
+    const { container } = renderLayout('user')
+    const aside = container.querySelector('aside')
+    expect(aside?.className).toContain('sticky')
+    expect(aside?.className).toContain('h-screen')
+  })
+
+  // ⌘K was the only way in: invisible to anyone who never tried it, and
+  // impossible on a phone.
+  it('opens the command palette from a visible control', async () => {
+    const user = userEvent.setup()
+    renderLayout('user')
+    await user.click(screen.getByRole('button', { name: /搜索页面或组合/ }))
+    expect(await screen.findByLabelText('跳转到页面或组合')).toBeInTheDocument()
+  })
+
+  it('offers the same search on the mobile bar', async () => {
+    const user = userEvent.setup()
+    renderLayout('user')
+    await user.click(screen.getByRole('button', { name: '搜索' }))
+    expect(await screen.findByLabelText('跳转到页面或组合')).toBeInTheDocument()
+  })
 })

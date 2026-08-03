@@ -5,6 +5,7 @@ import { Search } from 'lucide-react'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { useAuth } from '@/components/auth-context'
 import { filterCommands, type Command } from '@/lib/command-search'
+import { OPEN_COMMAND_PALETTE } from '@/lib/command-palette-open'
 import { cn } from '@/lib/utils'
 
 const PAGES: Command[] = [
@@ -34,7 +35,8 @@ const ADMIN_PAGES: Command[] = [
 
 /**
  * ⌘K / Ctrl+K jump-to. With a dozen pages and one entry per portfolio, hunting
- * through the sidebar is the slowest part of moving around.
+ * through the sidebar is the slowest part of moving around — which is exactly
+ * why it cannot be shortcut-only: on a phone there is no shortcut to press.
  */
 export function CommandPalette() {
   const { user } = useAuth()
@@ -53,16 +55,27 @@ export function CommandPalette() {
   })
 
   useEffect(() => {
+    const reset = () => {
+      setQuery('')
+      setActive(0)
+    }
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setOpen((o) => !o)
-        setQuery('')
-        setActive(0)
+        reset()
       }
     }
+    const onRequest = () => {
+      setOpen(true)
+      reset()
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener(OPEN_COMMAND_PALETTE, onRequest)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener(OPEN_COMMAND_PALETTE, onRequest)
+    }
   }, [])
 
   useEffect(() => {
@@ -93,7 +106,8 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[15vh]"
+      // px-4 so the panel does not sit flush against both edges of a phone.
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[15vh]"
       onClick={() => setOpen(false)}
     >
       <div
