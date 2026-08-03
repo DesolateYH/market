@@ -41,6 +41,45 @@ export function rebalance(
   return { rows, totalTargetWeight }
 }
 
+/** Target weights matching the book as it stands today (the no-op plan). */
+export function currentWeights(holdings: { code: string; amount: number }[]): Record<string, string> {
+  const total = holdings.reduce((sum, h) => sum + h.amount, 0)
+  const weights: Record<string, string> = {}
+  for (const h of holdings) {
+    weights[h.code] = total > 0 ? String(Number(((h.amount * 100) / total).toFixed(2))) : '0'
+  }
+  return weights
+}
+
+/**
+ * Reconcile a saved plan with the book as it stands now. A plan made before a
+ * purchase leaves the new code at 0% — a "sell all of it" row that still adds up
+ * to a reassuring 100%, because only held codes are summed — so unplanned codes
+ * are seeded with their current weight and reported back for the caller to flag.
+ * Codes that are no longer held simply drop out.
+ */
+export function alignTargets(
+  holdings: { code: string; amount: number }[],
+  saved: Record<string, string>,
+): { targets: Record<string, string>; unset: string[] } {
+  const current = currentWeights(holdings)
+  // No saved plan at all means nothing is stale; flagging every code as new
+  // would be noise rather than a warning.
+  const planned = Object.keys(saved).length > 0
+  const targets: Record<string, string> = {}
+  const unset: string[] = []
+  for (const h of holdings) {
+    const value = saved[h.code]
+    if (typeof value === 'string') {
+      targets[h.code] = value
+    } else {
+      targets[h.code] = current[h.code]
+      if (planned) unset.push(h.code)
+    }
+  }
+  return { targets, unset }
+}
+
 /** Equal target weights summing to exactly 100%, rounding absorbed by the last leg. */
 export function equalWeights(codes: string[]): Record<string, number> {
   const weights: Record<string, number> = {}

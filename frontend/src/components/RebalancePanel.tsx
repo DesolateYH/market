@@ -2,20 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Delta } from '@/components/Delta'
-import { equalWeights, rebalance } from '@/lib/rebalance'
+import { alignTargets, currentWeights, equalWeights, rebalance } from '@/lib/rebalance'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 
 type Holding = { code: string; name?: string; amount: number }
-
-/** Target weights matching the book as it stands today (the no-op plan). */
-function currentWeights(holdings: Holding[]): Record<string, string> {
-  const total = holdings.reduce((sum, h) => sum + h.amount, 0)
-  const weights: Record<string, string> = {}
-  for (const h of holdings) {
-    weights[h.code] = total > 0 ? String(Number(((h.amount * 100) / total).toFixed(2))) : '0'
-  }
-  return weights
-}
 
 function toDraft(weights: Record<string, number>): Record<string, string> {
   return Object.fromEntries(Object.entries(weights).map(([code, w]) => [code, String(w)]))
@@ -51,19 +41,21 @@ function storedTargets(portfolioId?: string): Record<string, string> | null {
 
 export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Holding[]; cash?: number; portfolioId?: string }) {
   const [open, setOpen] = useState(false)
-  const [targets, setTargets] = useState<Record<string, string>>(
-    () => storedTargets(portfolioId) ?? currentWeights(holdings),
-  )
+  const [plan, setPlan] = useState<Record<string, string>>(() => storedTargets(portfolioId) ?? {})
 
   useEffect(() => {
     if (!portfolioId) return
     try {
-      window.localStorage.setItem(targetsKey(portfolioId), JSON.stringify(targets))
+      window.localStorage.setItem(targetsKey(portfolioId), JSON.stringify(plan))
     } catch {
       // Private mode / quota: the calculator still works, it just forgets.
     }
-  }, [portfolioId, targets])
+  }, [portfolioId, plan])
   const [withCash, setWithCash] = useState(false)
+
+  // Derived rather than stored, so buying or selling a holding re-aligns the
+  // plan on the spot instead of leaving a stale one from an earlier session.
+  const { targets, unset } = useMemo(() => alignTargets(holdings, plan), [holdings, plan])
 
   const invested = holdings.reduce((sum, h) => sum + h.amount, 0)
   const investable = withCash && cash ? invested + cash : invested
@@ -92,8 +84,8 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
         {open ? (
           <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" onClick={() => setTargets(toDraft(equalWeights(holdings.map((h) => h.code))))}>等权</Button>
-              <Button size="sm" variant="outline" onClick={() => setTargets(currentWeights(holdings))}>重置</Button>
+              <Button size="sm" variant="outline" onClick={() => setPlan(toDraft(equalWeights(holdings.map((h) => h.code))))}>等权</Button>
+              <Button size="sm" variant="outline" onClick={() => setPlan(currentWeights(holdings))}>重置</Button>
               {cash ? (
                 <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
                   <input
@@ -120,7 +112,12 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.code} className="border-t border-border">
-                      <td className="py-1.5 font-medium">{row.code}</td>
+                      <td className="py-1.5 font-medium">
+                        {row.code}
+                        {unset.includes(row.code) ? (
+                          <span className="ml-1 text-xs font-normal text-amber-600">新持仓尚未设定目标</span>
+                        ) : null}
+                      </td>
                       <td className="py-1.5 text-right tabular-nums">{formatAmount(row.current)}</td>
                       <td className="py-1.5 text-right">
                         <input
@@ -129,7 +126,9 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                           min="0"
                           value={targets[row.code] ?? ''}
                           aria-label={`${row.code} 目标权重 %`}
-                          onChange={(e) => setTargets((t) => ({ ...t, [row.code]: e.target.value }))}
+                          // Save the whole aligned map, so one edit also adopts the
+                          // seeded rows and forgets codes that are no longer held.
+                          onChange={(e) => setPlan({ ...targets, [row.code]: e.target.value })}
                           className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
                         />
                       </td>

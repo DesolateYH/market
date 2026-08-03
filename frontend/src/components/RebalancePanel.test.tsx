@@ -113,3 +113,49 @@ describe('RebalancePanel remembered targets', () => {
     expect(screen.getByLabelText('A 目标权重 %')).toBeInTheDocument()
   })
 })
+
+describe('RebalancePanel targets vs a changed book', () => {
+  const four = ['A', 'B', 'C', 'D'].map((code) => ({ code, amount: 2500 }))
+
+  afterEach(() => {
+    cleanup()
+    window.localStorage.clear()
+  })
+
+  it('seeds a holding bought after the plan was saved instead of advising to dump it', () => {
+    window.localStorage.setItem(
+      'rebalance-targets:p1',
+      JSON.stringify({ A: '33.33', B: '33.33', C: '33.34' }),
+    )
+    render(<RebalancePanel holdings={four} portfolioId="p1" />)
+    fireEvent.click(screen.getByRole('button', { name: /再平衡测算/ }))
+
+    expect(screen.getByLabelText('D 目标权重 %')).toHaveValue(25)
+    expect(screen.getByText('新持仓尚未设定目标')).toBeInTheDocument()
+    expect(screen.getByText(/合计 125.0%/)).toBeInTheDocument()
+    expect(screen.getByText(/需为 100%/)).toBeInTheDocument()
+  })
+
+  it('realigns when the book changes while the panel is open', () => {
+    const { rerender } = render(<RebalancePanel holdings={four.slice(0, 3)} portfolioId="p1" />)
+    fireEvent.click(screen.getByRole('button', { name: /再平衡测算/ }))
+    fireEvent.click(screen.getByRole('button', { name: '等权' }))
+    expect(screen.queryByText('新持仓尚未设定目标')).not.toBeInTheDocument()
+
+    rerender(<RebalancePanel holdings={four} portfolioId="p1" />)
+    expect(screen.getByLabelText('D 目标权重 %')).toHaveValue(25)
+    expect(screen.getByText(/需为 100%/)).toBeInTheDocument()
+  })
+
+  it('forgets the target of a holding that has been sold off', () => {
+    window.localStorage.setItem(
+      'rebalance-targets:p1',
+      JSON.stringify({ A: '25', B: '25', C: '25', D: '25' }),
+    )
+    render(<RebalancePanel holdings={four.slice(0, 2).map((h) => ({ ...h, amount: 5000 }))} portfolioId="p1" />)
+    fireEvent.click(screen.getByRole('button', { name: /再平衡测算/ }))
+
+    expect(screen.queryByLabelText('C 目标权重 %')).not.toBeInTheDocument()
+    expect(screen.getByText(/合计 50.0%/)).toBeInTheDocument()
+  })
+})

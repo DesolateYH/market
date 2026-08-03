@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { equalWeights, rebalance } from './rebalance'
+import { alignTargets, equalWeights, rebalance } from './rebalance'
 
 const holdings = [
   { code: 'A', amount: 6000 },
@@ -40,6 +40,38 @@ describe('rebalance', () => {
 
   it('returns no rows for an empty book', () => {
     expect(rebalance([], {}).rows).toEqual([])
+  })
+})
+
+describe('alignTargets', () => {
+  const book = [
+    { code: 'A', amount: 2500 },
+    { code: 'B', amount: 2500 },
+    { code: 'C', amount: 2500 },
+    { code: 'D', amount: 2500 },
+  ]
+
+  it('seeds a newly bought holding with its current weight instead of zero', () => {
+    const saved = { A: '33.33', B: '33.33', C: '33.34' }
+    const { targets, unset } = alignTargets(book, saved)
+    expect(targets).toEqual({ A: '33.33', B: '33.33', C: '33.34', D: '25' })
+    expect(unset).toEqual(['D'])
+  })
+
+  it('drops codes that are no longer held', () => {
+    const saved = { A: '50', B: '30', Z: '20' }
+    const { targets } = alignTargets([{ code: 'A', amount: 1 }, { code: 'B', amount: 1 }], saved)
+    expect(targets).toEqual({ A: '50', B: '30' })
+  })
+
+  it('treats an empty plan as nothing planned yet, not as four new holdings', () => {
+    const { targets, unset } = alignTargets(book, {})
+    expect(targets).toEqual({ A: '25', B: '25', C: '25', D: '25' })
+    expect(unset).toEqual([])
+  })
+
+  it('reports zero weights for a book with no value', () => {
+    expect(alignTargets([{ code: 'A', amount: 0 }], {}).targets).toEqual({ A: '0' })
   })
 })
 
