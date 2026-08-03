@@ -90,7 +90,7 @@ export function LoginEventsPage() {
           {isError ? (
             <ErrorState hint="无法读取访问记录" onRetry={() => void refetch()} className="m-4" />
           ) : (
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className="border-b text-left text-muted-foreground">
                 <th className="px-4 py-2">时间</th>

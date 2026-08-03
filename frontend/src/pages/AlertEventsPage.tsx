@@ -79,7 +79,7 @@ export function AlertEventsPage() {
           <CardContent>
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[760px] text-sm">
                 <thead>
                   <tr className="text-left text-muted-foreground">
                     <th className="py-1 font-normal">时间</th>

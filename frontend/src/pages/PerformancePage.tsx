@@ -160,7 +160,7 @@ export function PerformancePage() {
               <CardHeader><CardTitle className="text-base">月度收益率</CardTitle></CardHeader>
               <CardContent>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table className="w-full min-w-[320px] text-sm">
                     <thead>
                       <tr className="text-left text-muted-foreground">
                         <th className="py-1 font-normal">月份</th>

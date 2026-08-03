@@ -53,7 +53,7 @@ export function ReportRunsPage() {
           <CardContent>
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[640px] text-sm">
                 <thead>
                   <tr className="text-left text-muted-foreground"><th className="py-1">时间</th><th>模板</th><th>格式</th><th>状态</th><th>触发</th><th></th></tr>
                 </thead>
