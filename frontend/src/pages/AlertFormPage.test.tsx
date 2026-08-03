@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AlertFormPage } from './AlertFormPage'
@@ -186,6 +186,77 @@ describe('AlertFormPage', () => {
     expect(vi.mocked(createAlert).mock.calls[0][0]).toMatchObject({
       metric: 'holding_gain_pct', comparator: 'lt', threshold: -15, code: '110011',
     })
+  })
+
+  // Six independent controls left the direction to guesswork: 「跌超 3%」 reads
+  // like 高于 3 but has to be 低于 -3. One sentence makes the mistake visible.
+  it('previews the whole rule as one sentence', async () => {
+    renderNew('?portfolio_id=p1')
+    await waitFor(() => expect(screen.getByRole('option', { name: '核心组合' })).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'holding_price_pct' } })
+    fireEvent.change(screen.getByLabelText('标的代码'), { target: { value: '600519' } })
+    fireEvent.change(screen.getByLabelText('阈值（%）'), { target: { value: '-3' } })
+    expect(
+      screen.getByText('当「核心组合」的 600519 持仓涨跌幅 跌破 -3% 时提醒我（冷却 60 分钟）'),
+    ).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('条件'), { target: { value: 'gt' } })
+    expect(screen.getByText(/涨过 -3% 时提醒我/)).toBeInTheDocument()
+  })
+
+  it('names the comparator by direction for percentage metrics', async () => {
+    renderNew()
+    await waitFor(() => expect(screen.getByLabelText('条件')).toBeInTheDocument())
+    expect(within(screen.getByLabelText('条件')).getByRole('option', { name: '低于' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('指标'), { target: { value: 'holding_gain_pct' } })
+    const comparator = screen.getByLabelText('条件')
+    expect(within(comparator).getByRole('option', { name: '跌破（低于）' })).toBeInTheDocument()
+    expect(within(comparator).getByRole('option', { name: '涨过（高于）' })).toBeInTheDocument()
+  })
+
+  // `Number(cooldown) || 60` swallowed 0, so 「每次命中都提醒」 was unreachable.
+  it('keeps a zero cooldown instead of quietly restoring 60', async () => {
+    renderNew('?portfolio_id=p1&code=AAPL')
+    await waitFor(() => expect(screen.getByRole('option', { name: '核心组合' })).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '每次都提醒' } })
+    fireEvent.change(screen.getByLabelText('阈值'), { target: { value: '150' } })
+    fireEvent.change(screen.getByLabelText(/冷却时间/), { target: { value: '0' } })
+    expect(screen.getByText(/每次命中都提醒）/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(createAlert).toHaveBeenCalled())
+    expect(vi.mocked(createAlert).mock.calls[0][0]).toMatchObject({ cooldown_minutes: 0 })
+  })
+
+  it('rejects a cooldown that is not a whole number of minutes', async () => {
+    renderNew('?portfolio_id=p1&code=AAPL')
+    await waitFor(() => expect(screen.getByRole('option', { name: '核心组合' })).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '坏冷却' } })
+    fireEvent.change(screen.getByLabelText('阈值'), { target: { value: '150' } })
+
+    fireEvent.change(screen.getByLabelText(/冷却时间/), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('冷却时间必须是不小于 0 的整数分钟')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/冷却时间/), { target: { value: '1.5' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('冷却时间必须是不小于 0 的整数分钟')).toBeInTheDocument()
+    expect(createAlert).not.toHaveBeenCalled()
+  })
+
+  // severity was hardcoded to warning, so the events page's 三级筛选 was dead UI.
+  it('sends the severity the user picked', async () => {
+    renderNew('?portfolio_id=p1&code=AAPL')
+    await waitFor(() => expect(screen.getByRole('option', { name: '核心组合' })).toBeInTheDocument())
+    expect(screen.getByLabelText('严重级别')).toHaveValue('warning')
+    fireEvent.change(screen.getByLabelText('严重级别'), { target: { value: 'critical' } })
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '重要告警' } })
+    fireEvent.change(screen.getByLabelText('阈值'), { target: { value: '150' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(createAlert).toHaveBeenCalled())
+    expect(vi.mocked(createAlert).mock.calls[0][0]).toMatchObject({ severity: 'critical' })
   })
 
   it('ignores a metric the app does not know instead of sending it', async () => {

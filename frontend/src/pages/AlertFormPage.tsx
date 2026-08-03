@@ -17,8 +17,10 @@ import {
   updateAlert,
   type AlertMetric,
   type AlertRule,
+  type AlertSeverity,
   type Comparator,
 } from '@/lib/alert-api'
+import { buildAlertPreview, comparatorOptionLabel, metricIsPercent } from '@/lib/alert-preview'
 
 const METRICS: AlertMetric[] = [
   'holding_price_abs',
@@ -64,6 +66,7 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
   const [comparator, setComparator] = useState<Comparator>(initial?.comparator ?? prefill?.comparator ?? 'lt')
   const [threshold, setThreshold] = useState(String(initial?.threshold ?? prefill?.threshold ?? ''))
   const [code, setCode] = useState(initial?.code ?? prefill?.code ?? '')
+  const [severity, setSeverity] = useState<AlertSeverity>(initial?.severity ?? 'warning')
   const [channels, setChannels] = useState<string[]>(initial?.channels ?? ['inapp'])
   const [cooldown, setCooldown] = useState(String(initial?.cooldown_minutes ?? 60))
   const [quietEnabled, setQuietEnabled] = useState(!!(initial?.quiet_from && initial?.quiet_to))
@@ -87,11 +90,17 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
       if (quietEnabled && !(quietFrom.trim() && quietTo.trim())) {
         throw new Error('请填写完整的免打扰时段（开始和结束时间）')
       }
+      // 0 is a meaningful cooldown (notify on every hit), so it must not be
+      // treated as "missing" and replaced by the default.
+      const cd = Number(cooldown)
+      if (!cooldown.trim() || !Number.isInteger(cd) || cd < 0) {
+        throw new Error('冷却时间必须是不小于 0 的整数分钟')
+      }
       const input = {
         portfolio_id: portfolioId, name: name.trim(), metric, comparator, threshold: thr,
         code: metricRequiresCode(metric) ? code.trim() : '',
-        severity: 'warning' as const, channels: channels.length ? channels : ['inapp'],
-        cooldown_minutes: Number(cooldown) || 60,
+        severity, channels: channels.length ? channels : ['inapp'],
+        cooldown_minutes: cd,
         quiet_from: quietEnabled ? quietFrom.trim() : '',
         quiet_to: quietEnabled ? quietTo.trim() : '',
         enabled,
@@ -104,6 +113,13 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
     },
     onSuccess: onDone,
     onError: (err) => setError(getApiErrorMessage(err)),
+  })
+
+  const preview = buildAlertPreview({
+    portfolioName: portfolios?.find((p) => p.id === portfolioId)?.name ?? '',
+    metric, comparator, threshold, code, cooldown,
+    quietFrom: quietEnabled ? quietFrom : '',
+    quietTo: quietEnabled ? quietTo : '',
   })
 
   return (
@@ -129,6 +145,15 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
             </select>
             <p className="text-xs text-muted-foreground">{METRIC_HINTS[metric]}</p>
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="severity">严重级别</Label>
+            <select id="severity" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={severity} onChange={(e) => setSeverity(e.target.value as AlertSeverity)}>
+              <option value="info">信息</option>
+              <option value="warning">警告</option>
+              <option value="critical">严重</option>
+            </select>
+            <p className="text-xs text-muted-foreground">决定告警卡片和事件列表里的徽章颜色，也是「告警事件」页按级别筛选的依据。</p>
+          </div>
           {metricRequiresCode(metric) && (
             <div className="space-y-2">
               <Label htmlFor="code">标的代码</Label>
@@ -139,14 +164,19 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
             <div className="flex-1 space-y-2">
               <Label htmlFor="comparator">条件</Label>
               <select id="comparator" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={comparator} onChange={(e) => setComparator(e.target.value as Comparator)}>
-                <option value="lt">低于</option>
-                <option value="gt">高于</option>
+                <option value="lt">{comparatorOptionLabel(metric, 'lt')}</option>
+                <option value="gt">{comparatorOptionLabel(metric, 'gt')}</option>
               </select>
             </div>
             <div className="flex-1 space-y-2">
-              <Label htmlFor="threshold">阈值{metric !== 'holding_price_abs' ? '（%）' : ''}</Label>
+              <Label htmlFor="threshold">阈值{metricIsPercent(metric) ? '（%）' : ''}</Label>
               <Input id="threshold" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
             </div>
+          </div>
+          {/* The only place the six controls are readable as the rule they add up to. */}
+          <div className="rounded-md border border-dashed bg-muted/40 px-3 py-2">
+            <p className="text-xs text-muted-foreground">预览</p>
+            <p className="text-sm text-foreground" aria-live="polite">{preview}</p>
           </div>
           <div className="space-y-2">
             <Label>通知渠道</Label>
@@ -157,7 +187,8 @@ function AlertForm({ initial, prefill, onDone }: FormProps) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="cooldown">冷却时间（分钟）</Label>
-            <Input id="cooldown" value={cooldown} onChange={(e) => setCooldown(e.target.value)} />
+            <Input id="cooldown" type="number" min={0} step={1} value={cooldown} onChange={(e) => setCooldown(e.target.value)} />
+            <p className="text-xs text-muted-foreground">触发后在这段时间内不再重复通知。填 0 表示每次检查命中都提醒。</p>
           </div>
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-sm">
