@@ -16,12 +16,20 @@ import {
   updateAlert,
   type AlertRule,
 } from '@/lib/alert-api'
+import { listPortfolios } from '@/lib/portfolio-api'
 import { severityStyle } from '@/lib/severity'
 import { getApiErrorMessage } from '@/lib/api'
+
+// The API stores transport names; a rule card should read like the form that
+// created it. Unknown channels fall through as-is rather than disappearing.
+const CHANNEL_LABELS: Record<string, string> = { inapp: '站内通知', smtp: '邮件' }
 
 export function AlertsPage() {
   const queryClient = useQueryClient()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['alerts'], queryFn: () => listAlerts() })
+  // Rules carry a portfolio_id only; without the name a card is unattributable.
+  const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+  const portfolioName = (id: string) => portfolios.data?.find((p) => p.id === id)?.name
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['alerts'] })
 
   const toggle = useMutation({
@@ -88,16 +96,26 @@ export function AlertsPage() {
               </Button>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              {rule.severity ? (
-                <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${severityStyle(rule.severity).cls}`}>
-                  {severityStyle(rule.severity).label}
-                </span>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {rule.severity ? (
+                  <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${severityStyle(rule.severity).cls}`}>
+                    {severityStyle(rule.severity).label}
+                  </span>
+                ) : null}
+                {portfolioName(rule.portfolio_id) ? (
+                  <Link
+                    to={`/portfolios/${rule.portfolio_id}?tab=overview`}
+                    className="text-xs text-muted-foreground hover:underline"
+                  >
+                    {portfolioName(rule.portfolio_id)}
+                  </Link>
+                ) : null}
+              </div>
               <p className="text-muted-foreground">
                 {METRIC_LABELS[rule.metric]}{rule.code ? ` · ${rule.code}` : ''} · {rule.comparator === 'lt' ? '低于' : '高于'} {rule.threshold}
               </p>
               <p className="text-xs text-muted-foreground">
-                渠道：{rule.channels.join(', ')} · 冷却 {rule.cooldown_minutes} 分钟
+                渠道：{rule.channels.map((c) => CHANNEL_LABELS[c] ?? c).join('、')} · 冷却 {rule.cooldown_minutes} 分钟
                 {rule.quiet_from && rule.quiet_to ? ` · 免打扰 ${rule.quiet_from}–${rule.quiet_to}` : ''}
               </p>
               {rule.last_triggered_at ? (
@@ -109,6 +127,11 @@ export function AlertsPage() {
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => test.mutate(rule.id)} disabled={test.isPending}>试跑</Button>
                 <Button variant="ghost" size="sm" onClick={() => duplicate.mutate(rule)} disabled={duplicate.isPending}>复制</Button>
+                {/* The event list only filters by portfolio, so this narrows as
+                    far as the API allows rather than not linking at all. */}
+                <Button variant="ghost" size="sm" asChild>
+                  <Link to={`/alert-events?portfolio=${rule.portfolio_id}`}>触发记录</Link>
+                </Button>
               </div>
             </CardContent>
           </Card>

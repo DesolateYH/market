@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,7 +18,11 @@ const PAGE = 50
 
 export function AlertEventsPage() {
   const [severity, setSeverity] = useState('all')
-  const [portfolioId, setPortfolioId] = useState('')
+  // The portfolio filter lives in the URL so other pages can link straight to
+  // "the events of this portfolio" instead of dumping the user on the full list.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const portfolioId = searchParams.get('portfolio') ?? ''
+  const setPortfolioId = (id: string) => setSearchParams(id ? { portfolio: id } : {}, { replace: true })
   const [limit, setLimit] = useState(PAGE)
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['alert-events', portfolioId, severity, limit],
@@ -35,7 +40,8 @@ export function AlertEventsPage() {
   // Events carry a rule_id only; the rule list gives each one a readable name.
   const rules = useQuery({ queryKey: ['alerts', 'all'], queryFn: () => listAlerts() })
   const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
-  const ruleName = (ruleID: string) => rules.data?.find((r) => r.id === ruleID)?.name ?? '—'
+  const ruleName = (ruleID: string) => rules.data?.find((r) => r.id === ruleID)?.name
+  const portfolioName = (id: string) => portfolios.data?.find((p) => p.id === id)?.name
   const filtered = data ?? []
   const unfiltered = severity === 'all' && !portfolioId
 
@@ -78,6 +84,7 @@ export function AlertEventsPage() {
                   <tr className="text-left text-muted-foreground">
                     <th className="py-1 font-normal">时间</th>
                     <th className="py-1 font-normal">级别</th>
+                    <th className="py-1 font-normal">组合</th>
                     <th className="py-1 font-normal">规则</th>
                     <th className="py-1 font-normal">消息</th>
                     <th className="py-1 font-normal">观测值</th>
@@ -89,7 +96,22 @@ export function AlertEventsPage() {
                     <tr key={ev.id} className="border-t border-border">
                       <td className="py-1.5 whitespace-nowrap">{formatDateTime(ev.fired_at)}</td>
                       <td className="py-1.5">{severityLabels[ev.severity] ?? ev.severity}</td>
-                      <td className="py-1.5">{ruleName(ev.rule_id)}</td>
+                      {/* A row on its own says nothing about which portfolio it
+                          concerns; deleted targets stay plain text, not dead links. */}
+                      <td className="py-1.5 whitespace-nowrap">
+                        {portfolioName(ev.portfolio_id) ? (
+                          <Link to={`/portfolios/${ev.portfolio_id}?tab=overview`} className="hover:underline">
+                            {portfolioName(ev.portfolio_id)}
+                          </Link>
+                        ) : '—'}
+                      </td>
+                      <td className="py-1.5">
+                        {ruleName(ev.rule_id) ? (
+                          <Link to={`/alerts/${ev.rule_id}/edit`} className="hover:underline">
+                            {ruleName(ev.rule_id)}
+                          </Link>
+                        ) : '—'}
+                      </td>
                       <td className="py-1.5 text-muted-foreground">{ev.message}</td>
                       <td className="py-1.5 tabular-nums">{ev.observed_value}</td>
                       <td className="py-1.5 tabular-nums text-muted-foreground">{ev.threshold}</td>

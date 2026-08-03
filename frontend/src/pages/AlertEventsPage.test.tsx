@@ -24,11 +24,11 @@ const event: AlertEvent = {
   threshold: 2,
 }
 
-function renderPage() {
+function renderPage(entry = '/alert-events') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter><AlertEventsPage /></MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}><AlertEventsPage /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -52,6 +52,29 @@ describe('AlertEventsPage', () => {
     await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
     const row = screen.getByText('AAPL 跌破阈值').closest('tr') as HTMLElement
     expect(within(row).getByText('茅台跌破 1600')).toBeInTheDocument()
+  })
+
+  it('names the portfolio behind each event and links to it', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    const row = screen.getByText('AAPL 跌破阈值').closest('tr') as HTMLElement
+    expect(within(row).getByRole('link', { name: '核心组合' })).toHaveAttribute(
+      'href',
+      '/portfolios/p1?tab=overview',
+    )
+  })
+
+  it('links the rule name to the rule it came from', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    const row = screen.getByText('AAPL 跌破阈值').closest('tr') as HTMLElement
+    expect(within(row).getByRole('link', { name: '茅台跌破 1600' })).toHaveAttribute('href', '/alerts/a1/edit')
+  })
+
+  it('starts filtered by the portfolio named in the URL', async () => {
+    renderPage('/alert-events?portfolio=p2')
+    expect(await screen.findByLabelText('组合筛选')).toHaveValue('p2')
+    expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith('p2', 50, undefined)
   })
 
   it('falls back to a dash for an event whose rule is gone', async () => {

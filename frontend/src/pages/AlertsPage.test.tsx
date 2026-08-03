@@ -12,8 +12,10 @@ vi.mock('@/lib/alert-api', async () => {
     listAlerts: vi.fn(), updateAlert: vi.fn(), deleteAlert: vi.fn(), testAlert: vi.fn(), createAlert: vi.fn(),
   }
 })
+vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
 import { toast } from 'sonner'
 import { listAlerts, deleteAlert, testAlert, createAlert } from '@/lib/alert-api'
+import { listPortfolios } from '@/lib/portfolio-api'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -33,8 +35,55 @@ describe('AlertsPage', () => {
         enabled: true, created_at: '', updated_at: '',
       },
     ])
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '核心组合' },
+      { id: 'p2', name: '卫星组合' },
+    ] as never)
   })
   afterEach(() => cleanup())
+
+  it('names the portfolio each rule watches and links to it', async () => {
+    renderPage()
+    expect(await screen.findByRole('link', { name: '核心组合' })).toHaveAttribute(
+      'href',
+      '/portfolios/p1?tab=overview',
+    )
+  })
+
+  it('spells out the notification channels in Chinese', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      {
+        id: 'a1', portfolio_id: 'p1', name: 'drop', metric: 'holding_price_abs', comparator: 'lt',
+        threshold: 150, code: 'AAPL', severity: 'warning', channels: ['inapp', 'smtp'], cooldown_minutes: 60,
+        enabled: true, created_at: '', updated_at: '',
+      },
+    ])
+    renderPage()
+    expect(await screen.findByText(/渠道：站内通知、邮件/)).toBeInTheDocument()
+    expect(screen.queryByText(/inapp/)).not.toBeInTheDocument()
+  })
+
+  it('links a rule to the events it has fired', async () => {
+    renderPage()
+    expect(await screen.findByRole('link', { name: '触发记录' })).toHaveAttribute(
+      'href',
+      '/alert-events?portfolio=p1',
+    )
+  })
+
+  it('badges every severity a rule can carry', async () => {
+    vi.mocked(listAlerts).mockResolvedValue(
+      (['info', 'warning', 'critical'] as const).map((severity, i) => ({
+        id: `a${i}`, portfolio_id: 'p1', name: `rule ${severity}`, metric: 'holding_price_abs',
+        comparator: 'lt', threshold: 150, code: 'AAPL', severity, channels: ['inapp'],
+        cooldown_minutes: 60, enabled: true, created_at: '', updated_at: '',
+      })),
+    )
+    renderPage()
+    expect(await screen.findByText('信息')).toBeInTheDocument()
+    expect(screen.getByText('警告')).toBeInTheDocument()
+    expect(screen.getByText('严重')).toBeInTheDocument()
+  })
 
   it('duplicates a rule as a disabled copy', async () => {
     vi.mocked(createAlert).mockResolvedValue({ id: 'a2' })
