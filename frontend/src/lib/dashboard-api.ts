@@ -11,6 +11,10 @@ export type Overview = {
   portfolio_count: number
   total_invested: number
   total_cash: number
+  /** Cost basis summed over the holdings that carry one; 0 means none do. */
+  total_cost?: number
+  /** Gain over that same subset, so gain/cost is a real return. */
+  total_gain?: number
   recent_analysis_count: number
   unread_notifications: number
   latest_notifications: DashNotification[]

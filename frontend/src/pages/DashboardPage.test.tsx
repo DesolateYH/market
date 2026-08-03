@@ -84,6 +84,35 @@ describe('DashboardPage', () => {
     await waitFor(() => expect(screen.getByText('需要关注')).toBeInTheDocument())
   })
 
+  // "How much do I have" is the question this page is opened for. It used to be
+  // grey hint text under a bold portfolio count.
+  it('leads with total assets, not the portfolio count', async () => {
+    renderPage()
+    const card = await screen.findByTestId('stat-总资产')
+    expect(within(card).getByText('¥800')).toBeInTheDocument()
+    expect(within(card).getByText(/持仓 300 · 现金 500/)).toBeInTheDocument()
+  })
+
+  it('shows the cumulative return against the recorded cost', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 1200, total_cash: 0, total_cost: 1000, total_gain: 200,
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+    const card = await screen.findByTestId('stat-累计收益')
+    expect(within(card).getByText('+200')).toBeInTheDocument()
+    expect(within(card).getByText('+20.00%')).toBeInTheDocument()
+  })
+
+  // Cost is optional per holding, so an imported book often has none. A 0%
+  // return would read as "flat", which is a different claim from "unknown".
+  it('hides the cumulative return when no holding carries a cost', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('仪表盘')).toBeInTheDocument())
+    expect(screen.queryByTestId('stat-累计收益')).toBeNull()
+  })
+
   it('sums today\'s P&L across every portfolio', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
       { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }] },

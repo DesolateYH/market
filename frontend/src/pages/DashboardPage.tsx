@@ -15,7 +15,7 @@ import { useQuotesByCode } from '@/lib/use-quotes'
 import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
-import { formatAmount } from '@/lib/format-number'
+import { formatAmount, formatMoney } from '@/lib/format-number'
 
 // The trend card is the only thing on this page that pulls in the chart library,
 // and it sits below the fold and renders nothing until there are two days of
@@ -93,10 +93,33 @@ function StatCard({ title, children, hint }: { title: string; children: React.Re
     <Card data-testid={`stat-${title}`}>
       <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle></CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold text-foreground">{children}</div>
+        <div className="text-3xl font-bold tabular-nums text-foreground">{children}</div>
         {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
       </CardContent>
     </Card>
+  )
+}
+
+// Counts, not money. They earned equal billing with the balance when they were
+// all StatCards, which pushed "how much do I have" off the top of the page.
+function CountStrip({ items }: { items: { label: string; value: number; to?: string; suffix?: string }[] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+      {items.map((it) => {
+        const body = (
+          <>
+            <span className="text-muted-foreground">{it.label}</span>
+            <span className="ml-2 font-semibold tabular-nums text-foreground">{it.value}</span>
+            {it.suffix && <span className="ml-0.5 text-xs text-muted-foreground">{it.suffix}</span>}
+          </>
+        )
+        return it.to ? (
+          <Link key={it.label} to={it.to} className="hover:text-primary">{body}</Link>
+        ) : (
+          <span key={it.label}>{body}</span>
+        )
+      })}
+    </div>
   )
 }
 
@@ -146,6 +169,7 @@ export function DashboardPage() {
 
   const attention =
     data.unread_notifications + data.recent_alert_events.length + data.upcoming_jobs.length + data.recent_reports.length
+  const totalCost = data.total_cost ?? 0
 
   return (
     <div className="space-y-5">
@@ -154,18 +178,39 @@ export function DashboardPage() {
         actions={<Button asChild><Link to="/quick-analyze"><TrendingUp className="h-4 w-4" /> 发起分析</Link></Button>}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <StatCard title="组合" hint={`总投入 ${formatAmount(data.total_invested)} · 现金 ${formatAmount(data.total_cash)}`}>{data.portfolio_count}</StatCard>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          title="总资产"
+          hint={`持仓 ${formatAmount(data.total_invested)} · 现金 ${formatAmount(data.total_cash)}`}
+        >
+          {formatMoney(data.total_invested + data.total_cash)}
+        </StatCard>
         <StatCard title="今日盈亏" hint="按最新行情估算">
           <span className="flex items-baseline gap-2">
             <Delta value={dayPnL ?? NaN} digits={0} />
             {dayPct != null && <Delta value={dayPct} percent className="text-base" />}
           </span>
         </StatCard>
-        <StatCard title="近 7 天分析" hint="次">{data.recent_analysis_count}</StatCard>
-        <StatCard title="未读通知">{data.unread_notifications}</StatCard>
-        <StatCard title="活跃告警" hint="条规则">{data.active_alert_count}</StatCard>
+        {/* Only when something carries a cost basis: gain/cost of 0/0 would
+            print a confident 0%, which claims "flat" rather than "unknown". */}
+        {totalCost > 0 && (
+          <StatCard title="累计收益" hint="相对已记录的持仓成本">
+            <span className="flex items-baseline gap-2">
+              <Delta value={data.total_gain ?? 0} digits={0} />
+              <Delta value={((data.total_gain ?? 0) / totalCost) * 100} percent className="text-base" />
+            </span>
+          </StatCard>
+        )}
       </div>
+
+      <CountStrip
+        items={[
+          { label: '组合', value: data.portfolio_count, to: '/portfolios' },
+          { label: '近 7 天分析', value: data.recent_analysis_count, suffix: '次' },
+          { label: '未读通知', value: data.unread_notifications, to: '/notifications' },
+          { label: '活跃告警', value: data.active_alert_count, to: '/alerts', suffix: '条规则' },
+        ]}
+      />
 
       {(data.asset_trend?.length ?? 0) >= 2 && (
         <Suspense fallback={<Skeleton className="h-56 w-full" />}>

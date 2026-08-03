@@ -113,6 +113,67 @@ func TestDashboard_GetOverview(t *testing.T) {
 	}
 }
 
+// A book where only some rows carry a cost basis is normal — cost is optional
+// on a holding, and screenshot imports often recover the market value but not
+// the cost. The cumulative return has to pair each gain with its own cost, so
+// a cost-less row must stay out of BOTH sums: counting its gain against the
+// costed rows' cost inflates the return, and counting its market value as cost
+// deflates it.
+func TestDashboard_CumulativeGainOnlyCountsHoldingsThatCarryACost(t *testing.T) {
+	svc := NewDashboardService(DashboardServiceArgs{
+		Portfolios: &fakeDashPortfolios{items: []domain.Portfolio{{
+			ID: "p1", Name: "A", CashAmount: 100,
+			Holdings: []domain.Holding{
+				{Code: "AAPL", Amount: 150, CostAmount: 100, HoldingGain: 50},
+				{Code: "MSFT", Amount: 90, CostAmount: 100, HoldingGain: -10},
+				// No cost recorded: contributes market value only.
+				{Code: "TSLA", Amount: 200},
+			},
+		}}},
+		Runs:          &fakeDashRuns{},
+		Notifications: &fakeDashNotifications{},
+		Alerts:        &fakeDashAlerts{},
+		Schedules:     &fakeDashSchedules{},
+	})
+
+	ov, err := svc.GetOverview(context.Background(), testUserID)
+	if err != nil {
+		t.Fatalf("GetOverview: %v", err)
+	}
+	if ov.TotalInvested != 440 {
+		t.Fatalf("expected market value 440 (all rows), got %v", ov.TotalInvested)
+	}
+	if ov.TotalCost != 200 {
+		t.Fatalf("expected cost 200 (costed rows only), got %v", ov.TotalCost)
+	}
+	if ov.TotalGain != 40 {
+		t.Fatalf("expected gain 40 (costed rows only), got %v", ov.TotalGain)
+	}
+}
+
+// With no cost anywhere, the dashboard must be able to tell "no cumulative
+// return to show" apart from "a return of exactly 0%" — so cost stays at zero
+// rather than falling back to market value.
+func TestDashboard_LeavesCostAtZeroWhenNoHoldingCarriesOne(t *testing.T) {
+	svc := NewDashboardService(DashboardServiceArgs{
+		Portfolios: &fakeDashPortfolios{items: []domain.Portfolio{{
+			ID: "p1", Holdings: []domain.Holding{{Code: "AAPL", Amount: 500}},
+		}}},
+		Runs:          &fakeDashRuns{},
+		Notifications: &fakeDashNotifications{},
+		Alerts:        &fakeDashAlerts{},
+		Schedules:     &fakeDashSchedules{},
+	})
+
+	ov, err := svc.GetOverview(context.Background(), testUserID)
+	if err != nil {
+		t.Fatalf("GetOverview: %v", err)
+	}
+	if ov.TotalCost != 0 || ov.TotalGain != 0 {
+		t.Fatalf("expected no cost/gain, got cost=%v gain=%v", ov.TotalCost, ov.TotalGain)
+	}
+}
+
 func TestDashboard_ReadsRunsAndEventsOncePerOverview(t *testing.T) {
 	// The counters must not scale with the number of portfolios: the runs count
 	// and the recent-event page are each a single user-scoped query.

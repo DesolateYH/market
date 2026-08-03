@@ -70,9 +70,15 @@ func NewDashboardService(args DashboardServiceArgs) *DashboardService {
 const assetTrendDays = 90
 
 type Overview struct {
-	PortfolioCount      int                   `json:"portfolio_count"`
-	TotalInvested       float64               `json:"total_invested"`
-	TotalCash           float64               `json:"total_cash"`
+	PortfolioCount int     `json:"portfolio_count"`
+	TotalInvested  float64 `json:"total_invested"`
+	TotalCash      float64 `json:"total_cash"`
+	// TotalCost and TotalGain cover only the holdings that carry a cost basis
+	// — cost is optional, so a book can be partly costed. Pairing every gain
+	// with its own cost keeps TotalGain/TotalCost an honest return; zero cost
+	// means "nothing to compute a return from", not "0%".
+	TotalCost           float64               `json:"total_cost"`
+	TotalGain           float64               `json:"total_gain"`
 	RecentAnalysisCount int                   `json:"recent_analysis_count"`
 	UnreadNotifications int                   `json:"unread_notifications"`
 	LatestNotifications []domain.Notification `json:"latest_notifications"`
@@ -97,6 +103,10 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		ov.TotalCash += p.CashAmount
 		for _, h := range p.Holdings {
 			ov.TotalInvested += h.Amount
+			if h.CostAmount > 0 {
+				ov.TotalCost += h.CostAmount
+				ov.TotalGain += h.HoldingGain
+			}
 		}
 	}
 
