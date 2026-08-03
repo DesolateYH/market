@@ -10,6 +10,7 @@ vi.mock('@/lib/portfolio-api', () => ({
   deletePortfolio: vi.fn(),
   createPortfolio: vi.fn(),
   listRuns: vi.fn().mockResolvedValue([]),
+  deleteRun: vi.fn(),
   portfolioExportUrl: (id: string, format: 'json' | 'csv' = 'json') =>
     `/api/portfolios/${id}/export${format === 'csv' ? '?format=csv' : ''}`,
 }))
@@ -22,7 +23,7 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
   listRelevantNews: vi.fn().mockResolvedValue([]),
 }))
-import { getPortfolio, createPortfolio } from '@/lib/portfolio-api'
+import { getPortfolio, createPortfolio, listRuns, deleteRun } from '@/lib/portfolio-api'
 import { listRelevantNews } from '@/lib/news-api'
 
 const TODAY = (() => {
@@ -563,5 +564,70 @@ describe('PortfolioDetailPage holdings news', () => {
       </QueryClientProvider>,
     )
     await waitFor(() => expect(getPerformance).toHaveBeenCalledWith('p1', 'all', expect.stringMatching(/^sh|sz/)))
+  })
+})
+
+// Half a year of a 16:00 daily schedule is 180 identical-looking rows with a
+// dozen AI timeouts buried in them. The tab has to let those be read apart and
+// cleared out — the standalone 分析历史 page that could do it was unreachable.
+describe('PortfolioDetailPage history tab', () => {
+  const runs = [
+    { id: 'r1', portfolio_id: 'p1', triggered_by: 'scheduled', status: 'completed', started_at: '2026-01-02T08:00:00Z', holdings_count: 7, warnings_count: 3, error_message: '' },
+    { id: 'r2', portfolio_id: 'p1', triggered_by: 'manual', status: 'failed', started_at: '2026-01-01T08:00:00Z', holdings_count: 5, warnings_count: 0, error_message: 'AI 超时' },
+  ]
+
+  beforeEach(() => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings: [],
+    } as never)
+    vi.mocked(listRuns).mockResolvedValue(runs as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.mocked(listRuns).mockResolvedValue([])
+  })
+
+  it('shows the holdings and warning counts the old page had', async () => {
+    renderAt('/portfolios/p1?tab=history')
+    await waitFor(() => expect(screen.getByRole('cell', { name: '3' })).toBeInTheDocument())
+    expect(screen.getByRole('columnheader', { name: '持仓' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '警告' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '7' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '5' })).toBeInTheDocument()
+  })
+
+  it('marks a failed run so it can be picked out of a wall of rows', async () => {
+    renderAt('/portfolios/p1?tab=history')
+    const failed = await screen.findByRole('cell', { name: '失败' })
+    expect(failed.className).toMatch(/text-destructive/)
+    expect(screen.getByRole('cell', { name: '已完成' }).className).not.toMatch(/text-destructive/)
+  })
+
+  it('deletes a run after confirming, and leaves it alone when dismissed', async () => {
+    vi.mocked(deleteRun).mockResolvedValue()
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderAt('/portfolios/p1?tab=history')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /删除/ })).toHaveLength(2))
+
+    // The failed run is the second row; deleting it is the whole point.
+    fireEvent.click(screen.getAllByRole('button', { name: /删除/ })[1])
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(deleteRun).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getAllByRole('button', { name: /删除/ })[1])
+    await waitFor(() => expect(deleteRun).toHaveBeenCalledWith('r2'))
+    confirmSpy.mockRestore()
+  })
+
+  it('refetches the list once a run is gone', async () => {
+    vi.mocked(deleteRun).mockResolvedValue()
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderAt('/portfolios/p1?tab=history')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /删除/ })).toHaveLength(2))
+    vi.mocked(listRuns).mockClear()
+    fireEvent.click(screen.getAllByRole('button', { name: /删除/ })[0])
+    await waitFor(() => expect(listRuns).toHaveBeenCalled())
+    confirmSpy.mockRestore()
   })
 })

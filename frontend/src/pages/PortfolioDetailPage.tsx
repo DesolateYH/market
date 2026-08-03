@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { BellPlus, MoreHorizontal, TrendingDown } from 'lucide-react'
+import { BellPlus, MoreHorizontal, Trash2, TrendingDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -11,13 +11,13 @@ import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { RecommendationTab } from '@/components/RecommendationTab'
 import { RebalancePanel } from '@/components/RebalancePanel'
-import { createPortfolio, deletePortfolio, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
+import { createPortfolio, deletePortfolio, deleteRun, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 import { concentration } from '@/lib/concentration'
 import { listRelevantNews } from '@/lib/news-api'
 import { holdingDayPnL } from '@/lib/day-pnl'
-import { runStatusLabel, triggerLabel } from '@/lib/run-labels'
+import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
 import { useQuotesByCode } from '@/lib/use-quotes'
 import { todayChangePct } from '@/lib/quote-display'
 import type { AssetQuote } from '@/types'
@@ -137,7 +137,7 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
       </CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('amount')} className="inline-flex items-center hover:text-foreground">金额{sortArrow('amount')}</button></th><th className="py-1 text-right tabular-nums">占比</th>{hasCost && <th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('gain')} className="inline-flex items-center hover:text-foreground">持有收益{sortArrow('gain')}</button></th>}{hasCost && <th className="py-1 text-right tabular-nums">收益率</th>}{showDay && <th className="py-1 text-right tabular-nums">今日</th>}{portfolioId && <th className="py-1 w-8"><span className="sr-only">操作</span></th>}</tr></thead>
             <tbody>
               {rows.map((h) => {
@@ -376,21 +376,63 @@ function AlertsTab({ id }: { id: string }) {
   )
 }
 
+// A daily schedule turns this into hundreds of near-identical rows. 持仓/警告
+// give them something to differ by, the destructive status picks the failed
+// ones out, and the row delete is the only way in the UI to clear those out —
+// the standalone 分析历史 page that had it was never routed.
 function HistoryTab({ id }: { id: string }) {
+  const queryClient = useQueryClient()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['runs', id], queryFn: () => listRuns(id) })
+  const del = useMutation({
+    mutationFn: (runId: string) => deleteRun(runId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['runs', id] }),
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
   if (isLoading) return <Skeleton className="h-32 w-full" />
   if (isError || !data) return <ErrorState onRetry={() => refetch()} />
   if (data.length === 0) return <EmptyState title="暂无分析历史" hint="发起一次分析后会记录在此" />
   return (
     <Card>
       <CardHeader><CardTitle className="text-base">分析历史 ({data.length})</CardTitle></CardHeader>
-      <CardContent className="space-y-2 text-sm">
-        {data.map((r) => (
-          <Link key={r.id} to={`/portfolios/${id}/runs/${r.id}`} className="flex items-center justify-between border-b border-border pb-1 hover:text-primary">
-            <span>{formatDateTime(r.started_at)} · {triggerLabel(r.triggered_by)}</span>
-            <span className="text-xs text-muted-foreground">{runStatusLabel(r.status)}</span>
-          </Link>
-        ))}
+      <CardContent>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[600px] text-sm">
+            <thead>
+              <tr className="text-left text-muted-foreground">
+                <th className="py-1">时间</th>
+                <th className="py-1">触发</th>
+                <th className="py-1">状态</th>
+                <th className="py-1 text-right tabular-nums">持仓</th>
+                <th className="py-1 text-right tabular-nums">警告</th>
+                <th className="py-1 w-8"><span className="sr-only">操作</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((r) => (
+                <tr key={r.id} className="border-t border-border">
+                  <td className="py-1.5">
+                    <Link to={`/portfolios/${id}/runs/${r.id}`} className="hover:text-primary">{formatDateTime(r.started_at)}</Link>
+                  </td>
+                  <td className="py-1.5 text-muted-foreground">{triggerLabel(r.triggered_by)}</td>
+                  <td className={`py-1.5 ${runStatusClass(r.status)}`}>{runStatusLabel(r.status)}</td>
+                  <td className="py-1.5 text-right tabular-nums">{r.holdings_count}</td>
+                  <td className="py-1.5 text-right tabular-nums">{r.warnings_count}</td>
+                  <td className="py-1.5 text-right">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`删除 ${formatDateTime(r.started_at)} 的分析记录`}
+                      disabled={del.isPending}
+                      onClick={() => { if (confirm('确认删除该次分析记录？删除后无法恢复。')) del.mutate(r.id) }}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </CardContent>
     </Card>
   )
