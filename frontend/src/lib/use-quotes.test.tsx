@@ -93,3 +93,29 @@ describe('useQuotes states', () => {
     expect(getQuotes).not.toHaveBeenCalled()
   })
 })
+
+describe('useQuotes freshness', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('exposes when the data was last updated and whether a refresh is in flight', async () => {
+    vi.mocked(getQuotes).mockResolvedValue({ AAPL: { code: 'AAPL' } } as never)
+    const { result } = renderHook(() => useQuotes(['AAPL']), { wrapper })
+    await waitFor(() => expect(result.current.byCode.size).toBe(1))
+    expect(result.current.dataUpdatedAt).toBeGreaterThan(0)
+    expect(result.current.isFetching).toBe(false)
+  })
+
+  it('refetches on its own so an open page does not freeze at the first price', async () => {
+    vi.useFakeTimers()
+    vi.mocked(getQuotes).mockResolvedValue({ AAPL: { code: 'AAPL' } } as never)
+    renderHook(() => useQuotes(['AAPL']), { wrapper })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getQuotes).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(getQuotes).toHaveBeenCalledTimes(2)
+  })
+})

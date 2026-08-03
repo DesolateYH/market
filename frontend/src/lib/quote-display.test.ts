@@ -51,6 +51,12 @@ describe('toQuoteDisplay', () => {
     expect(inf.value).toBeNull()
   })
 
+  it('carries the as-of stamp so a stale NAV is not read as live', () => {
+    expect(toQuoteDisplay({ code: '110011', name: 'F', net_value: '2.5430', date: '2026-07-27' }).asOf).toBe('2026-07-27')
+    expect(toQuoteDisplay({ code: '600519', name: '茅台', close: 1680, trade_date: '20260727' }).asOf).toBe('2026-07-27')
+    expect(toQuoteDisplay({ code: 'NVDA', name: 'NVIDIA', price: 120.5 }).asOf).toBeUndefined()
+  })
+
   it('ignores a non-finite pct_chg and a non-finite computed change', () => {
     const badPct = toQuoteDisplay({ code: '600519', name: '茅台', close: 1680, pct_chg: NaN })
     expect(badPct.changePct).toBeNull()

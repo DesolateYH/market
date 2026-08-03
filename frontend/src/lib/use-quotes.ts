@@ -11,6 +11,10 @@ export type QuotesState = {
   isPending: boolean
   /** The batch request failed; callers may say so instead of showing a spinner. */
   isError: boolean
+  /** A refresh is in flight over data already on screen. */
+  isFetching: boolean
+  /** Epoch ms of the last successful fetch; 0 when nothing has arrived yet. */
+  dataUpdatedAt: number
 }
 
 /**
@@ -26,11 +30,14 @@ export type QuotesState = {
 export function useQuotes(codes: string[]): QuotesState {
   const sorted = [...codes].sort()
   const enabled = sorted.length > 0
-  const { data, isPending, isError } = useQuery({
+  const { data, isPending, isError, isFetching, dataUpdatedAt } = useQuery({
     queryKey: [QUOTES_QUERY_KEY, sorted.join(',')],
     queryFn: () => getQuotes(sorted),
     enabled,
     staleTime: 30_000,
+    // Without this the page freezes at whatever the first request returned:
+    // the client disables refetch-on-focus, so nothing else ever re-asks.
+    refetchInterval: 60_000,
     retry: false,
   })
   return {
@@ -38,6 +45,8 @@ export function useQuotes(codes: string[]): QuotesState {
     // A disabled query reports itself as pending; nothing is coming, so it isn't.
     isPending: enabled && isPending,
     isError,
+    isFetching,
+    dataUpdatedAt,
   }
 }
 

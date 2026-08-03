@@ -3,7 +3,8 @@ import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route, useSearchParams } from 'react-router-dom'
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+// toast is called both bare (toast('…')) and as toast.success/error.
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/lib/watchlist-api', () => ({
   listWatchlists: vi.fn(),
   createWatchlist: vi.fn(),
@@ -232,6 +233,75 @@ describe('WatchlistsPage', () => {
     expect(updateWatchlist).not.toHaveBeenCalled()
   })
 
+  it('says so when the code is already in the list, instead of just clearing the input', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.change(screen.getByPlaceholderText('添加代码'), { target: { value: 'NVDA' } })
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith(expect.stringContaining('NVDA')))
+  })
+
+  it('gives the row icon buttons a hover title, not just an aria-label', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    expect(screen.getByRole('button', { name: '编辑备注 NVDA' })).toHaveAttribute('title', '编辑备注')
+    expect(screen.getByRole('button', { name: '加入组合 NVDA' })).toHaveAttribute('title', '加入组合')
+    expect(screen.getByRole('button', { name: '移除 NVDA' })).toHaveAttribute('title', '从名单移除')
+  })
+
+  it('offers an undo after removing a code', async () => {
+    vi.mocked(updateWatchlist).mockResolvedValue()
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    fireEvent.click(screen.getByRole('button', { name: '移除 NVDA' }))
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled())
+
+    const [message, options] = vi.mocked(toast.success).mock.calls[0] as unknown as [
+      string,
+      { action: { label: string; onClick: () => void } },
+    ]
+    expect(message).toContain('NVDA')
+    expect(options.action.label).toBe('撤销')
+    options.action.onClick()
+    await waitFor(() =>
+      expect(updateWatchlist).toHaveBeenLastCalledWith('w1', {
+        name: '科技股',
+        items: [{ code: '600519', note: '' }, { code: 'NVDA', note: '' }],
+      }),
+    )
+  })
+
+  it('shows an error state with a retry when the list fails to load', async () => {
+    vi.mocked(listWatchlists).mockRejectedValueOnce(new Error('boom'))
+    renderPage()
+    expect(await screen.findByText('加载失败')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(screen.getByText('科技股')).toBeInTheDocument())
+  })
+
+  it('dates the quote and says when quotes were last refreshed', async () => {
+    vi.mocked(getQuotes).mockResolvedValue({
+      NVDA: { code: 'NVDA', name: 'NVIDIA', price: 120.5, close: 121, currency: 'USD', trade_date: '20260727' },
+    } as never)
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    expect(screen.getByText('2026-07-27')).toBeInTheDocument()
+    expect(screen.getByText(/行情更新于/)).toBeInTheDocument()
+  })
+
+  it('disables the refresh button while the quotes are in flight', async () => {
+    renderPage()
+    const refresh = () => screen.getByRole('button', { name: /刷新行情/ })
+    // A rendered quote means the first request settled and the button is idle.
+    await waitFor(() => screen.getByText('NVIDIA'))
+    let release: (value: unknown) => void = () => {}
+    vi.mocked(getQuotes).mockReturnValueOnce(new Promise((resolve) => { release = resolve }) as never)
+    fireEvent.click(refresh())
+    await waitFor(() => expect(refresh()).toBeDisabled())
+    release({})
+    await waitFor(() => expect(refresh()).toBeEnabled())
+  })
+
   it('sorts items by daily change when toggled', async () => {
     renderPage()
     await waitFor(() => screen.getByText('NVIDIA'))
@@ -320,6 +390,9 @@ describe('WatchlistsPage quote states', () => {
     vi.mocked(getQuotes).mockResolvedValue({} as never)
     renderPage()
     await waitFor(() => expect(getQuotes).toHaveBeenCalledTimes(1))
+    // The button is disabled while a request is in flight, so wait for the
+    // first one to settle before asking for another.
+    await waitFor(() => expect(screen.getByRole('button', { name: /刷新行情/ })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: /刷新行情/ }))
     await waitFor(() => expect(getQuotes).toHaveBeenCalledTimes(2))
   })

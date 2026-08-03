@@ -6,6 +6,9 @@ export type QuoteDisplay = {
   changePct: number | null
   /** Absolute day change (price - close); null when either side is missing. */
   change: number | null
+  /** The day this quote belongs to (YYYY-MM-DD), so a fund's NAV published
+   * yesterday is not read as a live price. Absent when the feed sent no stamp. */
+  asOf?: string
 }
 
 /** A-share codes are 6-digit numeric (e.g. 600519, 000001). */
@@ -65,7 +68,14 @@ function deriveChange(quote: AssetQuote): number | null {
 
 export function toQuoteDisplay(quote: AssetQuote): QuoteDisplay {
   const label = quote.name && quote.name.trim() ? quote.name : quote.code
-  return { label, value: deriveValue(quote), changePct: deriveChangePct(quote), change: deriveChange(quote) }
+  const asOf = normalizeStamp(quote.date) ?? normalizeStamp(quote.trade_date)
+  return {
+    label,
+    value: deriveValue(quote),
+    changePct: deriveChangePct(quote),
+    change: deriveChange(quote),
+    asOf: asOf ?? undefined,
+  }
 }
 
 /** Local YYYY-MM-DD, to compare against a quote's own date stamp. */

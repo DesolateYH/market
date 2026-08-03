@@ -7,8 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState } from '@/components/states'
+import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { relativeTime } from '@/lib/relative-time'
 import { QUOTES_QUERY_KEY, useQuotes } from '@/lib/use-quotes'
 import { addHolding, listPortfolios, type HoldingInput } from '@/lib/portfolio-api'
 import { looksLikeAShare, toQuoteDisplay } from '@/lib/quote-display'
@@ -76,7 +77,13 @@ function QuoteRow({
     <>
       {label(display.label, true)}
       <span className="flex shrink-0 items-center gap-3 tabular-nums">
-        {display.value && <span className="text-sm text-foreground">{display.value}</span>}
+        {display.value && (
+          <span className="flex flex-col items-end">
+            <span className="text-sm text-foreground">{display.value}</span>
+            {/* A fund's NAV is usually the previous session's; say which day it is. */}
+            {display.asOf && <span className="text-xs text-muted-foreground">{display.asOf}</span>}
+          </span>
+        )}
         {display.change != null && <Delta value={display.change} digits={2} className="text-xs" />}
         {display.changePct != null && <Delta value={display.changePct} percent arrow />}
       </span>
@@ -87,7 +94,7 @@ function QuoteRow({
 export function WatchlistsPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { data, isLoading } = useQuery({ queryKey: ['watchlists'], queryFn: listWatchlists })
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['watchlists'], queryFn: listWatchlists })
   const codes = useMemo(
     () => Array.from(new Set((data ?? []).flatMap((wl) => wl.items.map((it) => it.code)))),
     [data],
@@ -97,7 +104,13 @@ export function WatchlistsPage() {
   // request failed" and "nothing could be priced", and both used to render as
   // a permanent 加载中… — including the A-share-without-a-token case this page
   // writes a message for.
-  const { byCode: quotes, isPending: quotesLoading, isError: quotesFailed } = useQuotes(codes)
+  const {
+    byCode: quotes,
+    isPending: quotesLoading,
+    isError: quotesFailed,
+    isFetching: quotesFetching,
+    dataUpdatedAt: quotesUpdatedAt,
+  } = useQuotes(codes)
 
   const [name, setName] = useState('')
   const [codesInput, setCodesInput] = useState('')
@@ -165,8 +178,20 @@ export function WatchlistsPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['watchlists'] }),
     onError: (err) => toast.error(getApiErrorMessage(err)),
   })
-  const removeCode = (wl: Watchlist, code: string) =>
-    updateItems.mutate({ wl, items: wl.items.filter((it) => it.code !== code) })
+  // A single icon click removing a watched code deserves a way back; an undo
+  // beats a confirm dialog on every removal.
+  const removeCode = (wl: Watchlist, code: string) => {
+    const before = wl.items
+    updateItems.mutate(
+      { wl, items: before.filter((it) => it.code !== code) },
+      {
+        onSuccess: () =>
+          toast.success(`已移除 ${code}`, {
+            action: { label: '撤销', onClick: () => updateItems.mutate({ wl, items: before }) },
+          }),
+      },
+    )
+  }
   const saveNote = (wl: Watchlist, code: string) => {
     const note = noteDraft.trim()
     setEditingNote(null)
@@ -177,7 +202,12 @@ export function WatchlistsPage() {
   const addCode = (wl: Watchlist) => {
     const code = (addInputs[wl.id] ?? '').trim()
     setAddInputs((prev) => ({ ...prev, [wl.id]: '' }))
-    if (!code || wl.items.some((it) => it.code === code)) return
+    if (!code) return
+    // Clearing the input silently looks the same as a failed add.
+    if (wl.items.some((it) => it.code === code)) {
+      toast(`${code} 已在该名单中`)
+      return
+    }
     updateItems.mutate({ wl, items: [...wl.items, { code, note: '' }] })
   }
 
@@ -255,12 +285,18 @@ export function WatchlistsPage() {
           >
             {sortByChange ? '默认排序' : '按涨跌幅排序'}
           </Button>
+          {quotesUpdatedAt > 0 && (
+            <span className="text-xs text-muted-foreground">
+              行情更新于 {relativeTime(Math.floor(quotesUpdatedAt / 1000))}
+            </span>
+          )}
           <Button
             variant="outline"
             size="sm"
+            disabled={quotesFetching}
             onClick={() => queryClient.invalidateQueries({ queryKey: [QUOTES_QUERY_KEY] })}
           >
-            <RefreshCw className="h-4 w-4" /> 刷新行情
+            <RefreshCw className={quotesFetching ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} /> 刷新行情
           </Button>
         </div>
       </div>
@@ -291,6 +327,8 @@ export function WatchlistsPage() {
       </Card>
 
       {isLoading && <Skeleton className="h-32 w-full" />}
+
+      {isError && <ErrorState onRetry={() => refetch()} />}
 
       {data && data.length === 0 && (
         <EmptyState title="还没有观察名单" hint="用上面的表单建一个，把关注的代码放进来" />
@@ -370,6 +408,7 @@ export function WatchlistsPage() {
                           variant="ghost"
                           size="icon"
                           aria-label={`编辑备注 ${it.code}`}
+                          title="编辑备注"
                           className="shrink-0 text-muted-foreground hover:text-primary"
                           onClick={() => {
                             setEditingNote(`${wl.id}:${it.code}`)
@@ -383,6 +422,7 @@ export function WatchlistsPage() {
                         variant="ghost"
                         size="icon"
                         aria-label={`加入组合 ${it.code}`}
+                        title="加入组合"
                         className="shrink-0 text-muted-foreground hover:text-primary"
                         onClick={() => handleAddToPortfolio(it.code)}
                         disabled={addToPortfolio.isPending}
@@ -393,6 +433,7 @@ export function WatchlistsPage() {
                         variant="ghost"
                         size="icon"
                         aria-label={`移除 ${it.code}`}
+                        title="从名单移除"
                         className="shrink-0 text-muted-foreground hover:text-destructive"
                         onClick={() => removeCode(wl, it.code)}
                       >
