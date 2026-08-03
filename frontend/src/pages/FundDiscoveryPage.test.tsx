@@ -105,6 +105,14 @@ describe('FundDiscoveryPage', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('# 报告'))
   })
 
+  it('styles the report with the in-repo .markdown rules, not the absent typography plugin', async () => {
+    renderPage()
+    const heading = await screen.findByText('报告')
+    const container = heading.parentElement!
+    expect(container.className).toMatch(/\bmarkdown\b/)
+    expect(container.className).not.toMatch(/prose/)
+  })
+
   it('adds a pick to the selected watchlist', async () => {
     vi.mocked(listWatchlists).mockResolvedValue([
       { id: 'w1', name: '我的自选', items: [], created_at: '2026-06-27T00:00:00Z', updated_at: '2026-06-27T00:00:00Z' },

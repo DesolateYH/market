@@ -199,7 +199,7 @@ export function FundDiscoveryPage() {
                   </Button>
                 </div>
               </CardHeader>
-              <CardContent className="prose prose-sm max-w-none dark:prose-invert">
+              <CardContent className="markdown">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{detail.data.report}</ReactMarkdown>
                 <AIDisclaimer />
               </CardContent>

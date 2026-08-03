@@ -109,7 +109,7 @@ function DigestPanel() {
             {generateButton}
           </div>
         </div>
-        <div className="prose prose-sm max-w-none dark:prose-invert">
+        <div className="markdown">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{d.summary}</ReactMarkdown>
         </div>
         {/* Disclaimer goes after the industry cards, i.e. at the end of the

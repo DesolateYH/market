@@ -64,18 +64,29 @@
 }
 
 @layer components {
-  /* Markdown report typography (used by ReportPanel) */
+  /* Markdown report typography (used by every AI-written surface). Preflight
+     strips heading sizes, list markers and hr/p margins, so anything an LLM can
+     emit has to be restyled here — there is no typography plugin. */
   .markdown { @apply text-sm leading-relaxed text-foreground; }
   .markdown h1 { @apply mb-3 mt-4 text-xl font-bold; }
   .markdown h2 { @apply mb-2 mt-4 text-lg font-semibold; }
   .markdown h3 { @apply mb-2 mt-3 text-base font-semibold; }
+  .markdown h4 { @apply mb-1 mt-3 text-sm font-semibold; }
   .markdown p { @apply my-2; }
+  .markdown strong { @apply font-semibold; }
+  .markdown hr { @apply my-4 border-border; }
   .markdown ul { @apply my-2 list-disc pl-5; }
   .markdown ol { @apply my-2 list-decimal pl-5; }
   .markdown li { @apply my-1; }
-  .markdown table { @apply my-3 w-full border-collapse text-sm; }
+  .markdown li > ul, .markdown li > ol { @apply my-1; }
+  /* A 5-6 column report table is wider than a phone; scroll it inside its own
+     box instead of letting it push the whole document sideways. Needs
+     display:block for overflow to apply to a table at all. */
+  .markdown table { @apply my-3 block w-max max-w-full overflow-x-auto border-collapse text-sm; }
   .markdown th, .markdown td { @apply border border-border px-2 py-1 text-left; }
   .markdown code { @apply rounded bg-muted px-1 py-0.5 text-xs; }
+  .markdown pre { @apply my-3 overflow-x-auto rounded bg-muted p-3 text-xs; }
+  .markdown pre code { @apply bg-transparent p-0; }
   .markdown a { @apply text-primary underline-offset-4 hover:underline; }
   .markdown blockquote { @apply border-l-2 border-border pl-3 text-muted-foreground; }
 }

@@ -256,6 +256,14 @@ describe('NewsPage digest panel', () => {
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
   })
 
+  it('styles the summary with the in-repo .markdown rules, not the absent typography plugin', async () => {
+    renderPage()
+    const heading = await screen.findByText('今日主线')
+    const container = heading.parentElement!
+    expect(container.className).toMatch(/\bmarkdown\b/)
+    expect(container.className).not.toMatch(/prose/)
+  })
+
   it('paints 利好 red and 利空 green, like every other number in the app', async () => {
     renderPage()
     // The whole impact card is tinted; the label just inherits it.
