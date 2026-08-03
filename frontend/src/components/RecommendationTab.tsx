@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -12,7 +14,9 @@ import {
   listRecommendations,
   type RecommendationAction,
   type RecommendationActionType,
+  type RecommendationTarget,
 } from '@/lib/recommendation-api'
+import { RISK_LABELS } from '@/lib/portfolio-api'
 import { diffRecommendationRuns } from '@/lib/recommendation-diff'
 import { copyTradeList, tradeListText } from '@/lib/recommendation-export'
 import { formatDateTime } from '@/lib/format-date'
@@ -28,6 +32,13 @@ const ACTION_LABEL: Record<RecommendationActionType, string> = {
 }
 
 const actionText = (t: RecommendationActionType | null) => (t ? ACTION_LABEL[t] : '无')
+
+// hold/watch actions carry no amount server-side, so a ¥0 here reads as
+// "sell everything" or "a broken number" instead of "leave it alone".
+const AMOUNT_PLACEHOLDER: Partial<Record<RecommendationActionType, string>> = {
+  hold: '无需调整',
+  watch: '暂不建仓',
+}
 
 export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
@@ -87,6 +98,11 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
   })
 
   const grouped = useMemo(() => groupActions(detail.data?.actions ?? []), [detail.data?.actions])
+  // Actions have no risk_note of their own; it lives on the target with the same code.
+  const targetsByCode = useMemo(
+    () => new Map((detail.data?.targets ?? []).map((t) => [t.code, t])),
+    [detail.data?.targets],
+  )
 
   if (list.isLoading) return <Skeleton className="h-40 w-full" />
   if (list.isError) return <ErrorState onRetry={() => list.refetch()} />
@@ -95,7 +111,9 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm text-muted-foreground">
-          {detail.data ? `总资产 ${formatMoney(detail.data.total_asset_amount)} · 现金 ${formatMoney(detail.data.cash_amount)} · ${detail.data.risk_profile}` : '暂无最新建议'}
+          {detail.data
+            ? `总资产 ${formatMoney(detail.data.total_asset_amount)} · 现金 ${formatMoney(detail.data.cash_amount)} · 风险档位 ${RISK_LABELS[detail.data.risk_profile] ?? detail.data.risk_profile}`
+            : '暂无最新建议'}
         </div>
         <Button onClick={onGenerate} disabled={isGenerating}>{isGenerating ? '生成中...' : '生成今日建议'}</Button>
       </div>
@@ -135,6 +153,17 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
             ) : null}
             {detail.data && detail.data.status !== 'failed' ? (
               <>
+                {detail.data.report ? (
+                  <Card>
+                    <CardHeader><CardTitle className="text-base">AI 调仓说明</CardTitle></CardHeader>
+                    <CardContent>
+                      <div className="markdown">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{detail.data.report}</ReactMarkdown>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : null}
+
                 <p className="text-sm text-muted-foreground">
                   {(() => {
                     const buy = detail.data.actions.filter((a) => a.type === 'buy').reduce((s, a) => s + a.amount, 0)
@@ -187,11 +216,11 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
                   </Card>
                 ) : null}
                 {(['buy', 'sell', 'hold', 'watch'] as RecommendationActionType[]).map((type) => (
-                  <ActionGroup key={type} type={type} actions={grouped[type]} />
+                  <ActionGroup key={type} type={type} actions={grouped[type]} targets={targetsByCode} />
                 ))}
                 {detail.data.warnings.length > 0 ? (
                   <Card>
-                    <CardHeader><CardTitle className="text-base">Warnings</CardTitle></CardHeader>
+                    <CardHeader><CardTitle className="text-base">警告 ({detail.data.warnings.length})</CardTitle></CardHeader>
                     <CardContent className="space-y-1 text-sm text-muted-foreground">
                       {detail.data.warnings.map((warning) => <p key={warning}>{warning}</p>)}
                     </CardContent>
@@ -215,25 +244,40 @@ function groupActions(actions: RecommendationAction[]): Record<RecommendationAct
   }
 }
 
-function ActionGroup({ type, actions }: { type: RecommendationActionType; actions: RecommendationAction[] }) {
+function ActionGroup({
+  type,
+  actions,
+  targets,
+}: {
+  type: RecommendationActionType
+  actions: RecommendationAction[]
+  targets: Map<string, RecommendationTarget>
+}) {
   if (actions.length === 0) return null
+  const placeholder = AMOUNT_PLACEHOLDER[type]
   return (
     <Card>
       <CardHeader><CardTitle className="text-base">{ACTION_LABEL[type]}</CardTitle></CardHeader>
       <CardContent className="space-y-2">
-        {actions.map((action) => (
-          <div key={`${action.type}-${action.code}`} className="grid grid-cols-1 gap-1 border-b border-border pb-2 text-sm md:grid-cols-[120px_1fr_120px]">
-            <div className="font-medium">
-              {action.name || action.code}
-              <div className="text-xs text-muted-foreground">{action.code}</div>
+        {actions.map((action) => {
+          const riskNote = targets.get(action.code)?.risk_note
+          return (
+            <div key={`${action.type}-${action.code}`} className="grid grid-cols-1 gap-1 border-b border-border pb-2 text-sm md:grid-cols-[120px_1fr_120px]">
+              <div className="font-medium">
+                {action.name || action.code}
+                <div className="text-xs text-muted-foreground">{action.code}</div>
+              </div>
+              <div className="text-muted-foreground">
+                {action.reason}{action.warning ? ` · ${action.warning}` : ''}
+                {riskNote ? <div>风险提示：{riskNote}</div> : null}
+              </div>
+              <div className="text-right">
+                {placeholder ? <span className="text-muted-foreground">{placeholder}</span> : formatMoney(action.amount)}
+                <div className="text-xs text-muted-foreground">{(action.current_weight * 100).toFixed(1)}% → {(action.target_weight * 100).toFixed(1)}%</div>
+              </div>
             </div>
-            <div className="text-muted-foreground">{action.reason}{action.warning ? ` · ${action.warning}` : ''}</div>
-            <div className="text-right">
-              {formatMoney(action.amount)}
-              <div className="text-xs text-muted-foreground">{(action.current_weight * 100).toFixed(1)}% → {(action.target_weight * 100).toFixed(1)}%</div>
-            </div>
-          </div>
-        ))}
+          )
+        })}
       </CardContent>
     </Card>
   )

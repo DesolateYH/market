@@ -7,18 +7,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { backupUrl, listPortfolios, restoreBackup, type RiskProfile } from '@/lib/portfolio-api'
+import { backupUrl, listPortfolios, restoreBackup, RISK_LABELS, type RiskProfile } from '@/lib/portfolio-api'
 import { compareRow, sharedCodes } from '@/lib/portfolio-compare'
 import { bookDayPnL } from '@/lib/day-pnl'
 import { useQuotesByCode } from '@/lib/use-quotes'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
-
-const RISK_LABELS: Record<RiskProfile, string> = {
-  conservative: '保守',
-  balanced: '平衡',
-  aggressive: '进取',
-}
 
 export function PortfoliosPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })

@@ -6,6 +6,12 @@ const client = createClient(120_000)
 
 export type RiskProfile = 'conservative' | 'balanced' | 'aggressive'
 
+export const RISK_LABELS: Record<RiskProfile, string> = {
+  conservative: '保守',
+  balanced: '平衡',
+  aggressive: '进取',
+}
+
 export type HoldingInput = {
   code: string
   name?: string

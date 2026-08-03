@@ -21,7 +21,7 @@ vi.mock('@/lib/recommendation-api', () => ({
       { type: 'sell', code: '110011', name: 'Fund A', amount: 100, current_weight: 0.8, target_weight: 0.5, reason: '降集中度', executable: true },
     ],
     targets: [],
-    report: '报告',
+    report: '## 调仓逻辑\n\n今日降低消费仓位。',
     warnings: [],
     created_at: '2026-06-12T08:00:00Z',
     error_message: '',
@@ -133,6 +133,74 @@ describe('RecommendationTab', () => {
     renderTab()
     await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: /对比上一份/ })).not.toBeInTheDocument()
+  })
+
+  it('renders the AI report ahead of the numeric trade summary', async () => {
+    renderTab()
+    const heading = await screen.findByRole('heading', { name: '调仓逻辑' })
+    expect(screen.getByText('今日降低消费仓位。')).toBeInTheDocument()
+    // 结论先行: the narrative has to come before 买入合计…
+    const summary = screen.getByText(/买入合计/)
+    expect(heading.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('omits the report card when the run carries no report', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.getRecommendationRun).mockResolvedValueOnce({
+      id: 'r1', portfolio_id: 'p1', status: 'completed', risk_profile: 'balanced', cash_amount: 200,
+      total_asset_amount: 1200, targets: [], report: '', warnings: [], created_at: '2026-06-12T08:00:00Z',
+      error_message: '',
+      actions: [{ type: 'buy', code: '510300', name: '沪深300ETF', amount: 150, current_weight: 0, target_weight: 0.25, reason: '宽基', executable: true }],
+    } as never)
+    renderTab()
+    await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
+    expect(screen.queryByText('AI 调仓说明')).not.toBeInTheDocument()
+  })
+
+  it('shows the target risk note under the action reason', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.getRecommendationRun).mockResolvedValueOnce({
+      id: 'r1', portfolio_id: 'p1', status: 'completed', risk_profile: 'balanced', cash_amount: 200,
+      total_asset_amount: 1200, report: '', warnings: [], created_at: '2026-06-12T08:00:00Z', error_message: '',
+      targets: [{ code: '510300', name: '沪深300ETF', target_weight: 0.25, reason: '宽基', risk_note: '跟踪误差偏大', is_new: true, validated: true }],
+      actions: [{ type: 'buy', code: '510300', name: '沪深300ETF', amount: 150, current_weight: 0, target_weight: 0.25, reason: '宽基', executable: true }],
+    } as never)
+    renderTab()
+    await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
+    expect(screen.getByText('风险提示：跟踪误差偏大')).toBeInTheDocument()
+  })
+
+  it('spells out that hold and watch rows need no money', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.getRecommendationRun).mockResolvedValueOnce({
+      id: 'r1', portfolio_id: 'p1', status: 'completed', risk_profile: 'balanced', cash_amount: 200,
+      total_asset_amount: 1200, targets: [], report: '', warnings: [], created_at: '2026-06-12T08:00:00Z',
+      error_message: '',
+      actions: [
+        { type: 'hold', code: '005827', name: '华夏中证500', amount: 0, current_weight: 0.12, target_weight: 0.12, reason: '维持', executable: false },
+        { type: 'watch', code: '512880', name: '证券ETF', amount: 0, current_weight: 0, target_weight: 0.05, reason: '待观察', executable: false },
+      ],
+    } as never)
+    renderTab()
+    await waitFor(() => expect(screen.getByText('华夏中证500')).toBeInTheDocument())
+    expect(screen.getByText('无需调整')).toBeInTheDocument()
+    expect(screen.getByText('暂不建仓')).toBeInTheDocument()
+    expect(screen.queryByText('¥0')).not.toBeInTheDocument()
+  })
+
+  it('labels the risk profile and the warnings card in Chinese', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.getRecommendationRun).mockResolvedValueOnce({
+      id: 'r1', portfolio_id: 'p1', status: 'completed', risk_profile: 'balanced', cash_amount: 200,
+      total_asset_amount: 1200, targets: [], report: '', warnings: ['行业集中度偏高'],
+      created_at: '2026-06-12T08:00:00Z', error_message: '',
+      actions: [{ type: 'buy', code: '510300', name: '沪深300ETF', amount: 150, current_weight: 0, target_weight: 0.25, reason: '宽基', executable: true }],
+    } as never)
+    renderTab()
+    await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
+    expect(screen.getByText(/风险档位 平衡/)).toBeInTheDocument()
+    expect(screen.getByText('警告 (1)')).toBeInTheDocument()
+    expect(screen.queryByText('Warnings')).not.toBeInTheDocument()
   })
 
   it('shows the action changes when comparing against the previous run', async () => {

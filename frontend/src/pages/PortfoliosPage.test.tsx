@@ -5,7 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { PortfoliosPage } from './PortfoliosPage'
 
-vi.mock('@/lib/portfolio-api', () => ({
+// Partial mock: only the requests are stubbed, constants like RISK_LABELS stay real.
+vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/portfolio-api')>()),
   listPortfolios: vi.fn(),
   backupUrl: () => '/api/backup?access_token=test',
   restoreBackup: vi.fn(),
