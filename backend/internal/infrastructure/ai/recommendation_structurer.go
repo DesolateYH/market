@@ -21,7 +21,8 @@ func NewRecommendationStructurerWithGenerator(generator TextGenerator) Recommend
 }
 
 func (s RecommendationStructurer) RecommendTargets(ctx context.Context, input domain.RecommendationInput, config domain.AIConfig) (domain.RecommendationDraft, error) {
-	systemPrompt := `你是一个谨慎的基金/ETF组合调仓助手。只输出 JSON 对象，不输出 Markdown、解释或代码块。`
+	systemPrompt := `你是一位有纪律、谨慎的基金/ETF组合调仓助手：先找证据，再下结论；先讲清逻辑，再给仓位。
+所有判断只能依据输入数据，绝不编造或引用输入之外的行情数字。只输出 JSON 对象，不输出 Markdown、解释或代码块。`
 	userPrompt := buildRecommendationUserPrompt(input)
 	text, err := s.generator.GenerateText(ctx, systemPrompt, userPrompt, config)
 	if err != nil {
@@ -36,14 +37,19 @@ func (s RecommendationStructurer) RecommendTargets(ctx context.Context, input do
 
 func buildRecommendationUserPrompt(input domain.RecommendationInput) string {
 	payload, _ := json.MarshalIndent(input, "", "  ")
-	return `请根据以下组合、行情、资讯摘要和风险规则生成目标仓位。
+	return `请根据以下组合、行情、当日板块资金流向（market_context，可能缺失）和风险规则，自上而下生成目标仓位：先用 market_context 判断当日资金面与市场风格，再评估各持仓方向的景气与位置，最后给出目标仓位。
 约束：
 1. 只能推荐基金/ETF，不要推荐个股、港股、美股或加密资产；
 2. 输出字段必须为 targets, report, warnings；
 3. targets 每项字段为 code, name, target_weight, reason, risk_note, is_new；
 4. target_weight 使用 0 到 1 的小数；
 5. 不要输出买卖金额，买卖金额由系统计算；
-6. 不得承诺收益，必须保留风险提示。
+6. 位置判断（硬性）：对每个加仓或新增标的，risk_note 必须包含位置判断——用该标的 quote.performance 的 return_1m/return_3m 描述当前位置，并归类「未追高」或「追高但有依据」（一句话写出依据）；近期已大涨且无持续上行依据的标的不得加仓，"近期涨得好"本身不构成加仓理由；
+7. 卖出对称原则：不得仅因近期下跌或超跌而清仓减仓；只有"下跌 + 景气/资金/逻辑同步走坏"才建议调低权重，单纯超跌应保持权重并在 report 中说明；
+8. 新增标的必须是真实存在的场外基金或 ETF 的 6 位代码，不确定真实性时宁可不推（编造的代码会被系统校验剔除）；对输入中没有行情数据的新增标的，risk_note 需注明"输入中无该标的行情，请自行核实后再买入"；
+9. reason 必须覆盖三要素：景气度/业绩证据、数据信号（区间收益、排名、资金面）、当前位置；只写"看好"不合格；
+10. report 依次包含：一句话结论、资金面与大盘（引用 market_context 时注明数据截止时间 as_of；缺失时明确写"未获取到当日资金面数据"，不得编造）、调仓逻辑、风险提示，结尾固定免责声明：本建议由 AI 生成，仅供研究参考，不构成投资建议，市场数据可能延迟或不完整；
+11. 不得承诺收益，必须保留风险提示。
 
 输入:
 ` + string(payload)

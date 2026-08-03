@@ -41,6 +41,7 @@ type RecommendationServiceArgs struct {
 	AI         RecommendationAI
 	Validator  FundETFValidator
 	Quotes     RecommendationQuoteProvider
+	Flows      MarketContextProvider // optional
 	Now        func() time.Time
 	Names      HoldingNameResolver
 }
@@ -52,6 +53,7 @@ type RecommendationService struct {
 	ai         RecommendationAI
 	validator  FundETFValidator
 	quotes     RecommendationQuoteProvider
+	flows      MarketContextProvider
 	now        func() time.Time
 	names      HoldingNameResolver
 }
@@ -68,6 +70,7 @@ func NewRecommendationService(args RecommendationServiceArgs) *RecommendationSer
 		ai:         args.AI,
 		validator:  args.Validator,
 		quotes:     args.Quotes,
+		flows:      args.Flows,
 		now:        now,
 		names:      args.Names,
 	}
@@ -172,7 +175,8 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, portfol
 		positions = append(positions, domain.CurrentPosition{Code: holding.Code, Name: quote.Name, Amount: holding.Amount})
 		total += holding.Amount
 	}
-	input := domain.RecommendationInput{Portfolio: portfolio, Quotes: quotes, Rules: rules}
+	marketContext, contextWarnings := loadMarketContext(ctx, s.flows)
+	input := domain.RecommendationInput{Portfolio: portfolio, Quotes: quotes, Rules: rules, MarketContext: marketContext}
 	draft, err := s.ai.RecommendTargets(ctx, input, aiConfig)
 	if err != nil {
 		return domain.RecommendationRun{}, err
@@ -181,6 +185,7 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, portfol
 	if err != nil {
 		return domain.RecommendationRun{}, err
 	}
+	warnings = append(contextWarnings, warnings...)
 	actions, computeWarnings := domain.ComputeRecommendationActions(domain.ComputeRecommendationActionsArgs{
 		Positions:  positions,
 		Targets:    targets,
@@ -260,9 +265,32 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 		if target.Name == "" {
 			target.Name = quote.Name
 		}
+		if target.IsNew {
+			if warn := chaseHighWarning(quote); warn != "" {
+				warnings = append(warnings, warn)
+			}
+		}
 		out = append(out, target)
 	}
 	return out, warnings, nil
+}
+
+// chaseWarnReturn1M is the trailing 1-month gain, in percent, above which a
+// newly recommended fund earns an explicit 追高 warning. The prompt already
+// tells the AI not to chase run-ups without a thesis, but the AI proposes new
+// codes it has no input data for — this check re-reads the validator's real
+// quote so the judgment doesn't rest on the model's word alone.
+const chaseWarnReturn1M = 15.0
+
+func chaseHighWarning(quote domain.AssetQuote) string {
+	if quote.Performance == nil || quote.Performance.Return1M < chaseWarnReturn1M {
+		return ""
+	}
+	name := quote.Name
+	if name == "" {
+		name = quote.Code
+	}
+	return fmt.Sprintf("新增标的 %s 近1月已上涨 %.1f%%，属于追高买入，请确认存在持续上行依据", name, quote.Performance.Return1M)
 }
 
 func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.RecommendationAction) (domain.Portfolio, error) {

@@ -114,7 +114,12 @@ type RecommendationInput struct {
 	Portfolio Portfolio         `json:"portfolio"`
 	Quotes    []AnalyzedHolding `json:"quotes"`
 	Rules     RiskRules         `json:"rules"`
-	Sources   []SourceResult    `json:"sources"`
+	// Sources has never been populated by any caller; kept for wire
+	// compatibility of persisted inputs, not referenced by the prompt anymore.
+	Sources []SourceResult `json:"sources"`
+	// MarketContext carries the day's sector money flows when available; nil
+	// means "no 资金面 evidence this run" and the prompt forbids inventing it.
+	MarketContext *MarketContext `json:"market_context,omitempty"`
 }
 
 type RecommendationDraft struct {

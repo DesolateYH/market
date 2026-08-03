@@ -104,9 +104,17 @@ func (f fakeRecommendationConfig) GetSourceConfig(_ context.Context) (domain.Sou
 	return domain.DefaultSourceConfig(), nil
 }
 
-type fakeRecommendationAI struct{ draft domain.RecommendationDraft }
+type fakeRecommendationAI struct {
+	draft domain.RecommendationDraft
+	// lastInput, when set, receives the input the service actually sent to the
+	// AI so tests can assert on the evidence pack (e.g. market_context).
+	lastInput *domain.RecommendationInput
+}
 
-func (f fakeRecommendationAI) RecommendTargets(_ context.Context, _ domain.RecommendationInput, _ domain.AIConfig) (domain.RecommendationDraft, error) {
+func (f fakeRecommendationAI) RecommendTargets(_ context.Context, input domain.RecommendationInput, _ domain.AIConfig) (domain.RecommendationDraft, error) {
+	if f.lastInput != nil {
+		*f.lastInput = input
+	}
 	return f.draft, nil
 }
 
@@ -170,6 +178,111 @@ func TestRecommendationServiceGenerateCompletesRun(t *testing.T) {
 	if run.Status != domain.RecommendationRunCompleted || len(run.Actions) == 0 || run.Report != "report" {
 		t.Fatalf("run not completed: %+v", run)
 	}
+}
+
+func TestGeneratePassesMarketContextToAI(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	var seen domain.RecommendationInput
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{
+		draft:     domain.RecommendationDraft{Targets: []domain.RecommendationTarget{{Code: "510300", TargetWeight: 0.2}}},
+		lastInput: &seen,
+	})
+	svc.flows = fakeMarketFlows{mc: domain.MarketContext{AsOf: "2026-07-31 14:30", TopInflows: []domain.SectorFlow{{Name: "电子", MainInflowYi: 222.06}}}}
+	if _, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{PortfolioID: "p1"}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if seen.MarketContext == nil || seen.MarketContext.AsOf != "2026-07-31 14:30" {
+		t.Fatalf("AI input missing market context: %+v", seen.MarketContext)
+	}
+}
+
+func TestGenerateStillCompletesWithAWarningWhenFlowsFail(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	var seen domain.RecommendationInput
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{
+		draft:     domain.RecommendationDraft{Targets: []domain.RecommendationTarget{{Code: "510300", TargetWeight: 0.2}}},
+		lastInput: &seen,
+	})
+	svc.flows = fakeMarketFlows{err: errors.New("upstream down")}
+	id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{PortfolioID: "p1"})
+	if err != nil {
+		t.Fatalf("a flows failure must not fail the run: %v", err)
+	}
+	if seen.MarketContext != nil {
+		t.Fatalf("failed flows must not reach the AI as data: %+v", seen.MarketContext)
+	}
+	run := repo.store[id]
+	if run.Status != domain.RecommendationRunCompleted {
+		t.Fatalf("run not completed: %+v", run)
+	}
+	if !containsWarning(run.Warnings, "资金流向") {
+		t.Fatalf("expected a missing-资金面 warning, got %v", run.Warnings)
+	}
+}
+
+// A brand-new target that already ran up hard gets a deterministic 追高
+// warning built from the validator's real quote — the AI proposes new codes it
+// has no input data for, so its own position judgment cannot be trusted alone.
+func TestGenerateWarnsWhenANewTargetChasesARunUp(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{
+		draft: domain.RecommendationDraft{Targets: []domain.RecommendationTarget{{Code: "512800", Name: "芯片ETF", TargetWeight: 0.2}}},
+	})
+	svc.validator = fakeRecommendationValidator{valid: true, quote: domain.AssetQuote{
+		Code: "512800", Name: "芯片ETF", Performance: &domain.FundPerformance{Return1M: 22.5},
+	}}
+	id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{PortfolioID: "p1"})
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if !containsWarning(repo.store[id].Warnings, "追高") {
+		t.Fatalf("expected a 追高 warning, got %v", repo.store[id].Warnings)
+	}
+}
+
+func TestGenerateDoesNotCryChaseOnAModestGain(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{
+		draft: domain.RecommendationDraft{Targets: []domain.RecommendationTarget{{Code: "512800", Name: "芯片ETF", TargetWeight: 0.2}}},
+	})
+	svc.validator = fakeRecommendationValidator{valid: true, quote: domain.AssetQuote{
+		Code: "512800", Name: "芯片ETF", Performance: &domain.FundPerformance{Return1M: 5},
+	}}
+	id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{PortfolioID: "p1"})
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if containsWarning(repo.store[id].Warnings, "追高") {
+		t.Fatalf("unexpected 追高 warning: %v", repo.store[id].Warnings)
+	}
+}
+
+// An existing holding is not a chase: the user already owns the run-up, and
+// the warning is about entering a position, not keeping one.
+func TestGenerateDoesNotChaseWarnAnExistingHolding(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{
+		draft: domain.RecommendationDraft{Targets: []domain.RecommendationTarget{{Code: "110011", Name: "Fund A", TargetWeight: 0.2}}},
+	})
+	svc.validator = fakeRecommendationValidator{valid: true, quote: domain.AssetQuote{
+		Code: "110011", Name: "Fund A", Performance: &domain.FundPerformance{Return1M: 30},
+	}}
+	id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{PortfolioID: "p1"})
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if containsWarning(repo.store[id].Warnings, "追高") {
+		t.Fatalf("unexpected 追高 warning for an existing holding: %v", repo.store[id].Warnings)
+	}
+}
+
+func containsWarning(warnings []string, needle string) bool {
+	for _, w := range warnings {
+		if strings.Contains(w, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestRecommendationServiceGenerateTurnsInvalidNewTargetIntoWatch(t *testing.T) {
