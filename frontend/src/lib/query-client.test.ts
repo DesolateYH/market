@@ -31,3 +31,61 @@ describe('global error toasts', () => {
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith('操作失败，请重试')
   })
 })
+
+// Shaped like the axios error the interceptors reject with, which is what
+// getApiErrorMessage branches on.
+function axiosError(status: number, body?: { message?: string }) {
+  return {
+    isAxiosError: true,
+    message: `Request failed with status code ${status}`,
+    config: { url: '/portfolios' },
+    response: { status, data: body ?? {} },
+  }
+}
+
+function fireQueryError(error: unknown, queryKey: unknown[] = ['portfolios']) {
+  const onError = queryClient.getQueryCache().config.onError
+  onError?.(error as never, { queryKey } as never)
+}
+
+describe('global query error toasts', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  // The whole UI is Chinese and the server writes its failures for this
+  // audience; axios's error.message is always an English transport string.
+  it('prefers the server message over axios English', () => {
+    fireQueryError(axiosError(409, { message: '该组合仍被一个定时任务引用' }))
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith('该组合仍被一个定时任务引用', expect.anything())
+  })
+
+  it('translates a bare status into Chinese rather than showing the axios string', () => {
+    fireQueryError(axiosError(500))
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith('服务器出错了（500），请稍后重试', expect.anything())
+  })
+
+  // A 5s-polling page produced one toast per tick, and a whole-backend outage
+  // produced one per query on the same screen — the same fact, repeated.
+  it('gives identical messages one shared toast id so they collapse', () => {
+    fireQueryError(axiosError(500), ['report-runs'])
+    fireQueryError(axiosError(500), ['report-runs'])
+    fireQueryError(axiosError(500), ['dashboard'])
+    const ids = vi.mocked(toast.error).mock.calls.map((c) => (c[1] as { id?: string } | undefined)?.id)
+    expect(ids).toHaveLength(3)
+    expect(new Set(ids).size).toBe(1)
+    expect(ids[0]).toBeTruthy()
+  })
+
+  it('keeps different failures on separate toasts', () => {
+    fireQueryError(axiosError(500))
+    fireQueryError(axiosError(404))
+    const ids = vi.mocked(toast.error).mock.calls.map((c) => (c[1] as { id?: string } | undefined)?.id)
+    expect(new Set(ids).size).toBe(2)
+  })
+
+  // The interceptor has already cleared the session and started the redirect,
+  // so this toast lands on the login page saying "请求失败（401）".
+  it('stays quiet when the session expired', () => {
+    fireQueryError(axiosError(401))
+    expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
+  })
+})

@@ -1,9 +1,22 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
+import axios from 'axios'
 import { toast } from 'sonner'
 
+import { getApiErrorMessage } from './api'
+
 function messageOf(error: unknown): string {
-  if (error && typeof error === 'object' && 'message' in error) return String((error as { message: unknown }).message)
+  // getApiErrorMessage covers axios and Error; a bare rejected value is not
+  // something to relay verbatim, and "操作失败" reads better than "请求失败"
+  // for the mutation path, which is the only one a user triggered on purpose.
+  if (error instanceof Error || axios.isAxiosError(error)) return getApiErrorMessage(error)
   return '操作失败，请重试'
+}
+
+// A 401 means the interceptor has already cleared the session and started the
+// redirect. Announcing "请求失败（401）" on the login page describes something
+// the user did not do and cannot act on.
+function isSessionExpiry(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 401
 }
 
 export const queryClient = new QueryClient({
@@ -15,7 +28,15 @@ export const queryClient = new QueryClient({
     },
   },
   queryCache: new QueryCache({
-    onError: (error) => toast.error(messageOf(error)),
+    onError: (error) => {
+      if (isSessionExpiry(error)) return
+      const message = messageOf(error)
+      // Keying the toast by its text collapses the repeats: a page polling
+      // every 5s raised one per tick, and an outage raised one per query on
+      // the same screen. Both are the same fact told several times, on top of
+      // the in-page ErrorState already saying it.
+      toast.error(message, { id: `query-error:${message}` })
+    },
   }),
   mutationCache: new MutationCache({
     // Safety net for mutations that don't report failures themselves; the ones
