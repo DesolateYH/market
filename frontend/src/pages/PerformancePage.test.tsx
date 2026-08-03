@@ -176,4 +176,58 @@ describe('PerformancePage', () => {
     renderAt('/portfolios/p1/performance')
     expect(await screen.findByText(/每个交易日会自动记录一次/)).toBeInTheDocument()
   })
+
+  it('spells out what the drawdown and the observation count mean', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints,
+      cumulative_return_pct: 10, max_drawdown_pct: 18.42, start_value: 1000, end_value: 1100, count: 2,
+    } as never)
+    renderAt('/portfolios/p1/performance')
+    expect(await screen.findByText(/从区间内最高点回落的最大幅度/)).toBeInTheDocument()
+    expect(screen.getByText(/用于画曲线的市值记录天数/)).toBeInTheDocument()
+  })
+
+  it('spells out how the excess return is computed', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints,
+      cumulative_return_pct: 10, max_drawdown_pct: 0, start_value: 1000, end_value: 1100, count: 2,
+      benchmark: {
+        code: 'sh000300', name: '沪深300', cumulative_return_pct: 4, excess_return_pct: 6,
+        points: [{ t: '2026-01-01T00:00:00Z', return_pct: 0 }, { t: '2026-02-01T00:00:00Z', return_pct: 4 }],
+      },
+    } as never)
+    renderAt('/portfolios/p1/performance?benchmark=sh000300')
+    expect(await screen.findByText(/本组合收益率减去基准同期收益率/)).toBeInTheDocument()
+  })
+
+  it('warns up front that a split is read as a price drop', async () => {
+    renderAt('/portfolios/p1/performance')
+    expect(await screen.findByText(/份额拆分\/除权会被记为价格下跌/)).toBeInTheDocument()
+  })
+
+  it('flags a one-day cliff as a possible share split', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: [
+        { t: '2026-01-01T00:00:00Z', value: 1000, cumulative_return_pct: 0, drawdown_pct: 0 },
+        { t: '2026-01-02T00:00:00Z', value: 1010, cumulative_return_pct: 1, drawdown_pct: 0 },
+        { t: '2026-01-03T00:00:00Z', value: 505, cumulative_return_pct: -49.5, drawdown_pct: -50 },
+      ],
+      cumulative_return_pct: -49.5, max_drawdown_pct: 50, start_value: 1000, end_value: 505, count: 3,
+    } as never)
+    renderAt('/portfolios/p1/performance')
+    expect(await screen.findByText(/单日下跌 50\.50%/)).toBeInTheDocument()
+  })
+
+  it('stays quiet on ordinary volatility', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: [
+        { t: '2026-01-01T00:00:00Z', value: 1000, cumulative_return_pct: 0, drawdown_pct: 0 },
+        { t: '2026-01-02T00:00:00Z', value: 920, cumulative_return_pct: -8, drawdown_pct: -8 },
+      ],
+      cumulative_return_pct: -8, max_drawdown_pct: 8, start_value: 1000, end_value: 920, count: 2,
+    } as never)
+    renderAt('/portfolios/p1/performance')
+    await waitFor(() => expect(screen.getByText('累计收益')).toBeInTheDocument())
+    expect(screen.queryByText(/单日下跌/)).not.toBeInTheDocument()
+  })
 })

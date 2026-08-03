@@ -26,6 +26,24 @@ function formatMonth(key: string): string {
   return month ? `${year}年${Number(month)}月` : key
 }
 
+// A share split or an ex-dividend changes the price without touching the money,
+// and the TWR engine reads that as a loss (README "已知局限（拆分/除权）",
+// pinned by TestPerformanceMisreadsAShareSplitAsALoss). No corporate-action
+// data is available to fix it, so at least flag the cliff: a real one-day loss
+// this deep is rare enough that a false positive costs the user one check.
+const SPLIT_SUSPECT_DROP_PCT = 35
+
+function findSplitSuspect(points: { t: string; cumulative_return_pct: number }[]) {
+  let worst: { date: string; drop: number } | null = null
+  for (let i = 1; i < points.length; i += 1) {
+    const drop = points[i - 1].cumulative_return_pct - points[i].cumulative_return_pct
+    if (drop >= SPLIT_SUSPECT_DROP_PCT && (!worst || drop > worst.drop)) {
+      worst = { date: new Date(points[i].t).toLocaleDateString(), drop }
+    }
+  }
+  return worst
+}
+
 export function PerformancePage() {
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
@@ -65,6 +83,7 @@ export function PerformancePage() {
     dd: Number(p.drawdown_pct.toFixed(2)),
     bench: benchByTime.get(p.t) ?? null,
   }))
+  const splitSuspect = findSplitSuspect(data?.points ?? [])
 
   return (
     <div className="space-y-5">
@@ -107,6 +126,7 @@ export function PerformancePage() {
         {data?.source === 'daily'
           ? '每个交易日记录一次，与是否跑过分析无关。'
           : '来自该组合每次已完成的分析；日度快照攒够两天后会自动切换为按日曲线。'}
+        份额拆分/除权会被记为价格下跌（引擎没有除权数据），出现单日大幅回撤时请先核对是否发生折算。
       </p>
 
       {isLoading && <Skeleton className="h-32 w-full" />}
@@ -121,17 +141,30 @@ export function PerformancePage() {
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">累计收益</CardTitle></CardHeader><CardContent><Delta className="text-2xl font-bold" value={data.cumulative_return_pct} percent /></CardContent></Card>
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">最大回撤</CardTitle></CardHeader><CardContent><Delta className="text-2xl font-bold" value={-Math.abs(data.max_drawdown_pct)} percent /></CardContent></Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">最大回撤</CardTitle></CardHeader>
+              <CardContent>
+                <Delta className="text-2xl font-bold" value={-Math.abs(data.max_drawdown_pct)} percent />
+                <p className="mt-1 text-xs text-muted-foreground">从区间内最高点回落的最大幅度（最难受的时候亏了多少）</p>
+              </CardContent>
+            </Card>
             {bench && (
               <Card>
                 <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">超额收益 (对比{bench.name})</CardTitle></CardHeader>
                 <CardContent>
                   <Delta className="text-2xl font-bold" value={bench.excess_return_pct} percent />
-                  <p className="mt-1 text-xs text-muted-foreground">{bench.name} 同期 {bench.cumulative_return_pct >= 0 ? '+' : ''}{bench.cumulative_return_pct.toFixed(2)}%</p>
+                  <p className="mt-1 text-xs text-muted-foreground">本组合收益率减去基准同期收益率</p>
+                  <p className="text-xs text-muted-foreground">{bench.name} 同期 {bench.cumulative_return_pct >= 0 ? '+' : ''}{bench.cumulative_return_pct.toFixed(2)}%</p>
                 </CardContent>
               </Card>
             )}
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">观测点</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-foreground">{data.count}</p></CardContent></Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">观测点</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold text-foreground">{data.count}</p>
+                <p className="mt-1 text-xs text-muted-foreground">用于画曲线的市值记录天数</p>
+              </CardContent>
+            </Card>
           </div>
 
           {data.benchmark_error && <p className="text-sm text-muted-foreground">{data.benchmark_error}</p>}
@@ -139,6 +172,12 @@ export function PerformancePage() {
           <p className="text-sm text-muted-foreground">
             持仓市值 {formatMoney(data.start_value)} → {formatMoney(data.end_value)}
           </p>
+
+          {splitSuspect && (
+            <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
+              {splitSuspect.date} 单日下跌 {splitSuspect.drop.toFixed(2)}%，请先核对当天是否发生份额拆分或除权——折算会被记为亏损，曲线上会出现一根断崖。
+            </div>
+          )}
 
           <Card>
             <CardHeader><CardTitle className="text-base">持仓市值曲线</CardTitle></CardHeader>

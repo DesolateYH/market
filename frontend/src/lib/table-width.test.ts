@@ -17,21 +17,13 @@ import { describe, expect, it } from 'vitest'
  */
 const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
-// Tables currently being rewritten elsewhere; fix and remove these entries.
-const PENDING = [
-  'PortfolioDetailPage.tsx',
-  'PortfolioHistoryPage.tsx',
-  'ScheduleDetailPage.tsx',
-]
-
 const isTestFile = (path: string) => path.endsWith('.test.tsx')
-const isPending = (path: string) => PENDING.some((p) => path.endsWith(p))
 
 describe('data tables', () => {
   it('give every table a minimum width so a narrow screen scrolls it', () => {
     const offenders: string[] = []
     for (const [path, source] of Object.entries(SOURCES)) {
-      if (isTestFile(path) || isPending(path)) continue
+      if (isTestFile(path)) continue
       for (const tag of source.match(/<table[^>]*>/g) ?? []) {
         if (!tag.includes('min-w-[')) offenders.push(`${path}: ${tag}`)
       }
