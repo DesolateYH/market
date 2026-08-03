@@ -41,10 +41,23 @@ describe('SchedulesPage', () => {
   })
   afterEach(() => cleanup())
 
-  it('renders schedule cards with cron expr', async () => {
+  it('renders the schedule cadence in Chinese, keeping the raw cron in the tooltip', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('daily')).toBeInTheDocument())
-    expect(screen.getByText('0 16 * * *')).toBeInTheDocument()
+    expect(screen.getByText('每天 16:00')).toBeInTheDocument()
+    expect(screen.getByTitle('0 16 * * *')).toBeInTheDocument()
+  })
+
+  it('falls back to the raw cron when it cannot be read', async () => {
+    vi.mocked(listSchedules).mockResolvedValue([
+      {
+        id: 's1', name: 'daily', kind: 'run_portfolio_analysis', cron_expr: '0 16 * * 1#2',
+        payload: { portfolio_id: 'p1' }, enabled: true, created_at: '', updated_at: '',
+      },
+    ])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('daily')).toBeInTheDocument())
+    expect(screen.getByText('0 16 * * 1#2')).toBeInTheDocument()
   })
 
   it('shows the enabled toggle label', async () => {

@@ -201,7 +201,21 @@ describe('DashboardPage', () => {
     // first-load bundle; it still has to actually arrive. The generous timeout is
     // for parsing the chart library on a cold dynamic import, which exceeds the
     // 1s default here.
-    expect(await screen.findByText('总资产走势', {}, { timeout: 5000 })).toBeInTheDocument()
+    // ...which also has to fit inside the per-test budget, hence the third
+    // argument to `it` — the default 5s cuts the 5s wait off before it elapses.
+    expect(await screen.findByText('总资产走势', {}, { timeout: 15000 })).toBeInTheDocument()
+  }, 20000)
+
+  it('describes an upcoming job cadence in Chinese, keeping the raw cron in the tooltip', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 10000, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+      recent_alert_events: [], recent_reports: [],
+      upcoming_jobs: [{ id: 'j1', name: '收盘复盘', cron_expr: '30 15 * * 1-5' }],
+    } as never)
+    renderPage()
+    expect(await screen.findByText(/每周一至周五 15:30/)).toBeInTheDocument()
+    expect(screen.getByTitle('30 15 * * 1-5')).toBeInTheDocument()
   })
 
   it('does not mount the trend card with a single day, so its chunk is never fetched', async () => {

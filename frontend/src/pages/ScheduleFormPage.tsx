@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { listTemplates } from '@/lib/report-api'
 import { getApiErrorMessage } from '@/lib/api'
+import { describeCron } from '@/lib/cron-describe'
 import {
   CRON_PRESETS,
   JOB_KIND_LABELS,
@@ -38,6 +39,7 @@ function ScheduleForm({ initial, onDone }: FormProps) {
   )
   const [enabled, setEnabled] = useState(initial?.enabled ?? true)
   const [error, setError] = useState('')
+  const cronDescription = describeCron(cronExpr)
 
   const { data: portfolios } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
   const { data: templates } = useQuery({ queryKey: ['report-templates'], queryFn: listTemplates })
@@ -137,8 +139,7 @@ function ScheduleForm({ initial, onDone }: FormProps) {
           )}
 
           <div className="space-y-2">
-            <Label htmlFor="cron">Cron 表达式</Label>
-            <Input id="cron" value={cronExpr} onChange={(e) => setCronExpr(e.target.value)} />
+            <Label>执行时间</Label>
             <div className="flex flex-wrap gap-2">
               {CRON_PRESETS.map((preset) => (
                 <Button
@@ -152,6 +153,18 @@ function ScheduleForm({ initial, onDone }: FormProps) {
                 </Button>
               ))}
             </div>
+            <div className="space-y-1 pt-1">
+              <Label htmlFor="cron" className="text-xs font-normal text-muted-foreground">
+                自定义 Cron 表达式（分 时 日 月 周）
+              </Label>
+              <Input id="cron" value={cronExpr} onChange={(e) => setCronExpr(e.target.value)} />
+              {cronDescription ? (
+                <p className="text-xs text-muted-foreground">{cronDescription}</p>
+              ) : (
+                <p className="text-xs text-destructive">无法识别这个表达式，请检查格式</p>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">时间按北京时间。</p>
           </div>
 
           <label className="flex items-center gap-2 text-sm">

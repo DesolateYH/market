@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
+import { describeCron } from '@/lib/cron-describe'
 import { getApiErrorMessage } from '@/lib/api'
 import {
   JOB_KIND_LABELS,
@@ -68,7 +69,9 @@ export function SchedulesPage() {
                 <span className="mr-2 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-foreground/80">
                   {JOB_KIND_LABELS[s.kind] ?? s.kind}
                 </span>
-                <code className="rounded bg-muted px-1">{s.cron_expr}</code>
+                <span className="rounded bg-muted px-1 text-foreground/80" title={s.cron_expr}>
+                  {describeCron(s.cron_expr) ?? s.cron_expr}
+                </span>
               </p>
               <p className="text-xs text-muted-foreground">
                 {s.last_run_at ? `上次运行 ${formatDateTime(s.last_run_at)}` : '尚未运行'}

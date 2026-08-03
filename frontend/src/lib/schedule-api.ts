@@ -78,9 +78,14 @@ export async function listJobRuns(id: string, limit = 10): Promise<JobRun[]> {
   return (await client.get<JobRun[]>(`/schedules/${id}/runs`, { params: { limit } })).data
 }
 
+/**
+ * Ordered cheapest-to-reason-about first. There is deliberately no per-minute
+ * preset: every job kind here calls the AI, so one stray click used to mean an
+ * analysis a minute until the token bill showed up.
+ */
 export const CRON_PRESETS: { label: string; value: string }[] = [
-  { label: '每分钟', value: '* * * * *' },
-  { label: '每小时', value: '0 * * * *' },
+  { label: '每工作日 15:30（收盘后）', value: '30 15 * * 1-5' },
   { label: '每日 16:00', value: '0 16 * * *' },
   { label: '每周一 9:00', value: '0 9 * * 1' },
+  { label: '每小时', value: '0 * * * *' },
 ]

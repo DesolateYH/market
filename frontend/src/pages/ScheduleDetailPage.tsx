@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
 import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns, runScheduleNow } from '@/lib/schedule-api'
 import { formatDateTime } from '@/lib/format-date'
+import { describeCron } from '@/lib/cron-describe'
 import { getApiErrorMessage } from '@/lib/api'
 
 const statusLabels: Record<string, string> = { running: '进行中', completed: '完成', failed: '失败' }
@@ -68,7 +69,12 @@ export function ScheduleDetailPage() {
         <CardHeader><CardTitle>配置</CardTitle></CardHeader>
         <CardContent className="space-y-1 text-sm">
           <p>类型：{JOB_KIND_LABELS[job.kind] ?? job.kind}</p>
-          <p>Cron：<code className="rounded bg-muted px-1">{job.cron_expr}</code></p>
+          <p>
+            执行时间：
+            <span className="rounded bg-muted px-1" title={job.cron_expr}>
+              {describeCron(job.cron_expr) ?? job.cron_expr}
+            </span>
+          </p>
           <p>状态：{job.enabled ? '已启用' : '已停用'}</p>
           <p>上次运行：{job.last_run_at ? formatDateTime(job.last_run_at) : '—'}</p>
           <p>下次运行：{job.next_run_at ? formatDateTime(job.next_run_at) : '—'}</p>

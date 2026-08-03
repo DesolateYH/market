@@ -12,6 +12,7 @@ import { listPortfolios } from '@/lib/portfolio-api'
 import { bookDayPnL } from '@/lib/day-pnl'
 import { dayMovers } from '@/lib/movers'
 import { useQuotesByCode } from '@/lib/use-quotes'
+import { describeCron } from '@/lib/cron-describe'
 import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
@@ -310,7 +311,7 @@ export function DashboardPage() {
             {data.upcoming_jobs.map((j) => (
               <div key={j.id} className="border-b border-border pb-1">
                 <p className="text-foreground">{j.name}</p>
-                <p className="text-xs text-muted-foreground"><code>{j.cron_expr}</code>{j.next_run_at ? ` · 下次 ${formatDateTime(j.next_run_at)}` : ''}</p>
+                <p className="text-xs text-muted-foreground"><span title={j.cron_expr}>{describeCron(j.cron_expr) ?? j.cron_expr}</span>{j.next_run_at ? ` · 下次 ${formatDateTime(j.next_run_at)}` : ''}</p>
               </div>
             ))}
             <Link to="/schedules" className="text-xs text-primary hover:underline">查看全部 →</Link>
