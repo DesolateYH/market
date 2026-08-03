@@ -132,9 +132,14 @@ export function FundDiscoveryPage() {
         </CardContent>
       </Card>
 
+      {/* The run list picks which run is shown, so it has to land before we can
+          say anything: without this the page flashes "还没有推荐" at people whose
+          history is fine, then swaps it for the real picks. */}
+      {runs.isLoading ? <Skeleton data-testid="runs-loading" className="h-48 w-full" /> : null}
+      {runs.isError ? <ErrorState onRetry={() => runs.refetch()} /> : null}
       {detail.isLoading ? <Skeleton className="h-48 w-full" /> : null}
       {detail.isError ? <ErrorState onRetry={() => detail.refetch()} /> : null}
-      {!detail.data && !detail.isLoading && !detail.isError ? (
+      {!detail.data && !detail.isLoading && !detail.isError && !runs.isLoading && !runs.isError ? (
         <EmptyState title="还没有推荐" hint="选择行业并点击「推荐优秀基金」后，结果会显示在这里" />
       ) : null}
 

@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { Check, Copy, Download, Loader2 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -15,10 +16,24 @@ const STAGES: { key: AnalysisStage; label: string }[] = [
 
 type StageState = 'done' | 'active' | 'pending'
 
+const STATE_PREFIX: Record<StageState, string> = {
+  done: '已完成：',
+  active: '进行中：',
+  pending: '等待中：',
+}
+
 function StageList({ progress }: { progress: AnalysisProgress }) {
   const activeIndex = STAGES.findIndex((s) => s.key === progress.stage)
   return (
-    <ul className="flex h-72 flex-col items-start justify-center gap-4 self-center">
+    // A run takes tens of seconds and the only feedback is this checklist, so it
+    // has to be announced; the per-stage prefixes carry the state that is
+    // otherwise conveyed by icon and opacity alone.
+    <ul
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      className="flex h-72 flex-col items-start justify-center gap-4 self-center"
+    >
       {STAGES.map((stage, index) => {
         const state: StageState = index < activeIndex ? 'done' : index === activeIndex ? 'active' : 'pending'
         return (
@@ -41,6 +56,7 @@ function StageList({ progress }: { progress: AnalysisProgress }) {
             ) : (
               <span className="inline-block size-[18px] rounded-full border-2 border-current opacity-40" />
             )}
+            <span className="sr-only">{STATE_PREFIX[state]}</span>
             <span className="text-sm font-medium">{stage.label}</span>
             {state === 'active' && progress.message ? (
               <span className="text-xs text-muted-foreground">{progress.message}</span>
@@ -59,6 +75,7 @@ type ReportPanelProps = {
 }
 
 export function ReportPanel({ report, isAnalyzing, progress }: ReportPanelProps) {
+  const titleId = useId()
   if (!report && !isAnalyzing) {
     return (
       <section className="rounded-lg border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">
@@ -68,9 +85,13 @@ export function ReportPanel({ report, isAnalyzing, progress }: ReportPanelProps)
   }
 
   return (
-    <section className="min-h-[420px] rounded-lg border border-border bg-card p-5 shadow-sm">
+    <section
+      aria-labelledby={titleId}
+      aria-busy={isAnalyzing}
+      className="min-h-[420px] rounded-lg border border-border bg-card p-5 shadow-sm"
+    >
       <div className="flex items-center justify-between border-b border-border pb-3">
-        <h2 className="text-lg font-semibold text-foreground">AI 分析报告</h2>
+        <h2 id={titleId} className="text-lg font-semibold text-foreground">AI 分析报告</h2>
         {report && !isAnalyzing ? (
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => copyReportMarkdown(report)}>

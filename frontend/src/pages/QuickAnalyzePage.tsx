@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { HoldingsEditor } from '@/components/HoldingsEditor'
 import { ReportPanel } from '@/components/ReportPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
+import { useAuth } from '@/components/auth-context'
 import { useTaskCenter } from '@/components/task-center-context'
 import { getApiErrorMessage } from '@/lib/api'
 import { createPortfolio, getRun, listPortfolios, listQuickRuns } from '@/lib/portfolio-api'
@@ -21,6 +22,7 @@ import type { AnalysisProgress, HoldingDraft } from '@/types'
 export function QuickAnalyzePage() {
   const { data: aiModel, isSuccess: aiModelLoaded } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
   const { enqueueQuickAnalysis, getTask } = useTaskCenter()
+  const { user } = useAuth()
   const navigate = useNavigate()
 
   const [searchParams] = useSearchParams()
@@ -151,7 +153,13 @@ export function QuickAnalyzePage() {
 
       {!aiConfigured && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
-          尚未配置 AI，请联系管理员在账号管理中为你配置。
+          {/* This is a self-hosted single-user tool more often than not: telling the
+              admin to contact the admin is a dead end, so send them to the page. */}
+          {user?.role === 'admin' ? (
+            <>尚未配置 AI，去 <Link to="/accounts" className="underline">账号管理</Link> 配置。</>
+          ) : (
+            '尚未配置 AI，请联系管理员在账号管理中为你配置。'
+          )}
         </div>
       )}
 

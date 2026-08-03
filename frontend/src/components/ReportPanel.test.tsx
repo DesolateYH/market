@@ -31,6 +31,31 @@ describe('ReportPanel', () => {
     expect(screen.getByTestId('stage-ai').dataset.state).toBe('pending')
   })
 
+  // A run takes tens of seconds; without a live region a screen reader user
+  // hears nothing at all between pressing the button and the report landing.
+  it('announces the stage checklist and each stage state to screen readers', () => {
+    render(
+      <ReportPanel
+        report=""
+        isAnalyzing
+        progress={{ stage: 'sources', message: '收集资讯源' }}
+      />,
+    )
+    const live = screen.getByRole('status')
+    expect(live).toHaveAttribute('aria-live', 'polite')
+    expect(live).toHaveAttribute('aria-atomic', 'true')
+    expect(screen.getByTestId('stage-quotes')).toHaveTextContent('已完成：获取行情')
+    expect(screen.getByTestId('stage-sources')).toHaveTextContent('进行中：收集资讯')
+    expect(screen.getByTestId('stage-ai')).toHaveTextContent('等待中：AI 生成报告')
+  })
+
+  it('marks the panel busy only while the analysis is running', () => {
+    const { rerender } = render(<ReportPanel report="" isAnalyzing progress={null} />)
+    expect(screen.getByRole('region', { name: 'AI 分析报告' })).toHaveAttribute('aria-busy', 'true')
+    rerender(<ReportPanel report="# 标题" isAnalyzing={false} />)
+    expect(screen.getByRole('region', { name: 'AI 分析报告' })).toHaveAttribute('aria-busy', 'false')
+  })
+
   it('shows the per-holding counter while fetching quotes', () => {
     render(
       <ReportPanel

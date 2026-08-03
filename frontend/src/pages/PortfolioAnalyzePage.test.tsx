@@ -12,6 +12,8 @@ vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
   getRun: vi.fn(),
 }))
 vi.mock('@/lib/me-api', () => ({ getMyAIModel: vi.fn() }))
+const mockUseAuth = vi.fn()
+vi.mock('@/components/auth-context', () => ({ useAuth: () => mockUseAuth() }))
 import { getPortfolio, getRun } from '@/lib/portfolio-api'
 import { getMyAIModel } from '@/lib/me-api'
 
@@ -50,6 +52,7 @@ describe('PortfolioAnalyzePage', () => {
   beforeEach(() => {
     vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '核心组合', holdings: [] } as never)
     vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: 'gpt-4o', ready: true })
+    mockUseAuth.mockReturnValue({ user: { id: 'u2', username: 'user', role: 'member' }, status: 'authenticated' })
   })
   afterEach(() => {
     cleanup()
@@ -58,7 +61,9 @@ describe('PortfolioAnalyzePage', () => {
 
   it('enqueues an analysis for the portfolio', async () => {
     const { enqueue } = renderPage()
-    await waitFor(() => expect(screen.getByRole('button', { name: '开始分析' })).toBeEnabled())
+    // The button is enabled from the first paint now, so wait on the portfolio
+    // itself — its name is what goes into the task label.
+    await screen.findByRole('heading', { name: '分析 · 核心组合' })
     fireEvent.click(screen.getByRole('button', { name: '开始分析' }))
     await waitFor(() => expect(enqueue).toHaveBeenCalledWith('p1', '组合分析 · 核心组合'))
   })
@@ -68,6 +73,21 @@ describe('PortfolioAnalyzePage', () => {
     renderPage()
     expect(await screen.findByText(/尚未配置 AI/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '开始分析' })).toBeDisabled()
+  })
+
+  it('does not flash the not-configured banner while the AI model is loading', () => {
+    vi.mocked(getMyAIModel).mockReturnValue(new Promise(() => {}))
+    renderPage()
+    expect(screen.queryByText(/尚未配置 AI/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开始分析' })).toBeEnabled()
+  })
+
+  it('sends an admin to 账号管理 instead of telling them to contact themselves', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1', username: 'admin', role: 'admin' }, status: 'authenticated' })
+    vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: '', ready: false })
+    renderPage()
+    expect(await screen.findByRole('link', { name: '账号管理' })).toHaveAttribute('href', '/accounts')
+    expect(screen.queryByText(/请联系管理员/)).not.toBeInTheDocument()
   })
 
   it('shows the archived report once the task succeeds', async () => {

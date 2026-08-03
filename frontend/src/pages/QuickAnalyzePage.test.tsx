@@ -13,6 +13,12 @@ vi.mock('@/components/task-center-context', () => ({
 vi.mock('@/lib/me-api', () => ({
   getMyAIModel: vi.fn().mockResolvedValue({ provider: 'openai_compatible', model_label: 'm', ready: true }),
 }))
+// A plain variable rather than vi.fn(): the suites below call vi.clearAllMocks(),
+// which would wipe a mocked return value and blow up the useAuth destructuring.
+let authRole = 'member'
+vi.mock('@/components/auth-context', () => ({
+  useAuth: () => ({ user: { id: 'u1', username: 'u', role: authRole }, status: 'authenticated' }),
+}))
 vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
   getRun: vi.fn(),
@@ -39,7 +45,10 @@ function renderAt(path: string) {
   )
 }
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  authRole = 'member'
+})
 
 describe('QuickAnalyzePage', () => {
   it('prefills the code input from ?code=', () => {
@@ -81,6 +90,15 @@ describe('QuickAnalyzePage', () => {
     vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: '', ready: false })
     renderAt('/quick-analyze')
     await waitFor(() => expect(screen.getByText(/尚未配置 AI/)).toBeInTheDocument())
+  })
+
+  it('sends an admin to 账号管理 instead of telling them to contact themselves', async () => {
+    authRole = 'admin'
+    vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: '', ready: false })
+    renderAt('/quick-analyze')
+    const link = await screen.findByRole('link', { name: '账号管理' })
+    expect(link).toHaveAttribute('href', '/accounts')
+    expect(screen.queryByText(/请联系管理员/)).not.toBeInTheDocument()
   })
 
   it('saves the entered holdings as a new portfolio and navigates to it', async () => {

@@ -113,6 +113,16 @@ describe('FundDiscoveryPage', () => {
     expect(container.className).not.toMatch(/prose/)
   })
 
+  // The run list decides which run is shown; claiming "还没有推荐" before it
+  // lands tells returning users their history is gone.
+  it('does not claim there are no recommendations while the history is still loading', async () => {
+    const api = await import('@/lib/industry-api')
+    vi.mocked(api.listIndustryRuns).mockReturnValueOnce(new Promise(() => {}))
+    renderPage()
+    expect(screen.queryByText('还没有推荐')).not.toBeInTheDocument()
+    expect(screen.getByTestId('runs-loading')).toBeInTheDocument()
+  })
+
   it('adds a pick to the selected watchlist', async () => {
     vi.mocked(listWatchlists).mockResolvedValue([
       { id: 'w1', name: '我的自选', items: [], created_at: '2026-06-27T00:00:00Z', updated_at: '2026-06-27T00:00:00Z' },

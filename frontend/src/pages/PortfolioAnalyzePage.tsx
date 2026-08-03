@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ReportPanel } from '@/components/ReportPanel'
+import { useAuth } from '@/components/auth-context'
 import { useTaskCenter } from '@/components/task-center-context'
 import { getPortfolio, getRun } from '@/lib/portfolio-api'
 import { getMyAIModel } from '@/lib/me-api'
@@ -44,12 +45,15 @@ export function PortfolioAnalyzePage() {
   const { id } = useParams()
   const queryClient = useQueryClient()
   const { enqueuePortfolioAnalysis, getTask } = useTaskCenter()
+  const { user } = useAuth()
   const [taskId, setTaskId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   const { data: portfolio } = useQuery({ queryKey: ['portfolio', id], queryFn: () => getPortfolio(id!), enabled: !!id })
-  const { data: aiModel } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
-  const aiConfigured = aiModel?.ready ?? false
+  const { data: aiModel, isSuccess: aiModelLoaded } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
+  // Treat AI as configured until the query settles, so the warning banner
+  // doesn't flash (and the button isn't disabled) for users who are configured.
+  const aiConfigured = aiModelLoaded ? aiModel.ready : true
 
   const task = getTask(taskId)
   const isAnalyzing = task?.status === 'queued' || task?.status === 'running'
@@ -87,7 +91,13 @@ export function PortfolioAnalyzePage() {
 
       {!aiConfigured && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
-          尚未配置 AI，请联系管理员在账号管理中为你配置。
+          {/* This is a self-hosted single-user tool more often than not: telling the
+              admin to contact the admin is a dead end, so send them to the page. */}
+          {user?.role === 'admin' ? (
+            <>尚未配置 AI，去 <Link to="/accounts" className="underline">账号管理</Link> 配置。</>
+          ) : (
+            '尚未配置 AI，请联系管理员在账号管理中为你配置。'
+          )}
         </div>
       )}
 
