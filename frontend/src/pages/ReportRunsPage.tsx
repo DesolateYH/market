@@ -8,9 +8,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { deleteReportRun, downloadUrl, listRuns, listTemplates } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
-import { triggerLabel } from '@/lib/run-labels'
+import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
 
-const statusLabels: Record<string, string> = { running: '生成中', completed: '完成', failed: '失败' }
+// The states worth filtering by; the words come from the shared table so a
+// report run and an analysis run are not described differently.
+const FILTERABLE_STATUSES = ['running', 'completed', 'failed'] as const
 
 export function ReportRunsPage() {
   const queryClient = useQueryClient()
@@ -45,7 +47,7 @@ export function ReportRunsPage() {
               aria-label="状态筛选"
             >
               <option value="all">全部状态</option>
-              {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              {FILTERABLE_STATUSES.map((value) => <option key={value} value={value}>{runStatusLabel(value)}</option>)}
             </select>
           </CardHeader>
           <CardContent>
@@ -61,7 +63,7 @@ export function ReportRunsPage() {
                       <td className="py-1.5">{formatDateTime(run.generated_at)}</td>
                       <td className="py-1.5">{templateName.get(run.template_id) ?? '—'}</td>
                       <td className="py-1.5 uppercase">{run.output_format}</td>
-                      <td className="py-1.5">{statusLabels[run.status] ?? run.status}{run.error_message ? `: ${run.error_message}` : ''}</td>
+                      <td className={`py-1.5 ${runStatusClass(run.status)}`}>{runStatusLabel(run.status)}{run.error_message ? `: ${run.error_message}` : ''}</td>
                       <td className="py-1.5">{triggerLabel(run.triggered_by)}</td>
                       <td className="py-1.5">
                         <span className="flex items-center gap-3">

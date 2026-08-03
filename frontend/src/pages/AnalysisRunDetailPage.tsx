@@ -11,7 +11,7 @@ import { ErrorState } from '@/components/states'
 import { getRun, listRuns } from '@/lib/portfolio-api'
 import { diffHoldings } from '@/lib/holdings-diff'
 import { Delta } from '@/components/Delta'
-import { runStatusLabel, triggerLabel } from '@/lib/run-labels'
+import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
 import { formatDateTime } from '@/lib/format-date'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 
@@ -62,7 +62,7 @@ export function AnalysisRunDetailPage() {
       <Card>
         <CardHeader><CardTitle>概要</CardTitle></CardHeader>
         <CardContent className="space-y-1 text-sm">
-          <p>状态：{runStatusLabel(run.status)}</p>
+          <p>状态：<span className={runStatusClass(run.status)}>{runStatusLabel(run.status)}</span></p>
           <p>触发方式：{triggerLabel(run.triggered_by)}</p>
           <p>开始：{formatDateTime(run.started_at)}</p>
           {run.completed_at && <p>完成：{formatDateTime(run.completed_at)}</p>}

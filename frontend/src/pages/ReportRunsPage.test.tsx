@@ -39,7 +39,7 @@ describe('ReportRunsPage', () => {
 
   it('renders run rows', async () => {
     renderPage()
-    await waitFor(() => expect(screen.getByRole('cell', { name: '完成' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('cell', { name: '已完成' })).toBeInTheDocument())
     expect(screen.getByText('最近生成')).toBeInTheDocument()
     expect(screen.getByText('下载')).toBeInTheDocument()
   })
@@ -49,7 +49,7 @@ describe('ReportRunsPage', () => {
       { id: 't1', name: '周报', output_format: 'markdown', sections: [], portfolio_ids: [], email_recipients: [], created_at: '', updated_at: '' },
     ])
     renderPage()
-    await waitFor(() => expect(screen.getByRole('cell', { name: '完成' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('cell', { name: '已完成' })).toBeInTheDocument())
     expect(screen.getByText('周报')).toBeInTheDocument()
   })
 
@@ -75,17 +75,17 @@ describe('ReportRunsPage', () => {
       { ...run, id: 'r2', status: 'failed', error_message: '超时' },
     ])
     renderPage()
-    await waitFor(() => expect(screen.getByRole('cell', { name: '完成' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('cell', { name: '已完成' })).toBeInTheDocument())
     fireEvent.change(screen.getByLabelText('状态筛选'), { target: { value: 'failed' } })
-    expect(screen.queryByRole('cell', { name: '完成' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('cell', { name: '已完成' })).not.toBeInTheDocument()
     expect(screen.getByRole('cell', { name: /失败/ })).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('状态筛选'), { target: { value: 'all' } })
-    expect(screen.getByRole('cell', { name: '完成' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '已完成' })).toBeInTheDocument()
   })
 
   it('shows a no-match hint when the filter excludes every run', async () => {
     renderPage()
-    await waitFor(() => expect(screen.getByRole('cell', { name: '完成' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('cell', { name: '已完成' })).toBeInTheDocument())
     fireEvent.change(screen.getByLabelText('状态筛选'), { target: { value: 'running' } })
     expect(screen.getByText('没有匹配的记录。')).toBeInTheDocument()
   })

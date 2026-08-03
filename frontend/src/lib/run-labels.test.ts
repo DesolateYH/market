@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runStatusLabel, triggerLabel } from './run-labels'
+import { runStatusClass, runStatusLabel, triggerLabel } from './run-labels'
 
 describe('runStatusLabel', () => {
   it('translates the three run states shared by analyses, jobs and reports', () => {
@@ -36,5 +36,33 @@ describe('triggerLabel', () => {
     ]) {
       expect(runStatusLabel(status)).toBe(label)
     }
+  })
+})
+
+// The task centre reports a finished analysis as 'succeeded' while every other
+// surface calls the same thing 'completed'; both must read 已完成, or the same
+// run looks like two records.
+describe('runStatusLabel across surfaces', () => {
+  it('gives succeeded and completed the same words', () => {
+    expect(runStatusLabel('succeeded')).toBe('已完成')
+    expect(runStatusLabel('completed')).toBe('已完成')
+  })
+})
+
+// In a column of identical black text, a failed run has to be read line by
+// line to be found.
+describe('runStatusClass', () => {
+  it('marks a failure so it can be spotted at a glance', () => {
+    expect(runStatusClass('failed')).toContain('destructive')
+  })
+
+  it('plays down the states that are merely in progress', () => {
+    expect(runStatusClass('running')).toContain('muted')
+    expect(runStatusClass('queued')).toContain('muted')
+  })
+
+  it('leaves a finished run in the normal text colour', () => {
+    expect(runStatusClass('completed')).toBe('')
+    expect(runStatusClass(undefined)).toBe('')
   })
 })
