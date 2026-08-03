@@ -63,6 +63,7 @@ describe('PortfolioDetailPage workbench', () => {
     vi.mocked(createPortfolio).mockResolvedValue({ id: 'p2' })
     renderAt('/portfolios/p1')
     await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
     fireEvent.click(screen.getByRole('button', { name: /复制/ }))
     await waitFor(() =>
       expect(createPortfolio).toHaveBeenCalledWith({
@@ -78,10 +79,61 @@ describe('PortfolioDetailPage workbench', () => {
   it('offers JSON and CSV export links', async () => {
     renderAt('/portfolios/p1')
     await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
     const json = screen.getByRole('link', { name: /导出 JSON/ })
     expect(json.getAttribute('href')).toContain('/portfolios/p1/export')
     const csv = screen.getByRole('link', { name: /导出 CSV/ })
     expect(csv.getAttribute('href')).toContain('format=csv')
+  })
+
+  // Six buttons in one row, with 删除 sitting immediately after 导出 CSV.
+  // Only the first two are things anyone does more than once.
+  it('keeps only the two everyday actions in the header row', async () => {
+    renderAt('/portfolios/p1')
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: /发起分析/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '编辑' })).toBeInTheDocument()
+    // Everything destructive or occasional is behind the overflow.
+    expect(screen.queryByRole('button', { name: /删除/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /导出 CSV/ })).toBeNull()
+  })
+
+  it('closes the overflow menu on Escape', async () => {
+    renderAt('/portfolios/p1')
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
+    expect(screen.getByRole('button', { name: /删除/ })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('button', { name: /删除/ })).toBeNull()
+  })
+
+  // The page opened to answer "how is this book doing", and printed the name,
+  // the description, and six buttons. The money was in the table footer.
+  it('puts the book value in the header', async () => {
+    renderAt('/portfolios/p1')
+    const header = await screen.findByTestId('portfolio-summary')
+    expect(within(header).getByText('¥3,300')).toBeInTheDocument()
+    expect(within(header).getByText(/持仓 ¥3,000 · 现金 ¥300/)).toBeInTheDocument()
+  })
+
+  it('adds cumulative return to the header when the holdings carry a cost', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', description: '', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [
+        { code: '110011', amount: 1200, cost_amount: 1000, holding_gain: 200 },
+        { code: '600519', amount: 500 },
+      ],
+    } as never)
+    renderAt('/portfolios/p1')
+    const header = await screen.findByTestId('portfolio-summary')
+    expect(within(header).getByText('+200')).toBeInTheDocument()
+    expect(within(header).getByText('+20.00%')).toBeInTheDocument()
+  })
+
+  it('leaves cumulative return out when no holding carries a cost', async () => {
+    renderAt('/portfolios/p1')
+    const header = await screen.findByTestId('portfolio-summary')
+    expect(within(header).queryByText('累计收益')).toBeNull()
   })
 
   it('switches to the 绩效 tab', async () => {

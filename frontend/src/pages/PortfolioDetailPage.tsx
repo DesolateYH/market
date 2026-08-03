@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { BellPlus, TrendingDown } from 'lucide-react'
+import { BellPlus, MoreHorizontal, TrendingDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -218,6 +218,54 @@ function HoldingNews({ portfolioId }: { portfolioId: string }) {
   )
 }
 
+// Six flat buttons put 删除 one pixel away from 导出 CSV and gave equal weight
+// to things done daily and things done once. Only 发起分析 and 编辑 stay out.
+function ActionsMenu({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    const onDown = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onDown)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onDown)
+    }
+  }, [open])
+
+  return (
+    <div ref={box} className="relative">
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label="更多操作"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </Button>
+      {open && (
+        // Deliberately not role="menu": that promises arrow-key navigation
+        // this does not implement. Plain buttons and links are what these are.
+        <div
+          onClick={() => setOpen(false)}
+          className="absolute right-0 z-20 mt-1 w-44 rounded-md border border-border bg-card p-1 shadow-md"
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const menuItemClass =
+  'flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm text-foreground hover:bg-accent hover:text-accent-foreground'
+
 function StatTile({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
     <Card>
@@ -227,6 +275,46 @@ function StatTile({ label, children, hint }: { label: string; children: React.Re
         {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
       </CardContent>
     </Card>
+  )
+}
+
+// What this book is worth, on every tab. It used to live only in the holdings
+// table footer, so 绩效 / 告警 / 历史 showed a name, a description and six
+// buttons — and the 概览 tab made you scroll past every row to reach it.
+function PortfolioSummary({ holdings, cash }: {
+  holdings: { amount: number; cost_amount?: number; holding_gain?: number }[]
+  cash?: number
+}) {
+  const invested = holdings.reduce((sum, h) => sum + h.amount, 0)
+  const total = invested + (cash ?? 0)
+  // Cost is optional per holding, so pair each gain with its own cost — see
+  // the same rule in HoldingsTab's footer.
+  const costed = holdings.filter((h) => h.cost_amount != null && h.cost_amount > 0)
+  const totalCost = costed.reduce((sum, h) => sum + (h.cost_amount ?? 0), 0)
+  const totalGain = costed.reduce((sum, h) => sum + (h.holding_gain ?? 0), 0)
+  return (
+    <div
+      data-testid="portfolio-summary"
+      className="flex flex-wrap items-end gap-x-8 gap-y-3 rounded-lg border border-border bg-card px-4 py-3"
+    >
+      <div>
+        <p className="text-xs text-muted-foreground">总资产</p>
+        <p className="text-2xl font-bold tabular-nums text-foreground">{formatMoney(total)}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          持仓 {formatMoney(invested)}{cash != null ? ` · 现金 ${formatMoney(cash)}` : ''}
+        </p>
+      </div>
+      {totalCost > 0 && (
+        <div>
+          <p className="text-xs text-muted-foreground">累计收益</p>
+          <p className="flex items-baseline gap-2 text-2xl font-bold">
+            <Delta value={totalGain} digits={0} />
+            <Delta value={(totalGain / totalCost) * 100} percent className="text-base" />
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">相对已记录的持仓成本 {formatMoney(totalCost)}</p>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -356,13 +444,27 @@ export function PortfolioDetailPage() {
           <>
             <Button asChild><Link to={`/portfolios/${id}/analyze`}>＋ 发起分析</Link></Button>
             <Button asChild variant="outline"><Link to={`/portfolios/${id}/edit`}>编辑</Link></Button>
-            <Button variant="outline" onClick={() => dup.mutate()} disabled={dup.isPending}>复制</Button>
-            <Button asChild variant="outline"><a href={portfolioExportUrl(id!)} download>导出 JSON</a></Button>
-            <Button asChild variant="outline"><a href={portfolioExportUrl(id!, 'csv')} download>导出 CSV</a></Button>
-            <Button variant="destructive" onClick={() => { if (confirm('确认删除该组合及其所有历史？')) del.mutate() }}>删除</Button>
+            <ActionsMenu>
+              <button type="button" className={menuItemClass} onClick={() => dup.mutate()} disabled={dup.isPending}>
+                复制为新组合
+              </button>
+              <a className={menuItemClass} href={portfolioExportUrl(id!)} download>导出 JSON</a>
+              <a className={menuItemClass} href={portfolioExportUrl(id!, 'csv')} download>导出 CSV</a>
+              <div className="my-1 border-t border-border" />
+              <button
+                type="button"
+               
+                className={`${menuItemClass} text-destructive hover:bg-destructive/10 hover:text-destructive`}
+                onClick={() => { if (confirm('确认删除该组合及其所有历史？')) del.mutate() }}
+              >
+                删除组合
+              </button>
+            </ActionsMenu>
           </>
         }
       />
+
+      <PortfolioSummary holdings={data.holdings} cash={data.cash_amount} />
 
       <Tabs value={tab} onValueChange={(v) => setParams({ tab: v }, { replace: true })}>
         <TabsList>
