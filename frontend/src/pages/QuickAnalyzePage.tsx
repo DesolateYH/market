@@ -54,11 +54,13 @@ export function QuickAnalyzePage() {
         total: task.total,
       }
     : null
+  const failed = task?.status === 'failed'
   const runId = task?.status === 'succeeded' ? task.result_run_id ?? null : null
   const { data: run } = useQuery({ queryKey: ['run', runId], queryFn: () => getRun(runId!), enabled: !!runId })
   // Quick analyses are archived like any run; without this list the only way
-  // back to one was to have kept its URL. Re-read once a run finishes.
-  const quickRuns = useQuery({ queryKey: ['quick-runs', runId], queryFn: () => listQuickRuns() })
+  // back to one was to have kept its URL. Key on the task rather than on a
+  // successful run id so a failed attempt also refreshes the list.
+  const quickRuns = useQuery({ queryKey: ['quick-runs', task?.id, task?.status], queryFn: () => listQuickRuns() })
 
   const save = useMutation({
     mutationFn: (input: { name: string; holdings: ReturnType<typeof parseHoldingDrafts>['holdings'] }) =>
@@ -163,7 +165,19 @@ export function QuickAnalyzePage() {
         />
         <div className="space-y-5">
           {run ? <SourceResultsPanel sourceResults={run.source_results} /> : null}
-          <ReportPanel report={run?.report ?? ''} isAnalyzing={isAnalyzing} progress={progress} />
+          {/* Without this the page falls back to the "nothing started yet" panel,
+              so a failed run looks exactly like never having pressed the button. */}
+          {failed ? (
+            <Card className="border-destructive/30 bg-destructive/5">
+              <CardHeader className="pb-2"><CardTitle className="text-base">分析失败</CardTitle></CardHeader>
+              <CardContent className="space-y-2 text-sm text-muted-foreground">
+                <p>{task?.error || '分析失败，未记录原因'}</p>
+                <Button size="sm" variant="outline" onClick={() => void handleAnalyze()}>重新分析</Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <ReportPanel report={run?.report ?? ''} isAnalyzing={isAnalyzing} progress={progress} />
+          )}
           {quickRuns.data && quickRuns.data.length > 0 ? (
             <Card>
               <CardHeader><CardTitle className="text-base">最近的快速分析</CardTitle></CardHeader>

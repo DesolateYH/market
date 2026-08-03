@@ -3,8 +3,12 @@ import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
+const taskCenter = vi.hoisted(() => ({
+  enqueueQuickAnalysis: vi.fn(async () => 't1'),
+  getTask: vi.fn<(id?: string | null) => Task | undefined>(() => undefined),
+}))
 vi.mock('@/components/task-center-context', () => ({
-  useTaskCenter: () => ({ enqueueQuickAnalysis: vi.fn(), getTask: () => undefined }),
+  useTaskCenter: () => taskCenter,
 }))
 vi.mock('@/lib/me-api', () => ({
   getMyAIModel: vi.fn().mockResolvedValue({ provider: 'openai_compatible', model_label: 'm', ready: true }),
@@ -22,6 +26,7 @@ vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
 import { QuickAnalyzePage } from './QuickAnalyzePage'
 import { getMyAIModel } from '@/lib/me-api'
 import { createPortfolio, listQuickRuns } from '@/lib/portfolio-api'
+import type { Task } from '@/types'
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -117,6 +122,65 @@ describe('QuickAnalyzePage', () => {
     await waitFor(() => expect(screen.getByText(/请输入至少一个有效的持仓/)).toBeInTheDocument())
     expect(promptSpy).not.toHaveBeenCalled()
     expect(createPortfolio).not.toHaveBeenCalled()
+  })
+})
+
+describe('QuickAnalyzePage failed task', () => {
+  const failedTask: Task = {
+    id: 't1',
+    type: 'quick_analysis',
+    label: '快速分析',
+    status: 'failed',
+    error: 'AI 请求超时',
+    created_at: 0,
+    can_retry: true,
+  }
+
+  afterEach(() => {
+    cleanup()
+    taskCenter.getTask.mockImplementation(() => undefined)
+    taskCenter.enqueueQuickAnalysis.mockClear()
+    vi.mocked(listQuickRuns).mockClear()
+  })
+
+  async function analyzeThenFail() {
+    vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: 'm', ready: true })
+    vi.mocked(listQuickRuns).mockResolvedValue([])
+    renderAt('/quick-analyze?code=600519')
+    fireEvent.change(screen.getByPlaceholderText('金额'), { target: { value: '1000' } })
+    taskCenter.getTask.mockImplementation((id) => (id ? failedTask : undefined))
+    fireEvent.click(screen.getByRole('button', { name: /开始智能分析/ }))
+    await waitFor(() => expect(taskCenter.enqueueQuickAnalysis).toHaveBeenCalled())
+  }
+
+  it('surfaces the failure reason instead of falling back to the empty state', async () => {
+    await analyzeThenFail()
+    expect(await screen.findByText('分析失败')).toBeInTheDocument()
+    expect(screen.getByText('AI 请求超时')).toBeInTheDocument()
+    expect(screen.queryByText(/分析报告会显示在这里/)).not.toBeInTheDocument()
+  })
+
+  it('offers a retry that re-runs the analysis', async () => {
+    await analyzeThenFail()
+    fireEvent.click(await screen.findByRole('button', { name: '重新分析' }))
+    await waitFor(() => expect(taskCenter.enqueueQuickAnalysis).toHaveBeenCalledTimes(2))
+  })
+
+  it('falls back to a placeholder reason when the task recorded none', async () => {
+    vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: 'm', ready: true })
+    vi.mocked(listQuickRuns).mockResolvedValue([])
+    renderAt('/quick-analyze?code=600519')
+    fireEvent.change(screen.getByPlaceholderText('金额'), { target: { value: '1000' } })
+    taskCenter.getTask.mockImplementation((id) => (id ? { ...failedTask, error: undefined } : undefined))
+    fireEvent.click(screen.getByRole('button', { name: /开始智能分析/ }))
+    expect(await screen.findByText('分析失败，未记录原因')).toBeInTheDocument()
+  })
+
+  // The history list is keyed on the task, not on a successful run id, so a
+  // failed run still shows up without a manual refresh.
+  it('refreshes the recent-analyses list when the task fails', async () => {
+    await analyzeThenFail()
+    await waitFor(() => expect(listQuickRuns).toHaveBeenCalledTimes(2))
   })
 })
 

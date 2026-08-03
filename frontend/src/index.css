@@ -3,7 +3,11 @@
 @tailwind utilities;
 
 @layer base {
+  /* Tells the UA which palette to use for controls we don't style ourselves
+     (checkbox, select popups, scrollbars); without it they render light-mode
+     white on top of the dark theme. */
   :root {
+    color-scheme: light;
     --background: 0 0% 100%;
     --foreground: 222.2 84% 4.9%;
     --card: 0 0% 100%;
@@ -29,6 +33,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 222.2 84% 4.9%;
     --foreground: 210 40% 98%;
     --card: 222.2 47% 8%;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
 
+import { Input } from '@/components/ui/input'
 import { resolveSecurityName } from '@/lib/security-name-api'
 import type { HoldingDraft } from '../types'
 
@@ -40,23 +41,23 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
         {holdings.map((holding, index) => (
           <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px] items-start gap-2">
             <div className="min-w-0">
-              <input
+              <Input
                 type="text"
                 aria-label="资产代码"
                 placeholder="代码，如 005827 / AAPL"
-                className="w-full min-w-0 rounded-md border border-input px-3 py-2 text-sm uppercase outline-none focus:border-ring"
+                className="min-w-0 uppercase"
                 value={holding.code}
                 onChange={(event) => updateHolding(index, 'code', event.target.value)}
               />
               <HoldingNameHint code={holding.code} />
             </div>
-            <input
+            <Input
               type="number"
               aria-label="持仓金额"
               min="0"
               step="0.01"
               placeholder="金额"
-              className="min-w-0 rounded-md border border-input px-3 py-2 text-sm outline-none focus:border-ring"
+              className="min-w-0"
               value={holding.amount}
               onChange={(event) => updateHolding(index, 'amount', event.target.value)}
             />
