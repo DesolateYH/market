@@ -5,8 +5,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Link, RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { PortfolioFormPage, PortfolioForm } from './PortfolioFormPage'
 
+// The stub doubles as a trigger for the append path, which is otherwise only
+// reachable through an upload to the real component.
 vi.mock('@/components/PortfolioScreenshotImport', () => ({
-  PortfolioScreenshotImport: () => <div data-testid="screenshot-import" />,
+  PortfolioScreenshotImport: ({ onApply }: { onApply: (h: HoldingInput[], mode: 'append' | 'replace') => void }) => (
+    <button type="button" onClick={() => onApply([{ code: '110022', amount: 2000 }], 'append')}>
+      模拟追加导入
+    </button>
+  ),
 }))
 
 vi.mock('@/lib/portfolio-api', () => ({
@@ -16,6 +22,16 @@ vi.mock('@/lib/portfolio-api', () => ({
 }))
 
 import { createPortfolio } from '@/lib/portfolio-api'
+
+type HoldingRow = {
+  code: string
+  name: string
+  amount: string
+  cost_amount: string
+  yesterday_gain: string
+  holding_gain: string
+}
+import type { HoldingInput } from '@/lib/portfolio-api'
 
 // A data router, not <MemoryRouter>: the form uses useBlocker to catch a
 // navigation away from unsaved edits, and that hook only exists on this side.
@@ -327,6 +343,79 @@ describe('PortfolioFormPage input limits', () => {
     expect(screen.getByLabelText('描述')).toHaveAttribute('maxLength', '1000')
     expect(screen.getByPlaceholderText('代码')).toHaveAttribute('maxLength', '32')
     expect(screen.getByPlaceholderText('中文名')).toHaveAttribute('maxLength', '100')
+  })
+})
+
+describe('PortfolioFormPage screenshot append', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // A data router, because the form guards unsaved edits with useBlocker.
+  function renderWithHoldings(holdings: HoldingRow[]) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = createMemoryRouter([
+      {
+        path: '/',
+        element: (
+          <PortfolioForm
+            portfolioId="p1"
+            isEdit
+            initial={{ name: '核心组合', description: '', cash_amount: '0', risk_profile: 'balanced', holdings }}
+          />
+        ),
+      },
+      { path: '/portfolios/:id', element: <p>组合详情页</p> },
+    ])
+    return render(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+  }
+
+  it('keeps the hand-typed cost and gains on rows it appends to', async () => {
+    const user = userEvent.setup()
+    renderWithHoldings([{
+      code: '005827', name: '易方达蓝筹精选', amount: '10000',
+      cost_amount: '9000', yesterday_gain: '20', holding_gain: '1000',
+    }])
+
+    await user.click(screen.getByRole('button', { name: '模拟追加导入' }))
+
+    const codes = screen.getAllByPlaceholderText('代码') as HTMLInputElement[]
+    expect(codes.map((i) => i.value)).toEqual(['005827', '110022'])
+    expect((screen.getAllByPlaceholderText('中文名')[0] as HTMLInputElement).value).toBe('易方达蓝筹精选')
+    expect((screen.getAllByPlaceholderText('成本')[0] as HTMLInputElement).value).toBe('9000')
+    expect((screen.getAllByPlaceholderText('昨日收益')[0] as HTMLInputElement).value).toBe('20')
+    expect((screen.getAllByPlaceholderText('持有收益')[0] as HTMLInputElement).value).toBe('1000')
+    expect((screen.getAllByPlaceholderText('金额')[1] as HTMLInputElement).value).toBe('2000')
+  })
+
+  it('adds the imported amount onto a row with the same code, keeping its cost', async () => {
+    const user = userEvent.setup()
+    renderWithHoldings([{
+      code: '110022', name: '易方达消费行业', amount: '500',
+      cost_amount: '400', yesterday_gain: '', holding_gain: '100',
+    }])
+
+    await user.click(screen.getByRole('button', { name: '模拟追加导入' }))
+
+    expect(screen.getAllByPlaceholderText('代码')).toHaveLength(1)
+    expect((screen.getByPlaceholderText('金额') as HTMLInputElement).value).toBe('2500')
+    expect((screen.getByPlaceholderText('成本') as HTMLInputElement).value).toBe('400')
+    expect((screen.getByPlaceholderText('中文名') as HTMLInputElement).value).toBe('易方达消费行业')
+  })
+
+  it('leaves a half-filled row alone instead of dropping it', async () => {
+    const user = userEvent.setup()
+    renderWithHoldings([{ code: '005827', name: '', amount: '', cost_amount: '', yesterday_gain: '', holding_gain: '' }])
+
+    await user.click(screen.getByRole('button', { name: '模拟追加导入' }))
+
+    const codes = screen.getAllByPlaceholderText('代码') as HTMLInputElement[]
+    expect(codes.map((i) => i.value)).toEqual(['005827', '110022'])
   })
 })
 

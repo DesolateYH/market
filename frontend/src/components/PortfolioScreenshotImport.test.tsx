@@ -125,4 +125,26 @@ describe('PortfolioScreenshotImport', () => {
     expect(await screen.findByLabelText('华夏成长混合 代码')).toBeInTheDocument()
     expect(screen.getByLabelText('鹏华新能源汽车主题混合C 代码')).toBeInTheDocument()
   })
+
+  it('keeps the paste box reachable before anything is uploaded', () => {
+    render(<PortfolioScreenshotImport mode="create" onApply={vi.fn()} />)
+
+    expect(screen.getByLabelText('粘贴补录')).toBeInTheDocument()
+    expect(screen.queryByText(/没识别到持仓/)).toBeNull()
+    expect(screen.getByRole('button', { name: '应用到表单' })).toBeDisabled()
+  })
+
+  it('explains an empty recognition and still offers the paste box', async () => {
+    vi.mocked(importPortfolioScreenshot).mockResolvedValue({ ...screenshotPreview, items: [], items_total: 0 })
+    const user = userEvent.setup()
+    render(<PortfolioScreenshotImport mode="edit" onApply={vi.fn()} />)
+
+    const file = new File(['png'], 'holdings.png', { type: 'image/png' })
+    await user.upload(screen.getByLabelText('上传截图'), file)
+
+    expect(await screen.findByText(/没识别到持仓/)).toBeInTheDocument()
+    expect(screen.getByLabelText('粘贴补录')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '追加到当前持仓' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '覆盖当前持仓' })).toBeDisabled()
+  })
 })

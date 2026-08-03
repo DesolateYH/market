@@ -232,27 +232,27 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
       setHoldings(toHoldingDrafts(imported))
       return
     }
+    // Append merges into the drafts that are already on screen: cost and gains
+    // are hand-typed and no import can bring them back, so a matching row only
+    // has its amount topped up and everything else is left as the user left it.
     setHoldings((current) => {
-      const merged = new Map<string, number>()
-      for (const h of current) {
-        const code = h.code.trim().toUpperCase()
-        const amount = Number(h.amount)
-        if (code && Number.isFinite(amount) && amount > 0) {
-          merged.set(code, (merged.get(code) ?? 0) + amount)
-        }
+      const next = current.map((h) => ({ ...h }))
+      const byCode = new Map<string, HoldingDraft>()
+      for (const draft of next) {
+        const code = draft.code.trim().toUpperCase()
+        if (code && !byCode.has(code)) byCode.set(code, draft)
       }
       for (const h of imported) {
-        const code = h.code.trim().toUpperCase()
-        merged.set(code, (merged.get(code) ?? 0) + h.amount)
+        const existing = byCode.get(h.code.trim().toUpperCase())
+        if (existing) {
+          existing.amount = String(Number((num(existing.amount) + h.amount).toFixed(2)))
+          continue
+        }
+        const draft = toHoldingDrafts([h])[0]
+        byCode.set(h.code.trim().toUpperCase(), draft)
+        next.push(draft)
       }
-      return Array.from(merged.entries()).map(([code, amount]) => ({
-        code,
-        name: '',
-        amount: String(Number(amount.toFixed(2))),
-        cost_amount: '',
-        yesterday_gain: '',
-        holding_gain: '',
-      }))
+      return next
     })
   }
 
