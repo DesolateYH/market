@@ -397,3 +397,41 @@ describe('WatchlistsPage quote states', () => {
     await waitFor(() => expect(getQuotes).toHaveBeenCalledTimes(2))
   })
 })
+
+describe('WatchlistsPage 今日涨跌口径', () => {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const dayStamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  const yesterday = dayStamp(new Date(Date.now() - 24 * 60 * 60 * 1000))
+
+  beforeEach(() => {
+    vi.mocked(listWatchlists).mockResolvedValue([
+      { id: 'w1', name: '混合', items: [{ code: '161725', note: '' }, { code: 'NVDA', note: '' }] },
+    ] as never)
+    vi.mocked(listPortfolios).mockResolvedValue([] as never)
+    vi.mocked(getQuotes).mockResolvedValue({
+      // A fund's NAV change belongs to the previous session, not to today.
+      '161725': { code: '161725', name: '白酒指数', net_value: '1.2340', pct_chg: 1.82, date: yesterday },
+      NVDA: { code: 'NVDA', name: 'NVIDIA', price: 110, close: 109, currency: 'USD' },
+    } as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('does not pass a stale NAV change off as today, but keeps it in the tooltip', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('白酒指数')).toBeInTheDocument())
+    expect(screen.queryByText(/\+1\.82%/)).toBeNull()
+    expect(screen.getByTitle(`最新净值 ${yesterday} +1.82%`)).toBeInTheDocument()
+  })
+
+  it("sorts a live stock above a fund whose change is yesterday's", async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('白酒指数')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /涨跌幅/ }))
+    const items = screen.getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('NVIDIA')
+    expect(items[1]).toHaveTextContent('白酒指数')
+  })
+})

@@ -12,7 +12,7 @@ import { Delta } from '@/components/Delta'
 import { relativeTime } from '@/lib/relative-time'
 import { QUOTES_QUERY_KEY, useQuotes } from '@/lib/use-quotes'
 import { addHolding, listPortfolios, type HoldingInput } from '@/lib/portfolio-api'
-import { looksLikeAShare, toQuoteDisplay } from '@/lib/quote-display'
+import { looksLikeAShare, staleChangeNote, todayChangePct, toQuoteDisplay } from '@/lib/quote-display'
 import {
   createWatchlist,
   deleteWatchlist,
@@ -73,6 +73,11 @@ function QuoteRow({
     )
   }
   const display = toQuoteDisplay(quote)
+  // Same basis as 今日盈亏 / 今日异动: a fund's NAV change belongs to the session
+  // it was published for, so before this morning's NAV lands there is no
+  // today's change to show — and sorting must not rank it against live prices.
+  const todayPct = todayChangePct(quote)
+  const staleNote = staleChangeNote(quote)
   return (
     <>
       {label(display.label, true)}
@@ -85,7 +90,16 @@ function QuoteRow({
           </span>
         )}
         {display.change != null && <Delta value={display.change} digits={2} className="text-xs" />}
-        {display.changePct != null && <Delta value={display.changePct} percent arrow />}
+        {todayPct != null ? (
+          <Delta value={todayPct} percent arrow />
+        ) : (
+          <span
+            className="font-semibold tabular-nums text-muted-foreground"
+            title={staleNote ?? '暂无今日涨跌'}
+          >
+            —
+          </span>
+        )}
       </span>
     </>
   )
@@ -143,7 +157,7 @@ export function WatchlistsPage() {
   const [sortByChange, setSortByChange] = useState(false)
   const pctOf = (code: string): number | null => {
     const q = quotes.get(code)
-    return q ? toQuoteDisplay(q).changePct ?? null : null
+    return q ? todayChangePct(q) : null
   }
   const orderItems = (items: WatchlistItem[]): WatchlistItem[] =>
     sortByChange

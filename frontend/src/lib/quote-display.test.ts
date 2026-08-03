@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { looksLikeAShare, todayChangePct, toQuoteDisplay } from './quote-display'
+import { looksLikeAShare, staleChangeNote, todayChangePct, toQuoteDisplay } from './quote-display'
 import type { AssetQuote } from '../types'
 
 describe('looksLikeAShare', () => {
@@ -98,5 +98,29 @@ describe('todayChangePct', () => {
 
   it('is null when there is nothing to go on', () => {
     expect(todayChangePct({ code: 'X', name: 'X' } as AssetQuote, today)).toBeNull()
+  })
+})
+
+describe('staleChangeNote', () => {
+  const today = new Date('2026-07-28T12:00:00+08:00')
+
+  it('describes the NAV change todayChangePct dropped', () => {
+    const q = { code: '161725', name: '白酒', pct_chg: 1.82, date: '2026-07-27' } as AssetQuote
+    expect(staleChangeNote(q, today)).toBe('最新净值 2026-07-27 +1.82%')
+  })
+
+  it('keeps the sign of a fall and normalises TuShare stamps', () => {
+    const q = { code: '600519.SS', name: '茅台', pct_chg: -2.5, trade_date: '20260727' } as AssetQuote
+    expect(staleChangeNote(q, today)).toBe('最新净值 2026-07-27 -2.50%')
+  })
+
+  it('is null when the change really is today, so there is nothing to explain', () => {
+    const q = { code: '161725', name: '白酒', pct_chg: 1.82, date: '2026-07-28' } as AssetQuote
+    expect(staleChangeNote(q, today)).toBeNull()
+  })
+
+  it('is null without a published change or without a stamp', () => {
+    expect(staleChangeNote({ code: 'X', name: 'X' } as AssetQuote, today)).toBeNull()
+    expect(staleChangeNote({ code: 'X', name: 'X', pct_chg: 1.1 } as AssetQuote, today)).toBeNull()
   })
 })

@@ -117,3 +117,17 @@ export function todayChangePct(quote: AssetQuote, now: Date = new Date()): numbe
   const stamp = normalizeStamp(quote.date) ?? normalizeStamp(quote.trade_date)
   return stamp != null && stamp === localDay(now) ? pct : null
 }
+
+/**
+ * The published change todayChangePct refuses, spelled out with its own date —
+ * so a UI that stops showing a stale NAV move as "today" can still offer it as
+ * a tooltip instead of dropping the information entirely.
+ */
+export function staleChangeNote(quote: AssetQuote, now: Date = new Date()): string | null {
+  if (todayChangePct(quote, now) != null) return null
+  const pct = finiteOrNull(quote.pct_chg)
+  if (pct == null) return null
+  const stamp = normalizeStamp(quote.date) ?? normalizeStamp(quote.trade_date)
+  if (stamp == null) return null
+  return `最新净值 ${stamp} ${pct > 0 ? '+' : ''}${pct.toFixed(2)}%`
+}
