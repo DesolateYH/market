@@ -6,12 +6,30 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/states'
-import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns, runScheduleNow } from '@/lib/schedule-api'
+import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns, runScheduleNow, type ScheduledJob } from '@/lib/schedule-api'
 import { formatDateTime } from '@/lib/format-date'
 import { describeCron } from '@/lib/cron-describe'
+import { runStatusLabel } from '@/lib/run-labels'
 import { getApiErrorMessage } from '@/lib/api'
 
-const statusLabels: Record<string, string> = { running: '进行中', completed: '完成', failed: '失败' }
+const RUN_ID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+
+/**
+ * The backend logs the id of whatever the job produced ("分析完成，运行 <uuid>"),
+ * so the result is one click away — until then the id was plain text and users
+ * had to hunt for the matching row by timestamp in the analysis history.
+ */
+function runResultLink(job: ScheduledJob, log: string): { to: string; label: string } | null {
+  const runId = log.match(RUN_ID_RE)?.[0]
+  if (!runId) return null
+  if (job.kind === 'run_portfolio_analysis') {
+    const portfolioId = (job.payload as { portfolio_id?: string })?.portfolio_id
+    return portfolioId ? { to: `/portfolios/${portfolioId}/runs/${runId}`, label: '查看分析 →' } : null
+  }
+  // Report runs have no detail route of their own; the list is the closest thing.
+  if (job.kind === 'generate_report') return { to: '/report-runs', label: '查看报表 →' }
+  return null
+}
 
 export function ScheduleDetailPage() {
   const { id } = useParams()
@@ -77,7 +95,8 @@ export function ScheduleDetailPage() {
           </p>
           <p>状态：{job.enabled ? '已启用' : '已停用'}</p>
           <p>上次运行：{job.last_run_at ? formatDateTime(job.last_run_at) : '—'}</p>
-          <p>下次运行：{job.next_run_at ? formatDateTime(job.next_run_at) : '—'}</p>
+          {/* A disabled job keeps its stale next_run_at, which read as a contradiction next to 已停用. */}
+          <p>下次运行：{job.enabled && job.next_run_at ? formatDateTime(job.next_run_at) : '—'}</p>
         </CardContent>
       </Card>
 
@@ -85,19 +104,38 @@ export function ScheduleDetailPage() {
         <CardHeader><CardTitle>最近运行</CardTitle></CardHeader>
         <CardContent>
           {runs && runs.length === 0 && <p className="text-sm text-muted-foreground">尚无运行记录。</p>}
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <tbody>
-                {runs?.map((run) => (
-                  <tr key={run.id} className="border-t border-border">
-                    <td className="py-1.5">{formatDateTime(run.started_at)}</td>
-                    <td className="py-1.5">{statusLabels[run.status] ?? run.status}</td>
-                    <td className="py-1.5 text-muted-foreground">{run.log}</td>
+          {runs && runs.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[480px] text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1 font-normal">时间</th>
+                    <th className="py-1 font-normal">状态</th>
+                    <th className="py-1 font-normal">日志</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {runs.map((run) => {
+                    const link = runResultLink(job, run.log)
+                    return (
+                      <tr key={run.id} className="border-t border-border">
+                        <td className="py-1.5">{formatDateTime(run.started_at)}</td>
+                        <td className="py-1.5">{runStatusLabel(run.status)}</td>
+                        <td className="py-1.5 text-muted-foreground">
+                          {run.log}
+                          {link && (
+                            <Link to={link.to} className="ml-2 whitespace-nowrap text-primary hover:underline">
+                              {link.label}
+                            </Link>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
