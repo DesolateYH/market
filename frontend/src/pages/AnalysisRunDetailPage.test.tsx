@@ -45,7 +45,10 @@ function renderPage() {
 }
 
 describe('AnalysisRunDetailPage', () => {
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
 
   it('shows the source-results panel for an archived run', async () => {
     vi.mocked(getRun).mockResolvedValue({
@@ -109,5 +112,53 @@ describe('AnalysisRunDetailPage', () => {
 
     await waitFor(() => expect(screen.getByText('概要')).toBeInTheDocument())
     expect(screen.queryByText('与上次分析对比')).not.toBeInTheDocument()
+  })
+
+  it('explains a failed run instead of showing the "not configured yet" placeholder', async () => {
+    vi.mocked(listRuns).mockResolvedValue([])
+    vi.mocked(getRun).mockResolvedValue({
+      ...run('r1', '2026-02-02T00:00:00Z', []),
+      status: 'failed',
+      report: '',
+      error_message: '模型调用超时',
+    })
+
+    renderPage()
+
+    expect(await screen.findByText('未生成报告')).toBeInTheDocument()
+    expect(screen.queryByText(/配置模型并输入持仓后/)).not.toBeInTheDocument()
+    expect(screen.getByText('这次运行失败，未生成报告。原因：模型调用超时')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '重新分析' })).toHaveAttribute('href', '/portfolios/p1/analyze')
+  })
+
+  it('shows the analyzing spinner while the run is still going', async () => {
+    vi.mocked(listRuns).mockResolvedValue([])
+    vi.mocked(getRun).mockResolvedValue({
+      ...run('r1', '2026-02-02T00:00:00Z', []),
+      status: 'running',
+      report: '',
+    })
+
+    renderPage()
+
+    expect(await screen.findByText(/正在准备分析/)).toBeInTheDocument()
+    expect(screen.queryByText(/配置模型并输入持仓后/)).not.toBeInTheDocument()
+  })
+
+  it('polls a running run so it updates without a browser refresh', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.mocked(listRuns).mockResolvedValue([])
+    vi.mocked(getRun).mockResolvedValue({
+      ...run('r1', '2026-02-02T00:00:00Z', []),
+      status: 'running',
+      report: '',
+    })
+
+    renderPage()
+
+    await screen.findByText('概要')
+    const before = vi.mocked(getRun).mock.calls.length
+    await vi.advanceTimersByTimeAsync(3100)
+    expect(vi.mocked(getRun).mock.calls.length).toBeGreaterThan(before)
   })
 })

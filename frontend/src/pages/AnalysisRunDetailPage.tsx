@@ -21,6 +21,10 @@ export function AnalysisRunDetailPage() {
     queryKey: ['run', runId],
     queryFn: () => getRun(runId!),
     enabled: !!runId,
+    // A run reached from the history list may still be going (scheduled runs
+    // especially); without polling the page stays on its first snapshot until
+    // the user reloads the browser.
+    refetchInterval: (query) => (query.state.data?.status === 'running' ? 3000 : false),
   })
 
   // Within a portfolio, the run immediately before this one gives the reader a
@@ -108,7 +112,23 @@ export function AnalysisRunDetailPage() {
 
       {run.source_results?.length > 0 && <SourceResultsPanel sourceResults={run.source_results} />}
 
-      <ReportPanel report={run.report} isAnalyzing={false} />
+      {run.status === 'failed' ? (
+        // ReportPanel's empty state tells the reader to configure a model,
+        // which is misleading for a run that did start and then broke.
+        <Card>
+          <CardHeader><CardTitle>未生成报告</CardTitle></CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <p className="text-muted-foreground">
+              这次运行失败，未生成报告。{run.error_message ? `原因：${run.error_message}` : ''}
+            </p>
+            <Button asChild variant="outline">
+              <Link to={id ? `/portfolios/${id}/analyze` : '/quick-analyze'}>重新分析</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <ReportPanel report={run.report} isAnalyzing={run.status === 'running'} />
+      )}
     </div>
   )
 }
