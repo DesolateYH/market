@@ -54,11 +54,14 @@ describe('AccountsPage', () => {
 
     renderPage()
     await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: '配置' }))
+    fireEvent.click(screen.getByRole('button', { name: 'AI 与数据源配置' }))
 
     await waitFor(() => expect(api.getAccountAIConfig).toHaveBeenCalledWith('a1'))
     expect(await screen.findByLabelText('AI Provider')).toBeInTheDocument()
     expect(await screen.findByLabelText(/Model Name/i)).toHaveValue('gpt-4o')
+    // The TuShare token lives here too, so the drawer must not read as AI-only.
+    // Two headings match: the sheet's sr-only title and the visible one.
+    expect(screen.getAllByRole('heading', { name: 'AI 与数据源配置' }).length).toBeGreaterThan(0)
   })
 
   it('tests the account AI config and shows the model reply', async () => {
@@ -72,7 +75,7 @@ describe('AccountsPage', () => {
 
     renderPage()
     await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: '配置' }))
+    fireEvent.click(screen.getByRole('button', { name: 'AI 与数据源配置' }))
     fireEvent.click(await screen.findByRole('button', { name: /测试连接/ }))
 
     await waitFor(() => expect(api.testAccountAIConfig).toHaveBeenCalledWith('a1'))
@@ -90,7 +93,7 @@ describe('AccountsPage', () => {
 
     renderPage()
     await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: '配置' }))
+    fireEvent.click(screen.getByRole('button', { name: 'AI 与数据源配置' }))
     fireEvent.click(await screen.findByRole('button', { name: /测试连接/ }))
 
     await waitFor(() =>

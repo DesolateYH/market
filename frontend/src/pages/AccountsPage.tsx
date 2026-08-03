@@ -153,8 +153,11 @@ export function AccountsPage() {
                   </span>
                 </span>
                 <span className="flex gap-2">
+                  {/* Names the drawer's real scope: the TuShare token that
+                      powers A-share quotes is in there too, and users hunt for
+                      it under 全局设置 otherwise. */}
                   <Button type="button" variant="outline" onClick={() => setAiUserId(a.id)}>
-                    配置
+                    AI 与数据源配置
                   </Button>
                   <Button type="button" variant="outline" onClick={() => handleResetPassphrase(a.id)}>
                     重置口令
@@ -170,8 +173,8 @@ export function AccountsPage() {
       </Card>
 
       <Sheet open={aiUserId !== null} onOpenChange={(open) => !open && setAiUserId(null)}>
-        <SheetContent title="AI 配置" className="w-full max-w-2xl overflow-y-auto">
-          <h2 className="mb-4 text-base font-semibold">AI 配置</h2>
+        <SheetContent title="AI 与数据源配置" className="w-full max-w-2xl overflow-y-auto">
+          <h2 className="mb-4 text-base font-semibold">AI 与数据源配置</h2>
           {aiUserId !== null && <AccountAIDrawer userId={aiUserId} />}
         </SheetContent>
       </Sheet>

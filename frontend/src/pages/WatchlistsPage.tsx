@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Briefcase, Pencil, Plus, RefreshCw, StickyNote, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -125,6 +125,10 @@ export function WatchlistsPage() {
     isFetching: quotesFetching,
     dataUpdatedAt: quotesUpdatedAt,
   } = useQuotes(codes)
+  // Only when the batch itself came back: a failed request says nothing about
+  // the token.
+  const missingAShares =
+    !quotesLoading && !quotesFailed && codes.some((c) => looksLikeAShare(c) && !quotes.has(c))
 
   const [name, setName] = useState('')
   const [codesInput, setCodesInput] = useState('')
@@ -346,6 +350,19 @@ export function WatchlistsPage() {
 
       {data && data.length === 0 && (
         <EmptyState title="还没有观察名单" hint="用上面的表单建一个，把关注的代码放进来" />
+      )}
+
+      {/* The per-row hint says a token is needed but not where it lives, and it
+          cannot carry the link itself: each row is a role="button" that jumps to
+          quick-analyze, and a nested link would be both unreachable and
+          hijacked by the row's click handler. */}
+      {missingAShares && (
+        <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          部分 A 股行情取不到：TuShare Token 按账号配置，不在「全局设置」里。
+          <Link to="/accounts" className="ml-1 font-medium text-foreground underline underline-offset-2">
+            前往账号管理 → AI 与数据源配置
+          </Link>
+        </p>
       )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

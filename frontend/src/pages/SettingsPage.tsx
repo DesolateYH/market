@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { FormStatus } from '@/components/FormStatus'
 import { fetchSettings, sendTestEmail, testDigestAI, updateSettings, type SettingsView } from '@/lib/settings-api'
 import { getApiErrorMessage } from '@/lib/api'
 import type { InformationSource, InformationSourceType, SourceConfig } from '@/types'
@@ -118,12 +120,13 @@ function InformationSourcesCard({ initial }: { initial: SourceConfig }) {
                 </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div className="space-y-1">
-                    <Label>名称</Label>
-                    <Input value={src.name} onChange={(e) => updateSource(i, { name: e.target.value })} />
+                    <Label htmlFor={`src-${src.id}-name`}>名称</Label>
+                    <Input id={`src-${src.id}-name`} value={src.name} onChange={(e) => updateSource(i, { name: e.target.value })} />
                   </div>
                   <div className="space-y-1">
-                    <Label>类型</Label>
+                    <Label htmlFor={`src-${src.id}-type`}>类型</Label>
                     <select
+                      id={`src-${src.id}-type`}
                       className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                       value={src.type}
                       onChange={(e) => updateSource(i, { type: e.target.value as InformationSourceType })}
@@ -135,27 +138,27 @@ function InformationSourcesCard({ initial }: { initial: SourceConfig }) {
                   </div>
                   {needsURL ? (
                     <div className="space-y-1 md:col-span-2">
-                      <Label>URL</Label>
-                      <Input value={src.url ?? ''} placeholder="https://…" onChange={(e) => updateSource(i, { url: e.target.value })} />
+                      <Label htmlFor={`src-${src.id}-url`}>URL</Label>
+                      <Input id={`src-${src.id}-url`} value={src.url ?? ''} placeholder="https://…" onChange={(e) => updateSource(i, { url: e.target.value })} />
                     </div>
                   ) : null}
                   {needsQuery ? (
                     <div className="space-y-1 md:col-span-2">
-                      <Label>检索关键词</Label>
-                      <Input value={src.query ?? ''} onChange={(e) => updateSource(i, { query: e.target.value })} />
+                      <Label htmlFor={`src-${src.id}-query`}>检索关键词</Label>
+                      <Input id={`src-${src.id}-query`} value={src.query ?? ''} onChange={(e) => updateSource(i, { query: e.target.value })} />
                     </div>
                   ) : null}
                   <div className="space-y-1">
-                    <Label>优先级（小=先）</Label>
-                    <Input type="number" value={src.priority ?? 10} onChange={(e) => updateSource(i, { priority: Number(e.target.value) })} />
+                    <Label htmlFor={`src-${src.id}-priority`}>优先级（小=先）</Label>
+                    <Input id={`src-${src.id}-priority`} type="number" value={src.priority ?? 10} onChange={(e) => updateSource(i, { priority: Number(e.target.value) })} />
                   </div>
                   <div className="space-y-1">
-                    <Label>最多条数</Label>
-                    <Input type="number" value={src.max_items ?? 5} onChange={(e) => updateSource(i, { max_items: Number(e.target.value) })} />
+                    <Label htmlFor={`src-${src.id}-max-items`}>最多条数</Label>
+                    <Input id={`src-${src.id}-max-items`} type="number" value={src.max_items ?? 5} onChange={(e) => updateSource(i, { max_items: Number(e.target.value) })} />
                   </div>
                   <div className="space-y-1">
-                    <Label>超时（秒）</Label>
-                    <Input type="number" value={src.timeout_seconds ?? 10} onChange={(e) => updateSource(i, { timeout_seconds: Number(e.target.value) })} />
+                    <Label htmlFor={`src-${src.id}-timeout`}>超时（秒）</Label>
+                    <Input id={`src-${src.id}-timeout`} type="number" value={src.timeout_seconds ?? 10} onChange={(e) => updateSource(i, { timeout_seconds: Number(e.target.value) })} />
                   </div>
                 </div>
               </div>
@@ -178,8 +181,7 @@ function InformationSourcesCard({ initial }: { initial: SourceConfig }) {
           <Button type="button" onClick={() => mutation.mutate(config)} disabled={mutation.isPending}>
             {mutation.isPending ? '保存中…' : '保存信息源配置'}
           </Button>
-          {mutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
-          {mutation.isError && <span className="text-sm text-destructive">保存失败</span>}
+          <FormStatus saved={mutation.isSuccess} failed={mutation.isError} />
         </div>
       </CardContent>
     </Card>
@@ -296,6 +298,23 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
+      {/* Nothing on this page configures the analysis model or the quote token,
+          yet that is where every error message sends people looking. */}
+      <Card>
+        <CardHeader>
+          <CardTitle>AI Key 与 TuShare Token 在别处</CardTitle>
+          <CardDescription>
+            分析用的 AI Key / 模型，以及 A 股行情要用的 TuShare Token，都是按账号配置的，不在这一页。
+            到「账号管理」里点对应账号的「AI 与数据源配置」。
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild variant="outline">
+            <Link to="/accounts">前往账号管理</Link>
+          </Button>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardContent className="flex items-center justify-between gap-4 py-4">
           <span className="text-sm font-medium text-foreground">主题（浅色 / 深色 / 跟随系统）</span>
@@ -360,8 +379,7 @@ export function SettingsPage() {
               <Button type="submit" disabled={ocrMutation.isPending}>
                 {ocrMutation.isPending ? '提交中…' : '提交 OCR 配置'}
               </Button>
-              {ocrMutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
-              {ocrMutation.isError && <span className="text-sm text-destructive">保存失败</span>}
+              <FormStatus saved={ocrMutation.isSuccess} failed={ocrMutation.isError} />
             </div>
           </form>
         </CardContent>
@@ -410,7 +428,7 @@ export function SettingsPage() {
               >
                 {digestTestMutation.isPending ? '测试中…' : '测试连接'}
               </Button>
-              {digestMutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
+              <FormStatus saved={digestMutation.isSuccess} failed={digestMutation.isError} />
               {digestTestMutation.data ? (
                 <span className="text-sm text-muted-foreground">模型回复：{digestTestMutation.data.reply || '（空）'}</span>
               ) : null}
@@ -480,8 +498,7 @@ export function SettingsPage() {
               >
                 {testEmailMutation.isPending ? '发送中…' : '发送测试邮件'}
               </Button>
-              {smtpMutation.isSuccess && <span className="text-sm text-emerald-600">已保存</span>}
-              {smtpMutation.isError && <span className="text-sm text-destructive">保存失败</span>}
+              <FormStatus saved={smtpMutation.isSuccess} failed={smtpMutation.isError} />
             </div>
           </form>
         </CardContent>

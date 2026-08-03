@@ -77,6 +77,16 @@ describe('AIConfigForm', () => {
     expect(await screen.findByRole('option', { name: 'O3' })).toBeInTheDocument()
   })
 
+  it('keeps a live region mounted so 已保存 is announced', async () => {
+    const { rerender } = render(
+      <AIConfigForm initial={openaiInitial} onSave={vi.fn()} saving={false} saved={false} saveError={false} />,
+    )
+    const region = screen.getByRole('status')
+    expect(region).toBeEmptyDOMElement()
+    rerender(<AIConfigForm initial={openaiInitial} onSave={vi.fn()} saving={false} saved saveError={false} />)
+    expect(screen.getByRole('status')).toHaveTextContent('已保存')
+  })
+
   it('re-probes when 重新探测 is clicked', async () => {
     probeACPOptions.mockResolvedValue([])
     renderForm(acpInitial)

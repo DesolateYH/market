@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from '@/components/theme-provider'
 import { SettingsPage } from './SettingsPage'
 
@@ -20,9 +21,11 @@ function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <ThemeProvider>
-        <SettingsPage />
-      </ThemeProvider>
+      <MemoryRouter>
+        <ThemeProvider>
+          <SettingsPage />
+        </ThemeProvider>
+      </MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -109,5 +112,41 @@ describe('SettingsPage (global settings only)', () => {
       base_url: 'https://api.openai.com/v1',
       model_name: 'gpt-4o-mini',
     })
+  })
+
+  it('points at 账号管理 for the per-account AI Key / TuShare Token', async () => {
+    renderPage()
+    expect(await screen.findByText('AI Key 与 TuShare Token 在别处')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /前往账号管理/ })).toHaveAttribute('href', '/accounts')
+  })
+
+  it('labels every 信息源 field so it can be reached by name', async () => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      source_config: {
+        market_quotes_enabled: true,
+        information_sources: [
+          { id: 'rss-1', name: '财新', type: 'rss_feed', enabled: true, url: 'https://x/rss', priority: 3, max_items: 7, timeout_seconds: 12 },
+        ],
+      },
+    })
+    renderPage()
+    expect(await screen.findByLabelText('名称')).toHaveValue('财新')
+    expect(screen.getByLabelText('类型')).toHaveValue('rss_feed')
+    expect(screen.getByLabelText('URL')).toHaveValue('https://x/rss')
+    expect(screen.getByLabelText('优先级（小=先）')).toHaveValue(3)
+    expect(screen.getByLabelText('最多条数')).toHaveValue(7)
+    expect(screen.getByLabelText('超时（秒）')).toHaveValue(12)
+  })
+
+  it('announces a save result from a live region that predates the save', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await waitFor(() => screen.getByLabelText('Region'))
+    // The region has to be mounted before the text lands, otherwise a screen
+    // reader treats it as ordinary new content and stays silent.
+    expect(screen.getAllByRole('status').length).toBeGreaterThanOrEqual(3)
+    await user.click(screen.getByRole('button', { name: /提交 OCR 配置/ }))
+    const saved = await screen.findByText('已保存')
+    expect(saved.closest('[role="status"]')).not.toBeNull()
   })
 })

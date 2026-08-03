@@ -78,6 +78,12 @@ describe('WatchlistsPage', () => {
     await waitFor(() => expect(screen.getByText(/A 股需配置 TuShare token/)).toBeInTheDocument())
   })
 
+  it('links to 账号管理 where the TuShare token actually lives', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText(/A 股需配置 TuShare token/)).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: /前往账号管理/ })).toHaveAttribute('href', '/accounts')
+  })
+
   it('navigates to quick-analyze with the code when a row is clicked', async () => {
     renderPage()
     await waitFor(() => screen.getByText('NVIDIA'))

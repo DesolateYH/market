@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { FormStatus } from '@/components/FormStatus'
 import { probeACPOptions, type AIConfigView, type AIConfigUpdate, type ACPProbedOption } from '@/lib/settings-api'
 
 const formSchema = z
@@ -290,8 +291,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
             {probeState.isPending ? '探测中…' : '重新探测'}
           </Button>
         )}
-        {saved && <span className="text-sm text-emerald-600">已保存</span>}
-        {saveError && <span className="text-sm text-destructive">保存失败</span>}
+        <FormStatus saved={saved} failed={saveError} />
         {isACPProvider && probeState.isError && (
           <span className="text-xs text-destructive">探测失败，可在下方手动输入模型与思考程度</span>
         )}
