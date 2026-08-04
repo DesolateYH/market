@@ -1,0 +1,308 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState, ErrorState } from '@/components/states'
+import { Delta } from '@/components/Delta'
+import {
+  createTrade,
+  deleteTrade,
+  listTrades,
+  TRADE_SIDE_LABEL,
+  type CodeBasis,
+  type TradeSide,
+} from '@/lib/trade-api'
+import { formatAmount, formatMoney } from '@/lib/format-number'
+import { getApiErrorMessage } from '@/lib/api'
+
+const SIDES: TradeSide[] = ['buy', 'sell', 'dividend']
+
+/**
+ * Today in the browser's own zone. toISOString() would give the UTC day, so a CN
+ * user recording an evening trade before 08:00 UTC would get yesterday's date
+ * pre-filled — and the backend accepts it, because yesterday is a valid past date.
+ */
+function todayLocal(): string {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+const sideClass: Record<TradeSide, string> = {
+  buy: 'text-[--up]',
+  sell: 'text-[--down]',
+  dividend: 'text-muted-foreground',
+}
+
+function emptyForm(side: TradeSide = 'buy') {
+  return { side, code: '', name: '', trade_date: todayLocal(), amount: '', shares: '', fee: '', note: '' }
+}
+
+export function TradesTab({ portfolioId }: { portfolioId: string }) {
+  const queryClient = useQueryClient()
+  const [form, setForm] = useState(emptyForm())
+  const [error, setError] = useState('')
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['trades', portfolioId],
+    queryFn: () => listTrades(portfolioId),
+  })
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['trades', portfolioId] })
+  }
+
+  const create = useMutation({
+    mutationFn: () =>
+      createTrade(portfolioId, {
+        code: form.code,
+        name: form.name || undefined,
+        side: form.side,
+        trade_date: form.trade_date,
+        amount: Number(form.amount),
+        // An empty share box means "not recorded", which the ledger keeps distinct
+        // from zero — sending 0 would be a real share count.
+        shares: form.shares.trim() === '' ? null : Number(form.shares),
+        fee: form.fee.trim() === '' ? 0 : Number(form.fee),
+        note: form.note || undefined,
+      }),
+    onSuccess: () => {
+      toast.success('已记一笔流水')
+      // Keep the side so a batch of buys stays a batch of buys.
+      setForm(emptyForm(form.side))
+      setError('')
+      invalidate()
+    },
+    onError: (err) => setError(getApiErrorMessage(err)),
+  })
+
+  const del = useMutation({
+    mutationFn: (id: string) => deleteTrade(id),
+    onSuccess: invalidate,
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
+
+  const submit = () => {
+    if (!form.code.trim()) {
+      setError('请填写代码')
+      return
+    }
+    if (form.amount.trim() === '' || !Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0) {
+      setError('金额必须大于 0（买还是卖由类型决定）')
+      return
+    }
+    if (form.shares.trim() !== '' && !(Number(form.shares) > 0)) {
+      setError('份额留空表示没记录；填了就必须大于 0')
+      return
+    }
+    setError('')
+    create.mutate()
+  }
+
+  if (isLoading) return <Skeleton className="h-32 w-full" />
+  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+
+  const { trades, basis } = data
+  const skipped = basis.skipped_codes ?? []
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">记一笔</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-1">
+              <Label htmlFor="trade-side">类型</Label>
+              <select
+                id="trade-side"
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                value={form.side}
+                onChange={(e) => setForm({ ...form, side: e.target.value as TradeSide })}
+              >
+                {SIDES.map((side) => (
+                  <option key={side} value={side}>{TRADE_SIDE_LABEL[side]}</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="trade-code">代码</Label>
+              <Input id="trade-code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="005827 或 600519.SH" />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="trade-name">名称（选填）</Label>
+              <Input id="trade-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="trade-date">日期</Label>
+              <Input id="trade-date" type="date" value={form.trade_date} onChange={(e) => setForm({ ...form, trade_date: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="trade-amount">{form.side === 'dividend' ? '到账金额' : '成交金额'}</Label>
+              <Input id="trade-amount" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+            </div>
+            {form.side !== 'dividend' && (
+              <div className="space-y-1">
+                <Label htmlFor="trade-shares">份额（选填）</Label>
+                <Input id="trade-shares" inputMode="decimal" value={form.shares} onChange={(e) => setForm({ ...form, shares: e.target.value })} />
+              </div>
+            )}
+            <div className="space-y-1">
+              <Label htmlFor="trade-fee">费用（选填）</Label>
+              <Input id="trade-fee" inputMode="decimal" value={form.fee} onChange={(e) => setForm({ ...form, fee: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="trade-note">备注（选填）</Label>
+              <Input id="trade-note" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            只买不卖时，成本由金额直接算出，份额可以不填。一旦有卖出，份额是摊销成本的唯一依据——缺了就只能显示「无法计算」，不会拿 0 顶替。
+          </p>
+          {error && <p role="status" className="text-sm text-destructive">{error}</p>}
+          <Button onClick={submit} disabled={create.isPending}>{create.isPending ? '保存中…' : '记一笔'}</Button>
+        </CardContent>
+      </Card>
+
+      {trades.length === 0 ? (
+        <EmptyState
+          title="还没有流水"
+          hint="记录买入和卖出后，成本、已实现盈亏和净投入都会自己算出来，不用再手填成本。"
+        />
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">净投入</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold tabular-nums">{formatMoney(basis.net_invested, 2)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">买入 + 费用 − 卖出 − 分红。只看现金，不需要份额，所以永远算得出来。</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">已实现盈亏</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold tabular-nums"><Delta value={basis.realized_pnl} digits={2} /></p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {skipped.length > 0
+                    ? `不含 ${skipped.length} 个无法摊销成本的标的（${skipped.join('、')}）`
+                    : '卖出所得减去摊销成本，加上分红'}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader><CardTitle className="text-base">按标的（{basis.by_code.length}）</CardTitle></CardHeader>
+            <CardContent>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-sm">
+                  <thead>
+                    <tr className="text-left text-muted-foreground">
+                      <th className="py-1">标的</th>
+                      <th className="py-1 text-right tabular-nums">买入</th>
+                      <th className="py-1 text-right tabular-nums">卖出</th>
+                      <th className="py-1 text-right tabular-nums">分红</th>
+                      <th className="py-1 text-right tabular-nums">剩余成本</th>
+                      <th className="py-1 text-right tabular-nums">剩余份额</th>
+                      <th className="py-1 text-right tabular-nums">已实现</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {basis.by_code.map((row) => <CodeRow key={row.code} row={row} />)}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle className="text-base">流水（{trades.length}）</CardTitle></CardHeader>
+            <CardContent>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-sm">
+                  <thead>
+                    <tr className="text-left text-muted-foreground">
+                      <th className="py-1">日期</th>
+                      <th className="py-1">类型</th>
+                      <th className="py-1">标的</th>
+                      <th className="py-1 text-right tabular-nums">金额</th>
+                      <th className="py-1 text-right tabular-nums">份额</th>
+                      <th className="py-1 text-right tabular-nums">费用</th>
+                      <th className="py-1">备注</th>
+                      <th className="py-1 w-8"><span className="sr-only">操作</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trades.map((trade) => (
+                      <tr key={trade.id} className="border-t border-border">
+                        <td className="py-1.5 tabular-nums">{trade.trade_date}</td>
+                        <td className={`py-1.5 ${sideClass[trade.side]}`}>{TRADE_SIDE_LABEL[trade.side] ?? trade.side}</td>
+                        <td className="py-1.5">
+                          {trade.name || trade.code}
+                          {trade.name && <span className="ml-1 text-xs text-muted-foreground">{trade.code}</span>}
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums">{formatMoney(trade.amount, 2)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{trade.shares == null ? '—' : formatAmount(trade.shares, 2)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{trade.fee ? formatMoney(trade.fee, 2) : '—'}</td>
+                        <td className="py-1.5 text-muted-foreground">{trade.note || '—'}</td>
+                        <td className="py-1.5 text-right">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`删除 ${trade.trade_date} ${TRADE_SIDE_LABEL[trade.side]} ${trade.code}`}
+                            disabled={del.isPending}
+                            onClick={() => {
+                              if (confirm('确认删除这条流水？成本和已实现盈亏会随之重算。')) del.mutate(trade.id)
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  )
+}
+
+function CodeRow({ row }: { row: CodeBasis }) {
+  return (
+    <tr className="border-t border-border">
+      <td className="py-1.5">
+        {row.name || row.code}
+        {row.name && <span className="ml-1 text-xs text-muted-foreground">{row.code}</span>}
+        {row.closed && <span className="ml-1 text-xs text-muted-foreground">已清仓</span>}
+      </td>
+      <td className="py-1.5 text-right tabular-nums">{formatMoney(row.buy_amount, 2)}</td>
+      <td className="py-1.5 text-right tabular-nums">{row.sell_amount ? formatMoney(row.sell_amount, 2) : '—'}</td>
+      <td className="py-1.5 text-right tabular-nums">{row.dividend_amount ? formatMoney(row.dividend_amount, 2) : '—'}</td>
+      {row.unknown ? (
+        // One cell spanning the three derived columns, carrying the reason. A dash
+        // in each would read as "zero cost, zero shares, no gain".
+        <td className="py-1.5 text-right text-xs text-muted-foreground" colSpan={3} title={row.unknown}>
+          {row.unknown}
+        </td>
+      ) : (
+        <>
+          <td className="py-1.5 text-right tabular-nums">{formatMoney(row.remaining_cost ?? 0, 2)}</td>
+          <td className="py-1.5 text-right tabular-nums">{row.remaining_shares == null ? '—' : formatAmount(row.remaining_shares, 2)}</td>
+          <td className="py-1.5 text-right tabular-nums">
+            {row.realized_pnl == null ? '—' : <Delta value={row.realized_pnl} digits={2} />}
+          </td>
+        </>
+      )}
+    </tr>
+  )
+}

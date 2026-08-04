@@ -1,0 +1,161 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { TradesTab } from './TradesTab'
+import { createTrade, deleteTrade, listTrades } from '@/lib/trade-api'
+import type { TradeLedger } from '@/lib/trade-api'
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+vi.mock('@/lib/trade-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/trade-api')>('@/lib/trade-api')
+  return {
+    ...actual,
+    listTrades: vi.fn(),
+    createTrade: vi.fn().mockResolvedValue({ id: 't9' }),
+    deleteTrade: vi.fn().mockResolvedValue(undefined),
+  }
+})
+
+const emptyLedger: TradeLedger = { trades: [], basis: { by_code: [], net_invested: 0, realized_pnl: 0 } }
+
+const ledger: TradeLedger = {
+  trades: [
+    {
+      id: 't2', portfolio_id: 'p1', code: '005827', name: '易方达蓝筹', side: 'sell',
+      trade_date: '2026-07-20', amount: 1800, shares: 1000, fee: 0.5, note: '减仓',
+      created_at: '2026-07-20T02:00:00Z',
+    },
+    {
+      id: 't1', portfolio_id: 'p1', code: '005827', name: '易方达蓝筹', side: 'buy',
+      trade_date: '2026-01-05', amount: 1000, created_at: '2026-01-05T02:00:00Z',
+    },
+  ],
+  basis: {
+    by_code: [{
+      code: '005827', name: '易方达蓝筹', buy_amount: 1000, sell_amount: 1800,
+      dividend_amount: 0, fee_amount: 0.5, remaining_cost: 500, remaining_shares: 1000,
+      realized_pnl: 299.5, closed: false, trade_count: 2,
+    }],
+    net_invested: -799.5,
+    realized_pnl: 299.5,
+  },
+}
+
+function renderTab() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <TradesTab portfolioId="p1" />
+    </QueryClientProvider>,
+  )
+}
+
+describe('TradesTab', () => {
+  afterEach(() => {
+    cleanup()
+    vi.mocked(listTrades).mockReset()
+    // mockClear, not mockReset: the recorded calls have to go (a later
+    // not.toHaveBeenCalled() would otherwise see the previous test's submit) but
+    // the resolved values set up at mock definition must survive.
+    vi.mocked(createTrade).mockClear()
+    vi.mocked(deleteTrade).mockClear()
+  })
+
+  it('renders the ledger, the per-code roll-up and the totals', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+    expect(await screen.findByText('流水（2）')).toBeTruthy()
+    expect(screen.getByText('按标的（1）')).toBeTruthy()
+    // 净投入 is negative here (more was taken out than put in), and it must render
+    // as such rather than as an absolute value.
+    expect(screen.getByText('¥-799.50')).toBeTruthy()
+    // The same figure appears in the summary card and in the per-code row.
+    expect(screen.getAllByText('+299.50').length).toBe(2)
+  })
+
+  it('shows a dash for a trade with no share count, not a zero', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+    await screen.findByText('流水（2）')
+    const cells = screen.getAllByRole('cell').map((c) => c.textContent)
+    // The buy row recorded no shares; a 0 there would read as a real share count.
+    expect(cells).toContain('—')
+    expect(cells).not.toContain('0.00')
+  })
+
+  // The reason a cost could not be derived has to be visible in place of the
+  // number. Three dashes would read as "zero cost, no shares, no gain".
+  it('prints the reason instead of numbers when the basis is unknown', async () => {
+    vi.mocked(listTrades).mockResolvedValue({
+      trades: ledger.trades,
+      basis: {
+        by_code: [{
+          code: '005827', buy_amount: 1000, sell_amount: 600, dividend_amount: 0,
+          fee_amount: 0, closed: false, trade_count: 2,
+          unknown: '有卖出记录但缺少份额，无法摊销成本',
+        }],
+        net_invested: 400,
+        realized_pnl: 0,
+        skipped_codes: ['005827'],
+      },
+    })
+    renderTab()
+    expect(await screen.findByText('有卖出记录但缺少份额，无法摊销成本')).toBeTruthy()
+    // And the portfolio total must name what it left out.
+    expect(screen.getByText('不含 1 个无法摊销成本的标的（005827）')).toBeTruthy()
+  })
+
+  it('sends an empty share box as null so the backend keeps it unrecorded', async () => {
+    vi.mocked(listTrades).mockResolvedValue(emptyLedger)
+    renderTab()
+    await screen.findByLabelText('代码')
+    fireEvent.change(screen.getByLabelText('代码'), { target: { value: '005827' } })
+    fireEvent.change(screen.getByLabelText('成交金额'), { target: { value: '1000' } })
+    fireEvent.click(screen.getByRole('button', { name: '记一笔' }))
+    await waitFor(() => expect(createTrade).toHaveBeenCalled())
+    expect(vi.mocked(createTrade).mock.calls[0][1]).toMatchObject({
+      code: '005827', side: 'buy', amount: 1000, shares: null, fee: 0,
+    })
+  })
+
+  it('refuses to submit an amount of zero, in place rather than via the server', async () => {
+    vi.mocked(listTrades).mockResolvedValue(emptyLedger)
+    renderTab()
+    await screen.findByLabelText('代码')
+    fireEvent.change(screen.getByLabelText('代码'), { target: { value: '005827' } })
+    fireEvent.change(screen.getByLabelText('成交金额'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: '记一笔' }))
+    expect(await screen.findByText('金额必须大于 0（买还是卖由类型决定）')).toBeTruthy()
+    expect(createTrade).not.toHaveBeenCalled()
+  })
+
+  // A dividend is cash landing in the account; there is nothing to divide into
+  // shares, and offering the box invites a number that would be silently rejected.
+  it('hides the share box for a dividend', async () => {
+    vi.mocked(listTrades).mockResolvedValue(emptyLedger)
+    renderTab()
+    await screen.findByLabelText('代码')
+    expect(screen.getByLabelText('份额（选填）')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('类型'), { target: { value: 'dividend' } })
+    expect(screen.queryByLabelText('份额（选填）')).toBeNull()
+    expect(screen.getByLabelText('到账金额')).toBeTruthy()
+  })
+
+  it('deletes a row after confirmation and says the totals will be recomputed', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderTab()
+    await screen.findByText('流水（2）')
+    fireEvent.click(screen.getByRole('button', { name: '删除 2026-07-20 卖出 005827' }))
+    await waitFor(() => expect(deleteTrade).toHaveBeenCalledWith('t2'))
+    expect(confirmSpy.mock.calls[0][0]).toContain('重算')
+    confirmSpy.mockRestore()
+  })
+
+  it('explains what the ledger buys you when it is empty', async () => {
+    vi.mocked(listTrades).mockResolvedValue(emptyLedger)
+    renderTab()
+    expect(await screen.findByText('还没有流水')).toBeTruthy()
+  })
+})
