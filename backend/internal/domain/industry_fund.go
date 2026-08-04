@@ -88,9 +88,16 @@ type IndustryFundPick struct {
 	// recent (≈30 trading days) high, in percent (≤0). Nil means the net-value
 	// curve was unavailable — unknown must not display as "at the high".
 	DrawdownFromRecentHighPct *float64 `json:"drawdown_from_recent_high_pct,omitempty"`
-	Score                     float64  `json:"score"`
-	Reason                    string   `json:"reason"`
-	RiskNote                  string   `json:"risk_note"`
+	// EntryNav is the fund's 累计净值 at the moment it was recommended, and
+	// EntryNavDate the trading day that value belongs to. Together they are the
+	// only anchor a later backtest has: without them a pick can be described but
+	// never scored. Nil means the net value could not be read — 0 would be
+	// divided into and report an infinite return on a pick nobody can judge.
+	EntryNav     *float64 `json:"entry_nav,omitempty"`
+	EntryNavDate string   `json:"entry_nav_date,omitempty"`
+	Score        float64  `json:"score"`
+	Reason       string   `json:"reason"`
+	RiskNote     string   `json:"risk_note"`
 	// PositionNote is the AI's mandatory 位置判断: where the fund sits relative
 	// to its recent range and whether picking it means chasing a run-up.
 	PositionNote string `json:"position_note,omitempty"`
@@ -116,7 +123,12 @@ type IndustryCurationCandidate struct {
 	// Nil (absent in JSON) when the net-value curve was unavailable — 0 would
 	// falsely read as "sitting exactly at the high".
 	DrawdownFromRecentHighPct *float64 `json:"drawdown_from_recent_high_pct,omitempty"`
-	Score                     float64  `json:"score"`
+	// EntryNav / EntryNavDate ride along only to reach the persisted pick; they
+	// are deliberately not shown to the AI, which reasons about returns and
+	// position, not about an absolute net value.
+	EntryNav     *float64 `json:"-"`
+	EntryNavDate string   `json:"-"`
+	Score        float64  `json:"score"`
 }
 
 // IndustryCurationInput is the AI request payload.
@@ -303,7 +315,8 @@ func BuildIndustryPicks(candidates []IndustryCurationCandidate, draft IndustryCu
 			Return1M: c.Return1M, Return3M: c.Return3M, Return6M: c.Return6M, Return1Y: c.Return1Y,
 			Manager: c.Manager, ManagerStar: c.ManagerStar, RankInCategory: c.RankInCategory,
 			CategoryTotal: c.CategoryTotal, ScaleYi: c.ScaleYi,
-			DrawdownFromRecentHighPct: c.DrawdownFromRecentHighPct, Score: c.Score,
+			DrawdownFromRecentHighPct: c.DrawdownFromRecentHighPct,
+			EntryNav:                  c.EntryNav, EntryNavDate: c.EntryNavDate, Score: c.Score,
 			Reason: dp.Reason, RiskNote: dp.RiskNote, PositionNote: positionNote, Position: len(picks),
 		})
 	}

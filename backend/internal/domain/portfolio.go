@@ -221,20 +221,25 @@ func (c AIConfig) Validate() error {
 }
 
 type AssetQuote struct {
-	Source         string  `json:"source"`
-	Code           string  `json:"code"`
-	Name           string  `json:"name"`
-	NetValue       string  `json:"net_value,omitempty"`
-	EstimateValue  string  `json:"estimate_value,omitempty"`
-	EstimateGrowth string  `json:"estimate_growth,omitempty"`
-	Date           string  `json:"date,omitempty"`
-	Price          float64 `json:"price,omitempty"`
-	Currency       string  `json:"currency,omitempty"`
-	Type           string  `json:"type,omitempty"`
-	Summary        string  `json:"summary,omitempty"`
-	Close          float64 `json:"close,omitempty"`
-	TradeDate      string  `json:"trade_date,omitempty"`
-	PctChg         float64 `json:"pct_chg,omitempty"`
+	Source   string `json:"source"`
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	NetValue string `json:"net_value,omitempty"`
+	// AccumulatedNetValue is 累计净值 — net value with distributions added back.
+	// NetValue drops by the dividend on a distribution date, so it is the wrong
+	// number to compute a return from; this one is comparable across a
+	// distribution and matches the series FundNavHistory returns.
+	AccumulatedNetValue string  `json:"accumulated_net_value,omitempty"`
+	EstimateValue       string  `json:"estimate_value,omitempty"`
+	EstimateGrowth      string  `json:"estimate_growth,omitempty"`
+	Date                string  `json:"date,omitempty"`
+	Price               float64 `json:"price,omitempty"`
+	Currency            string  `json:"currency,omitempty"`
+	Type                string  `json:"type,omitempty"`
+	Summary             string  `json:"summary,omitempty"`
+	Close               float64 `json:"close,omitempty"`
+	TradeDate           string  `json:"trade_date,omitempty"`
+	PctChg              float64 `json:"pct_chg,omitempty"`
 	// Performance carries historical period returns for funds, giving the AI
 	// trend context beyond the latest snapshot. Nil when unavailable.
 	Performance *FundPerformance `json:"performance,omitempty"`

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -224,6 +227,13 @@ func (s *IndustryFundService) quoteWithCache(ctx context.Context, code, tushareT
 
 func candidateFromQuote(q domain.AssetQuote) domain.IndustryCurationCandidate {
 	c := domain.IndustryCurationCandidate{Code: domain.NormalizeCode(q.Code), Name: q.Name, FundType: q.Type}
+	// The price the recommendation is made at. Recorded here because this is the
+	// only moment it exists: the quote is thrown away, and a run read back
+	// tomorrow cannot reconstruct what the fund was worth today.
+	if nav, date, ok := entryNavFromQuote(q); ok {
+		c.EntryNav = &nav
+		c.EntryNavDate = date
+	}
 	if q.Performance != nil {
 		c.Return1M = q.Performance.Return1M
 		c.Return3M = q.Performance.Return3M
@@ -241,4 +251,23 @@ func candidateFromQuote(q domain.AssetQuote) domain.IndustryCurationCandidate {
 		}
 	}
 	return c
+}
+
+// entryNavFromQuote reads the 累计净值 and the trading day it belongs to.
+//
+// 累计净值 rather than 单位净值: the latter drops by the dividend on a
+// distribution date, so a return computed from it reports a loss nobody took.
+// Both halves are required — a value without a date cannot be located in a net
+// value series, and a date without a value has nothing to divide — and anything
+// non-positive is missing data, not a price.
+func entryNavFromQuote(q domain.AssetQuote) (float64, string, bool) {
+	date := strings.TrimSpace(q.Date)
+	if date == "" {
+		return 0, "", false
+	}
+	nav, err := strconv.ParseFloat(strings.TrimSpace(q.AccumulatedNetValue), 64)
+	if err != nil || nav <= 0 || math.IsInf(nav, 0) {
+		return 0, "", false
+	}
+	return nav, date, true
 }

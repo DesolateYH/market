@@ -92,3 +92,50 @@ func TestIndustryRunFailAndUserIsolationAndList(t *testing.T) {
 		t.Fatalf("unexpected summaries: %+v", summaries)
 	}
 }
+
+// The entry net value is what a later backtest divides by, so it has to survive
+// the pick round-trip — and a fund whose net value could not be read has to come
+// back nil, not 0. Picks are DELETE-then-INSERTed on every Complete, so this is
+// also the only place the value is durable.
+func TestIndustryRunPicksRoundTripTheEntryNetValueIncludingUnknown(t *testing.T) {
+	repo := newIndustryTestDB(t)
+	ctx := context.Background()
+	id, _ := repo.Create(ctx, "u1", domain.Industry{Key: "baijiu", Label: "食品饮料/白酒"})
+	nav := 2.2952
+	run := domain.IndustryFundRun{Picks: []domain.IndustryFundPick{
+		{Code: "161725", Name: "白酒A", EntryNav: &nav, EntryNavDate: "2026-08-03", Position: 0},
+		{Code: "110011", Name: "基金B", Position: 1},
+	}}
+	if err := repo.Complete(ctx, id, run); err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+
+	got, err := repo.Get(ctx, "u1", id)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if len(got.Picks) != 2 {
+		t.Fatalf("expected 2 picks, got %d", len(got.Picks))
+	}
+	if got.Picks[0].EntryNav == nil || *got.Picks[0].EntryNav != 2.2952 || got.Picks[0].EntryNavDate != "2026-08-03" {
+		t.Fatalf("entry net value lost: %+v @ %q", got.Picks[0].EntryNav, got.Picks[0].EntryNavDate)
+	}
+	if got.Picks[1].EntryNav != nil {
+		t.Fatalf("unknown entry net value came back as %v — 0 would read as a real price", *got.Picks[1].EntryNav)
+	}
+	if got.Picks[1].EntryNavDate != "" {
+		t.Fatalf("entry date = %q, want empty", got.Picks[1].EntryNavDate)
+	}
+
+	// SQLite is loose about types; check the column really holds NULL so a later
+	// aggregate query cannot average a 0 in.
+	var nulls int
+	if err := repo.db.GetContext(ctx, &nulls,
+		`SELECT COUNT(*) FROM industry_recommendation_pick
+		 WHERE industry_recommendation_run_id = ? AND entry_nav IS NULL`, id); err != nil {
+		t.Fatalf("count nulls: %v", err)
+	}
+	if nulls != 1 {
+		t.Fatalf("rows with NULL entry_nav = %d, want 1", nulls)
+	}
+}

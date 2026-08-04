@@ -239,6 +239,7 @@ type fundMobResponse struct {
 		ShortName string `json:"SHORTNAME"`
 		PDate     string `json:"PDATE"`
 		NAV       string `json:"NAV"`
+		AccNAV    string `json:"ACCNAV"`
 		NavChgRt  string `json:"NAVCHGRT"`
 		GSZ       string `json:"GSZ"`
 		GSZZL     string `json:"GSZZL"`
@@ -265,14 +266,17 @@ func parseFundMobQuote(body []byte, code string) (domain.AssetQuote, error) {
 		return domain.AssetQuote{}, errors.New("EastMoney response does not contain fund code")
 	}
 	return domain.AssetQuote{
-		Source:         "EastMoney",
-		Code:           d.FCode,
-		Name:           d.ShortName,
-		NetValue:       d.NAV,
-		EstimateValue:  d.GSZ,
-		EstimateGrowth: d.GSZZL,
-		Date:           d.PDate,
-		PctChg:         numberFromAny(d.NavChgRt),
+		Source:   "EastMoney",
+		Code:     d.FCode,
+		Name:     d.ShortName,
+		NetValue: d.NAV,
+		// ACCNAV is the basis a realized return has to be computed on — it is what
+		// Data_ACWorthTrend, and therefore FundNavHistory, reports.
+		AccumulatedNetValue: d.AccNAV,
+		EstimateValue:       d.GSZ,
+		EstimateGrowth:      d.GSZZL,
+		Date:                d.PDate,
+		PctChg:              numberFromAny(d.NavChgRt),
 	}, nil
 }
 

@@ -329,3 +329,42 @@ func TestIndustryService_QuoteWithCacheDoesNotCacheAFailure(t *testing.T) {
 		t.Fatalf("a failed fetch must not be cached, puts=%d", cache.puts)
 	}
 }
+
+// Until now the run recorded what the AI said about a fund but not the price the
+// recommendation was made at, so there was nothing to measure a later return
+// against. The cumulative net value is what gets recorded, because that is the
+// basis FundNavHistory reports and the two have to be divisible by each other.
+func TestCandidateFromQuoteCapturesTheEntryNetValue(t *testing.T) {
+	c := candidateFromQuote(domain.AssetQuote{
+		Code: "161725", Name: "白酒A", NetValue: "0.5791", AccumulatedNetValue: "2.2952", Date: "2026-08-03",
+	})
+	if c.EntryNav == nil || *c.EntryNav != 2.2952 {
+		t.Fatalf("EntryNav = %+v, want 2.2952 (累计净值, not 单位净值)", c.EntryNav)
+	}
+	if c.EntryNavDate != "2026-08-03" {
+		t.Fatalf("EntryNavDate = %q, want 2026-08-03", c.EntryNavDate)
+	}
+}
+
+func TestCandidateFromQuoteLeavesAnUnreadableEntryNetValueUnknown(t *testing.T) {
+	for name, quote := range map[string]domain.AssetQuote{
+		"no cumulative net value": {Code: "161725", NetValue: "0.5791", Date: "2026-08-03"},
+		"unparseable":             {Code: "161725", AccumulatedNetValue: "--", Date: "2026-08-03"},
+		"zero":                    {Code: "161725", AccumulatedNetValue: "0", Date: "2026-08-03"},
+		"negative":                {Code: "161725", AccumulatedNetValue: "-1.2", Date: "2026-08-03"},
+		"no date to anchor it":    {Code: "161725", AccumulatedNetValue: "2.2952"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := candidateFromQuote(quote)
+			// 0 would be read downstream as a real price: dividing by it fabricates
+			// an infinite return, and the pick would look like the best call ever
+			// made instead of one that cannot be judged.
+			if c.EntryNav != nil {
+				t.Fatalf("EntryNav = %v, want nil", *c.EntryNav)
+			}
+			if c.EntryNavDate != "" {
+				t.Fatalf("EntryNavDate = %q, want empty — a date without a value anchors nothing", c.EntryNavDate)
+			}
+		})
+	}
+}

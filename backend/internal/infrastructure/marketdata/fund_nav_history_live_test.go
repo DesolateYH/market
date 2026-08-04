@@ -4,6 +4,7 @@ package marketdata
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -48,5 +49,14 @@ func TestLiveFundNavHistory(t *testing.T) {
 	if last := series[len(series)-1]; last.Date != quote.Date {
 		t.Errorf("newest bar %q != quote date %q — entry bars would be located one day off", last.Date, quote.Date)
 	}
-	t.Logf("quote date=%s nav=%s", quote.Date, quote.NetValue)
+	// The quote's ACCNAV is what gets stored as a pick's entry net value, and it
+	// has to be the same basis as this series or the two are not divisible.
+	if quote.AccumulatedNetValue == "" {
+		t.Error("quote carries no ACCNAV — every pick's entry net value would persist as NULL")
+	}
+	if last := series[len(series)-1]; fmt.Sprintf("%.4f", last.NetValue) != quote.AccumulatedNetValue {
+		t.Errorf("newest bar %.4f != quote ACCNAV %s — the two feeds no longer agree on 累计净值",
+			last.NetValue, quote.AccumulatedNetValue)
+	}
+	t.Logf("quote date=%s nav=%s accnav=%s", quote.Date, quote.NetValue, quote.AccumulatedNetValue)
 }

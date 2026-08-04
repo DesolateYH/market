@@ -165,11 +165,11 @@ func replaceIndustryPicks(ctx context.Context, tx *sqlx.Tx, runID string, picks 
 			INSERT INTO industry_recommendation_pick
 			  (industry_recommendation_run_id, code, name, fund_type, return_1m, return_3m, return_6m, return_1y,
 			   manager, manager_star, rank_in_category, category_total, scale_yi, score, reason, risk_note, position,
-			   position_note, drawdown_from_recent_high_pct)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			   position_note, drawdown_from_recent_high_pct, entry_nav, entry_nav_date)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			runID, p.Code, p.Name, p.FundType, p.Return1M, p.Return3M, p.Return6M, p.Return1Y,
 			p.Manager, p.ManagerStar, p.RankInCategory, p.CategoryTotal, p.ScaleYi, p.Score, p.Reason, p.RiskNote, i,
-			p.PositionNote, p.DrawdownFromRecentHighPct); err != nil {
+			p.PositionNote, p.DrawdownFromRecentHighPct, p.EntryNav, nullableText(p.EntryNavDate)); err != nil {
 			return fmt.Errorf("industry pick insert: %w", err)
 		}
 	}
@@ -196,12 +196,14 @@ func (r *IndustryRunRepository) picksFor(ctx context.Context, runID string) ([]d
 		Position       int      `db:"position"`
 		PositionNote   string   `db:"position_note"`
 		DrawdownPct    *float64 `db:"drawdown_from_recent_high_pct"`
+		EntryNav       *float64 `db:"entry_nav"`
+		EntryNavDate   *string  `db:"entry_nav_date"`
 	}
 	var rows []row
 	if err := r.db.SelectContext(ctx, &rows, `
 		SELECT code, name, fund_type, return_1m, return_3m, return_6m, return_1y,
 		       manager, manager_star, rank_in_category, category_total, scale_yi, score, reason, risk_note, position,
-		       position_note, drawdown_from_recent_high_pct
+		       position_note, drawdown_from_recent_high_pct, entry_nav, entry_nav_date
 		FROM industry_recommendation_pick WHERE industry_recommendation_run_id = ? ORDER BY position`, runID); err != nil {
 		return nil, fmt.Errorf("industry picks: %w", err)
 	}
@@ -214,7 +216,24 @@ func (r *IndustryRunRepository) picksFor(ctx context.Context, runID string) ([]d
 			CategoryTotal: row.CategoryTotal, ScaleYi: row.ScaleYi, Score: row.Score,
 			Reason: row.Reason, RiskNote: row.RiskNote, Position: row.Position,
 			PositionNote: row.PositionNote, DrawdownFromRecentHighPct: row.DrawdownPct,
+			EntryNav: row.EntryNav, EntryNavDate: orEmptyText(row.EntryNavDate),
 		})
 	}
 	return out, nil
+}
+
+// nullableText keeps an unknown trading day out of the row as NULL rather than
+// as "": a WHERE entry_nav_date IS NOT NULL has to mean what it says.
+func nullableText(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func orEmptyText(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

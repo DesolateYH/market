@@ -121,6 +121,32 @@ func TestBuildIndustryPicksCarriesPositionNoteAndDrawdown(t *testing.T) {
 	}
 }
 
+// The entry net value is the divisor of every future backtest, so it has to
+// survive the AI round-trip on the pick itself.
+func TestBuildIndustryPicksCarriesTheEntryNetValue(t *testing.T) {
+	nav := 2.1890
+	cands := []IndustryCurationCandidate{
+		{Code: "161725", Name: "白酒A", Score: 0.9, EntryNav: &nav, EntryNavDate: "2026-07-21"},
+		{Code: "110011", Name: "基金B", Score: 0.8},
+	}
+	draft := IndustryCurationDraft{Picks: []IndustryCurationDraftPick{
+		{Code: "161725", Reason: "龙头", RiskNote: "波动", PositionNote: "未追高"},
+		{Code: "110011", Reason: "分散", RiskNote: "波动", PositionNote: "未追高"},
+	}}
+	picks, _ := BuildIndustryPicks(cands, draft)
+	if len(picks) != 2 {
+		t.Fatalf("expected 2 picks, got %d", len(picks))
+	}
+	if picks[0].EntryNav == nil || *picks[0].EntryNav != 2.1890 || picks[0].EntryNavDate != "2026-07-21" {
+		t.Fatalf("entry net value not carried: %+v @ %q", picks[0].EntryNav, picks[0].EntryNavDate)
+	}
+	// A candidate whose net value could not be read must stay unknown. A 0 would
+	// be divided into later and report an infinite return.
+	if picks[1].EntryNav != nil {
+		t.Fatalf("unknown entry net value became %v", *picks[1].EntryNav)
+	}
+}
+
 func TestBuildIndustryPicksWarnsWhenPositionNoteMissing(t *testing.T) {
 	cands := []IndustryCurationCandidate{{Code: "161725", Name: "白酒A", Score: 0.9}}
 	draft := IndustryCurationDraft{Picks: []IndustryCurationDraftPick{

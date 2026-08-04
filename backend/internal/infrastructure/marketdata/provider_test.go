@@ -134,6 +134,31 @@ func TestParseFundMobQuote(t *testing.T) {
 		}
 	})
 
+	t.Run("keeps the cumulative net value the backtest divides by", func(t *testing.T) {
+		// ACCNAV is the same basis as Data_ACWorthTrend, which is what a realized
+		// return is computed on. Without it a pick's entry net value is unknown and
+		// the pick can never be evaluated.
+		body := `{"Datas":[{"FCODE":"290008","SHORTNAME":"泰信发展主题混合","PDATE":"2026-07-21","NAV":"1.7500","ACCNAV":"2.1890","NAVCHGRT":"2.40"}],"Success":true}`
+		quote, err := parseFundMobQuote([]byte(body), "290008")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if quote.AccumulatedNetValue != "2.1890" {
+			t.Fatalf("AccumulatedNetValue = %q, want 2.1890", quote.AccumulatedNetValue)
+		}
+	})
+
+	t.Run("missing cumulative net value stays empty rather than zero", func(t *testing.T) {
+		body := `{"Datas":[{"FCODE":"290008","SHORTNAME":"泰信发展主题混合","PDATE":"2026-07-21","NAV":"1.7500","ACCNAV":null}],"Success":true}`
+		quote, err := parseFundMobQuote([]byte(body), "290008")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if quote.AccumulatedNetValue != "" {
+			t.Fatalf("AccumulatedNetValue = %q, want empty", quote.AccumulatedNetValue)
+		}
+	})
+
 	t.Run("keeps intraday estimate when present", func(t *testing.T) {
 		body := `{"Datas":[{"FCODE":"290008","SHORTNAME":"泰信发展主题混合","PDATE":"2026-07-21","NAV":"1.7500","NAVCHGRT":"2.40","GSZ":"1.7621","GSZZL":"0.69"}],"Success":true}`
 		quote, err := parseFundMobQuote([]byte(body), "290008")
