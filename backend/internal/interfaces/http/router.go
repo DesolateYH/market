@@ -37,6 +37,7 @@ type RouterArgs struct {
 	PortfolioImportHandler PortfolioImportHandler
 	TaskHandler            TaskHandler
 	IndustryFundHandler    IndustryFundHandler
+	BacktestHandler        BacktestHandler
 	NewsHandler            NewsHandler
 	NewsDigestHandler      NewsDigestHandler
 	SecurityNameHandler    SecurityNameHandler
@@ -217,6 +218,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/industry-recommendations/async", requireJSONContentType(), args.TaskHandler.EnqueueIndustryRecommendation)
 		api.GET("/industry-recommendation-runs", args.IndustryFundHandler.ListRecent)
 		api.GET("/industry-recommendation-runs/:id", args.IndustryFundHandler.Get)
+		api.GET("/industry-recommendation-runs/:id/backtest", args.BacktestHandler.Get)
 
 		api.GET("/news", args.NewsHandler.List)
 		api.GET("/news/relevant", args.NewsHandler.ListRelevant)

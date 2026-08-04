@@ -175,6 +175,14 @@ func main() {
 		Flows:      sectorFlows,
 	})
 
+	// A fund's net value history is ~400KB and gains one bar a day, and a backtest
+	// walks every pick of a run — cache it like index closes.
+	backtestService := application.NewRecommendationBacktestService(application.RecommendationBacktestServiceArgs{
+		Runs:     industryRunRepo,
+		Nav:      marketdata.NewCachingFundNavHistory(marketProvider, 30*time.Minute),
+		Outcomes: repository.NewRecommendationOutcomeRepository(conn),
+	})
+
 	newsService := application.NewNewsService(application.NewsServiceArgs{
 		Fetcher:    news.NewFetcher(10 * time.Second),
 		Repo:       newsRepo,
@@ -520,6 +528,7 @@ func main() {
 		PortfolioHandler:       httpapi.NewPortfolioHandler(portfolioMgmt, orchestrator, runRepo),
 		RecommendationHandler:  httpapi.NewRecommendationHandler(recommendationService, portfolioRepo),
 		IndustryFundHandler:    httpapi.NewIndustryFundHandler(industryFundService),
+		BacktestHandler:        httpapi.NewBacktestHandler(backtestService),
 		NewsHandler:            httpapi.NewNewsHandler(newsService),
 		NewsDigestHandler:      httpapi.NewNewsDigestHandler(newsDigestService),
 		SecurityNameHandler:    httpapi.NewSecurityNameHandler(nameResolver),
