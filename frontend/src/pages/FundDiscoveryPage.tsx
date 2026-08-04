@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
+import { BacktestCard } from '@/components/BacktestCard'
 import { useTaskCenter } from '@/components/task-center-context'
 import { cn } from '@/lib/utils'
 import { getIndustryRun, listIndustries, listIndustryRuns, type IndustryFundPick } from '@/lib/industry-api'
@@ -148,6 +149,9 @@ export function FundDiscoveryPage() {
           <div className="text-sm text-muted-foreground">
             {detail.data.industry_label} · {formatDateTime(detail.data.created_at)} · {runStatusLabel(detail.data.status)}
           </div>
+          {detail.data.status === 'completed' && detail.data.picks.length > 0 ? (
+            <BacktestCard runId={detail.data.id} />
+          ) : null}
           {detail.data.status === 'failed' ? (
             <Card className="border-destructive/30 bg-destructive/5">
               <CardHeader className="pb-2"><CardTitle className="text-base">生成失败</CardTitle></CardHeader>
