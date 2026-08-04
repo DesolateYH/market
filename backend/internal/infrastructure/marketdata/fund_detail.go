@@ -45,18 +45,28 @@ type fundDetail struct {
 // asset allocation and manager. Best-effort: any failure returns a zero
 // fundDetail so the caller can keep the base quote.
 func (p Provider) fetchFundDetail(ctx context.Context, code string) (fundDetail, error) {
+	body, err := p.fetchPingzhongdata(ctx, code)
+	if err != nil {
+		return fundDetail{}, err
+	}
+	return parseFundDetail(body), nil
+}
+
+// fetchPingzhongdata retrieves the raw feed. Shared with FundNavHistory, which
+// reads the same document for a different slice of it.
+func (p Provider) fetchPingzhongdata(ctx context.Context, code string) (string, error) {
 	url := fmt.Sprintf("%s/pingzhongdata/%s.js", p.endpoints.fundDetail, code)
 	resp, err := p.client.R().
 		SetContext(ctx).
 		SetHeader("User-Agent", "Mozilla/5.0 (compatible; market-backend/1.0)").
 		Get(url)
 	if err != nil {
-		return fundDetail{}, fmt.Errorf("EastMoney pingzhongdata request failed: %w", err)
+		return "", fmt.Errorf("EastMoney pingzhongdata request failed: %w", err)
 	}
 	if resp.StatusCode() >= httpStatusBadRequest {
-		return fundDetail{}, fmt.Errorf("EastMoney pingzhongdata returned status %d", resp.StatusCode())
+		return "", fmt.Errorf("EastMoney pingzhongdata returned status %d", resp.StatusCode())
 	}
-	return parseFundDetail(string(resp.Body())), nil
+	return string(resp.Body()), nil
 }
 
 func parseFundDetail(body string) fundDetail {
