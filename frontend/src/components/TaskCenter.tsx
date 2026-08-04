@@ -16,6 +16,10 @@ function resultPath(t: Task): string | null {
   // An industry run id is not an analysis run id: /runs/:id would 404. The
   // fund page reselects the newest succeeded run itself.
   if (t.type === 'industry_recommendation') return '/fund-discovery'
+  // A screenshot import's result id is a preview, not a run, and it is only
+  // meaningful inside the form that started it — which picks it back up itself,
+  // including after a reload. There is nowhere to send someone from here.
+  if (t.type === 'portfolio_import') return null
   return `/runs/${t.result_run_id}` // quick_analysis
 }
 

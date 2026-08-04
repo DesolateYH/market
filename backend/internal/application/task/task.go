@@ -13,6 +13,7 @@ const (
 	TypePortfolioAnalysis      Type = "portfolio_analysis"
 	TypeRecommendation         Type = "recommendation"
 	TypeIndustryRecommendation Type = "industry_recommendation"
+	TypePortfolioImport        Type = "portfolio_import"
 )
 
 type Status string
@@ -32,14 +33,26 @@ type QuickAnalysisSpec struct {
 	SourceConfig domain.SourceConfig
 }
 
+// PortfolioImportSpec points at a screenshot waiting in the import store rather
+// than carrying it. A Spec is kept for the lifetime of the task record and is
+// replayed on retry, so an 8MB image inside one would be held by every finished
+// import too; the store bounds them in one place instead.
+type PortfolioImportSpec struct {
+	ImportID string
+	// TotalAmount is the total the user typed in, used to check the sum that was
+	// read. Zero means they did not fill it in.
+	TotalAmount float64
+}
+
 // Spec is the immutable description of a task, also used to re-create it on retry.
 type Spec struct {
 	Type        Type
 	Label       string
-	UserID      string             // owning user; the worker executes as this user
-	PortfolioID string             // portfolio_analysis / recommendation
-	Industry    string             // industry_recommendation only
-	Quick       *QuickAnalysisSpec // quick_analysis only
+	UserID      string               // owning user; the worker executes as this user
+	PortfolioID string               // portfolio_analysis / recommendation
+	Industry    string               // industry_recommendation only
+	Quick       *QuickAnalysisSpec   // quick_analysis only
+	Import      *PortfolioImportSpec // portfolio_import only
 }
 
 // Task is the mutable in-memory record. cancel is set when the task starts running.
@@ -111,6 +124,9 @@ type Executors struct {
 	PortfolioAnalysis      func(ctx context.Context, userID, portfolioID string, onProgress func(domain.AnalysisProgress)) (runID string, err error)
 	Recommendation         func(ctx context.Context, userID, portfolioID string) (runID string, err error)
 	IndustryRecommendation func(ctx context.Context, userID, industry string) (runID string, err error)
+	// PortfolioImport returns the import id whose preview is now readable, which
+	// travels to the page in the same ResultRunID field an analysis run uses.
+	PortfolioImport func(ctx context.Context, userID string, spec PortfolioImportSpec, onProgress func(domain.AnalysisProgress)) (importID string, err error)
 	// OnTerminal is called once per task when it reaches a terminal state.
 	OnTerminal func(view TaskView)
 }

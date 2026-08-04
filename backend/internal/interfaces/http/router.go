@@ -124,6 +124,9 @@ func NewRouter(args RouterArgs) *gin.Engine {
 
 		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
 		api.POST("/portfolio-imports/text", args.PortfolioImportHandler.ImportText)
+		// The upload answers with a task id; this is where its result is collected,
+		// including by a page that was reloaded while recognition was still running.
+		api.GET("/portfolio-imports/:id", args.PortfolioImportHandler.Preview)
 		api.Use(requestSizeLimit(1 << 20))
 		api.GET("/assets/quote", handler.GetQuote)
 		api.GET("/assets/quotes", args.QuoteBatchHandler.List)

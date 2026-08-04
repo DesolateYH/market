@@ -1,19 +1,19 @@
 import { createClient } from './http'
 
 /**
- * 180s, not the usual 30s.
+ * 90s, not the usual 30s — and no longer the 180s this used to need.
  *
- * A scrolling screenshot is sliced server-side and each slice is its own vision
- * call, so the cost is ceil(slices / 4) waves of up to 45s. The backend caps its
- * own recognition at 150s and answers with whatever it read plus a warning about
- * the rest, so this only has to be comfortably above that — the backend should
- * always be the one to decide the request is over, never the browser. nginx
- * allows 300s (deploy/nginx/conf.d/market.conf), so 180 fits.
+ * Recognition is a task now: the upload only has to hand the picture over, so
+ * this timeout covers an 8MB body on a slow uplink, not the minutes of vision
+ * calls that follow. The old 180s was an attempt to outwait the recognition
+ * itself and it still lost — nginx logged a 499 at exactly 180s, the browser
+ * having hung up on a request the backend had not finished.
  *
- * Keep in step with visionBudget / visionClientTimeoutHint in
+ * The text import still resolves fund codes inline, which is what the 90s is
+ * really sized for; keep it in step with matchBudget in
  * backend/internal/application/portfolio_import_service.go.
  */
-const client = createClient(180_000)
+const client = createClient(90_000)
 
 export type FundMatchCandidate = {
   code: string
@@ -45,15 +45,39 @@ export type PortfolioImportPreview = {
   generated_at?: string
 }
 
-export async function importPortfolioScreenshot(file: File, totalAmount?: number): Promise<PortfolioImportPreview> {
+export type QueuedScreenshotImport = {
+  /** Followed through the task centre, so it survives a reload. */
+  task_id: string
+  /** Where the preview will be readable once the task succeeds. */
+  import_id: string
+}
+
+/**
+ * Hands the screenshot over and returns the task that will read it.
+ *
+ * The preview does not come back here: recognition outlives the request, and the
+ * page collects it with getPortfolioImportPreview once its task reports success.
+ */
+export async function enqueuePortfolioScreenshotImport(
+  file: File,
+  totalAmount?: number,
+): Promise<QueuedScreenshotImport> {
   const form = new FormData()
   form.append('image', file)
   if (totalAmount !== undefined) {
     form.append('total_amount', String(totalAmount))
   }
-  return (await client.post<PortfolioImportPreview>('/portfolio-imports/screenshot', form, {
+  const { data } = await client.post<QueuedScreenshotImport>('/portfolio-imports/screenshot', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
-  })).data
+  })
+  if (!data?.task_id || !data?.import_id) {
+    throw new Error('服务端未返回任务编号，截图可能未成功入队')
+  }
+  return data
+}
+
+export async function getPortfolioImportPreview(id: string): Promise<PortfolioImportPreview> {
+  return (await client.get<PortfolioImportPreview>(`/portfolio-imports/${id}`)).data
 }
 
 export async function importPortfolioText(text: string, totalAmount?: number): Promise<PortfolioImportPreview> {

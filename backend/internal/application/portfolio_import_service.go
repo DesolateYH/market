@@ -43,32 +43,47 @@ type VisionStructurer interface {
 // Long-screenshot recognition budget.
 //
 // A real Alipay long screenshot (1080x12000) slices into 11 pieces, and each
-// piece is its own high-detail multimodal completion. Recognized one after
-// another that is 11 upstream round trips inside a single HTTP request, which
-// took minutes — and the browser gave up first, so the import failed on exactly
-// the screenshots the slicing was built for.
+// piece is its own high-detail multimodal completion. These numbers used to be
+// squeezed under a browser timeout, which is a deadline recognition cannot meet
+// and should never have been measured against: the request answered at 180s with
+// nothing, because a 150s recognition pass plus the code lookups that follow it
+// does not fit in 180s (nginx logged the 499 — the browser hung up first).
 //
-// The four numbers below are one budget and have to be read together:
-// ceil(maxImageSlices / visionSliceConcurrency) waves of visionSliceTimeout each
-// must fit inside visionBudget, and visionBudget must leave room before
-// visionClientTimeoutHint. TestVisionBudgetLeavesRoomBeforeTheClientGivesUp
-// fails if any of those stops holding.
+// Recognition now runs as a task, so the only deadlines left are the ones that
+// stop a stalled provider from holding a worker forever. They still have to be
+// read together: ceil(maxImageSlices / visionSliceConcurrency) waves of
+// visionSliceTimeout must fit inside visionBudget, or the budget would cut off a
+// run that was going to finish. TestVisionBudgetFitsTheWorstCase pins that.
 const (
-	// Four at a time, not more: each call uploads a full-detail image, and a
-	// wider fan-out trips the provider's rate limit, which fails every slice at
-	// once instead of slowing them down.
-	visionSliceConcurrency = 4
+	// Six at a time. It was four, on the grounds that a wider fan-out trips the
+	// provider's rate limit and fails every slice at once — true until the vision
+	// call started waiting out a 429 and trying again (retryOnRateLimit in
+	// internal/infrastructure/ai), which turns that risk into latency instead of
+	// a hole in the import. Six is what lets maxImageSlices double without the
+	// worst case outgrowing the budget: 24 slices are 4 waves, not 6.
+	visionSliceConcurrency = 6
 	// One slice's own deadline. Without it a single upstream call that never
-	// answers consumed the entire request — the openai client sets no HTTP
-	// timeout of its own and relies purely on the context it is given.
-	visionSliceTimeout = 45 * time.Second
-	// The whole recognition pass. Running past this means finishing work for a
-	// response nobody is listening for, so what was read is returned with a
-	// warning about what was not.
-	visionBudget = 150 * time.Second
-	// The browser's own timeout, mirrored here so the relationship can be
-	// asserted. Keep in step with frontend/src/lib/portfolio-import-api.ts.
-	visionClientTimeoutHint = 180 * time.Second
+	// answers consumes the whole pass — the openai client sets no HTTP timeout of
+	// its own and relies purely on the context it is given. Generous now that no
+	// browser is waiting: a full-detail slice that needs a minute is a slow
+	// answer, not a hang, and the user can watch the progress or cancel.
+	visionSliceTimeout = 90 * time.Second
+	// The whole recognition pass. Past this, what was read is returned with a
+	// warning naming the slices that were not. Eight minutes rather than the
+	// worst case exactly (4 waves x 90s = 6m): a budget equal to the worst case
+	// cuts off the run it was sized for, and the waves now contain rate-limit
+	// waits of their own.
+	visionBudget = 8 * time.Minute
+	// Code lookups, once the names are read. One EastMoney search per holding,
+	// and they used to run one after another outside every budget — thirty
+	// holdings meant thirty round trips added to whatever recognition had already
+	// spent. Bounded and parallel now, and a row whose lookup does not land keeps
+	// its name and asks the user for the code.
+	matchConcurrency = 4
+	matchTimeout     = 15 * time.Second
+	// Fits inside the text-import client timeout (90s in
+	// frontend/src/lib/portfolio-import-api.ts), which shares this path.
+	matchBudget = 60 * time.Second
 )
 
 type FundMatcher interface {
@@ -86,7 +101,10 @@ type PortfolioImportServiceArgs struct {
 	Structurer ImportStructurer
 	Vision     VisionStructurer
 	Matcher    FundMatcher
-	Now        func() time.Time
+	// Store holds the uploaded screenshot until a worker reads it, and the
+	// preview afterwards. Required for the task path (RunImportTask).
+	Store *ImportStore
+	Now   func() time.Time
 }
 
 type PortfolioImportService struct {
@@ -95,11 +113,13 @@ type PortfolioImportService struct {
 	structurer ImportStructurer
 	vision     VisionStructurer
 	matcher    FundMatcher
+	store      *ImportStore
 	now        func() time.Time
 	// Injectable so a test can exercise the deadline paths without waiting for
 	// the real ones.
 	sliceTimeout time.Duration
 	visionBudget time.Duration
+	matchBudget  time.Duration
 }
 
 func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportService {
@@ -113,9 +133,11 @@ func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportS
 		structurer:   args.Structurer,
 		vision:       args.Vision,
 		matcher:      args.Matcher,
+		store:        args.Store,
 		now:          now,
 		sliceTimeout: visionSliceTimeout,
 		visionBudget: visionBudget,
+		matchBudget:  matchBudget,
 	}
 }
 
@@ -127,10 +149,14 @@ type ImportPortfolioScreenshotArgs struct {
 	// a total read by the same model on the same picture fails together with
 	// the rows it is meant to check.
 	TotalAmount float64
+	// OnProgress, when non-nil, is called as each slice is read and each name is
+	// looked up. Recognition takes minutes on a long screenshot, and a spinner
+	// with no numbers behind it is indistinguishable from a hang.
+	OnProgress func(domain.AnalysisProgress)
 }
 
 func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args ImportPortfolioScreenshotArgs) (domain.PortfolioImportPreview, error) {
-	if err := validateImportImage(args.Image); err != nil {
+	if err := ValidateImportImage(args.Image); err != nil {
 		return domain.PortfolioImportPreview{}, err
 	}
 	if s.config == nil || s.matcher == nil {
@@ -141,22 +167,63 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 		return domain.PortfolioImportPreview{}, err
 	}
 
-	drafts, engine, warnings, err := s.recognize(ctx, args.Image, aiConfig)
+	drafts, engine, warnings, err := s.recognize(ctx, args.Image, aiConfig, args.OnProgress)
 	if err != nil {
 		return domain.PortfolioImportPreview{}, err
 	}
 	merged, mergeWarnings := mergeImportDrafts(drafts)
 	warnings = append(warnings, mergeWarnings...)
-	return s.buildPreview(ctx, merged, warnings, engine, args.TotalAmount), nil
+	return s.buildPreview(ctx, merged, warnings, engine, args.TotalAmount, args.OnProgress), nil
+}
+
+// RunImportTask is the task-worker entry point: it reads the screenshot the
+// upload parked in the store, recognizes it, and stores the preview under the
+// same id so a page that was reloaded mid-recognition can still collect it.
+//
+// The id is returned as the task's result, which is how it reaches the page —
+// the same field an analysis task uses for its run id.
+func (s PortfolioImportService) RunImportTask(ctx context.Context, userID string, spec ImportTaskSpec, onProgress func(domain.AnalysisProgress)) (string, error) {
+	if s.store == nil {
+		return "", fmt.Errorf("portfolio import service has no import store")
+	}
+	image, err := s.store.Image(userID, spec.ImportID)
+	if err != nil {
+		return "", fmt.Errorf("%w：请重新上传截图", err)
+	}
+	preview, err := s.ImportScreenshot(ctx, ImportPortfolioScreenshotArgs{
+		UserID:      userID,
+		Image:       image,
+		TotalAmount: spec.TotalAmount,
+		OnProgress:  onProgress,
+	})
+	if err != nil {
+		return "", err
+	}
+	// The preview is addressed by the import id, not by the random id buildPreview
+	// minted: the page only ever learns the former.
+	preview.ID = spec.ImportID
+	if err := s.store.SavePreview(spec.ImportID, preview); err != nil {
+		return "", err
+	}
+	return spec.ImportID, nil
+}
+
+// ImportTaskSpec is what a queued screenshot import needs to run. It mirrors
+// task.PortfolioImportSpec; the application layer does not import the task
+// package, and the task package does not import this one.
+type ImportTaskSpec struct {
+	ImportID    string
+	TotalAmount float64
 }
 
 // recognize picks the reading path. Vision reads the layout directly, which is
 // why it is preferred; OCR flattens the table into bare text lines and leaves
 // the model guessing which amount belongs to which fund.
-func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, aiConfig domain.AIConfig) ([]domain.ImportedHoldingDraft, string, []string, error) {
+func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, aiConfig domain.AIConfig, onProgress func(domain.AnalysisProgress)) ([]domain.ImportedHoldingDraft, string, []string, error) {
 	warnings := []string{}
 	canUseVision := s.vision != nil && aiConfig.NormalizedProvider() == domain.AIProviderOpenAICompatible
 	if !canUseVision {
+		report(onProgress, domain.AnalysisProgress{Stage: domain.StageRecognize, Message: "正在用 OCR 读取截图"})
 		drafts, err := s.recognizeWithOCR(ctx, img, aiConfig)
 		if err != nil {
 			return nil, "", nil, err
@@ -172,7 +239,7 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 		warnings = append(warnings, fmt.Sprintf("图片太长，只识别了前 %d 段，剩余部分请再传一次", maxImageSlices))
 	}
 
-	perSlice, sliceErrs := s.recognizeSlices(ctx, slices, aiConfig)
+	perSlice, sliceErrs := s.recognizeSlices(ctx, slices, aiConfig, onProgress)
 
 	drafts := []domain.ImportedHoldingDraft{}
 	failed := 0
@@ -194,6 +261,13 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 		return drafts, domain.ImportEngineVision, warnings, nil
 	}
 
+	// Cancelled, or out of budget: OCR gets the same exhausted context and cannot
+	// do better with it, and "去配置腾讯云 OCR" is the wrong thing to tell someone
+	// whose import was cut short by a timeout or by their own cancel.
+	if ctx.Err() != nil {
+		return nil, "", nil, fmt.Errorf("截图识别失败：%w", lastErr)
+	}
+	report(onProgress, domain.AnalysisProgress{Stage: domain.StageRecognize, Message: "视觉识别没成功，正在改用 OCR"})
 	ocrDrafts, ocrErr := s.recognizeWithOCR(ctx, img, aiConfig)
 	if ocrErr != nil {
 		return nil, "", nil, fmt.Errorf("视觉识别失败（%v）；OCR 回退也失败：%w", lastErr, ocrErr)
@@ -209,7 +283,7 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 // answers before the browser stops listening. A slice that never got a turn is
 // reported as a failure with a reason, not silently dropped — the caller turns
 // each one into a 「第 N 段识别失败」 warning the user can act on.
-func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []ImportImage, aiConfig domain.AIConfig) ([][]domain.ImportedHoldingDraft, []error) {
+func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []ImportImage, aiConfig domain.AIConfig, onProgress func(domain.AnalysisProgress)) ([][]domain.ImportedHoldingDraft, []error) {
 	budget := s.visionBudget
 	if budget <= 0 {
 		budget = visionBudget
@@ -224,6 +298,28 @@ func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []Im
 
 	drafts := make([][]domain.ImportedHoldingDraft, len(slices))
 	errs := make([]error, len(slices))
+
+	// Slices finish out of order, so progress counts how many are done rather
+	// than which one is running: "3/11" is the honest version of that.
+	var doneMu sync.Mutex
+	done := 0
+	finished := func() {
+		doneMu.Lock()
+		done++
+		current := done
+		doneMu.Unlock()
+		report(onProgress, domain.AnalysisProgress{
+			Stage:   domain.StageRecognize,
+			Message: fmt.Sprintf("正在识别截图 %d/%d 段", current, len(slices)),
+			Current: current,
+			Total:   len(slices),
+		})
+	}
+	report(onProgress, domain.AnalysisProgress{
+		Stage:   domain.StageRecognize,
+		Message: fmt.Sprintf("正在识别截图 0/%d 段", len(slices)),
+		Total:   len(slices),
+	})
 
 	sem := make(chan struct{}, visionSliceConcurrency)
 	var wg sync.WaitGroup
@@ -240,6 +336,7 @@ func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []Im
 		go func(i int, slice ImportImage) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer finished()
 			sliceCtx, cancelSlice := context.WithTimeout(ctx, perSliceTimeout)
 			defer cancelSlice()
 			got, err := s.vision.StructureImage(sliceCtx, slice, aiConfig)
@@ -252,6 +349,14 @@ func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []Im
 	}
 	wg.Wait()
 	return drafts, errs
+}
+
+// report is the nil-safe progress call. Every caller has an optional callback and
+// none of them should have to say so.
+func report(onProgress func(domain.AnalysisProgress), p domain.AnalysisProgress) {
+	if onProgress != nil {
+		onProgress(p)
+	}
 }
 
 // sliceFailureReason turns our own deadlines into something the user can act on.
@@ -267,6 +372,18 @@ func sliceFailureReason(err error, perSliceTimeout time.Duration) error {
 		return errors.New("识别超时：整体时间已用完，这一段被中断")
 	}
 	return err
+}
+
+// matchFailureReason says what to do about a lookup that did not land. Our own
+// deadlines would otherwise reach a Chinese UI as "context deadline exceeded",
+// which reads as a crash and suggests nothing; a search service's own error is
+// passed through, because that text is the useful part.
+func matchFailureReason(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return "代码匹配超时，请手动填写代码"
+	}
+	return fmt.Sprintf("基金代码匹配失败: %v", err)
 }
 
 var pureFundCodePattern = regexp.MustCompile(`^\d{6}$`)
@@ -287,7 +404,7 @@ func (s PortfolioImportService) ImportText(ctx context.Context, args ImportPortf
 		return domain.PortfolioImportPreview{}, fmt.Errorf("portfolio import service is not configured")
 	}
 	drafts, problems := ParseHoldingsText(args.Text)
-	return s.buildPreview(ctx, drafts, problems, domain.ImportEngineText, args.TotalAmount), nil
+	return s.buildPreview(ctx, drafts, problems, domain.ImportEngineText, args.TotalAmount, nil), nil
 }
 
 func (s PortfolioImportService) resolveCandidates(ctx context.Context, name string) ([]domain.FundMatchCandidate, error) {
@@ -319,7 +436,7 @@ func (s PortfolioImportService) recognizeWithOCR(ctx context.Context, img Import
 	return drafts, nil
 }
 
-func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domain.ImportedHoldingDraft, warnings []string, engine string, declaredTotal float64) domain.PortfolioImportPreview {
+func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domain.ImportedHoldingDraft, warnings []string, engine string, declaredTotal float64, onProgress func(domain.AnalysisProgress)) domain.PortfolioImportPreview {
 	preview := domain.PortfolioImportPreview{
 		ID:          uuid.NewString(),
 		Items:       []domain.ImportedHoldingPreview{},
@@ -342,29 +459,19 @@ func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domai
 			preview.Warnings = append(preview.Warnings, fmt.Sprintf("%s 金额无效，已忽略", name))
 			continue
 		}
-		item := domain.ImportedHoldingPreview{
+		preview.Items = append(preview.Items, domain.ImportedHoldingPreview{
 			Name:          name,
 			Amount:        draft.Amount,
 			YesterdayGain: draft.YesterdayGain,
 			HoldingGain:   draft.HoldingGain,
 			Candidates:    []domain.FundMatchCandidate{},
 			Warnings:      []string{},
-		}
-		candidates, err := s.resolveCandidates(ctx, name)
-		if err != nil {
-			item.Warnings = append(item.Warnings, fmt.Sprintf("基金代码匹配失败: %v", err))
-		} else {
-			item.Candidates = candidates
-			if len(candidates) > 0 {
-				item.RecommendedCode = candidates[0].Code
-				item.MatchConfidence = candidates[0].Confidence
-			}
-		}
-		preview.Items = append(preview.Items, item)
+		})
 	}
 	if nameless > 0 {
 		preview.Warnings = append(preview.Warnings, fmt.Sprintf("有 %d 行未识别到名称，已忽略", nameless))
 	}
+	s.fillCandidates(ctx, preview.Items, onProgress)
 	if len(preview.Items) == 0 {
 		preview.Warnings = append(preview.Warnings, "未识别到可导入的持仓")
 	}
@@ -387,7 +494,77 @@ func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domai
 	return preview
 }
 
-func validateImportImage(image ImportImage) error {
+// fillCandidates looks every recognized name up and fills in the code it should
+// map to, at most matchConcurrency at a time and no longer than the budget.
+//
+// This was the second half of the timeout the user reported. Recognition had its
+// own budget; the lookups did not, and they ran one after another — one
+// EastMoney search per holding, ten seconds each in the worst case, added on top
+// of a recognition pass that had already used its whole allowance. A row whose
+// lookup does not land is not a failure: it keeps its name and amount and asks
+// for the code, which the preview already knows how to show.
+func (s PortfolioImportService) fillCandidates(ctx context.Context, items []domain.ImportedHoldingPreview, onProgress func(domain.AnalysisProgress)) {
+	if len(items) == 0 {
+		return
+	}
+	budget := s.matchBudget
+	if budget <= 0 {
+		budget = matchBudget
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+
+	var doneMu sync.Mutex
+	done := 0
+	finished := func() {
+		doneMu.Lock()
+		done++
+		current := done
+		doneMu.Unlock()
+		report(onProgress, domain.AnalysisProgress{
+			Stage:   domain.StageMatch,
+			Message: fmt.Sprintf("正在匹配基金代码 %d/%d", current, len(items)),
+			Current: current,
+			Total:   len(items),
+		})
+	}
+
+	sem := make(chan struct{}, matchConcurrency)
+	var wg sync.WaitGroup
+	for i := range items {
+		wg.Add(1)
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			wg.Done()
+			items[i].Warnings = append(items[i].Warnings, "代码匹配超时，请手动填写代码")
+			continue
+		}
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			defer finished()
+			matchCtx, cancelMatch := context.WithTimeout(ctx, matchTimeout)
+			defer cancelMatch()
+			candidates, err := s.resolveCandidates(matchCtx, items[i].Name)
+			if err != nil {
+				items[i].Warnings = append(items[i].Warnings, matchFailureReason(err))
+				return
+			}
+			items[i].Candidates = candidates
+			if len(candidates) > 0 {
+				items[i].RecommendedCode = candidates[0].Code
+				items[i].MatchConfidence = candidates[0].Confidence
+			}
+		}(i)
+	}
+	wg.Wait()
+}
+
+// ValidateImportImage is checked twice on purpose: at the upload, so a wrong
+// format is a 400 the user can act on immediately, and again in the worker, which
+// is the only place that knows the bytes were not swapped in between.
+func ValidateImportImage(image ImportImage) error {
 	if len(image.Bytes) == 0 {
 		return fmt.Errorf("%w：请选择图片", domain.ErrInvalidHolding)
 	}

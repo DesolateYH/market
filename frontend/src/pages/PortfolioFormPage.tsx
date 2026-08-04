@@ -298,7 +298,11 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
             </div>
           </div>
 
-          <PortfolioScreenshotImport mode={isEdit ? 'edit' : 'create'} onApply={applyImportedHoldings} />
+          <PortfolioScreenshotImport
+            mode={isEdit ? 'edit' : 'create'}
+            portfolioId={portfolioId}
+            onApply={applyImportedHoldings}
+          />
 
           <div className="space-y-1">
             <Label htmlFor="csv-import">导入 CSV</Label>

@@ -7,6 +7,9 @@ const (
 	StageQuotes  AnalysisStage = "quotes"
 	StageSources AnalysisStage = "sources"
 	StageAI      AnalysisStage = "ai"
+	// Screenshot import: reading the picture, then looking the names up.
+	StageRecognize AnalysisStage = "recognize"
+	StageMatch     AnalysisStage = "match"
 )
 
 // AnalysisProgress is a progress event emitted while an analysis is running.

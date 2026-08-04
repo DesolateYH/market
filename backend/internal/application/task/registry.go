@@ -269,6 +269,11 @@ func (r *Registry) exec(ctx context.Context, spec Spec, onProgress func(domain.A
 			return "", unconfigured(spec.Type)
 		}
 		return r.ex.IndustryRecommendation(ctx, spec.UserID, spec.Industry)
+	case TypePortfolioImport:
+		if r.ex.PortfolioImport == nil || spec.Import == nil {
+			return "", unconfigured(spec.Type)
+		}
+		return r.ex.PortfolioImport(ctx, spec.UserID, *spec.Import, onProgress)
 	default:
 		return "", fmt.Errorf("未知任务类型 %q", spec.Type)
 	}

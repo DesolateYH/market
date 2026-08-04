@@ -711,14 +711,12 @@ func TestImportScreenshotTimingOutEverywhereBlamesTheTimeout(t *testing.T) {
 	}
 }
 
-// The budget has to leave the response time to reach a browser that gives up at
-// 120s (frontend/src/lib/portfolio-import-api.ts). A budget at or above the
-// client timeout means the work finishes for a response nobody is listening for.
-func TestVisionBudgetLeavesRoomBeforeTheClientGivesUp(t *testing.T) {
-	if visionBudget >= visionClientTimeoutHint {
-		t.Fatalf("visionBudget %v must stay under the client's %v", visionBudget, visionClientTimeoutHint)
-	}
-	// And one slice must not be able to eat the whole budget by itself.
+// Nothing waits on the request any more, so the budget is no longer measured
+// against a browser — but it still has to be big enough to let a run that was
+// going to finish actually finish. A budget under the worst case truncates the
+// longest screenshots, which are the ones slicing exists for.
+func TestVisionBudgetFitsTheWorstCase(t *testing.T) {
+	// One slice must not be able to eat the whole budget by itself.
 	if visionSliceTimeout >= visionBudget {
 		t.Fatalf("visionSliceTimeout %v must be smaller than the budget %v", visionSliceTimeout, visionBudget)
 	}
@@ -728,5 +726,268 @@ func TestVisionBudgetLeavesRoomBeforeTheClientGivesUp(t *testing.T) {
 	if worst := time.Duration(waves) * visionSliceTimeout; worst > visionBudget {
 		t.Fatalf("worst case %v (%d waves x %v) exceeds the budget %v — the budget would "+
 			"truncate a run that could have finished", worst, waves, visionSliceTimeout, visionBudget)
+	}
+}
+
+// The lookups share the text-import request path, where a browser does still
+// wait. Keep in step with the client timeout in
+// frontend/src/lib/portfolio-import-api.ts.
+func TestMatchBudgetStaysUnderTheTextImportClientTimeout(t *testing.T) {
+	const textImportClientTimeout = 90 * time.Second
+	if matchBudget >= textImportClientTimeout {
+		t.Fatalf("matchBudget %v must stay under the client's %v", matchBudget, textImportClientTimeout)
+	}
+	if matchTimeout >= matchBudget {
+		t.Fatalf("one lookup (%v) must not be able to eat the whole budget (%v)", matchTimeout, matchBudget)
+	}
+}
+
+// recordingProgress collects what the UI would have been told, in order.
+type recordingProgress struct {
+	mu     sync.Mutex
+	events []domain.AnalysisProgress
+}
+
+func (r *recordingProgress) fn() func(domain.AnalysisProgress) {
+	return func(p domain.AnalysisProgress) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.events = append(r.events, p)
+	}
+}
+
+func (r *recordingProgress) at(stage domain.AnalysisStage) []domain.AnalysisProgress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []domain.AnalysisProgress{}
+	for _, e := range r.events {
+		if e.Stage == stage {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// A long screenshot takes minutes to read. Without numbers behind it, a spinner
+// is indistinguishable from the hang this used to be.
+func TestImportScreenshotReportsProgressPerSlice(t *testing.T) {
+	vision := &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{
+		1: {{Name: "华夏成长混合", Amount: 500}},
+	}}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	progress := &recordingProgress{}
+
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image:      ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		OnProgress: progress.fn(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recognize := progress.at(domain.StageRecognize)
+	if len(recognize) == 0 {
+		t.Fatal("expected recognition progress to be reported")
+	}
+	total := recognize[0].Total
+	if total < 2 {
+		t.Fatalf("a 100x500 image should slice into several pieces, progress says %d", total)
+	}
+	last := recognize[len(recognize)-1]
+	if last.Current != total {
+		t.Fatalf("expected the last recognition event at %d/%d, got %d", total, total, last.Current)
+	}
+	// And the lookups report too: they are the other half of the wait.
+	match := progress.at(domain.StageMatch)
+	if len(match) != len(preview.Items) {
+		t.Fatalf("expected one match event per item (%d), got %d", len(preview.Items), len(match))
+	}
+}
+
+// blockingMatcher stands in for a fund search that is slow, or never answers.
+type blockingMatcher struct {
+	mu       sync.Mutex
+	delay    time.Duration
+	block    bool
+	inFlight int
+	peak     int
+}
+
+func (m *blockingMatcher) Match(ctx context.Context, _ string) ([]domain.FundMatchCandidate, error) {
+	m.mu.Lock()
+	m.inFlight++
+	if m.inFlight > m.peak {
+		m.peak = m.inFlight
+	}
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.inFlight--
+		m.mu.Unlock()
+	}()
+
+	if m.block {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	select {
+	case <-time.After(m.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return []domain.FundMatchCandidate{{Code: "000001", Name: "n", Source: "t", Confidence: 1}}, nil
+}
+
+func (m *blockingMatcher) peakConcurrency() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.peak
+}
+
+// Eight names looked up one after another is eight round trips of latency added
+// to an import that had already spent its recognition budget. That addition is
+// what pushed the request past the point the browser was still listening.
+func TestFillCandidatesLooksNamesUpInParallel(t *testing.T) {
+	matcher := &blockingMatcher{delay: 60 * time.Millisecond}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{},
+		Matcher: matcher,
+	})
+	drafts := make([]domain.ImportedHoldingDraft, 0, 8)
+	for i := 0; i < 8; i++ {
+		drafts = append(drafts, domain.ImportedHoldingDraft{Name: fmt.Sprintf("基金%d", i), Amount: 100})
+	}
+
+	preview := svc.buildPreview(context.Background(), drafts, nil, domain.ImportEngineVision, 0, nil)
+
+	if len(preview.Items) != 8 {
+		t.Fatalf("expected 8 items, got %d", len(preview.Items))
+	}
+	// Observed overlap, not wall clock: the matcher counts how many lookups were
+	// ever in flight together, which says the same thing without depending on how
+	// busy the machine is. A "took less than sequential would" bound has to sit
+	// close to sequential to mean anything, and that is exactly where it starts
+	// failing for reasons that have nothing to do with the code.
+	if peak := matcher.peakConcurrency(); peak < 2 {
+		t.Fatalf("expected the lookups to overlap, peak concurrency was %d", peak)
+	}
+	if peak := matcher.peakConcurrency(); peak > matchConcurrency {
+		t.Fatalf("expected at most %d lookups at a time, saw %d", matchConcurrency, peak)
+	}
+}
+
+// A fund search that never answers must cost the rows their codes, not the whole
+// import: the names and amounts were read correctly and are worth keeping.
+func TestFillCandidatesGivesUpOnBudgetAndAsksForTheCode(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{},
+		Matcher: &blockingMatcher{block: true},
+	})
+	svc.matchBudget = 80 * time.Millisecond
+
+	start := time.Now()
+	preview := svc.buildPreview(context.Background(), []domain.ImportedHoldingDraft{
+		{Name: "鹏华新能源汽车主题混合C", Amount: 1503.04},
+		{Name: "中欧医疗创新股票C", Amount: 974.05},
+	}, nil, domain.ImportEngineVision, 0, nil)
+	elapsed := time.Since(start)
+
+	if elapsed > 2*time.Second {
+		t.Fatalf("expected the budget to cut the lookups off, took %v", elapsed)
+	}
+	if len(preview.Items) != 2 {
+		t.Fatalf("expected both rows kept, got %+v", preview.Items)
+	}
+	for _, item := range preview.Items {
+		if item.Amount == 0 {
+			t.Fatalf("expected the amount kept for %q", item.Name)
+		}
+		joined := strings.Join(item.Warnings, " ")
+		if !strings.Contains(joined, "代码匹配超时") {
+			t.Fatalf("expected %q to say the lookup timed out, got %v", item.Name, item.Warnings)
+		}
+		// Go's own wording must not reach the UI.
+		if strings.Contains(joined, "context deadline exceeded") || strings.Contains(joined, "context canceled") {
+			t.Fatalf("expected a Chinese reason, got %v", item.Warnings)
+		}
+	}
+}
+
+func TestRunImportTaskStoresThePreviewUnderTheImportID(t *testing.T) {
+	store := NewImportStore()
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config: fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision: &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{
+			1: {{Name: "华夏成长混合", Amount: 500}},
+		}},
+		Matcher: fakeFundMatcher{candidates: []domain.FundMatchCandidate{
+			{Code: "000001", Name: "华夏成长混合", Source: "test", Confidence: 1},
+		}},
+		Store: store,
+	})
+	importID := store.Put("u1", ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)})
+
+	resultID, err := svc.RunImportTask(context.Background(), "u1", ImportTaskSpec{ImportID: importID, TotalAmount: 500}, nil)
+	if err != nil {
+		t.Fatalf("run import task: %v", err)
+	}
+	if resultID != importID {
+		t.Fatalf("the task result must be the id the page already has: got %q want %q", resultID, importID)
+	}
+
+	// This is the refresh: the page comes back knowing only the id.
+	preview, err := store.Preview("u1", importID)
+	if err != nil {
+		t.Fatalf("expected the preview readable after the task finished: %v", err)
+	}
+	if preview.ID != importID {
+		t.Fatalf("expected the preview keyed by the import id, got %q", preview.ID)
+	}
+	if len(preview.Items) != 1 || preview.Items[0].RecommendedCode != "000001" {
+		t.Fatalf("unexpected preview items: %+v", preview.Items)
+	}
+	if preview.DeclaredTotal != 500 {
+		t.Fatalf("expected the declared total carried through, got %v", preview.DeclaredTotal)
+	}
+}
+
+// A retry long after the upload, or after the store filled up, has no picture to
+// read. Say so in terms of what to do next.
+func TestRunImportTaskExplainsAMissingImage(t *testing.T) {
+	store := NewImportStore()
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  &fakeVisionStructurer{},
+		Matcher: fakeFundMatcher{},
+		Store:   store,
+	})
+
+	_, err := svc.RunImportTask(context.Background(), "u1", ImportTaskSpec{ImportID: "gone"}, nil)
+	if err == nil {
+		t.Fatal("expected an error when the screenshot is no longer held")
+	}
+	if !strings.Contains(err.Error(), "重新上传") {
+		t.Fatalf("expected the error to say what to do, got %v", err)
+	}
+}
+
+// The store is per-user, and so is the task: reading someone else's import id
+// must not hand over their holdings.
+func TestRunImportTaskRefusesAnotherAccountsImport(t *testing.T) {
+	store := NewImportStore()
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  &fakeVisionStructurer{},
+		Matcher: fakeFundMatcher{},
+		Store:   store,
+	})
+	importID := store.Put("u1", ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)})
+
+	if _, err := svc.RunImportTask(context.Background(), "u2", ImportTaskSpec{ImportID: importID}, nil); err == nil {
+		t.Fatal("expected another account's import to be refused")
 	}
 }

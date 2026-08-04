@@ -85,12 +85,16 @@ func main() {
 
 	marketProvider := marketdata.NewProvider(marketdata.ProviderArgs{Timeout: 10 * time.Second})
 	nameResolver := marketdata.NewNameResolver(10 * time.Second)
+	// Holds an uploaded screenshot until a task worker reads it, and the preview
+	// afterwards, so a page reloaded mid-recognition can still collect its result.
+	importStore := application.NewImportStore()
 	importService := application.NewPortfolioImportService(application.PortfolioImportServiceArgs{
 		Config:     settingsService,
 		OCR:        ocrinfra.NewTencentRecognizer(),
 		Structurer: ai.NewImportStructurer(),
 		Vision:     ai.NewVisionImportStructurer(),
 		Matcher:    marketdata.NewFundSearcher(10 * time.Second),
+		Store:      importStore,
 	})
 
 	newsRepo := repository.NewNewsRepository(conn)
@@ -250,7 +254,12 @@ func main() {
 	})
 
 	taskRegistry := task.New(task.Config{
-		Workers: 2,
+		// Four, not two: a screenshot import can hold a worker for minutes (eleven
+		// slices, each its own vision call) and it used to run on the request
+		// goroutine instead of here, so at two workers one import would park half
+		// the pool and leave an analysis queued behind it. Workers spend that time
+		// waiting on upstream calls, so the extra two cost goroutines, not CPU.
+		Workers: 4,
 		Executors: task.Executors{
 			QuickAnalysis: func(ctx context.Context, userID string, spec task.QuickAnalysisSpec, onProgress func(domain.AnalysisProgress)) (string, error) {
 				return orchestrator.RunQuickAndPersist(ctx, userID, application.AnalyzePortfolioCommand{
@@ -270,6 +279,12 @@ func main() {
 			},
 			IndustryRecommendation: func(ctx context.Context, userID, industry string) (string, error) {
 				return industryFundService.Generate(ctx, userID, industry)
+			},
+			PortfolioImport: func(ctx context.Context, userID string, spec task.PortfolioImportSpec, onProgress func(domain.AnalysisProgress)) (string, error) {
+				return importService.RunImportTask(ctx, userID, application.ImportTaskSpec{
+					ImportID:    spec.ImportID,
+					TotalAmount: spec.TotalAmount,
+				}, onProgress)
 			},
 			OnTerminal: func(v task.TaskView) {
 				severity := domain.SeverityInfo
@@ -539,7 +554,7 @@ func main() {
 		PerformanceHandler:     httpapi.NewPerformanceHandler(performanceService, portfolioRepo),
 		DashboardHandler:       httpapi.NewDashboardHandler(dashboardService),
 		ReportHandler:          httpapi.NewReportHandler(reportService, reportsDir),
-		PortfolioImportHandler: httpapi.NewPortfolioImportHandler(importService),
+		PortfolioImportHandler: httpapi.NewPortfolioImportHandler(importService, importStore, taskRegistry),
 		TaskHandler:            httpapi.NewTaskHandler(taskRegistry, settingsService),
 		Auth:                   authService,
 		AuthHandler:            httpapi.NewAuthHandler(authService),
