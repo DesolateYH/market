@@ -200,5 +200,3 @@ func medianOf(values []float64) float64 {
 	}
 	return round2((sorted[mid-1] + sorted[mid]) / 2)
 }
-
-func round2(v float64) float64 { return math.Round(v*100) / 100 }
