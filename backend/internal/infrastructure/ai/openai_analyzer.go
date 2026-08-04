@@ -2,7 +2,10 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"time"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -76,7 +79,7 @@ func (a OpenAIAnalyzer) GenerateFromImage(ctx context.Context, systemPrompt stri
 	}
 
 	client := openai.NewClientWithConfig(clientConfig)
-	resp, err := client.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
+	request := openai.ChatCompletionRequest{
 		Model: modelName,
 		Messages: []openai.ChatCompletionMessage{
 			{
@@ -99,6 +102,13 @@ func (a OpenAIAnalyzer) GenerateFromImage(ctx context.Context, systemPrompt stri
 		},
 		Temperature: 0.1,
 		MaxTokens:   visionMaxTokens,
+	}
+
+	var resp openai.ChatCompletionResponse
+	err := retryOnRateLimit(ctx, func() error {
+		var callErr error
+		resp, callErr = client.CreateChatCompletion(ctx, request)
+		return callErr
 	})
 	if err != nil {
 		return "", fmt.Errorf("AI vision request failed: %w", err)
@@ -108,4 +118,53 @@ func (a OpenAIAnalyzer) GenerateFromImage(ctx context.Context, systemPrompt stri
 	}
 
 	return resp.Choices[0].Message.Content, nil
+}
+
+// A screenshot import fans several slices out at once, which is the one thing in
+// this app that can trip a provider's per-minute limit. Left alone a 429 fails
+// that slice outright, and the user loses a whole band of holdings to a condition
+// that clears in a second or two — so a rate-limited call waits and tries again
+// rather than turning a busy provider into a hole in the import.
+//
+// Only 429. Everything else (a bad key, a refusal, a malformed request) is not
+// going to change on a second attempt, and retrying it would just spend the
+// slice's deadline before reporting the same thing.
+const rateLimitRetries = 3
+
+// The first wait, doubling per attempt: 2s + 4s + 8s at most, well inside a
+// slice's own 90s deadline. A var so a test does not have to sit through it.
+var rateLimitBackoff = 2 * time.Second
+
+func retryOnRateLimit(ctx context.Context, call func() error) error {
+	backoff := rateLimitBackoff
+	var err error
+	for attempt := 0; attempt <= rateLimitRetries; attempt++ {
+		if err = call(); err == nil || !isRateLimited(err) {
+			return err
+		}
+		if attempt == rateLimitRetries {
+			break
+		}
+		select {
+		case <-time.After(backoff):
+		case <-ctx.Done():
+			// The slice's own deadline: stop waiting and report the timeout,
+			// which reads better than the rate limit that caused it.
+			return ctx.Err()
+		}
+		backoff *= 2
+	}
+	return err
+}
+
+func isRateLimited(err error) bool {
+	var apiErr *openai.APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.HTTPStatusCode == http.StatusTooManyRequests
+	}
+	var reqErr *openai.RequestError
+	if errors.As(err, &reqErr) {
+		return reqErr.HTTPStatusCode == http.StatusTooManyRequests
+	}
+	return false
 }
