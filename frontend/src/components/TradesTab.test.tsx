@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TradesTab } from './TradesTab'
-import { createTrade, deleteTrade, listTrades } from '@/lib/trade-api'
+import { applyCostBasis, createTrade, deleteTrade, listTrades } from '@/lib/trade-api'
 import type { TradeLedger } from '@/lib/trade-api'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -14,6 +14,7 @@ vi.mock('@/lib/trade-api', async () => {
     listTrades: vi.fn(),
     createTrade: vi.fn().mockResolvedValue({ id: 't9' }),
     deleteTrade: vi.fn().mockResolvedValue(undefined),
+    applyCostBasis: vi.fn().mockResolvedValue({ applied: 1 }),
   }
 })
 
@@ -60,6 +61,7 @@ describe('TradesTab', () => {
     // the resolved values set up at mock definition must survive.
     vi.mocked(createTrade).mockClear()
     vi.mocked(deleteTrade).mockClear()
+    vi.mocked(applyCostBasis).mockClear()
   })
 
   it('renders the ledger, the per-code roll-up and the totals', async () => {
@@ -150,6 +152,31 @@ describe('TradesTab', () => {
     fireEvent.click(screen.getByRole('button', { name: '删除 2026-07-20 卖出 005827' }))
     await waitFor(() => expect(deleteTrade).toHaveBeenCalledWith('t2'))
     expect(confirmSpy.mock.calls[0][0]).toContain('重算')
+    confirmSpy.mockRestore()
+  })
+
+  // The button overwrites hand-entered data, so the confirmation has to say that
+  // rather than asking a vague "确认？".
+  it('spells out what the cost write-back overwrites before doing it', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderTab()
+    await screen.findByText('流水（2）')
+    fireEvent.click(screen.getByRole('button', { name: '回填到持仓成本' }))
+    const prompt = String(confirmSpy.mock.calls[0][0])
+    expect(prompt).toContain('覆盖')
+    expect(prompt).toContain('不可撤销')
+    await waitFor(() => expect(applyCostBasis).toHaveBeenCalledWith('p1'))
+    confirmSpy.mockRestore()
+  })
+
+  it('does nothing if the write-back is not confirmed', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderTab()
+    await screen.findByText('流水（2）')
+    fireEvent.click(screen.getByRole('button', { name: '回填到持仓成本' }))
+    expect(applyCostBasis).not.toHaveBeenCalled()
     confirmSpy.mockRestore()
   })
 

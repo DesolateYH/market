@@ -15,6 +15,7 @@ type TradeUseCase interface {
 	List(ctx context.Context, userID, portfolioID string) (application.TradeLedgerView, error)
 	Update(ctx context.Context, userID, id string, cmd application.TradeCommand) error
 	Delete(ctx context.Context, userID, id string) error
+	ApplyCostBasis(ctx context.Context, userID, portfolioID string) (application.CostBasisApplyResult, error)
 }
 
 type TradeHandler struct {
@@ -94,4 +95,16 @@ func (h TradeHandler) Delete(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// ApplyCostBasis is a POST rather than part of the ledger read because it rewrites
+// the portfolio's holdings. The response says exactly what it touched, which the
+// UI shows instead of a bare "已完成".
+func (h TradeHandler) ApplyCostBasis(c *gin.Context) {
+	result, err := h.trades.ApplyCostBasis(c.Request.Context(), currentUserID(c), c.Param("id"))
+	if err != nil {
+		writePortfolioError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }

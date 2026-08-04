@@ -18,9 +18,11 @@ type TradeStore interface {
 	Delete(ctx context.Context, userID, id string) error
 }
 
-// TradePortfolios resolves the owning portfolio (repository.PortfolioRepository).
+// TradePortfolios resolves and rewrites the owning portfolio
+// (repository.PortfolioRepository).
 type TradePortfolios interface {
 	Get(ctx context.Context, userID, id string) (domain.Portfolio, error)
+	Update(ctx context.Context, userID string, p domain.Portfolio) error
 }
 
 type TradeService struct {
@@ -145,4 +147,93 @@ func chronological(trades []domain.Trade) []domain.Trade {
 		out[len(trades)-1-i] = trade
 	}
 	return out
+}
+
+// SkippedCode is one code the cost basis could not be written back for, with the
+// reason. A silent skip would leave the user comparing a stale 成本 against a fresh
+// ledger and finding no explanation.
+type SkippedCode struct {
+	Code   string `json:"code"`
+	Reason string `json:"reason"`
+}
+
+// CostBasisApplyResult reports exactly what the write-back did and did not touch.
+type CostBasisApplyResult struct {
+	Applied int           `json:"applied"`
+	Skipped []SkippedCode `json:"skipped,omitempty"`
+	// NoLedger are holdings with no trades recorded. Their hand-entered cost is
+	// left as it is — the point of the feature is to stop needing that number, not
+	// to destroy it on the way.
+	NoLedger []string `json:"no_ledger,omitempty"`
+	// NotHeld are codes the ledger knows about that the portfolio does not list:
+	// either a holding was never added, or the position is closed.
+	NotHeld []string `json:"not_held,omitempty"`
+}
+
+// ApplyCostBasis writes the ledger-derived cost onto the portfolio's holdings.
+//
+// This overwrites a hand-entered 成本, which is the whole point, so it only ever
+// touches a holding the ledger can actually answer for: a code with no trades, an
+// unamortizable code, and a closed position are all left alone and named in the
+// result. Zeroing a live holding's cost because the ledger says the position is
+// closed would report an infinite gain on it.
+func (s *TradeService) ApplyCostBasis(ctx context.Context, userID, portfolioID string) (CostBasisApplyResult, error) {
+	portfolio, err := s.portfolios.Get(ctx, userID, portfolioID)
+	if err != nil {
+		return CostBasisApplyResult{}, ErrPortfolioNotFound
+	}
+	trades, err := s.trades.ListByPortfolio(ctx, userID, portfolioID)
+	if err != nil {
+		return CostBasisApplyResult{}, err
+	}
+	basis := domain.BuildLedgerBasis(chronological(trades))
+
+	byCode := make(map[string]domain.CodeBasis, len(basis.ByCode))
+	for _, code := range basis.ByCode {
+		byCode[code.Code] = code
+	}
+
+	result := CostBasisApplyResult{}
+	held := make(map[string]bool, len(portfolio.Holdings))
+	holdings := make([]domain.Holding, len(portfolio.Holdings))
+	copy(holdings, portfolio.Holdings)
+	for i := range holdings {
+		held[holdings[i].Code] = true
+		code, ok := byCode[holdings[i].Code]
+		if !ok {
+			result.NoLedger = append(result.NoLedger, holdings[i].Code)
+			continue
+		}
+		switch {
+		case code.Unknown != "":
+			result.Skipped = append(result.Skipped, SkippedCode{Code: code.Code, Reason: code.Unknown})
+		case code.Closed || code.RemainingCost == nil || *code.RemainingCost <= 0:
+			result.Skipped = append(result.Skipped, SkippedCode{
+				Code:   code.Code,
+				Reason: "流水显示该标的已清仓，成本为 0，没有回填（持仓里还有金额，请核对）",
+			})
+		default:
+			holdings[i].CostAmount = *code.RemainingCost
+			// 持有收益 is 金额 − 成本 everywhere else in the app. Leaving the old value
+			// would put two disagreeing numbers on the same row.
+			holdings[i].HoldingGain = domainAmountRound(holdings[i].Amount - *code.RemainingCost)
+			result.Applied++
+		}
+	}
+	for _, code := range basis.ByCode {
+		if !held[code.Code] {
+			result.NotHeld = append(result.NotHeld, code.Code)
+		}
+	}
+
+	// Nothing to write means no write: an operation that changed nothing should not
+	// move the portfolio's updated_at.
+	if result.Applied == 0 {
+		return result, nil
+	}
+	portfolio.Holdings = holdings
+	if err := s.portfolios.Update(ctx, userID, portfolio); err != nil {
+		return CostBasisApplyResult{}, err
+	}
+	return result, nil
 }

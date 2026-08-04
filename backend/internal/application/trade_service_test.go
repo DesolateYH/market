@@ -88,7 +88,9 @@ func (f *fakeTradeStore) Delete(_ context.Context, _ string, id string) error {
 }
 
 type fakeTradePortfolios struct {
-	owned map[string]domain.Portfolio
+	owned     map[string]domain.Portfolio
+	updated   []domain.Portfolio
+	updateErr error
 }
 
 func (f *fakeTradePortfolios) Get(_ context.Context, _ string, id string) (domain.Portfolio, error) {
@@ -308,5 +310,185 @@ func TestTradeServiceListOnAnEmptyLedger(t *testing.T) {
 	}
 	if len(view.Trades) != 0 || len(view.Basis.ByCode) != 0 {
 		t.Fatalf("expected an empty view, got %+v", view)
+	}
+}
+
+// --- ApplyCostBasis ---
+
+func (f *fakeTradePortfolios) Update(_ context.Context, _ string, p domain.Portfolio) error {
+	if f.updateErr != nil {
+		return f.updateErr
+	}
+	f.updated = append(f.updated, p)
+	f.owned[p.ID] = p
+	return nil
+}
+
+func applyFixture(holdings []domain.Holding) (*TradeService, *fakeTradeStore, *fakeTradePortfolios) {
+	store := newFakeTradeStore()
+	portfolios := &fakeTradePortfolios{owned: map[string]domain.Portfolio{
+		"p1": {ID: "p1", Name: "组合", Holdings: holdings},
+	}}
+	return NewTradeService(store, portfolios), store, portfolios
+}
+
+// The payoff of the whole ledger: the 成本 field stops being something the user
+// has to remember to keep current.
+func TestApplyCostBasisWritesDerivedCostOntoHoldings(t *testing.T) {
+	svc, _, portfolios := applyFixture([]domain.Holding{{Code: "005827", Amount: 1200, CostAmount: 999}})
+	ctx := context.Background()
+	buy := aTradeCommand()
+	buy.Amount = 1000
+	buy.Fee = 2
+	if _, err := svc.Create(ctx, "u1", "p1", buy); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	result, err := svc.ApplyCostBasis(ctx, "u1", "p1")
+	if err != nil {
+		t.Fatalf("ApplyCostBasis: %v", err)
+	}
+	if result.Applied != 1 {
+		t.Fatalf("expected 1 holding updated, got %d", result.Applied)
+	}
+	if len(portfolios.updated) != 1 {
+		t.Fatalf("expected one portfolio write, got %d", len(portfolios.updated))
+	}
+	holding := portfolios.updated[0].Holdings[0]
+	if holding.CostAmount != 1002 {
+		t.Fatalf("expected cost 1002 (amount + fee), got %v", holding.CostAmount)
+	}
+	// 持有收益 is 金额 − 成本 throughout the app; leaving the old value would make the
+	// two disagree on the same row.
+	if holding.HoldingGain != 198 {
+		t.Fatalf("expected gain 1200-1002 = 198, got %v", holding.HoldingGain)
+	}
+}
+
+// A holding with no ledger rows keeps whatever cost the user typed. Zeroing it
+// would destroy hand-entered data on the way to "improving" it.
+func TestApplyCostBasisLeavesHoldingsWithNoLedgerAlone(t *testing.T) {
+	svc, _, portfolios := applyFixture([]domain.Holding{
+		{Code: "005827", Amount: 1200},
+		{Code: "110022", Amount: 800, CostAmount: 750, HoldingGain: 50},
+	})
+	ctx := context.Background()
+	if _, err := svc.Create(ctx, "u1", "p1", aTradeCommand()); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	result, err := svc.ApplyCostBasis(ctx, "u1", "p1")
+	if err != nil {
+		t.Fatalf("ApplyCostBasis: %v", err)
+	}
+	if result.Applied != 1 {
+		t.Fatalf("expected 1 applied, got %d", result.Applied)
+	}
+	untouched := portfolios.updated[0].Holdings[1]
+	if untouched.CostAmount != 750 || untouched.HoldingGain != 50 {
+		t.Fatalf("expected the un-ledgered holding untouched, got %+v", untouched)
+	}
+	if len(result.NoLedger) != 1 || result.NoLedger[0] != "110022" {
+		t.Fatalf("expected 110022 reported as having no ledger, got %v", result.NoLedger)
+	}
+}
+
+// A code whose basis could not be derived must not fall back to any number. The
+// caller gets told which ones and why.
+func TestApplyCostBasisSkipsCodesItCannotDerive(t *testing.T) {
+	svc, _, portfolios := applyFixture([]domain.Holding{{Code: "005827", Amount: 500, CostAmount: 42}})
+	ctx := context.Background()
+	shares := 1000.0
+	buy := aTradeCommand()
+	buy.Shares = &shares
+	if _, err := svc.Create(ctx, "u1", "p1", buy); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	sell := aTradeCommand()
+	sell.Side = domain.TradeSideSell
+	sell.TradeDate = "2026-07-10"
+	sell.Amount = 600
+	sell.Shares = nil
+	if _, err := svc.Create(ctx, "u1", "p1", sell); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	result, err := svc.ApplyCostBasis(ctx, "u1", "p1")
+	if err != nil {
+		t.Fatalf("ApplyCostBasis: %v", err)
+	}
+	if result.Applied != 0 {
+		t.Fatalf("expected nothing applied, got %d", result.Applied)
+	}
+	if len(result.Skipped) != 1 || result.Skipped[0].Code != "005827" || result.Skipped[0].Reason == "" {
+		t.Fatalf("expected a skipped code with a reason, got %+v", result.Skipped)
+	}
+	// Nothing to write means no write at all, so the portfolio's updated_at does
+	// not move for an operation that changed nothing.
+	if len(portfolios.updated) != 0 {
+		t.Fatalf("expected no portfolio write, got %d", len(portfolios.updated))
+	}
+}
+
+// The ledger knowing about a code the portfolio does not hold is worth saying out
+// loud: either a holding was never added, or the position was closed.
+func TestApplyCostBasisReportsLedgerCodesMissingFromHoldings(t *testing.T) {
+	svc, _, _ := applyFixture([]domain.Holding{{Code: "005827", Amount: 1200}})
+	ctx := context.Background()
+	if _, err := svc.Create(ctx, "u1", "p1", aTradeCommand()); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	other := aTradeCommand()
+	other.Code = "110022"
+	if _, err := svc.Create(ctx, "u1", "p1", other); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	result, err := svc.ApplyCostBasis(ctx, "u1", "p1")
+	if err != nil {
+		t.Fatalf("ApplyCostBasis: %v", err)
+	}
+	if len(result.NotHeld) != 1 || result.NotHeld[0] != "110022" {
+		t.Fatalf("expected 110022 reported as not held, got %v", result.NotHeld)
+	}
+}
+
+// A closed position (sold out, cost 0) is not something to write back: it would
+// set a live holding's cost to zero and report an infinite gain.
+func TestApplyCostBasisIgnoresClosedPositions(t *testing.T) {
+	svc, _, portfolios := applyFixture([]domain.Holding{{Code: "005827", Amount: 1200, CostAmount: 1000}})
+	ctx := context.Background()
+	shares := 1000.0
+	buy := aTradeCommand()
+	buy.Shares = &shares
+	if _, err := svc.Create(ctx, "u1", "p1", buy); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	sell := aTradeCommand()
+	sell.Side = domain.TradeSideSell
+	sell.TradeDate = "2026-07-10"
+	sell.Amount = 1300
+	sell.Shares = &shares
+	if _, err := svc.Create(ctx, "u1", "p1", sell); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	result, err := svc.ApplyCostBasis(ctx, "u1", "p1")
+	if err != nil {
+		t.Fatalf("ApplyCostBasis: %v", err)
+	}
+	if result.Applied != 0 {
+		t.Fatalf("expected nothing applied for a closed position, got %d", result.Applied)
+	}
+	if len(portfolios.updated) != 0 {
+		t.Fatalf("expected no write, got %d", len(portfolios.updated))
+	}
+	if len(result.Skipped) != 1 || result.Skipped[0].Code != "005827" {
+		t.Fatalf("expected the closed code reported, got %+v", result.Skipped)
+	}
+}
+
+func TestApplyCostBasisRefusesAForeignPortfolio(t *testing.T) {
+	svc, _, _ := applyFixture(nil)
+	if _, err := svc.ApplyCostBasis(context.Background(), "u1", "nope"); !errors.Is(err, ErrPortfolioNotFound) {
+		t.Fatalf("expected ErrPortfolioNotFound, got %v", err)
 	}
 }

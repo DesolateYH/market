@@ -84,3 +84,16 @@ export async function updateTrade(tradeId: string, input: TradeInput): Promise<v
 export async function deleteTrade(tradeId: string): Promise<void> {
   await client.delete(`/trades/${tradeId}`)
 }
+
+export type CostBasisApplyResult = {
+  applied: number
+  skipped?: { code: string; reason: string }[]
+  /** Holdings with no trades recorded; their hand-entered cost is left alone. */
+  no_ledger?: string[]
+  /** Codes the ledger knows about that the portfolio does not list. */
+  not_held?: string[]
+}
+
+export async function applyCostBasis(portfolioId: string): Promise<CostBasisApplyResult> {
+  return (await client.post<CostBasisApplyResult>(`/portfolios/${portfolioId}/trades/apply-cost`)).data
+}

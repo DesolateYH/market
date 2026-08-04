@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import {
+  applyCostBasis,
   createTrade,
   deleteTrade,
   listTrades,
@@ -83,6 +84,22 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
   const del = useMutation({
     mutationFn: (id: string) => deleteTrade(id),
     onSuccess: invalidate,
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
+
+  const apply = useMutation({
+    mutationFn: () => applyCostBasis(portfolioId),
+    onSuccess: (result) => {
+      const parts = [`已回填 ${result.applied} 个持仓的成本`]
+      if (result.skipped?.length) parts.push(`${result.skipped.length} 个算不出成本，已跳过`)
+      if (result.no_ledger?.length) parts.push(`${result.no_ledger.length} 个没有流水，保留原值`)
+      toast.success(parts.join('；'))
+      // The holdings themselves changed, so the overview tab and every place that
+      // sums cost has to refetch — not just this tab.
+      queryClient.invalidateQueries({ queryKey: ['portfolio', portfolioId] })
+      queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+      invalidate()
+    },
     onError: (err) => toast.error(getApiErrorMessage(err)),
   })
 
@@ -198,7 +215,25 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
           </div>
 
           <Card>
-            <CardHeader><CardTitle className="text-base">按标的（{basis.by_code.length}）</CardTitle></CardHeader>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base">按标的（{basis.by_code.length}）</CardTitle>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={apply.isPending}
+                onClick={() => {
+                  if (
+                    confirm(
+                      '把流水算出的成本写进组合持仓？\n\n会覆盖你手填或截图导入的「成本」和「持有收益」，且不可撤销。\n没有流水的持仓、以及算不出成本的标的都会原样保留。',
+                    )
+                  ) {
+                    apply.mutate()
+                  }
+                }}
+              >
+                {apply.isPending ? '回填中…' : '回填到持仓成本'}
+              </Button>
+            </CardHeader>
             <CardContent>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-sm">

@@ -14,15 +14,17 @@ import (
 )
 
 type fakeTradeUseCase struct {
-	view       application.TradeLedgerView
-	createErr  error
-	listErr    error
-	updateErr  error
-	deleteErr  error
-	lastCreate application.TradeCommand
-	lastUpdate application.TradeCommand
-	lastID     string
-	portfolio  string
+	view        application.TradeLedgerView
+	createErr   error
+	listErr     error
+	updateErr   error
+	deleteErr   error
+	lastCreate  application.TradeCommand
+	lastUpdate  application.TradeCommand
+	lastID      string
+	portfolio   string
+	applyResult application.CostBasisApplyResult
+	applyErr    error
 }
 
 func (f *fakeTradeUseCase) Create(_ context.Context, _, portfolioID string, cmd application.TradeCommand) (string, error) {
@@ -48,6 +50,11 @@ func (f *fakeTradeUseCase) Update(_ context.Context, _, id string, cmd applicati
 func (f *fakeTradeUseCase) Delete(_ context.Context, _, id string) error {
 	f.lastID = id
 	return f.deleteErr
+}
+
+func (f *fakeTradeUseCase) ApplyCostBasis(_ context.Context, _, portfolioID string) (application.CostBasisApplyResult, error) {
+	f.portfolio = portfolioID
+	return f.applyResult, f.applyErr
 }
 
 func tradeRouter(uc *fakeTradeUseCase) http.Handler {
@@ -210,5 +217,45 @@ func TestTradeHandlerRejectsAMalformedBody(t *testing.T) {
 	// The decoder's Go-internal text must not reach the user.
 	if bytes.Contains(rec.Body.Bytes(), []byte("json:")) {
 		t.Fatalf("leaked decoder detail: %s", rec.Body.String())
+	}
+}
+
+func TestTradeHandlerApplyCostBasisReportsWhatItTouched(t *testing.T) {
+	uc := &fakeTradeUseCase{applyResult: application.CostBasisApplyResult{
+		Applied:  2,
+		Skipped:  []application.SkippedCode{{Code: "110022", Reason: "有卖出记录但缺少份额，无法摊销成本"}},
+		NoLedger: []string{"600519.SH"},
+	}}
+	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPost, "/api/portfolios/p1/trades/apply-cost", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.portfolio != "p1" {
+		t.Fatalf("expected the portfolio from the path, got %q", uc.portfolio)
+	}
+	var body struct {
+		Applied  int      `json:"applied"`
+		NoLedger []string `json:"no_ledger"`
+		Skipped  []struct {
+			Code   string `json:"code"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+	if body.Applied != 2 || len(body.Skipped) != 1 || body.Skipped[0].Reason == "" {
+		t.Fatalf("unexpected body: %+v", body)
+	}
+	if len(body.NoLedger) != 1 || body.NoLedger[0] != "600519.SH" {
+		t.Fatalf("expected the un-ledgered holding named, got %v", body.NoLedger)
+	}
+}
+
+func TestTradeHandlerApplyCostBasisIs404ForAnUnknownPortfolio(t *testing.T) {
+	uc := &fakeTradeUseCase{applyErr: application.ErrPortfolioNotFound}
+	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPost, "/api/portfolios/missing/trades/apply-cost", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d, want 404", rec.Code)
 	}
 }
