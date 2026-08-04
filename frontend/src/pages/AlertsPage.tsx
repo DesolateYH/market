@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, ErrorState } from '@/components/states'
+import { ToggleButton } from '@/components/ui/toggle'
+import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 import {
   METRIC_LABELS,
@@ -69,10 +70,10 @@ export function AlertsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">告警</h1>
-        <Button asChild><Link to="/alerts/new"><Plus className="h-4 w-4" /> 新建告警</Link></Button>
-      </div>
+      <PageHeader
+        title="告警"
+        actions={<Button asChild><Link to="/alerts/new"><Plus className="h-4 w-4" /> 新建告警</Link></Button>}
+      />
 
       <p className="text-xs text-muted-foreground">
         启用的规则每 15 分钟自动检查一次，不需要额外配置调度。触发后按各自的冷却时间和免打扰时段决定是否通知。
@@ -122,9 +123,9 @@ export function AlertsPage() {
                 <p className="text-xs text-muted-foreground">上次触发 {formatDateTime(rule.last_triggered_at)}</p>
               ) : null}
               <div className="flex gap-2">
-                <Button variant={rule.enabled ? 'secondary' : 'outline'} size="sm" onClick={() => toggle.mutate(rule)}>
+                <ToggleButton pressed={rule.enabled} size="sm" onClick={() => toggle.mutate(rule)}>
                   {rule.enabled ? '已启用 · 停用' : '已停用 · 启用'}
-                </Button>
+                </ToggleButton>
                 <Button variant="outline" size="sm" onClick={() => test.mutate(rule.id)} disabled={test.isPending}>试跑</Button>
                 <Button variant="ghost" size="sm" onClick={() => duplicate.mutate(rule)} disabled={duplicate.isPending}>复制</Button>
                 {/* The event list only filters by portfolio, so this narrows as

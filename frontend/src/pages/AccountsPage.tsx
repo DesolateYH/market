@@ -16,10 +16,11 @@ import { AIConfigForm } from '@/components/AIConfigForm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select } from '@/components/ui/select'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ErrorState } from '@/components/states'
+import { ErrorState, PageHeader } from '@/components/states'
 
 export function AccountsPage() {
   const queryClient = useQueryClient()
@@ -80,7 +81,7 @@ export function AccountsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-lg font-semibold">账号管理</h1>
+      <PageHeader title="账号管理" />
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
       <Card>
@@ -106,15 +107,10 @@ export function AccountsPage() {
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="acc-role">角色</Label>
-              <select
-                id="acc-role"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-              >
+              <Select id="acc-role" value={role} onChange={(e) => setRole(e.target.value)}>
                 <option value="user">普通用户</option>
                 <option value="admin">管理员</option>
-              </select>
+              </Select>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="acc-passphrase">口令</Label>

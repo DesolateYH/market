@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Select } from '@/components/ui/select'
+import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ErrorState } from '@/components/states'
+import { ErrorState, PageHeader } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
 import {
@@ -128,15 +129,16 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
 
   return (
     <Card className="max-w-2xl">
-      <CardHeader><CardTitle>{isEdit ? '编辑告警' : '新建告警'}</CardTitle></CardHeader>
-      <CardContent>
+      {/* No CardHeader: the form's title is now the page's h1, and repeating it
+          here would read as two titles stacked on each other. */}
+      <CardContent className="pt-6">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setError(''); mutation.mutate() }}>
           <div className="space-y-2">
             <Label htmlFor="portfolio">组合</Label>
-            <select id="portfolio" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={portfolioId} onChange={(e) => setPortfolioId(e.target.value)}>
+            <Select id="portfolio" value={portfolioId} onChange={(e) => setPortfolioId(e.target.value)}>
               <option value="">— 选择组合 —</option>
               {portfolios?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            </Select>
           </div>
           <div className="space-y-2">
             <Label htmlFor="name">名称</Label>
@@ -144,18 +146,18 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="metric">指标</Label>
-            <select id="metric" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={metric} onChange={(e) => setMetric(e.target.value as AlertMetric)}>
+            <Select id="metric" value={metric} onChange={(e) => setMetric(e.target.value as AlertMetric)}>
               {METRICS.map((m) => <option key={m} value={m}>{METRIC_LABELS[m]}</option>)}
-            </select>
+            </Select>
             <p className="text-xs text-muted-foreground">{METRIC_HINTS[metric]}</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="severity">严重级别</Label>
-            <select id="severity" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={severity} onChange={(e) => setSeverity(e.target.value as AlertSeverity)}>
+            <Select id="severity" value={severity} onChange={(e) => setSeverity(e.target.value as AlertSeverity)}>
               <option value="info">信息</option>
               <option value="warning">警告</option>
               <option value="critical">严重</option>
-            </select>
+            </Select>
             <p className="text-xs text-muted-foreground">决定告警卡片和事件列表里的徽章颜色，也是「告警事件」页按级别筛选的依据。</p>
           </div>
           {metricRequiresCode(metric) && (
@@ -167,10 +169,10 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
           <div className="flex gap-3">
             <div className="flex-1 space-y-2">
               <Label htmlFor="comparator">条件</Label>
-              <select id="comparator" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={comparator} onChange={(e) => setComparator(e.target.value as Comparator)}>
+              <Select id="comparator" value={comparator} onChange={(e) => setComparator(e.target.value as Comparator)}>
                 <option value="lt">{comparatorOptionLabel(metric, 'lt')}</option>
                 <option value="gt">{comparatorOptionLabel(metric, 'gt')}</option>
-              </select>
+              </Select>
             </div>
             <div className="flex-1 space-y-2">
               <Label htmlFor="threshold">阈值{metricIsPercent(metric) ? '（%）' : ''}</Label>
@@ -268,5 +270,13 @@ export function AlertFormPage() {
     comparator: rawComparator === 'gt' || rawComparator === 'lt' ? rawComparator : undefined,
     threshold: rawThreshold && Number.isFinite(Number(rawThreshold)) ? rawThreshold : undefined,
   }
-  return <AlertForm key={existing?.id ?? 'new'} isEdit={isEdit} initial={existing} prefill={prefill} onDone={onDone} />
+  return (
+    <div className="space-y-5">
+      {/* The title used to be the card's own, so this page had no h1 at all —
+          nothing for a screen reader's heading list, and the only page whose
+          title was styled as a card header. */}
+      <PageHeader title={isEdit ? '编辑告警' : '新建告警'} />
+      <AlertForm key={existing?.id ?? 'new'} isEdit={isEdit} initial={existing} prefill={prefill} onDone={onDone} />
+    </div>
+  )
 }

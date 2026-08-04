@@ -3,8 +3,9 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, ErrorState } from '@/components/states'
+import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { listAlertEvents, listAlerts } from '@/lib/alert-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { formatDateTime } from '@/lib/format-date'
@@ -47,7 +48,7 @@ export function AlertEventsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold text-foreground">告警事件</h1>
+      <PageHeader title="告警事件" />
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
       {data && data.length === 0 && unfiltered && <EmptyState title="还没有触发记录。" />}
@@ -56,24 +57,26 @@ export function AlertEventsPage() {
           <CardHeader className="flex-row items-center justify-between gap-2">
             <CardTitle>最近触发</CardTitle>
             <div className="flex items-center gap-2">
-              <select
-                className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+              <Select
+                size="sm"
+                className="w-auto"
                 value={portfolioId}
                 onChange={(e) => setPortfolioId(e.target.value)}
                 aria-label="组合筛选"
               >
                 <option value="">全部组合</option>
                 {portfolios.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-              <select
-                className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+              </Select>
+              <Select
+                size="sm"
+                className="w-auto"
                 value={severity}
                 onChange={(e) => setSeverity(e.target.value)}
                 aria-label="严重级别筛选"
               >
                 <option value="all">全部级别</option>
                 {Object.entries(severityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+              </Select>
             </div>
           </CardHeader>
           <CardContent>

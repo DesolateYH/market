@@ -290,7 +290,9 @@ describe('AlertFormPage', () => {
     renderAt('/alerts/a9/edit')
 
     fireEvent.click(await screen.findByRole('button', { name: '重试' }))
-    expect(await screen.findByText('编辑告警')).toBeInTheDocument()
+    // The title is the page's h1 now rather than the card's own header: this form
+    // was the one page in the app a screen reader found no heading on.
+    expect(await screen.findByRole('heading', { level: 1, name: '编辑告警' })).toBeInTheDocument()
     expect(screen.getByLabelText('名称')).toHaveValue('茅台止损')
 
     fireEvent.click(screen.getByRole('button', { name: '保存' }))

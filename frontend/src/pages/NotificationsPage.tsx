@@ -6,7 +6,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, ErrorState } from '@/components/states'
+import { ToggleButton } from '@/components/ui/toggle'
+import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import {
   deleteNotification,
   deleteReadNotifications,
@@ -88,24 +89,26 @@ export function NotificationsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">通知</h1>
-        <div className="flex gap-2">
-          <Button variant={unreadOnly ? 'secondary' : 'outline'} onClick={() => setUnreadOnly((v) => !v)}>
-            {unreadOnly ? '显示全部' : '只看未读'}
-          </Button>
-          <Button variant="outline" onClick={() => allRead.mutate()}>全部已读</Button>
-          <Button
-            variant="outline"
-            disabled={clearRead.isPending}
-            onClick={() => {
-              if (window.confirm('清空所有已读通知？未读的会保留。')) clearRead.mutate()
-            }}
-          >
-            {clearRead.isPending ? '清空中…' : '清空已读'}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="通知"
+        actions={
+          <>
+            <ToggleButton pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>
+              {unreadOnly ? '显示全部' : '只看未读'}
+            </ToggleButton>
+            <Button variant="outline" onClick={() => allRead.mutate()}>全部已读</Button>
+            <Button
+              variant="outline"
+              disabled={clearRead.isPending}
+              onClick={() => {
+                if (window.confirm('清空所有已读通知？未读的会保留。')) clearRead.mutate()
+              }}
+            >
+              {clearRead.isPending ? '清空中…' : '清空已读'}
+            </Button>
+          </>
+        }
+      />
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
       {data && data.length === 0 && <EmptyState title="暂无通知。" />}

@@ -7,7 +7,7 @@ import { ReportPanel } from '@/components/ReportPanel'
 import { HoldingsAnalysisPanel } from '@/components/HoldingsAnalysisPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ErrorState } from '@/components/states'
+import { ErrorState, PageHeader } from '@/components/states'
 import { getRun, listRuns } from '@/lib/portfolio-api'
 import { diffHoldings } from '@/lib/holdings-diff'
 import { Delta } from '@/components/Delta'
@@ -52,12 +52,14 @@ export function AnalysisRunDetailPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">运行详情</h1>
-        <Button asChild variant="outline">
-          <Link to={id ? `/portfolios/${id}/history` : '/quick-analyze'}>返回</Link>
-        </Button>
-      </div>
+      <PageHeader
+        title="运行详情"
+        actions={
+          <Button asChild variant="outline">
+            <Link to={id ? `/portfolios/${id}/history` : '/quick-analyze'}>返回</Link>
+          </Button>
+        }
+      />
 
       <Card>
         <CardHeader><CardTitle>概要</CardTitle></CardHeader>
