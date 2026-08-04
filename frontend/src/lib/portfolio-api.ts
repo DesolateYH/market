@@ -112,6 +112,7 @@ export type RestoreSummary = {
   portfolios: number
   watchlists: number
   alerts: number
+  trades: number
   skipped: string[]
 }
 

@@ -49,8 +49,8 @@ func postRestore(t *testing.T, body any) (*httptest.ResponseRecorder, *restorePo
 		PortfolioUseCase: settingsTestPortfolioUseCase{},
 		SettingsUseCase:  &fakeSettings{},
 		PortfolioHandler: NewPortfolioHandler(&fakePortfolioMgmt{}, &fakeAnalysisUC{}, &fakeHistory{}),
-		BackupHandler:    NewBackupHandler(p, w, a),
-		RestoreHandler:   NewRestoreHandler(p, w, a),
+		BackupHandler:    NewBackupHandler(p, w, a, &noTrades{}),
+		RestoreHandler:   NewRestoreHandler(p, w, a, &discardTrades{}),
 		AllowedOrigins:   []string{"*"},
 	})
 	raw, _ := json.Marshal(body)
@@ -131,4 +131,12 @@ func TestRestoreRejectsAnUnknownVersion(t *testing.T) {
 	if len(portfolios.created) != 0 {
 		t.Fatal("nothing should be written for a file we cannot read")
 	}
+}
+
+// discardTrades accepts and drops rows; the restore tests here assert on the other
+// three sections.
+type discardTrades struct{}
+
+func (discardTrades) Create(context.Context, string, string, application.TradeCommand) (string, error) {
+	return "t", nil
 }

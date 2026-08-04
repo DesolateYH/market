@@ -24,20 +24,26 @@ type restoreAlertWriter interface {
 	CreateRule(ctx context.Context, userID string, rule domain.AlertRule) (string, error)
 }
 
+type restoreTradeWriter interface {
+	Create(ctx context.Context, userID, portfolioID string, cmd application.TradeCommand) (string, error)
+}
+
 type RestoreHandler struct {
 	portfolios restorePortfolioWriter
 	watchlists restoreWatchlistWriter
 	alerts     restoreAlertWriter
+	trades     restoreTradeWriter
 }
 
-func NewRestoreHandler(p restorePortfolioWriter, w restoreWatchlistWriter, a restoreAlertWriter) RestoreHandler {
-	return RestoreHandler{portfolios: p, watchlists: w, alerts: a}
+func NewRestoreHandler(p restorePortfolioWriter, w restoreWatchlistWriter, a restoreAlertWriter, t restoreTradeWriter) RestoreHandler {
+	return RestoreHandler{portfolios: p, watchlists: w, alerts: a, trades: t}
 }
 
 type restoreResult struct {
 	Portfolios int      `json:"portfolios"`
 	Watchlists int      `json:"watchlists"`
 	Alerts     int      `json:"alerts"`
+	Trades     int      `json:"trades"`
 	Skipped    []string `json:"skipped"`
 }
 
@@ -106,6 +112,30 @@ func (h RestoreHandler) Restore(c *gin.Context) {
 			continue
 		}
 		result.Alerts++
+	}
+
+	for _, trade := range in.Trades {
+		mapped, ok := newPortfolioID[trade.PortfolioID]
+		if !ok {
+			result.Skipped = append(result.Skipped,
+				fmt.Sprintf("流水「%s %s %s」：备份里没有它所属的组合", trade.TradeDate, trade.Side.Label(), trade.Code))
+			continue
+		}
+		if _, err := h.trades.Create(ctx, userID, mapped, application.TradeCommand{
+			Code:      trade.Code,
+			Name:      trade.Name,
+			Side:      trade.Side,
+			TradeDate: trade.TradeDate,
+			Amount:    trade.Amount,
+			Shares:    trade.Shares,
+			Fee:       trade.Fee,
+			Note:      trade.Note,
+		}); err != nil {
+			result.Skipped = append(result.Skipped,
+				fmt.Sprintf("流水「%s %s %s」：%v", trade.TradeDate, trade.Side.Label(), trade.Code, err))
+			continue
+		}
+		result.Trades++
 	}
 
 	c.JSON(http.StatusOK, result)

@@ -30,7 +30,7 @@ func newBackupRouter(t *testing.T) (http.Handler, *backupAlertUC) {
 		PortfolioHandler: NewPortfolioHandler(&fakePortfolioMgmt{}, &fakeAnalysisUC{}, &fakeHistory{}),
 		WatchlistHandler: NewWatchlistHandler(&fakeWatchlistUC{}),
 		AlertHandler:     NewAlertHandler(alerts),
-		BackupHandler:    NewBackupHandler(&fakePortfolioMgmt{}, &fakeWatchlistUC{}, alerts),
+		BackupHandler:    NewBackupHandler(&fakePortfolioMgmt{}, &fakeWatchlistUC{}, alerts, &noTrades{}),
 		AllowedOrigins:   []string{"*"},
 	})
 	return r, alerts
@@ -87,3 +87,10 @@ func TestBackupRequiresAuth(t *testing.T) {
 		t.Fatalf("status=%d, want 401", rec.Code)
 	}
 }
+
+// noTrades is a ledger with nothing in it, for the tests that are about the other
+// three sections. The dependency is required rather than nil-tolerant: a backup
+// handler wired without it would silently export no ledger at all.
+type noTrades struct{}
+
+func (noTrades) ListByUser(context.Context, string) ([]domain.Trade, error) { return nil, nil }

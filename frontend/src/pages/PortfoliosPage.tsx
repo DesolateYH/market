@@ -26,10 +26,13 @@ export function PortfoliosPage() {
     onSuccess: (r) => {
       setRestoreError('')
       const skipped = r.skipped.length ? `，跳过 ${r.skipped.length} 项` : ''
-      setRestoreNote(`已恢复：组合 ${r.portfolios} · 观察名单 ${r.watchlists} · 告警 ${r.alerts}${skipped}`)
+      setRestoreNote(`已恢复：组合 ${r.portfolios} · 观察名单 ${r.watchlists} · 告警 ${r.alerts} · 流水 ${r.trades}${skipped}`)
       queryClient.invalidateQueries({ queryKey: ['portfolios'] })
       queryClient.invalidateQueries({ queryKey: ['watchlists'] })
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      // Ledgers landed on freshly created portfolios, so any open 交易流水 tab is
+      // showing a book that no longer matches the server.
+      queryClient.invalidateQueries({ queryKey: ['trades'] })
     },
     onError: (err) => setRestoreError(getApiErrorMessage(err)),
   })

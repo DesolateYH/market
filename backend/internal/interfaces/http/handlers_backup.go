@@ -26,14 +26,23 @@ type backupAlertReader interface {
 	ListRules(ctx context.Context, userID, portfolioID string) ([]domain.AlertRule, error)
 }
 
+// backupTradeReader reads the whole account's ledger in one go. Per-portfolio
+// would work too, but the ledger is the one thing here that cannot be
+// reconstructed from anywhere else — it is what the user typed in — so the export
+// should not depend on iterating the portfolio list correctly.
+type backupTradeReader interface {
+	ListByUser(ctx context.Context, userID string) ([]domain.Trade, error)
+}
+
 type BackupHandler struct {
 	portfolios backupPortfolioReader
 	watchlists backupWatchlistReader
 	alerts     backupAlertReader
+	trades     backupTradeReader
 }
 
-func NewBackupHandler(p backupPortfolioReader, w backupWatchlistReader, a backupAlertReader) BackupHandler {
-	return BackupHandler{portfolios: p, watchlists: w, alerts: a}
+func NewBackupHandler(p backupPortfolioReader, w backupWatchlistReader, a backupAlertReader, t backupTradeReader) BackupHandler {
+	return BackupHandler{portfolios: p, watchlists: w, alerts: a, trades: t}
 }
 
 type backupEnvelope struct {
@@ -42,6 +51,11 @@ type backupEnvelope struct {
 	Portfolios []domain.Portfolio `json:"portfolios"`
 	Watchlists []domain.Watchlist `json:"watchlists"`
 	Alerts     []domain.AlertRule `json:"alerts"`
+	// Trades was added after version 1 shipped. The version stays 1 on purpose:
+	// restore hard-rejects anything else, so bumping it would make every existing
+	// backup file unrestorable to buy nothing — an older file simply decodes with
+	// no trades, which is exactly right.
+	Trades []domain.Trade `json:"trades,omitempty"`
 }
 
 // Export downloads everything the signed-in user owns as one JSON file. The
@@ -67,6 +81,11 @@ func (h BackupHandler) Export(c *gin.Context) {
 		writeInternalError(c, err)
 		return
 	}
+	trades, err := h.trades.ListByUser(ctx, userID)
+	if err != nil {
+		writeInternalError(c, err)
+		return
+	}
 
 	now := time.Now()
 	c.Header("Content-Disposition", attachmentDisposition(fmt.Sprintf("market-backup-%s.json", now.Format("2006-01-02"))))
@@ -76,5 +95,6 @@ func (h BackupHandler) Export(c *gin.Context) {
 		Portfolios: portfolios,
 		Watchlists: watchlists,
 		Alerts:     alerts,
+		Trades:     trades,
 	})
 }

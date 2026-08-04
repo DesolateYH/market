@@ -174,7 +174,7 @@ describe('PortfoliosPage restore', () => {
   beforeEach(() => {
     vi.mocked(listPortfolios).mockResolvedValue([] as never)
     vi.mocked(getQuotes).mockResolvedValue({})
-    vi.mocked(restoreBackup).mockResolvedValue({ portfolios: 2, watchlists: 1, alerts: 3, skipped: [] })
+    vi.mocked(restoreBackup).mockResolvedValue({ portfolios: 2, watchlists: 1, alerts: 3, trades: 7, skipped: [] })
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
   afterEach(() => {
@@ -191,7 +191,9 @@ describe('PortfoliosPage restore', () => {
     await waitFor(() => expect(restoreBackup).toHaveBeenCalled())
     // react-query passes a context alongside the variables, so check arg 0.
     expect(vi.mocked(restoreBackup).mock.calls[0][0]).toEqual({ version: 1, portfolios: [] })
-    expect(await screen.findByText(/组合 2 · 观察名单 1 · 告警 3/)).toBeInTheDocument()
+    // The ledger count is part of the report: a restore that silently dropped it
+    // would look complete.
+    expect(await screen.findByText(/组合 2 · 观察名单 1 · 告警 3 · 流水 7/)).toBeInTheDocument()
   })
 
   it('refuses a file that is not a backup', async () => {
