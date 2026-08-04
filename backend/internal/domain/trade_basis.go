@@ -52,6 +52,11 @@ type LedgerBasis struct {
 // Trades are sorted by trade date, then by the order they were recorded — a buy
 // and a sell on the same day amortize differently depending which came first,
 // and the ledger's own insertion order is the only evidence available.
+//
+// The sort is stable and has no further tie-breaker, so rows recorded in the same
+// instant keep the caller's order: callers must pass them oldest-first. Falling
+// back to comparing ids would be deterministic but meaningless — a uuid ordering
+// would decide the amortization.
 func BuildLedgerBasis(trades []Trade) LedgerBasis {
 	basis := LedgerBasis{ByCode: []CodeBasis{}}
 	if len(trades) == 0 {
@@ -64,10 +69,7 @@ func BuildLedgerBasis(trades []Trade) LedgerBasis {
 		if ordered[i].TradeDate != ordered[j].TradeDate {
 			return ordered[i].TradeDate < ordered[j].TradeDate
 		}
-		if !ordered[i].CreatedAt.Equal(ordered[j].CreatedAt) {
-			return ordered[i].CreatedAt.Before(ordered[j].CreatedAt)
-		}
-		return ordered[i].ID < ordered[j].ID
+		return ordered[i].CreatedAt.Before(ordered[j].CreatedAt)
 	})
 
 	type running struct {

@@ -112,6 +112,23 @@ func TestBuildLedgerBasisBreaksSameDayTiesByRecordedOrder(t *testing.T) {
 	}
 }
 
+// Rows recorded in the same millisecond (a bulk import) have no timestamp to
+// order them by, so the caller's order has to survive the sort. Deciding it by id
+// instead would let a uuid pick which of a same-day buy and sell came first.
+func TestBuildLedgerBasisKeepsCallerOrderForSameInstantRows(t *testing.T) {
+	sellFirst := sell("2026-01-05", 1200, sharesOf(500))
+	buyFirst := buy("2026-01-05", 1000, sharesOf(1000))
+	// Same zero CreatedAt on both: only the slice order distinguishes them.
+	code := onlyCode(t, BuildLedgerBasis([]Trade{buyFirst, sellFirst}))
+	if code.Unknown != "" {
+		t.Fatalf("buy-then-sell should be amortizable, got %q", code.Unknown)
+	}
+	reversed := onlyCode(t, BuildLedgerBasis([]Trade{sellFirst, buyFirst}))
+	if reversed.Unknown == "" {
+		t.Fatal("sell-then-buy sells shares nobody held yet and must be reported")
+	}
+}
+
 // The one case shares are actually required. Reporting a number here would mean
 // guessing how much cost a partial sale carried away, and the guess lands in the
 // user's 成本 field where it is indistinguishable from a real figure.
