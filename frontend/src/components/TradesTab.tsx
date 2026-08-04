@@ -5,6 +5,7 @@ import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
@@ -136,16 +137,15 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1">
               <Label htmlFor="trade-side">类型</Label>
-              <select
+              <Select
                 id="trade-side"
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 value={form.side}
                 onChange={(e) => setForm({ ...form, side: e.target.value as TradeSide })}
               >
                 {SIDES.map((side) => (
                   <option key={side} value={side}>{TRADE_SIDE_LABEL[side]}</option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="trade-code">代码</Label>

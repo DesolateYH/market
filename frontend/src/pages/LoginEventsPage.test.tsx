@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { LoginEventsPage } from './LoginEventsPage'
 import * as api from '@/lib/login-events-api'
@@ -19,6 +19,13 @@ function renderPage() {
 }
 
 describe('LoginEventsPage', () => {
+  // vitest here runs with globals: false and no automatic cleanup, so a
+  // multi-case file has to unmount its own renders. This file was passing only
+  // because its queries happened not to collide with the leaked DOM — the next
+  // getByLabelText added to it would have failed with "found multiple elements"
+  // and looked like a duplicate-render bug in the component.
+  afterEach(() => cleanup())
+
   beforeEach(() => {
     vi.mocked(api.listLoginEvents).mockResolvedValue({
       items: [
