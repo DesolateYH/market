@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
-import { EmptyState, ErrorState } from '@/components/states'
+import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { FORMAT_LABELS, createTemplate, deleteTemplate, listTemplates, renderTemplate, type ReportTemplate } from '@/lib/report-api'
 import { getApiErrorMessage } from '@/lib/api'
 
@@ -43,13 +43,15 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">报表</h1>
-        <div className="flex gap-2">
-          <Button asChild variant="outline"><Link to="/report-runs">生成记录</Link></Button>
-          <Button asChild><Link to="/reports/new"><Plus className="h-4 w-4" /> 新建模板</Link></Button>
-        </div>
-      </div>
+      <PageHeader
+        title="报表"
+        actions={
+          <>
+            <Button asChild variant="outline"><Link to="/report-runs">生成记录</Link></Button>
+            <Button asChild><Link to="/reports/new"><Plus className="h-4 w-4" /> 新建模板</Link></Button>
+          </>
+        }
+      />
 
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}

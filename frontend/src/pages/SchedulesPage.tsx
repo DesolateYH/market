@@ -5,7 +5,8 @@ import { CalendarClock, Play, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, ErrorState } from '@/components/states'
+import { ToggleButton } from '@/components/ui/toggle'
+import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 import { describeCron } from '@/lib/cron-describe'
 import { getApiErrorMessage } from '@/lib/api'
@@ -37,14 +38,16 @@ export function SchedulesPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">调度</h1>
-        <Button asChild>
-          <Link to="/schedules/new">
-            <Plus className="h-4 w-4" /> 新建调度
-          </Link>
-        </Button>
-      </div>
+      <PageHeader
+        title="调度"
+        actions={
+          <Button asChild>
+            <Link to="/schedules/new">
+              <Plus className="h-4 w-4" /> 新建调度
+            </Link>
+          </Button>
+        }
+      />
 
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
@@ -80,13 +83,13 @@ export function SchedulesPage() {
                 <p className="text-xs text-muted-foreground">下次运行 {formatDateTime(s.next_run_at)}</p>
               ) : null}
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant={s.enabled ? 'secondary' : 'outline'}
+                <ToggleButton
+                  pressed={s.enabled}
                   size="sm"
                   onClick={() => toggle.mutate({ id: s.id, enabled: s.enabled })}
                 >
                   {s.enabled ? '已启用 · 点击停用' : '已停用 · 点击启用'}
-                </Button>
+                </ToggleButton>
                 <Button variant="outline" size="sm" onClick={() => runNow.mutate(s.id)} disabled={runNow.isPending}>
                   <Play className="h-4 w-4" /> 立即执行
                 </Button>

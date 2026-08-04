@@ -5,7 +5,8 @@ import { getApiErrorMessage } from '@/lib/api'
 import { Download, Trash2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, ErrorState } from '@/components/states'
+import { Select } from '@/components/ui/select'
+import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { deleteReportRun, downloadUrl, listRuns, listTemplates } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
@@ -32,7 +33,7 @@ export function ReportRunsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold text-foreground">报表生成记录</h1>
+      <PageHeader title="报表生成记录" />
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
       {data && data.length === 0 && <EmptyState title="还没有生成记录。" />}
@@ -40,15 +41,16 @@ export function ReportRunsPage() {
         <Card>
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>最近生成</CardTitle>
-            <select
-              className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+            <Select
+              size="sm"
+              className="w-auto"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
               aria-label="状态筛选"
             >
               <option value="all">全部状态</option>
               {FILTERABLE_STATUSES.map((value) => <option key={value} value={value}>{runStatusLabel(value)}</option>)}
-            </select>
+            </Select>
           </CardHeader>
           <CardContent>
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}

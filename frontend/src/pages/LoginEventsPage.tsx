@@ -4,7 +4,8 @@ import { listLoginEvents, type LoginEventType } from '@/lib/login-events-api'
 import { listAccounts } from '@/lib/accounts-api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { ErrorState } from '@/components/states'
+import { Select } from '@/components/ui/select'
+import { ErrorState, PageHeader } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 
 const PAGE_SIZE = 50
@@ -44,7 +45,7 @@ export function LoginEventsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">登录访问记录</h1>
+      <PageHeader title="登录访问记录" />
 
       <Card>
         <CardHeader>
@@ -53,8 +54,9 @@ export function LoginEventsPage() {
         <CardContent className="flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-sm">
             用户
-            <select
-              className="rounded-md border bg-background px-2 py-1"
+            <Select
+              size="sm"
+              className="w-auto"
               value={userId}
               onChange={(e) => {
                 setUserId(e.target.value)
@@ -67,7 +69,7 @@ export function LoginEventsPage() {
                   {a.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input

@@ -11,6 +11,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Select } from '@/components/ui/select'
+import { PageHeader } from '@/components/states'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { FormStatus } from '@/components/FormStatus'
 import { fetchSettings, sendTestEmail, testDigestAI, updateSettings, type SettingsView } from '@/lib/settings-api'
@@ -125,16 +127,15 @@ function InformationSourcesCard({ initial }: { initial: SourceConfig }) {
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor={`src-${src.id}-type`}>类型</Label>
-                    <select
+                    <Select
                       id={`src-${src.id}-type`}
-                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                       value={src.type}
                       onChange={(e) => updateSource(i, { type: e.target.value as InformationSourceType })}
                     >
                       {(Object.keys(SOURCE_TYPE_LABELS) as Array<keyof typeof SOURCE_TYPE_LABELS>).map((t) => (
                         <option key={t} value={t}>{SOURCE_TYPE_LABELS[t]}</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                   {needsURL ? (
                     <div className="space-y-1 md:col-span-2">
@@ -298,6 +299,11 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
+      {/* A stack of sibling cards and, until now, no h1: the page had no name of
+          its own in the outline. The CardTitles below stay as they are — they
+          are section headings, not the page title. */}
+      <PageHeader title="设置" />
+
       {/* Nothing on this page configures the analysis model or the quote token,
           yet that is where every error message sends people looking. */}
       <Card>
@@ -338,13 +344,9 @@ export function SettingsPage() {
           >
             <div className="space-y-2">
               <Label htmlFor="ocr_provider">OCR Provider</Label>
-              <select
-                id="ocr_provider"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                {...ocrForm.register('provider')}
-              >
+              <Select id="ocr_provider" {...ocrForm.register('provider')}>
                 <option value="tencent_cloud">腾讯云 OCR</option>
-              </select>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="ocr_region">Region</Label>

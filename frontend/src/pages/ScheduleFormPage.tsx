@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ErrorState } from '@/components/states'
+import { Select } from '@/components/ui/select'
+import { ErrorState, PageHeader } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { listTemplates } from '@/lib/report-api'
 import { getApiErrorMessage } from '@/lib/api'
@@ -79,10 +80,9 @@ function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
 
   return (
     <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>{isEdit ? '编辑调度' : '新建调度'}</CardTitle>
-      </CardHeader>
-      <CardContent>
+      {/* The title moved to the page's own h1; keeping it here as well would say
+          「新建调度」 twice. */}
+      <CardContent className="pt-6">
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -98,25 +98,23 @@ function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
 
           <div className="space-y-2">
             <Label htmlFor="kind">任务类型</Label>
-            <select
+            <Select
               id="kind"
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={kind}
               onChange={(e) => setKind(e.target.value as JobKind)}
             >
               {(Object.keys(JOB_KIND_LABELS) as JobKind[]).map((k) => (
                 <option key={k} value={k}>{JOB_KIND_LABELS[k]}</option>
               ))}
-            </select>
+            </Select>
             <p className="text-xs text-muted-foreground">{JOB_KIND_HINTS[kind]}</p>
           </div>
 
           {kind === 'generate_report' ? (
             <div className="space-y-2">
               <Label htmlFor="template">报表模板</Label>
-              <select
+              <Select
                 id="template"
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={templateId}
                 onChange={(e) => setTemplateId(e.target.value)}
               >
@@ -124,14 +122,13 @@ function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
                 {templates?.map((t) => (
                   <option key={t.id} value={t.id}>{t.name}</option>
                 ))}
-              </select>
+              </Select>
             </div>
           ) : (
             <div className="space-y-2">
               <Label htmlFor="portfolio">目标组合</Label>
-              <select
+              <Select
                 id="portfolio"
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={portfolioId}
                 onChange={(e) => setPortfolioId(e.target.value)}
               >
@@ -139,7 +136,7 @@ function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
                 {portfolios?.map((p) => (
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
 
@@ -214,6 +211,13 @@ export function ScheduleFormPage() {
   if (isEdit && (isError || !existing)) {
     return <ErrorState hint="无法读取该调度" onRetry={() => refetch()} />
   }
-  // key forces a fresh form instance once `existing` arrives (no useEffect needed)
-  return <ScheduleForm key={existing?.id ?? 'new'} isEdit={isEdit} initial={existing} onDone={onDone} />
+  return (
+    <div className="space-y-5">
+      {/* This page's title used to live only in a CardTitle, so it had no h1 at
+          all — nothing for a screen reader to jump to and nothing in the outline. */}
+      <PageHeader title={isEdit ? '编辑调度' : '新建调度'} />
+      {/* key forces a fresh form instance once `existing` arrives (no useEffect needed) */}
+      <ScheduleForm key={existing?.id ?? 'new'} isEdit={isEdit} initial={existing} onDone={onDone} />
+    </div>
+  )
 }

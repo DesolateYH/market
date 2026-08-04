@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select } from '@/components/ui/select'
 import { FormStatus } from '@/components/FormStatus'
 import { probeACPOptions, type AIConfigView, type AIConfigUpdate, type ACPProbedOption } from '@/lib/settings-api'
 
@@ -147,14 +148,10 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
     <form onSubmit={submit} className="grid grid-cols-1 gap-4 md:grid-cols-2">
       <div className="space-y-2">
         <Label htmlFor="provider">AI Provider</Label>
-        <select
-          id="provider"
-          className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          {...form.register('provider')}
-        >
+        <Select id="provider" {...form.register('provider')}>
           <option value="openai_compatible">OpenAI Compatible</option>
           <option value="acp">ACP</option>
-        </select>
+        </Select>
       </div>
       {isAPIProvider && (
         <>
@@ -198,15 +195,11 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
         <>
           <div className="space-y-2">
             <Label htmlFor="acp_agent">ACP Agent</Label>
-            <select
-              id="acp_agent"
-              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-              {...form.register('acp_agent')}
-            >
+            <Select id="acp_agent" {...form.register('acp_agent')}>
               <option value="codex_cli">Codex CLI</option>
               <option value="claude_code_cli">Claude Code CLI</option>
               <option value="custom">Custom ACP Agent</option>
-            </select>
+            </Select>
             {form.formState.errors.acp_agent && (
               <p className="text-xs text-destructive">{form.formState.errors.acp_agent.message}</p>
             )}
@@ -214,18 +207,14 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
           <div className="space-y-2">
             <Label htmlFor="acp_model">Model</Label>
             {modelOption ? (
-              <select
-                id="acp_model"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                {...form.register('acp_model')}
-              >
+              <Select id="acp_model" {...form.register('acp_model')}>
                 <option value="">默认（不指定）</option>
                 {(modelOption.values ?? []).map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : (
               <Input id="acp_model" placeholder="留空 = agent 默认" {...form.register('acp_model')} />
             )}
@@ -233,18 +222,14 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
           <div className="space-y-2">
             <Label htmlFor="acp_thought_level">Thought Level</Label>
             {thoughtOption ? (
-              <select
-                id="acp_thought_level"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                {...form.register('acp_thought_level')}
-              >
+              <Select id="acp_thought_level" {...form.register('acp_thought_level')}>
                 <option value="">默认（不指定）</option>
                 {(thoughtOption.values ?? []).map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : (
               <Input id="acp_thought_level" placeholder="留空 = agent 默认" {...form.register('acp_thought_level')} />
             )}

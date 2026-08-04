@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ErrorState } from '@/components/states'
+import { Select } from '@/components/ui/select'
+import { ErrorState, PageHeader } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
 import {
@@ -64,8 +65,9 @@ function ReportForm({ isEdit, initial, onDone }: FormProps) {
 
   return (
     <Card className="max-w-2xl">
-      <CardHeader><CardTitle>{isEdit ? '编辑报表模板' : '新建报表模板'}</CardTitle></CardHeader>
-      <CardContent>
+      {/* The title moved to the page's own h1; keeping it here as well would say
+          「新建报表模板」 twice. */}
+      <CardContent className="pt-6">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setError(''); mutation.mutate() }}>
           <div className="space-y-2">
             <Label htmlFor="name">名称</Label>
@@ -73,9 +75,9 @@ function ReportForm({ isEdit, initial, onDone }: FormProps) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="format">输出格式</Label>
-            <select id="format" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={format} onChange={(e) => setFormat(e.target.value as ReportFormat)}>
+            <Select id="format" value={format} onChange={(e) => setFormat(e.target.value as ReportFormat)}>
               {FORMATS.map((f) => <option key={f} value={f}>{FORMAT_LABELS[f]}</option>)}
-            </select>
+            </Select>
           </div>
           <div className="space-y-2">
             <Label>区块</Label>
@@ -132,5 +134,12 @@ export function ReportFormPage() {
   if (isEdit && (isError || !existing)) {
     return <ErrorState hint="无法读取该模板" onRetry={() => refetch()} />
   }
-  return <ReportForm key={existing?.id ?? 'new'} isEdit={isEdit} initial={existing} onDone={onDone} />
+  return (
+    <div className="space-y-5">
+      {/* This page's title used to live only in a CardTitle, so it had no h1 at
+          all — nothing for a screen reader to jump to and nothing in the outline. */}
+      <PageHeader title={isEdit ? '编辑报表模板' : '新建报表模板'} />
+      <ReportForm key={existing?.id ?? 'new'} isEdit={isEdit} initial={existing} onDone={onDone} />
+    </div>
+  )
 }
