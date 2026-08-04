@@ -1,0 +1,214 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"market-backend/internal/application"
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
+)
+
+type fakeTradeUseCase struct {
+	view       application.TradeLedgerView
+	createErr  error
+	listErr    error
+	updateErr  error
+	deleteErr  error
+	lastCreate application.TradeCommand
+	lastUpdate application.TradeCommand
+	lastID     string
+	portfolio  string
+}
+
+func (f *fakeTradeUseCase) Create(_ context.Context, _, portfolioID string, cmd application.TradeCommand) (string, error) {
+	f.portfolio = portfolioID
+	f.lastCreate = cmd
+	if f.createErr != nil {
+		return "", f.createErr
+	}
+	return "t1", nil
+}
+
+func (f *fakeTradeUseCase) List(_ context.Context, _, portfolioID string) (application.TradeLedgerView, error) {
+	f.portfolio = portfolioID
+	return f.view, f.listErr
+}
+
+func (f *fakeTradeUseCase) Update(_ context.Context, _, id string, cmd application.TradeCommand) error {
+	f.lastID = id
+	f.lastUpdate = cmd
+	return f.updateErr
+}
+
+func (f *fakeTradeUseCase) Delete(_ context.Context, _, id string) error {
+	f.lastID = id
+	return f.deleteErr
+}
+
+func tradeRouter(uc *fakeTradeUseCase) http.Handler {
+	return newTestRouter(RouterArgs{
+		TradeHandler:   NewTradeHandler(uc),
+		AllowedOrigins: []string{"*"},
+	})
+}
+
+func sendTradeJSON(t *testing.T, r http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestTradeHandlerListReturnsTradesAndBasis(t *testing.T) {
+	cost := 1002.0
+	uc := &fakeTradeUseCase{view: application.TradeLedgerView{
+		Trades: []domain.Trade{{ID: "t1", Code: "005827", Side: domain.TradeSideBuy, TradeDate: "2026-07-01", Amount: 1000}},
+		Basis: domain.LedgerBasis{
+			ByCode:      []domain.CodeBasis{{Code: "005827", RemainingCost: &cost}},
+			NetInvested: 1002,
+		},
+	}}
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/p1/trades", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(uc).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.portfolio != "p1" {
+		t.Fatalf("expected the portfolio from the path, got %q", uc.portfolio)
+	}
+	var body struct {
+		Trades []map[string]any `json:"trades"`
+		Basis  struct {
+			ByCode      []map[string]any `json:"by_code"`
+			NetInvested float64          `json:"net_invested"`
+		} `json:"basis"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+	if len(body.Trades) != 1 || body.Trades[0]["code"] != "005827" {
+		t.Fatalf("unexpected trades: %v", body.Trades)
+	}
+	if body.Basis.NetInvested != 1002 || len(body.Basis.ByCode) != 1 {
+		t.Fatalf("unexpected basis: %+v", body.Basis)
+	}
+	if body.Basis.ByCode[0]["remaining_cost"] != 1002.0 {
+		t.Fatalf("expected the cost in the response, got %v", body.Basis.ByCode[0])
+	}
+}
+
+// A missing or foreign portfolio must be 404, not an empty 200: an empty ledger
+// and a portfolio that is gone look identical otherwise, so a stale link reads as
+// "you have no trades".
+func TestTradeHandlerListIs404ForAnUnknownPortfolio(t *testing.T) {
+	uc := &fakeTradeUseCase{listErr: application.ErrPortfolioNotFound}
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/missing/trades", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(uc).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d body=%s, want 404", rec.Code, rec.Body.String())
+	}
+}
+
+func TestTradeHandlerCreateReturns201AndTheID(t *testing.T) {
+	uc := &fakeTradeUseCase{}
+	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPost, "/api/portfolios/p1/trades",
+		`{"code":"005827","name":"易方达蓝筹","side":"buy","trade_date":"2026-07-01","amount":1000,"shares":812.34,"fee":1.5,"note":"定投"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.ID != "t1" {
+		t.Fatalf("expected the new id, got %q", body.ID)
+	}
+	if uc.lastCreate.Side != domain.TradeSideBuy || uc.lastCreate.Amount != 1000 || uc.lastCreate.Fee != 1.5 {
+		t.Fatalf("unexpected command: %+v", uc.lastCreate)
+	}
+	if uc.lastCreate.Shares == nil || *uc.lastCreate.Shares != 812.34 {
+		t.Fatalf("expected shares carried through, got %v", uc.lastCreate.Shares)
+	}
+}
+
+// An omitted shares key has to stay nil across the boundary. Bound to a float64 it
+// would arrive as 0 — a real share count that the amortization would divide by.
+func TestTradeHandlerCreateKeepsOmittedSharesNil(t *testing.T) {
+	uc := &fakeTradeUseCase{}
+	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPost, "/api/portfolios/p1/trades",
+		`{"code":"005827","side":"buy","trade_date":"2026-07-01","amount":1000}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.lastCreate.Shares != nil {
+		t.Fatalf("expected nil shares, got %v", *uc.lastCreate.Shares)
+	}
+}
+
+// An explicit null must also mean "clear it", which is how the edit form removes a
+// share count the user typed by mistake.
+func TestTradeHandlerUpdateAcceptsAnExplicitNullShares(t *testing.T) {
+	uc := &fakeTradeUseCase{}
+	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPut, "/api/trades/t1",
+		`{"code":"005827","side":"sell","trade_date":"2026-07-05","amount":900,"shares":null}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.lastID != "t1" {
+		t.Fatalf("expected the trade id from the path, got %q", uc.lastID)
+	}
+	if uc.lastUpdate.Shares != nil {
+		t.Fatalf("expected shares cleared, got %v", *uc.lastUpdate.Shares)
+	}
+}
+
+func TestTradeHandlerMapsValidationTo400(t *testing.T) {
+	uc := &fakeTradeUseCase{createErr: domain.ErrInvalidTrade}
+	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPost, "/api/portfolios/p1/trades",
+		`{"code":"005827","side":"buy","trade_date":"2026-07-01","amount":0}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte("交易流水无效")) {
+		t.Fatalf("expected the Chinese reason to reach the caller, got %s", rec.Body.String())
+	}
+}
+
+func TestTradeHandlerDeleteIs204AndMissingIs404(t *testing.T) {
+	uc := &fakeTradeUseCase{}
+	req := httptest.NewRequest(http.MethodDelete, "/api/trades/t1", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(uc).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	gone := &fakeTradeUseCase{deleteErr: repository.ErrNotFound}
+	req = httptest.NewRequest(http.MethodDelete, "/api/trades/t1", nil)
+	rec = httptest.NewRecorder()
+	tradeRouter(gone).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d, want 404", rec.Code)
+	}
+}
+
+func TestTradeHandlerRejectsAMalformedBody(t *testing.T) {
+	rec := sendTradeJSON(t, tradeRouter(&fakeTradeUseCase{}), http.MethodPost, "/api/portfolios/p1/trades", `{"amount":`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+	// The decoder's Go-internal text must not reach the user.
+	if bytes.Contains(rec.Body.Bytes(), []byte("json:")) {
+		t.Fatalf("leaked decoder detail: %s", rec.Body.String())
+	}
+}

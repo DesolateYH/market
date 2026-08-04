@@ -112,6 +112,7 @@ func main() {
 	alertRepo := repository.NewAlertRepository(conn)
 	notificationRepo := repository.NewNotificationRepository(conn)
 	snapshotRepo := repository.NewPortfolioSnapshotRepository(conn)
+	tradeRepo := repository.NewTradeRepository(conn)
 
 	smtpChannel := notifier.NewSMTPChannel(settingsService)
 	notificationService := application.NewNotificationService(notificationRepo, smtpChannel)
@@ -226,6 +227,8 @@ func main() {
 		Snapshots:  snapshotRepo,
 		Quotes:     quoteBatchService,
 	})
+
+	tradeService := application.NewTradeService(tradeRepo, portfolioRepo)
 
 	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo, nameResolver)
 	watchlistService := application.NewWatchlistService(watchlistRepo)
@@ -537,6 +540,7 @@ func main() {
 		BackupHandler:          httpapi.NewBackupHandler(portfolioMgmt, watchlistService, alertService),
 		RestoreHandler:         httpapi.NewRestoreHandler(portfolioMgmt, watchlistService, alertService),
 		SnapshotHandler:        httpapi.NewSnapshotHandler(snapshotService),
+		TradeHandler:           httpapi.NewTradeHandler(tradeService),
 		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService, accountService),
 		AllowedOrigins:         allowedOrigins,
 	})

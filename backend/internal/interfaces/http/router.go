@@ -49,6 +49,7 @@ type RouterArgs struct {
 	RestoreHandler         RestoreHandler
 	AccountAIHandler       AccountAIHandler
 	SnapshotHandler        SnapshotHandler
+	TradeHandler           TradeHandler
 	AllowedOrigins         []string
 }
 
@@ -151,6 +152,10 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/portfolios/:id/recommendations", args.RecommendationHandler.ListByPortfolio)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
 		api.GET("/portfolios/:id/export", args.PortfolioHandler.Export)
+		api.GET("/portfolios/:id/trades", args.TradeHandler.List)
+		api.POST("/portfolios/:id/trades", requireJSONContentType(), args.TradeHandler.Create)
+		api.PUT("/trades/:tradeId", requireJSONContentType(), args.TradeHandler.Update)
+		api.DELETE("/trades/:tradeId", args.TradeHandler.Delete)
 		api.GET("/backup", args.BackupHandler.Export)
 		api.POST("/backup/restore", requireJSONContentType(), args.RestoreHandler.Restore)
 		api.GET("/analysis-runs", args.PortfolioHandler.ListQuickRuns)

@@ -344,7 +344,8 @@ func writePortfolioError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, domain.ErrInvalidHolding),
 		errors.Is(err, domain.ErrInvalidPortfolio),
-		errors.Is(err, domain.ErrInvalidWatchlist):
+		errors.Is(err, domain.ErrInvalidWatchlist),
+		errors.Is(err, domain.ErrInvalidTrade):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
 		writeInternalError(c, err)
