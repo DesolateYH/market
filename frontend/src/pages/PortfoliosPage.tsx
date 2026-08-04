@@ -5,7 +5,7 @@ import { Briefcase, Download, Plus, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, ErrorState } from '@/components/states'
+import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { backupUrl, listPortfolios, restoreBackup, RISK_LABELS, type RiskProfile } from '@/lib/portfolio-api'
 import { compareRow, sharedCodes } from '@/lib/portfolio-compare'
@@ -76,38 +76,40 @@ export function PortfoliosPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">组合</h1>
-        <div className="flex items-center gap-2">
-          {/* Per-portfolio export is no use as a backup of an account with
-              several books; this is all of them plus watchlists and rules. */}
-          <Button asChild variant="outline">
-            <a href={backupUrl()} download>
-              <Download className="h-4 w-4" /> 导出备份
-            </a>
-          </Button>
-          <Button asChild variant="outline">
-            {/* The input is sr-only, so its focus ring lands in a 1px clipped
-                  box; the label has to show it instead. */}
-            <label className="cursor-pointer rounded-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
-              <Upload className="h-4 w-4" /> {restore.isPending ? '恢复中…' : '恢复备份'}
-              <input
-                type="file"
-                accept="application/json,.json"
-                aria-label="恢复备份"
-                className="sr-only"
-                onChange={onRestoreFile}
-                disabled={restore.isPending}
-              />
-            </label>
-          </Button>
-          <Button asChild>
-            <Link to="/portfolios/new">
-              <Plus className="h-4 w-4" /> 新建组合
-            </Link>
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="组合"
+        actions={
+          <>
+            {/* Per-portfolio export is no use as a backup of an account with
+                several books; this is all of them plus watchlists and rules. */}
+            <Button asChild variant="outline">
+              <a href={backupUrl()} download>
+                <Download className="h-4 w-4" /> 导出备份
+              </a>
+            </Button>
+            <Button asChild variant="outline">
+              {/* The input is sr-only, so its focus ring lands in a 1px clipped
+                    box; the label has to show it instead. */}
+              <label className="cursor-pointer rounded-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+                <Upload className="h-4 w-4" /> {restore.isPending ? '恢复中…' : '恢复备份'}
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  aria-label="恢复备份"
+                  className="sr-only"
+                  onChange={onRestoreFile}
+                  disabled={restore.isPending}
+                />
+              </label>
+            </Button>
+            <Button asChild>
+              <Link to="/portfolios/new">
+                <Plus className="h-4 w-4" /> 新建组合
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
       {restoreNote && <p className="text-sm text-muted-foreground">{restoreNote}</p>}
       {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}

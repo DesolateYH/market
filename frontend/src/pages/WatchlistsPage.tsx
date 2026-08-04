@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, ErrorState } from '@/components/states'
+import { Select } from '@/components/ui/select'
+import { ToggleButton } from '@/components/ui/toggle'
+import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { relativeTime } from '@/lib/relative-time'
 import { QUOTES_QUERY_KEY, useQuotes } from '@/lib/use-quotes'
@@ -284,40 +286,43 @@ export function WatchlistsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold text-foreground">观察名单</h1>
-        <div className="flex items-center gap-2">
-          <select
-            className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
-            value={portfolioId}
-            onChange={(e) => setPortfolioId(e.target.value)}
-            aria-label="加入组合目标"
-          >
-            <option value="">选择目标组合…</option>
-            {portfolios.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <Button
-            variant={sortByChange ? 'secondary' : 'outline'}
-            size="sm"
-            onClick={() => setSortByChange((v) => !v)}
-          >
-            {sortByChange ? '默认排序' : '按涨跌幅排序'}
-          </Button>
-          {quotesUpdatedAt > 0 && (
-            <span className="text-xs text-muted-foreground">
-              行情更新于 {relativeTime(Math.floor(quotesUpdatedAt / 1000))}
-            </span>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={quotesFetching}
-            onClick={() => queryClient.invalidateQueries({ queryKey: [QUOTES_QUERY_KEY] })}
-          >
-            <RefreshCw className={quotesFetching ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} /> 刷新行情
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="观察名单"
+        actions={
+          <>
+            <Select
+              size="sm"
+              className="w-auto"
+              value={portfolioId}
+              onChange={(e) => setPortfolioId(e.target.value)}
+              aria-label="加入组合目标"
+            >
+              <option value="">选择目标组合…</option>
+              {portfolios.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+            <ToggleButton
+              pressed={sortByChange}
+              size="sm"
+              onClick={() => setSortByChange((v) => !v)}
+            >
+              {sortByChange ? '默认排序' : '按涨跌幅排序'}
+            </ToggleButton>
+            {quotesUpdatedAt > 0 && (
+              <span className="text-xs text-muted-foreground">
+                行情更新于 {relativeTime(Math.floor(quotesUpdatedAt / 1000))}
+              </span>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={quotesFetching}
+              onClick={() => queryClient.invalidateQueries({ queryKey: [QUOTES_QUERY_KEY] })}
+            >
+              <RefreshCw className={quotesFetching ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} /> 刷新行情
+            </Button>
+          </>
+        }
+      />
 
       <Card className="max-w-2xl">
         <CardHeader><CardTitle>新建观察名单</CardTitle></CardHeader>

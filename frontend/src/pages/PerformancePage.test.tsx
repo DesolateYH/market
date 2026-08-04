@@ -72,6 +72,15 @@ describe('PerformancePage', () => {
     await waitFor(() => expect(getPerformance).toHaveBeenCalledWith('p1', '7d', ''))
   })
 
+  // The segmented control used to signal the active range with a colour alone,
+  // so it read as four ordinary buttons.
+  it('announces which range is selected', async () => {
+    renderAt('/portfolios/p1/performance?range=30d')
+    await waitFor(() => expect(getPerformance).toHaveBeenCalled())
+    expect(screen.getByRole('button', { name: '30天' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '7天' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('reads the benchmark from the URL and keeps it when the range changes', async () => {
     const user = userEvent.setup()
     renderAt('/portfolios/p1/performance?benchmark=sh000300')

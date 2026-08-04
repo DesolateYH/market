@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from '@/components/states'
 import { ReportPanel } from '@/components/ReportPanel'
 import { useAuth } from '@/components/auth-context'
 import { useTaskCenter } from '@/components/task-center-context'
@@ -82,12 +83,14 @@ export function PortfolioAnalyzePage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">分析 · {portfolio?.name ?? ''}</h1>
-        <Button asChild variant="outline">
-          <Link to={`/portfolios/${id}`}>返回</Link>
-        </Button>
-      </div>
+      <PageHeader
+        title={`分析 · ${portfolio?.name ?? ''}`}
+        actions={
+          <Button asChild variant="outline">
+            <Link to={`/portfolios/${id}`}>返回</Link>
+          </Button>
+        }
+      />
 
       {!aiConfigured && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">

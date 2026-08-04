@@ -319,6 +319,15 @@ describe('WatchlistsPage', () => {
     expect(items[0]).toHaveTextContent('NVIDIA')
   })
 
+  // The label changes, but nothing said whether the sort was currently on.
+  it('announces whether the change sort is on', async () => {
+    renderPage()
+    await waitFor(() => screen.getByText('NVIDIA'))
+    expect(screen.getByRole('button', { name: /涨跌幅/ })).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(screen.getByRole('button', { name: /涨跌幅/ }))
+    expect(screen.getByRole('button', { name: '默认排序' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('renames a watchlist, preserving its items', async () => {
     vi.mocked(updateWatchlist).mockResolvedValue()
     renderPage()

@@ -6,6 +6,8 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Select } from '@/components/ui/select'
+import { PageHeader } from '@/components/states'
 import { HoldingsEditor } from '@/components/HoldingsEditor'
 import { ReportPanel } from '@/components/ReportPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
@@ -121,35 +123,36 @@ export function QuickAnalyzePage() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-normal text-foreground md:text-3xl">快速分析</h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            单次组合分析，结果会存档在下方「最近的快速分析」。满意的话可以把持仓保存为正式组合。
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {portfolios.data && portfolios.data.length > 0 && (
-            <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              从组合载入
-              <select
-                aria-label="从组合载入"
-                value=""
-                className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-                onChange={(e) => loadFromPortfolio(e.target.value)}
-              >
-                <option value="">— 选择 —</option>
-                {portfolios.data.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <Button variant="outline" size="sm" onClick={handleSaveAsPortfolio} disabled={save.isPending}>
-            <Save className="h-4 w-4" /> 保存为组合
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title="快速分析"
+        subtitle="单次组合分析，结果会存档在下方「最近的快速分析」。满意的话可以把持仓保存为正式组合。"
+        actions={
+          <>
+            {portfolios.data && portfolios.data.length > 0 && (
+              // The wrapping label is the whole accessible name: the select used to
+              // repeat it in an aria-label, which only hid the visible text from
+              // anyone who reads the name aloud.
+              <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                从组合载入
+                <Select
+                  size="sm"
+                  className="w-auto text-foreground"
+                  value=""
+                  onChange={(e) => loadFromPortfolio(e.target.value)}
+                >
+                  <option value="">— 选择 —</option>
+                  {portfolios.data.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </Select>
+              </label>
+            )}
+            <Button variant="outline" size="sm" onClick={handleSaveAsPortfolio} disabled={save.isPending}>
+              <Save className="h-4 w-4" /> 保存为组合
+            </Button>
+          </>
+        }
+      />
 
       {!aiConfigured && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">

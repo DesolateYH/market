@@ -5,7 +5,9 @@ import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, ResponsiveCont
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ErrorState } from '@/components/states'
+import { Select } from '@/components/ui/select'
+import { ToggleButton } from '@/components/ui/toggle'
+import { ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { chartAxisProps, chartGridStroke, chartTooltipProps } from '@/lib/chart-theme'
 import { getPerformance, listBenchmarks, performanceExportUrl, recordSnapshot, type PerfRange } from '@/lib/performance-api'
@@ -87,39 +89,42 @@ export function PerformancePage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-foreground">绩效</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="benchmark" className="text-sm text-muted-foreground">对比基准</label>
-          <select
-            id="benchmark"
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-            value={benchmark}
-            onChange={(e) => setQuery({ benchmark: e.target.value })}
-          >
-            <option value="">不对比</option>
-            {(benchmarks ?? []).map((b) => (
-              <option key={b.code} value={b.code}>{b.name}</option>
+      <PageHeader
+        title="绩效"
+        actions={
+          <>
+            <label htmlFor="benchmark" className="text-sm text-muted-foreground">对比基准</label>
+            <Select
+              id="benchmark"
+              size="sm"
+              className="w-auto"
+              value={benchmark}
+              onChange={(e) => setQuery({ benchmark: e.target.value })}
+            >
+              <option value="">不对比</option>
+              {(benchmarks ?? []).map((b) => (
+                <option key={b.code} value={b.code}>{b.name}</option>
+              ))}
+            </Select>
+            {RANGES.map((r) => (
+              <ToggleButton key={r.value} size="sm" pressed={range === r.value} onClick={() => setQuery({ range: r.value })}>{r.label}</ToggleButton>
             ))}
-          </select>
-          {RANGES.map((r) => (
-            <Button key={r.value} size="sm" variant={range === r.value ? 'secondary' : 'outline'} onClick={() => setQuery({ range: r.value })}>{r.label}</Button>
-          ))}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={snapshot.isPending}
-            onClick={() => snapshot.mutate()}
-            title="按当前持仓和最新行情记录今天的市值；每天一个点，重复记录会覆盖当天"
-          >
-            {snapshot.isPending ? '记录中…' : '记录今日市值'}
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <a href={performanceExportUrl(id!, range, benchmark)} download>导出 CSV</a>
-          </Button>
-          <Button asChild variant="outline" size="sm"><Link to={`/portfolios/${id}`}>返回</Link></Button>
-        </div>
-      </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={snapshot.isPending}
+              onClick={() => snapshot.mutate()}
+              title="按当前持仓和最新行情记录今天的市值；每天一个点，重复记录会覆盖当天"
+            >
+              {snapshot.isPending ? '记录中…' : '记录今日市值'}
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <a href={performanceExportUrl(id!, range, benchmark)} download>导出 CSV</a>
+            </Button>
+            <Button asChild variant="outline" size="sm"><Link to={`/portfolios/${id}`}>返回</Link></Button>
+          </>
+        }
+      />
 
       <p className="text-xs text-muted-foreground">
         收益率按时间加权计算（加仓/减仓不计为盈亏）。观测点

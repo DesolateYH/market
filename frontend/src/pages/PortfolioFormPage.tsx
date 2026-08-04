@@ -5,9 +5,10 @@ import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
+import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ErrorState } from '@/components/states'
+import { ErrorState, PageHeader } from '@/components/states'
 import { PortfolioScreenshotImport } from '@/components/PortfolioScreenshotImport'
 import { parseHoldingsCSV } from '@/lib/csv-holdings'
 import { getApiErrorMessage } from '@/lib/api'
@@ -258,10 +259,10 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
 
   return (
     <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>{isEdit ? '编辑组合' : '新建组合'}</CardTitle>
-      </CardHeader>
-      <CardContent>
+      {/* No CardHeader: the page's own <PageHeader> already carries this title,
+          so the card repeated it verbatim. pt-6 replaces the padding the header
+          used to contribute. */}
+      <CardContent className="pt-6">
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -285,16 +286,15 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
             </div>
             <div className="space-y-2">
               <Label htmlFor="risk">风险档位</Label>
-              <select
+              <Select
                 id="risk"
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={riskProfile}
                 onChange={(e) => setRiskProfile(e.target.value as Portfolio['risk_profile'])}
               >
                 <option value="conservative">保守</option>
                 <option value="balanced">平衡</option>
                 <option value="aggressive">进取</option>
-              </select>
+              </Select>
             </div>
           </div>
 
@@ -450,18 +450,21 @@ function EditForm({ id }: { id: string }) {
   if (!existing) return <ErrorState onRetry={() => refetch()} />
 
   return (
-    <PortfolioForm
-      key={id}
-      portfolioId={id}
-      isEdit
-      initial={{
-        name: existing.name,
-        description: existing.description,
-        cash_amount: String(existing.cash_amount ?? 0),
-        risk_profile: existing.risk_profile ?? 'balanced',
-        holdings: toHoldingDrafts(existing.holdings),
-      }}
-    />
+    <div className="space-y-5">
+      <PageHeader title="编辑组合" />
+      <PortfolioForm
+        key={id}
+        portfolioId={id}
+        isEdit
+        initial={{
+          name: existing.name,
+          description: existing.description,
+          cash_amount: String(existing.cash_amount ?? 0),
+          risk_profile: existing.risk_profile ?? 'balanced',
+          holdings: toHoldingDrafts(existing.holdings),
+        }}
+      />
+    </div>
   )
 }
 
@@ -473,11 +476,14 @@ export function PortfolioFormPage() {
   }
 
   return (
-    <PortfolioForm
-      portfolioId={undefined}
-      isEdit={false}
-      initial={{ name: '', description: '', cash_amount: '0', risk_profile: 'balanced', holdings: [emptyHoldingDraft()] }}
-    />
+    <div className="space-y-5">
+      <PageHeader title="新建组合" />
+      <PortfolioForm
+        portfolioId={undefined}
+        isEdit={false}
+        initial={{ name: '', description: '', cash_amount: '0', risk_profile: 'balanced', holdings: [emptyHoldingDraft()] }}
+      />
+    </div>
   )
 }
 
