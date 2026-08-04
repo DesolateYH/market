@@ -3,9 +3,12 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 )
@@ -182,28 +185,93 @@ func validImportOCRConfig() domain.OCRConfig {
 	return domain.OCRConfig{Provider: domain.OCRProviderTencentCloud, SecretID: "sid", SecretKey: "skey", Region: "ap-guangzhou"}
 }
 
+// fakeVisionStructurer keys its answers by SLICE, not by call order. Slices are
+// recognized concurrently, so "the second call" is not a stable identity — a
+// fixture indexed by call order would silently attach the failure to whichever
+// goroutine happened to arrive second.
 type fakeVisionStructurer struct {
-	perCall [][]domain.ImportedHoldingDraft
-	errs    []error
-	calls   int
+	mu sync.Mutex
+	// bySlice / errBySlice are keyed by slice number (1-based), matching the
+	// "slice-N.png" filenames SliceLongScreenshot stamps.
+	bySlice    map[int][]domain.ImportedHoldingDraft
+	errBySlice map[int]error
+	// blockSlice makes that slice hang until its context is cancelled, standing
+	// in for an upstream call that never answers.
+	blockSlice map[int]bool
+	delay      time.Duration
+
+	calls         int
+	inFlight      int
+	maxConcurrent int
 }
 
-func (f *fakeVisionStructurer) StructureImage(_ context.Context, _ ImportImage, _ domain.AIConfig) ([]domain.ImportedHoldingDraft, error) {
-	idx := f.calls
+func (f *fakeVisionStructurer) enter(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls++
-	if idx < len(f.errs) && f.errs[idx] != nil {
-		return nil, f.errs[idx]
+	f.inFlight++
+	if f.inFlight > f.maxConcurrent {
+		f.maxConcurrent = f.inFlight
 	}
-	if idx < len(f.perCall) {
-		return f.perCall[idx], nil
+}
+
+func (f *fakeVisionStructurer) leave() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inFlight--
+}
+
+func (f *fakeVisionStructurer) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+func (f *fakeVisionStructurer) peakConcurrency() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.maxConcurrent
+}
+
+// sliceNumber reads the 1-based slice index off the filename. A pass-through
+// (normal-shaped) image keeps the caller's filename, which is slice 1.
+func sliceNumber(img ImportImage) int {
+	var n int
+	if _, err := fmt.Sscanf(img.Filename, "slice-%d.png", &n); err == nil && n > 0 {
+		return n
+	}
+	return 1
+}
+
+func (f *fakeVisionStructurer) StructureImage(ctx context.Context, img ImportImage, _ domain.AIConfig) ([]domain.ImportedHoldingDraft, error) {
+	n := sliceNumber(img)
+	f.enter(n)
+	defer f.leave()
+
+	if f.blockSlice[n] {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if f.delay > 0 {
+		select {
+		case <-time.After(f.delay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if err, ok := f.errBySlice[n]; ok && err != nil {
+		return nil, err
+	}
+	if drafts, ok := f.bySlice[n]; ok {
+		return drafts, nil
 	}
 	return []domain.ImportedHoldingDraft{}, nil
 }
 
 func TestImportScreenshotUsesVisionForOpenAICompatibleProvider(t *testing.T) {
-	vision := &fakeVisionStructurer{perCall: [][]domain.ImportedHoldingDraft{{
-		{Name: "华夏成长混合", Amount: 500},
-	}}}
+	vision := &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{
+		1: {{Name: "华夏成长混合", Amount: 500}},
+	}}
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
 		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
 		Vision:  vision,
@@ -221,8 +289,8 @@ func TestImportScreenshotUsesVisionForOpenAICompatibleProvider(t *testing.T) {
 	if len(preview.Items) != 1 || preview.Items[0].Name != "华夏成长混合" {
 		t.Fatalf("unexpected items: %+v", preview.Items)
 	}
-	if vision.calls != 1 {
-		t.Fatalf("expected 1 vision call for a normal-shaped image, got %d", vision.calls)
+	if vision.callCount() != 1 {
+		t.Fatalf("expected 1 vision call for a normal-shaped image, got %d", vision.callCount())
 	}
 }
 
@@ -238,18 +306,16 @@ func TestImportScreenshotCallsVisionOncePerSlice(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if vision.calls != 5 {
-		t.Fatalf("expected 5 vision calls for a 100x500 image, got %d", vision.calls)
+	if vision.callCount() != 5 {
+		t.Fatalf("expected 5 vision calls for a 100x500 image, got %d", vision.callCount())
 	}
 }
 
 // One unreadable slice must not sink the rest of the import.
 func TestImportScreenshotSurvivesSingleSliceFailure(t *testing.T) {
 	vision := &fakeVisionStructurer{
-		errs: []error{nil, errors.New("rate limited")},
-		perCall: [][]domain.ImportedHoldingDraft{
-			{{Name: "华夏成长混合", Amount: 500}},
-		},
+		bySlice:    map[int][]domain.ImportedHoldingDraft{1: {{Name: "华夏成长混合", Amount: 500}}},
+		errBySlice: map[int]error{2: errors.New("rate limited")},
 	}
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
 		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
@@ -288,8 +354,8 @@ func TestImportScreenshotUsesOCRForACPProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if vision.calls != 0 {
-		t.Fatalf("expected no vision calls for ACP, got %d", vision.calls)
+	if vision.callCount() != 0 {
+		t.Fatalf("expected no vision calls for ACP, got %d", vision.callCount())
 	}
 	if preview.Engine != domain.ImportEngineOCR {
 		t.Fatalf("expected OCR engine, got %q", preview.Engine)
@@ -299,7 +365,7 @@ func TestImportScreenshotUsesOCRForACPProvider(t *testing.T) {
 func TestImportScreenshotFallsBackToOCRWhenVisionFails(t *testing.T) {
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
 		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}, ocr: validImportOCRConfig()},
-		Vision:     &fakeVisionStructurer{errs: []error{errors.New("no vision support")}},
+		Vision:     &fakeVisionStructurer{errBySlice: map[int]error{1: errors.New("no vision support")}},
 		OCR:        fakeOCRRecognizer{lines: []string{"华夏成长混合 500"}},
 		Structurer: fakeImportStructurer{drafts: []domain.ImportedHoldingDraft{{Name: "华夏成长混合", Amount: 500}}},
 		Matcher:    fakeFundMatcher{},
@@ -321,7 +387,7 @@ func TestImportScreenshotFallsBackToOCRWhenVisionFails(t *testing.T) {
 func TestImportScreenshotReportsBothFailuresWhenNeitherPathWorks(t *testing.T) {
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
 		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
-		Vision:  &fakeVisionStructurer{errs: []error{errors.New("no vision support")}},
+		Vision:  &fakeVisionStructurer{errBySlice: map[int]error{1: errors.New("no vision support")}},
 		Matcher: fakeFundMatcher{},
 	})
 	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
@@ -338,7 +404,7 @@ func TestImportScreenshotReportsBothFailuresWhenNeitherPathWorks(t *testing.T) {
 func TestImportScreenshotFlagsTotalMismatch(t *testing.T) {
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
 		Config: fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
-		Vision: &fakeVisionStructurer{perCall: [][]domain.ImportedHoldingDraft{{
+		Vision: &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{1: {
 			{Name: "华夏成长混合", Amount: 500},
 			{Name: "中欧医疗创新股票C", Amount: 300},
 		}}},
@@ -368,7 +434,7 @@ func TestImportScreenshotFlagsTotalMismatch(t *testing.T) {
 func TestImportScreenshotAcceptsTotalWithinTolerance(t *testing.T) {
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
 		Config: fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
-		Vision: &fakeVisionStructurer{perCall: [][]domain.ImportedHoldingDraft{{
+		Vision: &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{1: {
 			{Name: "华夏成长混合", Amount: 800},
 		}}},
 		Matcher: fakeFundMatcher{},
@@ -388,7 +454,7 @@ func TestImportScreenshotAcceptsTotalWithinTolerance(t *testing.T) {
 func TestImportScreenshotSkipsTotalCheckWhenNotProvided(t *testing.T) {
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
 		Config: fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
-		Vision: &fakeVisionStructurer{perCall: [][]domain.ImportedHoldingDraft{{
+		Vision: &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{1: {
 			{Name: "华夏成长混合", Amount: 800},
 		}}},
 		Matcher: fakeFundMatcher{},
@@ -464,5 +530,203 @@ func TestImportTextRejectsEmptyInput(t *testing.T) {
 	})
 	if _, err := svc.ImportText(context.Background(), ImportPortfolioTextArgs{Text: "   "}); err == nil {
 		t.Fatal("expected an error for empty text")
+	}
+}
+
+// --- long-screenshot latency ---
+
+// The bug this pins: a real Alipay long screenshot (1080x12000) slices into 11
+// pieces, each of which is a high-detail multimodal completion. Recognized one
+// after another that is 11 upstream round trips inside one HTTP request, and the
+// browser gives up at 120s — so the import always timed out on exactly the
+// screenshots the slicing exists for.
+func TestImportScreenshotRecognizesSlicesConcurrently(t *testing.T) {
+	vision := &fakeVisionStructurer{delay: 40 * time.Millisecond}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 1000)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if vision.callCount() < 8 {
+		t.Fatalf("expected a tall image to slice into many pieces, got %d", vision.callCount())
+	}
+	// Observed concurrency rather than wall-clock: a stopwatch assertion on a
+	// loaded machine is a flaky test, and peak in-flight count is the actual
+	// mechanism being fixed.
+	if peak := vision.peakConcurrency(); peak < 2 {
+		t.Fatalf("slices are still recognized one at a time (peak in-flight %d)", peak)
+	}
+	if peak := vision.peakConcurrency(); peak > visionSliceConcurrency {
+		t.Fatalf("peak in-flight %d exceeded the cap %d — an unbounded fan-out would hit the "+
+			"provider's rate limit and fail every slice at once", peak, visionSliceConcurrency)
+	}
+}
+
+// Concurrency must not reorder the result. Dedupe downstream keeps the first
+// occurrence of a name, so if slices land out of order the surviving copy of a
+// holding that appears in two overlapping slices changes from run to run.
+func TestImportScreenshotKeepsSliceOrderDespiteConcurrency(t *testing.T) {
+	vision := &fakeVisionStructurer{
+		// Later slices answer fastest, so any order-by-completion shows up here.
+		delay: 0,
+		bySlice: map[int][]domain.ImportedHoldingDraft{
+			1: {{Name: "第一段基金", Amount: 100}},
+			2: {{Name: "第二段基金", Amount: 200}},
+			3: {{Name: "第三段基金", Amount: 300}},
+		},
+	}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 300)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, item := range preview.Items {
+		got = append(got, item.Name)
+	}
+	want := []string{"第一段基金", "第二段基金", "第三段基金"}
+	if len(got) != len(want) {
+		t.Fatalf("expected %v, got %v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("slices came back out of order: expected %v, got %v", want, got)
+		}
+	}
+}
+
+// One upstream call that never answers used to consume the entire request. Each
+// slice gets its own deadline so a hung call costs one slice, not the import.
+func TestImportScreenshotBoundsEachSliceSeparately(t *testing.T) {
+	vision := &fakeVisionStructurer{
+		blockSlice: map[int]bool{2: true},
+		bySlice: map[int][]domain.ImportedHoldingDraft{
+			1: {{Name: "读到的基金", Amount: 100}},
+			3: {{Name: "另一只基金", Amount: 200}},
+		},
+	}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	svc.sliceTimeout = 80 * time.Millisecond
+
+	start := time.Now()
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 300)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("a single hung slice held the whole import for %v", elapsed)
+	}
+	if len(preview.Items) != 2 {
+		t.Fatalf("expected the two readable slices to survive, got %+v", preview.Items)
+	}
+	if !strings.Contains(strings.Join(preview.Warnings, " "), "第 2 段") {
+		t.Fatalf("expected the hung slice named in the warnings, got %v", preview.Warnings)
+	}
+}
+
+// When the budget runs out part-way, answer with what was read. This is the
+// symptom the user reported: a spinner, then a timeout, and none of the slices
+// that had already succeeded — because the work carried on past the point the
+// browser stopped listening, and nothing was returned at all.
+func TestImportScreenshotReturnsWhatItReadWhenTheBudgetRunsOut(t *testing.T) {
+	vision := &fakeVisionStructurer{
+		bySlice: map[int][]domain.ImportedHoldingDraft{
+			1: {{Name: "第一段基金", Amount: 100}},
+			2: {{Name: "第二段基金", Amount: 200}},
+		},
+		blockSlice: map[int]bool{3: true, 4: true, 5: true},
+	}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	svc.sliceTimeout = 5 * time.Second
+	svc.visionBudget = 150 * time.Millisecond
+
+	start := time.Now()
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+	})
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("a partial read must not fail the import: %v", err)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("expected the budget to cut the work off, took %v", elapsed)
+	}
+	if len(preview.Items) != 2 {
+		t.Fatalf("expected the two slices that were read, got %+v", preview.Items)
+	}
+	joined := strings.Join(preview.Warnings, " ")
+	for _, want := range []string{"第 3 段", "第 4 段", "第 5 段"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("expected %s named in the warnings, got %v", want, preview.Warnings)
+		}
+	}
+	if preview.Engine != domain.ImportEngineVision {
+		t.Fatalf("expected the vision engine, got %q", preview.Engine)
+	}
+}
+
+// If nothing at all was read, an empty preview would say "this screenshot has no
+// holdings", which is a different and wrong claim. It stays an error — but the
+// error has to name the timeout, so the user knows to retry or shorten the
+// screenshot rather than going to configure OCR credentials.
+func TestImportScreenshotTimingOutEverywhereBlamesTheTimeout(t *testing.T) {
+	vision := &fakeVisionStructurer{blockSlice: map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true}}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	svc.sliceTimeout = 60 * time.Millisecond
+	svc.visionBudget = 150 * time.Millisecond
+
+	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+	})
+	if err == nil {
+		t.Fatal("expected an error when not one slice could be read")
+	}
+	if !strings.Contains(err.Error(), "识别超时") {
+		t.Fatalf("expected the timeout named in the error, got %v", err)
+	}
+}
+
+// The budget has to leave the response time to reach a browser that gives up at
+// 120s (frontend/src/lib/portfolio-import-api.ts). A budget at or above the
+// client timeout means the work finishes for a response nobody is listening for.
+func TestVisionBudgetLeavesRoomBeforeTheClientGivesUp(t *testing.T) {
+	if visionBudget >= visionClientTimeoutHint {
+		t.Fatalf("visionBudget %v must stay under the client's %v", visionBudget, visionClientTimeoutHint)
+	}
+	// And one slice must not be able to eat the whole budget by itself.
+	if visionSliceTimeout >= visionBudget {
+		t.Fatalf("visionSliceTimeout %v must be smaller than the budget %v", visionSliceTimeout, visionBudget)
+	}
+	// Worst case must fit: ceil(maxImageSlices / concurrency) waves of one
+	// per-slice timeout each.
+	waves := (maxImageSlices + visionSliceConcurrency - 1) / visionSliceConcurrency
+	if worst := time.Duration(waves) * visionSliceTimeout; worst > visionBudget {
+		t.Fatalf("worst case %v (%d waves x %v) exceeds the budget %v — the budget would "+
+			"truncate a run that could have finished", worst, waves, visionSliceTimeout, visionBudget)
 	}
 }

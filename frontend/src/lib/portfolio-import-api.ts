@@ -1,6 +1,19 @@
 import { createClient } from './http'
 
-const client = createClient(120_000)
+/**
+ * 180s, not the usual 30s.
+ *
+ * A scrolling screenshot is sliced server-side and each slice is its own vision
+ * call, so the cost is ceil(slices / 4) waves of up to 45s. The backend caps its
+ * own recognition at 150s and answers with whatever it read plus a warning about
+ * the rest, so this only has to be comfortably above that — the backend should
+ * always be the one to decide the request is over, never the browser. nginx
+ * allows 300s (deploy/nginx/conf.d/market.conf), so 180 fits.
+ *
+ * Keep in step with visionBudget / visionClientTimeoutHint in
+ * backend/internal/application/portfolio_import_service.go.
+ */
+const client = createClient(180_000)
 
 export type FundMatchCandidate = {
   code: string

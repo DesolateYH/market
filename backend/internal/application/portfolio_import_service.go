@@ -2,10 +2,12 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"market-backend/internal/domain"
@@ -38,6 +40,37 @@ type VisionStructurer interface {
 	StructureImage(ctx context.Context, img ImportImage, config domain.AIConfig) ([]domain.ImportedHoldingDraft, error)
 }
 
+// Long-screenshot recognition budget.
+//
+// A real Alipay long screenshot (1080x12000) slices into 11 pieces, and each
+// piece is its own high-detail multimodal completion. Recognized one after
+// another that is 11 upstream round trips inside a single HTTP request, which
+// took minutes — and the browser gave up first, so the import failed on exactly
+// the screenshots the slicing was built for.
+//
+// The four numbers below are one budget and have to be read together:
+// ceil(maxImageSlices / visionSliceConcurrency) waves of visionSliceTimeout each
+// must fit inside visionBudget, and visionBudget must leave room before
+// visionClientTimeoutHint. TestVisionBudgetLeavesRoomBeforeTheClientGivesUp
+// fails if any of those stops holding.
+const (
+	// Four at a time, not more: each call uploads a full-detail image, and a
+	// wider fan-out trips the provider's rate limit, which fails every slice at
+	// once instead of slowing them down.
+	visionSliceConcurrency = 4
+	// One slice's own deadline. Without it a single upstream call that never
+	// answers consumed the entire request — the openai client sets no HTTP
+	// timeout of its own and relies purely on the context it is given.
+	visionSliceTimeout = 45 * time.Second
+	// The whole recognition pass. Running past this means finishing work for a
+	// response nobody is listening for, so what was read is returned with a
+	// warning about what was not.
+	visionBudget = 150 * time.Second
+	// The browser's own timeout, mirrored here so the relationship can be
+	// asserted. Keep in step with frontend/src/lib/portfolio-import-api.ts.
+	visionClientTimeoutHint = 180 * time.Second
+)
+
 type FundMatcher interface {
 	Match(ctx context.Context, name string) ([]domain.FundMatchCandidate, error)
 }
@@ -63,6 +96,10 @@ type PortfolioImportService struct {
 	vision     VisionStructurer
 	matcher    FundMatcher
 	now        func() time.Time
+	// Injectable so a test can exercise the deadline paths without waiting for
+	// the real ones.
+	sliceTimeout time.Duration
+	visionBudget time.Duration
 }
 
 func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportService {
@@ -71,12 +108,14 @@ func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportS
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	return PortfolioImportService{
-		config:     args.Config,
-		ocr:        args.OCR,
-		structurer: args.Structurer,
-		vision:     args.Vision,
-		matcher:    args.Matcher,
-		now:        now,
+		config:       args.Config,
+		ocr:          args.OCR,
+		structurer:   args.Structurer,
+		vision:       args.Vision,
+		matcher:      args.Matcher,
+		now:          now,
+		sliceTimeout: visionSliceTimeout,
+		visionBudget: visionBudget,
 	}
 }
 
@@ -133,18 +172,23 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 		warnings = append(warnings, fmt.Sprintf("图片太长，只识别了前 %d 段，剩余部分请再传一次", maxImageSlices))
 	}
 
+	perSlice, sliceErrs := s.recognizeSlices(ctx, slices, aiConfig)
+
 	drafts := []domain.ImportedHoldingDraft{}
 	failed := 0
 	var lastErr error
-	for i, slice := range slices {
-		got, err := s.vision.StructureImage(ctx, slice, aiConfig)
-		if err != nil {
+	// Concatenated in slice order, not completion order: the dedupe downstream
+	// keeps the first occurrence of a name, and a holding visible in two
+	// overlapping slices would otherwise be kept from whichever call happened to
+	// answer first.
+	for i := range slices {
+		if err := sliceErrs[i]; err != nil {
 			failed++
 			lastErr = err
 			warnings = append(warnings, fmt.Sprintf("第 %d 段识别失败：%v", i+1, err))
 			continue
 		}
-		drafts = append(drafts, got...)
+		drafts = append(drafts, perSlice[i]...)
 	}
 	if failed < len(slices) {
 		return drafts, domain.ImportEngineVision, warnings, nil
@@ -155,6 +199,74 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 		return nil, "", nil, fmt.Errorf("视觉识别失败（%v）；OCR 回退也失败：%w", lastErr, ocrErr)
 	}
 	return ocrDrafts, domain.ImportEngineOCR, append(warnings, "视觉识别失败，已回退到 OCR"), nil
+}
+
+// recognizeSlices reads every slice, at most visionSliceConcurrency at a time,
+// and returns the drafts and the error per slice index.
+//
+// Each slice gets its own deadline so one unanswered upstream call costs one
+// slice rather than the import, and the whole pass gets a budget so the handler
+// answers before the browser stops listening. A slice that never got a turn is
+// reported as a failure with a reason, not silently dropped — the caller turns
+// each one into a 「第 N 段识别失败」 warning the user can act on.
+func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []ImportImage, aiConfig domain.AIConfig) ([][]domain.ImportedHoldingDraft, []error) {
+	budget := s.visionBudget
+	if budget <= 0 {
+		budget = visionBudget
+	}
+	perSliceTimeout := s.sliceTimeout
+	if perSliceTimeout <= 0 {
+		perSliceTimeout = visionSliceTimeout
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+
+	drafts := make([][]domain.ImportedHoldingDraft, len(slices))
+	errs := make([]error, len(slices))
+
+	sem := make(chan struct{}, visionSliceConcurrency)
+	var wg sync.WaitGroup
+	for i, slice := range slices {
+		wg.Add(1)
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			// Out of budget before this slice even started.
+			wg.Done()
+			errs[i] = fmt.Errorf("识别超时：整体时间已用完（上限 %s），这一段没来得及识别", budget)
+			continue
+		}
+		go func(i int, slice ImportImage) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			sliceCtx, cancelSlice := context.WithTimeout(ctx, perSliceTimeout)
+			defer cancelSlice()
+			got, err := s.vision.StructureImage(sliceCtx, slice, aiConfig)
+			if err != nil {
+				errs[i] = sliceFailureReason(err, perSliceTimeout)
+				return
+			}
+			drafts[i] = got
+		}(i, slice)
+	}
+	wg.Wait()
+	return drafts, errs
+}
+
+// sliceFailureReason turns our own deadlines into something the user can act on.
+// Left alone, a slice that ran out of time reports "context deadline exceeded" —
+// Go's internal wording, in English, in a Chinese UI, and it points at nothing
+// the user could do about it. A provider's own error is passed through unchanged,
+// because that text is the useful part.
+func sliceFailureReason(err error, perSliceTimeout time.Duration) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("识别超时（单段上限 %s），可稍后重试，或把截图裁短一些再传", perSliceTimeout)
+	case errors.Is(err, context.Canceled):
+		return errors.New("识别超时：整体时间已用完，这一段被中断")
+	}
+	return err
 }
 
 var pureFundCodePattern = regexp.MustCompile(`^\d{6}$`)
