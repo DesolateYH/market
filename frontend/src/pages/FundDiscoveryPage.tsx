@@ -9,7 +9,9 @@ import { AIDisclaimer } from '@/components/AIDisclaimer'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, ErrorState } from '@/components/states'
+import { Select } from '@/components/ui/select'
+import { FilterChip } from '@/components/ui/toggle'
+import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { BacktestCard } from '@/components/BacktestCard'
 import { useTaskCenter } from '@/components/task-center-context'
 import { cn } from '@/lib/utils'
@@ -93,10 +95,7 @@ export function FundDiscoveryPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold">基金发现</h1>
-        <p className="text-sm text-muted-foreground">选择一个行业，AI 会从真实候选池中为你精选优秀基金。</p>
-      </div>
+      <PageHeader title="基金发现" subtitle="选择一个行业，AI 会从真实候选池中为你精选优秀基金。" />
 
       <Card>
         <CardHeader><CardTitle className="text-base">选择行业</CardTitle></CardHeader>
@@ -105,30 +104,23 @@ export function FundDiscoveryPage() {
           {industries.isError ? <ErrorState onRetry={() => industries.refetch()} /> : null}
           <div className="flex flex-wrap gap-2">
             {industries.data?.map((ind) => (
-              <button
-                key={ind.key}
-                type="button"
-                onClick={() => setIndustry(ind.key)}
-                className={cn(
-                  'rounded-full border px-3 py-1 text-sm transition-colors',
-                  industry === ind.key ? 'border-primary bg-primary/10 text-primary' : 'border-border text-foreground/70 hover:bg-accent',
-                )}
-              >
+              <FilterChip key={ind.key} active={industry === ind.key} onClick={() => setIndustry(ind.key)}>
                 {ind.label}
-              </button>
+              </FilterChip>
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Button onClick={onGenerate} disabled={isGenerating}>{isGenerating ? '生成中...' : '推荐优秀基金'}</Button>
-            <select
-              className="rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+            <Select
+              size="sm"
+              className="w-auto"
               value={watchlistId}
               onChange={(e) => setWatchlistId(e.target.value)}
               aria-label="加入自选目标列表"
             >
               <option value="">选择自选列表…</option>
               {watchlists.data?.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-            </select>
+            </Select>
           </div>
         </CardContent>
       </Card>

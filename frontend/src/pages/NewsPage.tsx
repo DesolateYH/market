@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, RefreshCw, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
@@ -10,6 +10,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
+import { Select } from '@/components/ui/select'
+import { FilterChip } from '@/components/ui/toggle'
 import { useAuth } from '@/components/auth-context'
 import { cn } from '@/lib/utils'
 import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, refreshNewsDigest, listRelevantNews, type IndustryImpact } from '@/lib/news-api'
@@ -91,8 +93,9 @@ function DigestPanel() {
           <h2 className="text-base font-semibold">资讯解读</h2>
           <div className="flex items-center gap-2">
             {completedHistory.length > 1 && (
-              <select
-                className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+              <Select
+                size="sm"
+                className="w-auto text-xs"
                 value={selectedId}
                 onChange={(e) => setSelectedId(e.target.value)}
                 aria-label="往期解读"
@@ -101,7 +104,7 @@ function DigestPanel() {
                 {completedHistory.map((it) => (
                   <option key={it.id} value={it.id}>{formatDateTime(it.created_at)}</option>
                 ))}
-              </select>
+              </Select>
             )}
             <span className="text-xs text-muted-foreground">
               更新于 {relativeTime(Math.floor(new Date(d.created_at).getTime() / 1000))} · 基于 {d.article_count} 篇
@@ -140,21 +143,6 @@ function DigestPanel() {
         <AIDisclaimer />
       </CardContent>
     </Card>
-  )
-}
-
-function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'rounded-full border px-3 py-1 text-sm transition-colors',
-        active ? 'border-primary bg-primary/10 text-primary' : 'border-border text-foreground/70 hover:bg-accent',
-      )}
-    >
-      {children}
-    </button>
   )
 }
 
