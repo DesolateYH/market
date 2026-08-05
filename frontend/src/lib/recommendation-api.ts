@@ -13,6 +13,7 @@ export type RecommendationTarget = {
   reason: string
   risk_note: string
   is_new: boolean
+  is_new_sector: boolean
   validated: boolean
   warning?: string
 }

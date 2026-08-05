@@ -245,4 +245,24 @@ describe('RecommendationTab', () => {
     await waitFor(() => expect(screen.getByText('变化对比')).toBeInTheDocument())
     expect(screen.getByText(/持有 → 卖出/)).toBeInTheDocument()
   })
+
+  it('tags a holding that opens a sector the portfolio never had', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.getRecommendationRun).mockResolvedValue({
+      id: 'r1', portfolio_id: 'p1', status: 'completed', risk_profile: 'balanced', cash_amount: 200,
+      total_asset_amount: 1200, report: '', warnings: [], created_at: '2026-08-05T08:00:00Z', error_message: '',
+      actions: [
+        { type: 'buy', code: '000001', name: '工银前沿医疗股票A', amount: 100, current_weight: 0, target_weight: 0.08, reason: '新增医药暴露', executable: true },
+        { type: 'sell', code: '110011', name: 'Fund A', amount: 100, current_weight: 0.8, target_weight: 0.5, reason: '降集中度', executable: true },
+      ],
+      targets: [
+        { code: '000001', name: '工银前沿医疗股票A', target_weight: 0.08, reason: '新增医药暴露', risk_note: '', is_new: true, is_new_sector: true, validated: true },
+        { code: '110011', name: 'Fund A', target_weight: 0.5, reason: '降集中度', risk_note: '', is_new: false, is_new_sector: false, validated: true },
+      ],
+    } as never)
+    renderTab()
+    // Only the fund that opens a new sector is tagged.
+    expect(await screen.findByText('新领域')).toBeInTheDocument()
+    expect(screen.getAllByText('新领域')).toHaveLength(1)
+  })
 })

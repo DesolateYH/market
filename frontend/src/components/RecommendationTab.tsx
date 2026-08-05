@@ -263,11 +263,15 @@ function ActionGroup({
       <CardHeader><CardTitle className="text-base">{ACTION_LABEL[type]}</CardTitle></CardHeader>
       <CardContent className="space-y-2">
         {actions.map((action) => {
-          const riskNote = targets.get(action.code)?.risk_note
+          const target = targets.get(action.code)
+          const riskNote = target?.risk_note
           return (
             <div key={`${action.type}-${action.code}`} className="grid grid-cols-1 gap-1 border-b border-border pb-2 text-sm md:grid-cols-[120px_1fr_120px]">
               <div className="font-medium">
                 {action.name || action.code}
+                {target?.is_new_sector ? (
+                  <span className="ml-1 rounded bg-primary/10 px-1 py-0.5 text-[10px] text-primary">新领域</span>
+                ) : null}
                 <div className="text-xs text-muted-foreground">{action.code}</div>
               </div>
               <div className="text-muted-foreground">
