@@ -73,3 +73,40 @@ func TestRecommendationStructurerToleratesCodeFence(t *testing.T) {
 		t.Fatalf("unexpected draft: %+v", draft)
 	}
 }
+
+// The two things the model cannot infer on its own: that a pre-screened
+// shortlist exists for sectors it does not hold, and how far each name has
+// already moved today.
+func TestRecommendationPromptExplainsNewSectorAndTodayChange(t *testing.T) {
+	generator := &fakeRecommendationGenerator{response: `{"targets":[],"report":"","warnings":[]}`}
+	pct := 2.5
+	_, err := NewRecommendationStructurerWithGenerator(generator).RecommendTargets(context.Background(), domain.RecommendationInput{
+		Quotes: []domain.AnalyzedHolding{{Code: "000001", TodayChangePct: &pct}},
+		Rules:  domain.RulesForRiskProfile(domain.RiskProfileBalanced),
+		NewSectorCandidates: []domain.SectorCandidateGroup{{
+			IndustryKey: "yiyao", IndustryLabel: "医药医疗", PickReason: "资金回流",
+			Candidates: []domain.IndustryCurationCandidate{{Code: "000002", Name: "医药基金"}},
+		}},
+	}, domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("RecommendTargets: %v", err)
+	}
+	// The候选 payload itself must arrive...
+	if !strings.Contains(generator.user, "000002") || !strings.Contains(generator.user, "医药医疗") {
+		t.Fatalf("候选未进入 payload：%s", generator.user)
+	}
+	// ...and so must the rules that say what to do with it. Field names alone
+	// prove nothing: they appear in the serialized payload no matter what the
+	// instructions say.
+	for _, want := range []string{
+		"预先筛出",                          // new_sector_candidates 的语义说明
+		"不得提出输入中不存在的代码",              // 候选缺失时的禁令
+		"rules.max_new_sector_weight",   // 探索仓上限
+		"rules.chase_block_pct",         // 追高禁区
+		"today_change_pct（当日位置",        // 位置判断要引用当日涨跌幅
+	} {
+		if !strings.Contains(generator.user, want) {
+			t.Fatalf("prompt 缺少约束 %q：%s", want, generator.user)
+		}
+	}
+}
