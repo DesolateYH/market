@@ -140,6 +140,16 @@ type RecommendationInput struct {
 	MarketContext *MarketContext `json:"market_context,omitempty"`
 }
 
+// SectorCandidateGroup is one uncovered industry the system pre-screened for
+// this run, with real scored candidates. The AI may pick from these; when the
+// list is absent it may not invent codes to fill the gap.
+type SectorCandidateGroup struct {
+	IndustryKey   string                      `json:"industry_key"`
+	IndustryLabel string                      `json:"industry_label"`
+	PickReason    string                      `json:"pick_reason"`
+	Candidates    []IndustryCurationCandidate `json:"candidates"`
+}
+
 type RecommendationDraft struct {
 	Targets  []RecommendationTarget `json:"targets"`
 	Report   string                 `json:"report"`
