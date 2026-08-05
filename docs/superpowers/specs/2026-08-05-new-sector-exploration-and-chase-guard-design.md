@@ -65,6 +65,7 @@
 
 ```go
 // domain/sector_coverage.go
+func IndustriesForName(name string) []Industry            // 单个名字命中的行业
 func CoveredIndustries(positions []CurrentPosition) map[string]bool
 func UncoveredIndustries(positions []CurrentPosition) []Industry
 ```
@@ -139,12 +140,14 @@ type SectorPickDraft  struct { Picks []SectorPickChoice; Warnings []string }
 ```go
 type RiskRules struct {
     ...
-    MaxNewSectorWeight float64 // 新领域标的合计权重上限
-    ChaseTrimPct       float64 // 当日涨幅警戒线（百分比），超过则买入打折
-    ChaseBlockPct      float64 // 当日涨幅禁区（百分比），超过则转观察
-    ChaseTrimRatio     float64 // 警戒区的打折比例
+    MaxNewSectorWeight float64 // 新领域标的合计权重上限，0-1 小数（0.10 = 10%）
+    ChaseTrimPct       float64 // 当日涨幅警戒线，百分比数值（3.0 = 涨 3%），超过则买入打折
+    ChaseBlockPct      float64 // 当日涨幅禁区，百分比数值（5.0 = 涨 5%），超过则转观察
+    ChaseTrimRatio     float64 // 警戒区的打折比例，0-1 小数（0.5 = 打对折）
 }
 ```
+
+单位刻意不统一：`MaxNewSectorWeight` 跟着现有的 `MinCashWeight`/`MaxAssetWeight` 用 0-1 小数，`Chase*Pct` 跟着 `AssetQuote.TodayChangePct` 和 `FundPerformance.Return1M` 用百分比数值。各自与相邻字段对齐，比全局统一更不容易在读代码时算错一个 100 倍。
 
 | 档位 | MinCash | MaxAsset | MaxTurnover | **MaxNewSector** | **ChaseTrim** | **ChaseBlock** | **TrimRatio** |
 |---|---|---|---|---|---|---|---|
@@ -236,7 +239,9 @@ type ComputeRecommendationActionsArgs struct {
 
 ### 7.1 is_new_sector 怎么判定
 
-`validateTargets` 里，对 `IsNew` 的 target（不在现有持仓中），用它的名字跑一次 `domain.CoveredIndustries` 同款匹配：命中的行业若**全都不在** covered 集合里，标记 `IsNewSector = true`。同行业换一只基金因此不算探索仓，不占那 5%/10%/15% 的额度——它本来也不是"新领域"。
+`validateTargets` 多收一个 `covered map[string]bool` 参数（由 `buildRecommendation` 用 §4 的函数从 positions 算好后传入，避免在校验循环里重算）。对 `IsNew` 的 target，用 `domain.IndustriesForName(name)` 拿它命中的行业：命中集合非空且**全都不在** covered 里，才标记 `IsNewSector = true`。名字匹配不上任何行业的（宽基、债基）不算新领域——无法证明它开辟了新暴露。同行业换一只基金也不算，不占那 5%/10%/15% 的额度。
+
+目标名字优先用校验器返回的 `quote.Name`，AI 给的 name 只是兜底：AI 可能把名字写错或省略，而行业归属完全依赖这个字符串。
 
 ## 8. Prompt 变更
 
