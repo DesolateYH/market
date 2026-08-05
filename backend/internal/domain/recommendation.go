@@ -38,16 +38,30 @@ type RiskRules struct {
 	MaxAssetWeight         float64 `json:"max_asset_weight"`
 	MaxDailyTurnoverWeight float64 `json:"max_daily_turnover_weight"`
 	MinTradeAmount         float64 `json:"min_trade_amount"`
+	// MaxNewSectorWeight caps the combined weight of targets in sectors the
+	// portfolio has never held, as a 0-1 fraction. Exploring is worth doing;
+	// betting the portfolio on a sector nobody has looked at before is not.
+	MaxNewSectorWeight float64 `json:"max_new_sector_weight"`
+	// ChaseTrimPct and ChaseBlockPct are today's gain — in percent, matching
+	// AssetQuote.TodayChangePct rather than the 0-1 weights above — at which a
+	// buy gets cut down and at which it stops being a buy at all.
+	ChaseTrimPct  float64 `json:"chase_trim_pct"`
+	ChaseBlockPct float64 `json:"chase_block_pct"`
+	// ChaseTrimRatio is what a buy in the warning band is multiplied by (0-1).
+	ChaseTrimRatio float64 `json:"chase_trim_ratio"`
 }
 
 func RulesForRiskProfile(profile RiskProfile) RiskRules {
 	switch profile.Normalized() {
 	case RiskProfileConservative:
-		return RiskRules{MinCashWeight: 0.15, MaxAssetWeight: 0.20, MaxDailyTurnoverWeight: 0.15, MinTradeAmount: 100}
+		return RiskRules{MinCashWeight: 0.15, MaxAssetWeight: 0.20, MaxDailyTurnoverWeight: 0.15, MinTradeAmount: 100,
+			MaxNewSectorWeight: 0.05, ChaseTrimPct: 2, ChaseBlockPct: 4, ChaseTrimRatio: 0.5}
 	case RiskProfileAggressive:
-		return RiskRules{MinCashWeight: 0.03, MaxAssetWeight: 0.40, MaxDailyTurnoverWeight: 0.40, MinTradeAmount: 100}
+		return RiskRules{MinCashWeight: 0.03, MaxAssetWeight: 0.40, MaxDailyTurnoverWeight: 0.40, MinTradeAmount: 100,
+			MaxNewSectorWeight: 0.15, ChaseTrimPct: 4, ChaseBlockPct: 7, ChaseTrimRatio: 0.5}
 	default:
-		return RiskRules{MinCashWeight: 0.08, MaxAssetWeight: 0.30, MaxDailyTurnoverWeight: 0.25, MinTradeAmount: 100}
+		return RiskRules{MinCashWeight: 0.08, MaxAssetWeight: 0.30, MaxDailyTurnoverWeight: 0.25, MinTradeAmount: 100,
+			MaxNewSectorWeight: 0.10, ChaseTrimPct: 3, ChaseBlockPct: 5, ChaseTrimRatio: 0.5}
 	}
 }
 
@@ -94,8 +108,12 @@ type RecommendationTarget struct {
 	Reason       string  `json:"reason"`
 	RiskNote     string  `json:"risk_note"`
 	IsNew        bool    `json:"is_new"`
-	Validated    bool    `json:"validated"`
-	Warning      string  `json:"warning,omitempty"`
+	// IsNewSector marks a target that opens exposure to a sector the portfolio
+	// had none of. Swapping one semiconductor fund for another is new (IsNew)
+	// but not new-sector, and must not eat the exploration budget.
+	IsNewSector bool   `json:"is_new_sector"`
+	Validated   bool   `json:"validated"`
+	Warning     string `json:"warning,omitempty"`
 }
 
 type RecommendationAction struct {
@@ -139,6 +157,11 @@ type ComputeRecommendationActionsArgs struct {
 	Targets    []RecommendationTarget
 	CashAmount float64
 	Rules      RiskRules
+	// TodayChangePct maps a code to today's move in percent. A missing key means
+	// the market source reported no move for today — not a flat day. The chase
+	// guard has to tell those apart, so this is a lookup rather than a field
+	// defaulting to 0.
+	TodayChangePct map[string]float64
 }
 
 func ComputeRecommendationActions(args ComputeRecommendationActionsArgs) ([]RecommendationAction, []string) {
@@ -164,6 +187,10 @@ func ComputeRecommendationActions(args ComputeRecommendationActionsArgs) ([]Reco
 		rules.MinTradeAmount = 100
 	}
 	targets, warnings := normalizedTargets(args.Targets, rules)
+	targets, cappedNewSector := capNewSectorWeight(targets, rules)
+	if cappedNewSector {
+		warnings = append(warnings, fmt.Sprintf("新领域标的合计仓位已按探索上限 %.0f%% 缩放", rules.MaxNewSectorWeight*100))
+	}
 
 	actions := make([]RecommendationAction, 0, len(targets)+len(current))
 	targeted := map[string]struct{}{}
@@ -198,6 +225,8 @@ func ComputeRecommendationActions(args ComputeRecommendationActionsArgs) ([]Reco
 		actions = append(actions, actionForDelta(position, target, total, rules))
 	}
 
+	actions, chaseWarnings := applyChaseGuard(actions, args.TodayChangePct, rules)
+	warnings = append(warnings, chaseWarnings...)
 	actions, scaledTurnover := scaleTurnover(actions, total*rules.MaxDailyTurnoverWeight)
 	if scaledTurnover {
 		warnings = append(warnings, "买卖金额已按单日最大调仓比例缩放")
@@ -234,6 +263,92 @@ func normalizedTargets(targets []RecommendationTarget, rules RiskRules) ([]Recom
 		warnings = append(warnings, "目标仓位合计已按最低现金比例缩放")
 	}
 	return out, warnings
+}
+
+// capNewSectorWeight scales the combined weight of new-sector targets down to
+// the risk profile's exploration budget. Everything else keeps its weight — an
+// over-eager exploration must not shrink the positions that are already working.
+func capNewSectorWeight(targets []RecommendationTarget, rules RiskRules) ([]RecommendationTarget, bool) {
+	if rules.MaxNewSectorWeight <= 0 {
+		return targets, false
+	}
+	var sum float64
+	for _, target := range targets {
+		if target.IsNewSector {
+			sum += target.TargetWeight
+		}
+	}
+	if sum <= rules.MaxNewSectorWeight || sum <= 0 {
+		return targets, false
+	}
+	ratio := rules.MaxNewSectorWeight / sum
+	for i := range targets {
+		if targets[i].IsNewSector {
+			targets[i].TargetWeight *= ratio
+		}
+	}
+	return targets, true
+}
+
+// applyChaseGuard is the "don't buy what already ran today" rule. It runs
+// before turnover and cash scaling so the blocked amounts never take part in
+// those ratios — scale first and the surviving buys would depend on how much
+// was about to be thrown away.
+//
+// A missing entry means the source reported no move for today, which is not
+// the same as a flat day. Those buys go through untouched and say so: a silent
+// pass would read as "checked and fine", which is exactly the illusion this
+// guard exists to remove.
+func applyChaseGuard(actions []RecommendationAction, todayChangePct map[string]float64, rules RiskRules) ([]RecommendationAction, []string) {
+	warnings := []string{}
+	if rules.ChaseBlockPct <= 0 && rules.ChaseTrimPct <= 0 {
+		return actions, warnings
+	}
+	for i := range actions {
+		action := &actions[i]
+		if !action.Executable || action.Type != RecommendationActionBuy {
+			continue
+		}
+		label := firstRecommendationName(action.Name, action.Code)
+		pct, ok := todayChangePct[action.Code]
+		if !ok {
+			warnings = append(warnings, fmt.Sprintf("未取到 %s（%s）当日涨跌幅，本次未对其做追高校验", label, action.Code))
+			continue
+		}
+		if rules.ChaseBlockPct > 0 && pct >= rules.ChaseBlockPct {
+			blockChaseBuy(action, fmt.Sprintf("当日已涨 %.2f%%，超过 %.1f%% 追高禁区，转为观察", pct, rules.ChaseBlockPct))
+			warnings = append(warnings, fmt.Sprintf("%s 当日已涨 %.2f%%，超过追高禁区，买入转为观察", label, pct))
+			continue
+		}
+		if rules.ChaseTrimPct <= 0 || pct < rules.ChaseTrimPct || rules.ChaseTrimRatio <= 0 {
+			continue
+		}
+		trimmed := roundMoney(action.Amount * rules.ChaseTrimRatio)
+		if trimmed < rules.MinTradeAmount {
+			blockChaseBuy(action, fmt.Sprintf("当日已涨 %.2f%%，按 %.0f%% 缩减后不足最小交易额，转为观察", pct, rules.ChaseTrimRatio*100))
+			warnings = append(warnings, fmt.Sprintf("%s 当日已涨 %.2f%%，缩减后低于最小交易额，买入转为观察", label, pct))
+			continue
+		}
+		action.Amount = trimmed
+		action.Warning = joinRecommendationWarnings(action.Warning,
+			fmt.Sprintf("当日已涨 %.2f%%，买入金额按 %.0f%% 缩减", pct, rules.ChaseTrimRatio*100))
+		warnings = append(warnings, fmt.Sprintf("%s 当日已涨 %.2f%%，买入金额已缩减", label, pct))
+	}
+	return actions, warnings
+}
+
+func blockChaseBuy(action *RecommendationAction, note string) {
+	action.Type = RecommendationActionWatch
+	action.Amount = 0
+	action.Executable = false
+	action.Warning = joinRecommendationWarnings(action.Warning, note)
+}
+
+func joinRecommendationWarnings(existing, added string) string {
+	if existing == "" {
+		return added
+	}
+	return existing + "；" + added
 }
 
 func actionForDelta(position CurrentPosition, target RecommendationTarget, total float64, rules RiskRules) RecommendationAction {

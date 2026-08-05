@@ -235,7 +235,7 @@ func TestGenerateWarnsWhenANewTargetChasesARunUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
-	if !containsWarning(repo.store[id].Warnings, "追高") {
+	if !containsWarning(repo.store[id].Warnings, "属于追高买入") {
 		t.Fatalf("expected a 追高 warning, got %v", repo.store[id].Warnings)
 	}
 }
@@ -252,7 +252,7 @@ func TestGenerateDoesNotCryChaseOnAModestGain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
-	if containsWarning(repo.store[id].Warnings, "追高") {
+	if containsWarning(repo.store[id].Warnings, "属于追高买入") {
 		t.Fatalf("unexpected 追高 warning: %v", repo.store[id].Warnings)
 	}
 }
@@ -271,7 +271,7 @@ func TestGenerateDoesNotChaseWarnAnExistingHolding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
-	if containsWarning(repo.store[id].Warnings, "追高") {
+	if containsWarning(repo.store[id].Warnings, "属于追高买入") {
 		t.Fatalf("unexpected 追高 warning for an existing holding: %v", repo.store[id].Warnings)
 	}
 }
