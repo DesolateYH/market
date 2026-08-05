@@ -42,6 +42,7 @@ type RecommendationServiceArgs struct {
 	Validator  FundETFValidator
 	Quotes     RecommendationQuoteProvider
 	Flows      MarketContextProvider // optional
+	Explorer   *SectorExplorer       // optional
 	Now        func() time.Time
 	Names      HoldingNameResolver
 }
@@ -54,6 +55,7 @@ type RecommendationService struct {
 	validator  FundETFValidator
 	quotes     RecommendationQuoteProvider
 	flows      MarketContextProvider
+	explorer   *SectorExplorer
 	now        func() time.Time
 	names      HoldingNameResolver
 }
@@ -71,6 +73,7 @@ func NewRecommendationService(args RecommendationServiceArgs) *RecommendationSer
 		validator:  args.Validator,
 		quotes:     args.Quotes,
 		flows:      args.Flows,
+		explorer:   args.Explorer,
 		now:        now,
 		names:      args.Names,
 	}
@@ -162,6 +165,9 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, portfol
 	rules := domain.RulesForRiskProfile(portfolio.RiskProfile)
 	quotes := make([]domain.AnalyzedHolding, 0, len(portfolio.Holdings))
 	positions := make([]domain.CurrentPosition, 0, len(portfolio.Holdings))
+	// Keyed by code so a missing entry stays distinguishable from a flat day —
+	// see ComputeRecommendationActionsArgs.TodayChangePct.
+	todayChange := map[string]float64{}
 	total := portfolio.CashAmount
 	for _, holding := range portfolio.Holdings {
 		quote := domain.AssetQuote{Code: holding.Code, Name: holding.Code}
@@ -171,26 +177,43 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, portfol
 				quote = got
 			}
 		}
-		quotes = append(quotes, domain.AnalyzedHolding{Code: holding.Code, Amount: holding.Amount, Quote: quote})
+		analyzed := domain.AnalyzedHolding{Code: holding.Code, Amount: holding.Amount, Quote: quote}
+		if pct, ok := quote.TodayChangePct(s.now()); ok {
+			analyzed.TodayChangePct = &pct
+			todayChange[domain.NormalizeCode(holding.Code)] = pct
+		}
+		quotes = append(quotes, analyzed)
 		positions = append(positions, domain.CurrentPosition{Code: holding.Code, Name: quote.Name, Amount: holding.Amount})
 		total += holding.Amount
 	}
 	marketContext, contextWarnings := loadMarketContext(ctx, s.flows)
-	input := domain.RecommendationInput{Portfolio: portfolio, Quotes: quotes, Rules: rules, MarketContext: marketContext}
+	sectorGroups, exploreWarnings := s.explorer.Explore(ctx, positions, marketContext, aiConfig)
+	for _, group := range sectorGroups {
+		for _, candidate := range group.Candidates {
+			if candidate.TodayChangePct != nil {
+				todayChange[domain.NormalizeCode(candidate.Code)] = *candidate.TodayChangePct
+			}
+		}
+	}
+	input := domain.RecommendationInput{
+		Portfolio: portfolio, Quotes: quotes, Rules: rules,
+		MarketContext: marketContext, NewSectorCandidates: sectorGroups,
+	}
 	draft, err := s.ai.RecommendTargets(ctx, input, aiConfig)
 	if err != nil {
 		return domain.RecommendationRun{}, err
 	}
-	targets, warnings, err := s.validateTargets(ctx, draft.Targets, portfolio, aiConfig)
+	targets, warnings, err := s.validateTargets(ctx, draft.Targets, portfolio, domain.CoveredIndustries(positions), aiConfig)
 	if err != nil {
 		return domain.RecommendationRun{}, err
 	}
-	warnings = append(contextWarnings, warnings...)
+	warnings = append(append(contextWarnings, exploreWarnings...), warnings...)
 	actions, computeWarnings := domain.ComputeRecommendationActions(domain.ComputeRecommendationActionsArgs{
-		Positions:  positions,
-		Targets:    targets,
-		CashAmount: portfolio.CashAmount,
-		Rules:      rules,
+		Positions:      positions,
+		Targets:        targets,
+		CashAmount:     portfolio.CashAmount,
+		Rules:          rules,
+		TodayChangePct: todayChange,
 	})
 	warnings = append(warnings, draft.Warnings...)
 	warnings = append(warnings, computeWarnings...)
@@ -210,7 +233,7 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, portfol
 
 // validateTargets returns the validated targets and any warnings, or an error
 // if validation itself could not be carried out (see the err branch below).
-func (s *RecommendationService) validateTargets(ctx context.Context, targets []domain.RecommendationTarget, portfolio domain.Portfolio, aiConfig domain.AIConfig) ([]domain.RecommendationTarget, []string, error) {
+func (s *RecommendationService) validateTargets(ctx context.Context, targets []domain.RecommendationTarget, portfolio domain.Portfolio, covered map[string]bool, aiConfig domain.AIConfig) ([]domain.RecommendationTarget, []string, error) {
 	existing := map[string]struct{}{}
 	for _, holding := range portfolio.Holdings {
 		existing[domain.NormalizeCode(holding.Code)] = struct{}{}
@@ -262,10 +285,14 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 			continue
 		}
 		target.Validated = true
-		if target.Name == "" {
+		// The validator's name wins over the AI's: the sector judgment below is
+		// nothing but a match against this string, and the model is free to
+		// abbreviate, mistype or omit it.
+		if quote.Name != "" {
 			target.Name = quote.Name
 		}
 		if target.IsNew {
+			target.IsNewSector = isNewSectorTarget(target.Name, covered)
 			if warn := chaseHighWarning(quote); warn != "" {
 				warnings = append(warnings, warn)
 			}
@@ -273,6 +300,22 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 		out = append(out, target)
 	}
 	return out, warnings, nil
+}
+
+// isNewSectorTarget reports whether a name belongs only to sectors the
+// portfolio has no exposure to. A name that matches no sector at all (a broad
+// index, a bond fund) is not new-sector: it opens no new exposure to budget for.
+func isNewSectorTarget(name string, covered map[string]bool) bool {
+	industries := domain.IndustriesForName(name)
+	if len(industries) == 0 {
+		return false
+	}
+	for _, industry := range industries {
+		if covered[industry.Key] {
+			return false
+		}
+	}
+	return true
 }
 
 // chaseWarnReturn1M is the trailing 1-month gain, in percent, above which a

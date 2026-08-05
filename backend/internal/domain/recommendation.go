@@ -138,6 +138,10 @@ type RecommendationInput struct {
 	// MarketContext carries the day's sector money flows when available; nil
 	// means "no 资金面 evidence this run" and the prompt forbids inventing it.
 	MarketContext *MarketContext `json:"market_context,omitempty"`
+	// NewSectorCandidates are pre-screened real funds in sectors the portfolio
+	// does not hold. Empty means no exploration happened this run, and the
+	// prompt forbids the model from inventing codes to fill the gap.
+	NewSectorCandidates []SectorCandidateGroup `json:"new_sector_candidates,omitempty"`
 }
 
 // SectorCandidateGroup is one uncovered industry the system pre-screened for

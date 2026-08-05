@@ -157,6 +157,18 @@ func main() {
 	sectorFlows := marketdata.NewCachingSectorFlow(
 		marketdata.NewSectorFlowProvider(marketdata.SectorFlowArgs{}), 15*time.Minute)
 
+	// Lets a rebalance reach sectors the portfolio has never held, using the same
+	// real candidate pool the 基金发现 page builds instead of codes the model
+	// recalls. Optional: without it the run is exactly what it was before.
+	sectorExplorer := application.NewSectorExplorer(application.SectorExplorerArgs{
+		AI: ai.NewSectorPickStructurer(),
+		Shortlist: application.IndustryShortlistBuilder{
+			Candidates: marketdata.NewFundSearcher(0),
+			Quotes:     marketProvider,
+			Cache:      marketCacheRepo,
+		},
+	})
+
 	recommendationService := application.NewRecommendationService(application.RecommendationServiceArgs{
 		Portfolios: portfolioRepo,
 		Runs:       recommendationRepo,
@@ -165,6 +177,7 @@ func main() {
 		Validator:  marketdata.NewFundETFValidator(marketProvider),
 		Quotes:     marketProvider,
 		Flows:      sectorFlows,
+		Explorer:   sectorExplorer,
 		Names:      nameResolver,
 	})
 

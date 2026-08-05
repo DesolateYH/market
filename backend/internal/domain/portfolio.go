@@ -341,6 +341,10 @@ type AnalyzedHolding struct {
 	Amount     float64    `json:"amount"`
 	Allocation float64    `json:"allocation"`
 	Quote      AssetQuote `json:"quote"`
+	// TodayChangePct is today's move in percent, lifted out of the quote so a
+	// prompt does not have to derive it from three different fields. nil = the
+	// source reported no move for today, which is not the same as a flat day.
+	TodayChangePct *float64 `json:"today_change_pct,omitempty"`
 }
 
 type PortfolioSummary struct {

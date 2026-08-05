@@ -680,3 +680,83 @@ func TestGenerateKeepsTreatingANonFundAsUnvalidated(t *testing.T) {
 		t.Fatalf("the target should be present but unvalidated: %+v", run.Targets)
 	}
 }
+
+func TestGenerateFeedsTodayChangeAndSectorCandidates(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	var seen domain.RecommendationInput
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{
+		draft:     domain.RecommendationDraft{Targets: []domain.RecommendationTarget{{Code: "510300", TargetWeight: 0.2}}},
+		lastInput: &seen,
+	})
+	svc.quotes = fakeRecommendationQuotes{quote: domain.AssetQuote{Code: "110011", Name: "国泰CES半导体芯片ETF联接A", EstimateGrowth: "1.5"}}
+	svc.explorer = NewSectorExplorer(SectorExplorerArgs{
+		AI: &fakeSectorPickAI{draft: domain.SectorPickDraft{Picks: []domain.SectorPickChoice{{Key: "yiyao", Reason: "资金回流"}}}},
+		Shortlist: IndustryShortlistBuilder{
+			Candidates: &fakeCandidateSource{byKeyword: map[string][]domain.FundMatchCandidate{"医药": {{Code: "000001"}}}},
+			Quotes:     &fakeIndustryQuotes{byCode: map[string]domain.AssetQuote{"000001": {Code: "000001", Name: "工银前沿医疗股票A", EstimateGrowth: "0.8"}}},
+		},
+	})
+	if _, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{PortfolioID: "p1"}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if len(seen.Quotes) == 0 || seen.Quotes[0].TodayChangePct == nil || *seen.Quotes[0].TodayChangePct != 1.5 {
+		t.Fatalf("持仓当日涨跌幅未进入 input：%+v", seen.Quotes)
+	}
+	if len(seen.NewSectorCandidates) != 1 || seen.NewSectorCandidates[0].IndustryKey != "yiyao" {
+		t.Fatalf("新领域候选未进入 input：%+v", seen.NewSectorCandidates)
+	}
+	if seen.NewSectorCandidates[0].PickReason != "资金回流" {
+		t.Fatalf("候选组应带选择理由：%+v", seen.NewSectorCandidates[0])
+	}
+}
+
+func TestValidateTargetsMarksOnlyGenuinelyNewSectors(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		targetName string
+		want       bool
+	}{
+		{"未覆盖领域", "工银前沿医疗股票A", true},
+		{"同领域换基金", "华夏国证半导体芯片ETF联接A", false},
+		{"宽基不算新领域", "易方达沪深300ETF联接A", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newFakeRecommendationRepo()
+			svc := newTestRecommendationService(repo, fakeRecommendationAI{
+				draft: domain.RecommendationDraft{Targets: []domain.RecommendationTarget{{Code: "000001", TargetWeight: 0.05}}},
+			})
+			svc.quotes = fakeRecommendationQuotes{quote: domain.AssetQuote{Code: "110011", Name: "国泰CES半导体芯片ETF联接A"}}
+			svc.validator = fakeRecommendationValidator{valid: true, quote: domain.AssetQuote{Code: "000001", Name: tc.targetName}}
+			id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{PortfolioID: "p1"})
+			if err != nil {
+				t.Fatalf("Generate: %v", err)
+			}
+			run := repo.store[id]
+			if len(run.Targets) != 1 {
+				t.Fatalf("应有 1 个目标，实际 %+v", run.Targets)
+			}
+			if run.Targets[0].IsNewSector != tc.want {
+				t.Fatalf("IsNewSector 应为 %v，实际 %+v", tc.want, run.Targets[0])
+			}
+		})
+	}
+}
+
+func TestGenerateWithoutExplorerBehavesAsBefore(t *testing.T) {
+	repo := newFakeRecommendationRepo()
+	var seen domain.RecommendationInput
+	svc := newTestRecommendationService(repo, fakeRecommendationAI{
+		draft:     domain.RecommendationDraft{Targets: []domain.RecommendationTarget{{Code: "510300", TargetWeight: 0.2}}},
+		lastInput: &seen,
+	})
+	id, err := svc.Generate(context.Background(), testUserID, GenerateRecommendationArgs{PortfolioID: "p1"})
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if len(seen.NewSectorCandidates) != 0 {
+		t.Fatalf("没有 explorer 时不应有候选：%+v", seen.NewSectorCandidates)
+	}
+	if repo.store[id].Status != domain.RecommendationRunCompleted {
+		t.Fatalf("运行应正常完成，实际 %+v", repo.store[id])
+	}
+}
