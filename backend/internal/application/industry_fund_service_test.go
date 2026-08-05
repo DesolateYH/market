@@ -114,7 +114,7 @@ func TestIndustryServicePassesMarketContextAndDrawdownToAI(t *testing.T) {
 		Picks: []domain.IndustryCurationDraftPick{{Code: "161725", Reason: "龙头", RiskNote: "波动", PositionNote: "距高点回撤 20%，未追高"}},
 	}}
 	svc := newServiceForTest(ai, runs)
-	svc.quotes = &fakeIndustryQuotes{byCode: map[string]domain.AssetQuote{
+	svc.shortlist.Quotes = &fakeIndustryQuotes{byCode: map[string]domain.AssetQuote{
 		"161725": {Code: "161725", Name: "白酒A",
 			Performance: &domain.FundPerformance{Return1Y: 20},
 			Profile: &domain.FundProfile{ScaleYi: 10, NetValueTrend: []domain.FundNetValuePoint{
@@ -275,7 +275,9 @@ func newIndustryServiceWithCache(cache *fakeQuoteCache, quotes *countingQuotes, 
 		Runs:       newFakeIndustryRuns(),
 		Config:     fakeIndustryConfig{},
 	})
-	svc.now = func() time.Time { return time.Unix(now, 0) }
+	clock := func() time.Time { return time.Unix(now, 0) }
+	svc.now = clock
+	svc.shortlist.Now = clock
 	return svc
 }
 
@@ -287,7 +289,7 @@ func TestIndustryService_QuoteWithCacheServesAFreshRow(t *testing.T) {
 	quotes := &countingQuotes{quote: domain.AssetQuote{Code: "161725", Name: "上游的"}}
 	svc := newIndustryServiceWithCache(cache, quotes, now)
 
-	got, err := svc.quoteWithCache(context.Background(), "161725", "")
+	got, err := svc.shortlist.quoteWithCache(context.Background(), "161725", "")
 	if err != nil {
 		t.Fatalf("quoteWithCache: %v", err)
 	}
@@ -304,7 +306,7 @@ func TestIndustryService_QuoteWithCacheRefetchesAStaleRow(t *testing.T) {
 	quotes := &countingQuotes{quote: domain.AssetQuote{Code: "161725", Name: "上游的"}}
 	svc := newIndustryServiceWithCache(cache, quotes, now)
 
-	got, err := svc.quoteWithCache(context.Background(), "161725", "")
+	got, err := svc.shortlist.quoteWithCache(context.Background(), "161725", "")
 	if err != nil {
 		t.Fatalf("quoteWithCache: %v", err)
 	}
@@ -322,7 +324,7 @@ func TestIndustryService_QuoteWithCacheDoesNotCacheAFailure(t *testing.T) {
 	quotes := &countingQuotes{err: ErrPortfolioNotFound}
 	svc := newIndustryServiceWithCache(cache, quotes, 1_700_000_000)
 
-	if _, err := svc.quoteWithCache(context.Background(), "bogus", ""); err == nil {
+	if _, err := svc.shortlist.quoteWithCache(context.Background(), "bogus", ""); err == nil {
 		t.Fatal("expected the upstream error to propagate")
 	}
 	if cache.puts != 0 {
@@ -335,7 +337,7 @@ func TestIndustryService_QuoteWithCacheDoesNotCacheAFailure(t *testing.T) {
 // against. The cumulative net value is what gets recorded, because that is the
 // basis FundNavHistory reports and the two have to be divisible by each other.
 func TestCandidateFromQuoteCapturesTheEntryNetValue(t *testing.T) {
-	c := candidateFromQuote(domain.AssetQuote{
+	c := IndustryShortlistBuilder{}.candidateFromQuote(domain.AssetQuote{
 		Code: "161725", Name: "白酒A", NetValue: "0.5791", AccumulatedNetValue: "2.2952", Date: "2026-08-03",
 	})
 	if c.EntryNav == nil || *c.EntryNav != 2.2952 {
@@ -355,7 +357,7 @@ func TestCandidateFromQuoteLeavesAnUnreadableEntryNetValueUnknown(t *testing.T) 
 		"no date to anchor it":    {Code: "161725", AccumulatedNetValue: "2.2952"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := candidateFromQuote(quote)
+			c := IndustryShortlistBuilder{}.candidateFromQuote(quote)
 			// 0 would be read downstream as a real price: dividing by it fabricates
 			// an infinite return, and the pick would look like the best call ever
 			// made instead of one that cannot be judged.

@@ -123,6 +123,10 @@ type IndustryCurationCandidate struct {
 	// Nil (absent in JSON) when the net-value curve was unavailable — 0 would
 	// falsely read as "sitting exactly at the high".
 	DrawdownFromRecentHighPct *float64 `json:"drawdown_from_recent_high_pct,omitempty"`
+	// TodayChangePct is today's move in percent. nil (absent in JSON) means the
+	// source reported no move for today; 0 would read as "flat", a different
+	// claim, and the chase guard has to tell those apart.
+	TodayChangePct *float64 `json:"today_change_pct,omitempty"`
 	// EntryNav / EntryNavDate ride along only to reach the persisted pick; they
 	// are deliberately not shown to the AI, which reasons about returns and
 	// position, not about an absolute net value.
