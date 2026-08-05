@@ -1,10 +1,13 @@
 package application
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +48,32 @@ type fakeImportStructurer struct {
 
 func (f fakeImportStructurer) Structure(context.Context, string, domain.AIConfig) ([]domain.ImportedHoldingDraft, error) {
 	return f.drafts, f.err
+}
+
+// blockingImportStructurer stands in for an AI provider that accepted the call
+// and never answered — a proxy with no route out, which is what happened on
+// 2026-08-05.
+type blockingImportStructurer struct{}
+
+func (blockingImportStructurer) Structure(ctx context.Context, _ string, _ domain.AIConfig) ([]domain.ImportedHoldingDraft, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// captureLogs points the standard logger at a buffer for one test. The import
+// path logs through the package-level logger, like the rest of the application
+// layer.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	flags := log.Flags()
+	log.SetOutput(&buf)
+	log.SetFlags(0)
+	t.Cleanup(func() {
+		log.SetOutput(os.Stderr)
+		log.SetFlags(flags)
+	})
+	return &buf
 }
 
 type fakeFundMatcher struct {
@@ -711,6 +740,46 @@ func TestImportScreenshotTimingOutEverywhereBlamesTheTimeout(t *testing.T) {
 	}
 }
 
+// The OCR path ends in a single AI call, and ACP — the provider that always
+// comes through here, because it cannot carry an image — bounds that call at its
+// own five minutes. On 2026-08-05 that is exactly what an unreachable provider
+// cost: the upload was accepted, then nothing was said for 4m30s. The deadline
+// that matters has to be ours.
+func TestImportScreenshotBoundsTheOCRPathsAICall(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderACP}, ocr: validImportOCRConfig()},
+		OCR:        fakeOCRRecognizer{lines: []string{"华夏成长混合 500"}},
+		Structurer: blockingImportStructurer{},
+		Matcher:    fakeFundMatcher{},
+	})
+	svc.structureTimeout = 80 * time.Millisecond
+
+	start := time.Now()
+	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+	})
+	if err == nil {
+		t.Fatal("expected an error when the AI leg never answers")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("a hung AI call held the import for %v", elapsed)
+	}
+	if !strings.Contains(err.Error(), "识别超时") {
+		t.Fatalf("expected the timeout named in Chinese, got %v", err)
+	}
+	if strings.Contains(err.Error(), "context deadline") {
+		t.Fatalf("Go's own wording must not reach the UI: %v", err)
+	}
+}
+
+// A deadline at or above the provider's own changes nothing — ACP's five minutes
+// would still be what the user sits through.
+func TestOCRStructureTimeoutStaysUnderTheProviderDefault(t *testing.T) {
+	if acpDefault := (domain.ACPConfig{}).Timeout(); ocrStructureTimeout >= acpDefault {
+		t.Fatalf("ocrStructureTimeout %v must stay under ACP's own %v", ocrStructureTimeout, acpDefault)
+	}
+}
+
 // Nothing waits on the request any more, so the budget is no longer measured
 // against a browser — but it still has to be big enough to let a run that was
 // going to finish actually finish. A budget under the worst case truncates the
@@ -972,6 +1041,70 @@ func TestRunImportTaskExplainsAMissingImage(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "重新上传") {
 		t.Fatalf("expected the error to say what to do, got %v", err)
+	}
+}
+
+// A screenshot import is minutes of work with one AI call in the middle, and
+// until now it left no trace: 48h of container logs held nothing but the news
+// refresh, so "why was that slow" could only be answered by pairing nginx
+// timestamps against a provider's stderr. Every run must say what it did.
+func TestRunImportTaskLogsWhatItDid(t *testing.T) {
+	logs := captureLogs(t)
+	store := NewImportStore()
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config: fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision: &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{
+			1: {{Name: "华夏成长混合", Amount: 500}},
+		}},
+		Matcher: fakeFundMatcher{},
+		Store:   store,
+	})
+	importID := store.Put("u1", ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)})
+
+	if _, err := svc.RunImportTask(context.Background(), "u1", ImportTaskSpec{ImportID: importID}, nil); err != nil {
+		t.Fatalf("run import task: %v", err)
+	}
+
+	out := logs.String()
+	for _, want := range []string{
+		importID,
+		"start",
+		"vision read 1/1 slices",
+		"done in",
+		"engine=" + domain.ImportEngineVision,
+		"items=1",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in the import log, got:\n%s", want, out)
+		}
+	}
+}
+
+// The failing leg has to be named. "The import failed" would have been true on
+// 2026-08-05 and would not have pointed at the AI call, which is where the whole
+// wait was spent.
+func TestRunImportTaskLogsWhichLegFailed(t *testing.T) {
+	logs := captureLogs(t)
+	store := NewImportStore()
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderACP}, ocr: validImportOCRConfig()},
+		OCR:        fakeOCRRecognizer{lines: []string{"华夏成长混合 500"}},
+		Structurer: blockingImportStructurer{},
+		Matcher:    fakeFundMatcher{},
+		Store:      store,
+	})
+	svc.structureTimeout = 80 * time.Millisecond
+	importID := store.Put("u1", ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)})
+
+	if _, err := svc.RunImportTask(context.Background(), "u1", ImportTaskSpec{ImportID: importID}, nil); err == nil {
+		t.Fatal("expected the hung AI call to fail the task")
+	}
+
+	out := logs.String()
+	for _, want := range []string{importID, "ocr read 1 lines", "ai structuring failed", "failed after"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in the import log, got:\n%s", want, out)
+		}
 	}
 }
 

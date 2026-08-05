@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"regexp"
 	"strings"
@@ -74,6 +75,16 @@ const (
 	// cuts off the run it was sized for, and the waves now contain rate-limit
 	// waits of their own.
 	visionBudget = 8 * time.Minute
+	// The OCR path's AI leg: one call that turns a whole screenshot's OCR text
+	// into rows. ACP always comes through here — it is a stdio protocol and
+	// cannot carry an image — and its own deadline is five minutes
+	// (domain.ACPConfig.Timeout). With nothing shorter around it, a provider that
+	// could not be reached at all was left to hold the import for 4m30s before
+	// the error surfaced (2026-08-05: every node behind the egress proxy was
+	// dead, and the claude CLI answered ECONNRESET at its own leisure). Two
+	// minutes sits above the 40~100s an ACP agent spends on a JSON extraction of
+	// this size and still gives up less than half as late.
+	ocrStructureTimeout = 2 * time.Minute
 	// Code lookups, once the names are read. One EastMoney search per holding,
 	// and they used to run one after another outside every budget — thirty
 	// holdings meant thirty round trips added to whatever recognition had already
@@ -117,9 +128,10 @@ type PortfolioImportService struct {
 	now        func() time.Time
 	// Injectable so a test can exercise the deadline paths without waiting for
 	// the real ones.
-	sliceTimeout time.Duration
-	visionBudget time.Duration
-	matchBudget  time.Duration
+	sliceTimeout     time.Duration
+	structureTimeout time.Duration
+	visionBudget     time.Duration
+	matchBudget      time.Duration
 }
 
 func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportService {
@@ -128,16 +140,17 @@ func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportS
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	return PortfolioImportService{
-		config:       args.Config,
-		ocr:          args.OCR,
-		structurer:   args.Structurer,
-		vision:       args.Vision,
-		matcher:      args.Matcher,
-		store:        args.Store,
-		now:          now,
-		sliceTimeout: visionSliceTimeout,
-		visionBudget: visionBudget,
-		matchBudget:  matchBudget,
+		config:           args.Config,
+		ocr:              args.OCR,
+		structurer:       args.Structurer,
+		vision:           args.Vision,
+		matcher:          args.Matcher,
+		store:            args.Store,
+		now:              now,
+		sliceTimeout:     visionSliceTimeout,
+		structureTimeout: ocrStructureTimeout,
+		visionBudget:     visionBudget,
+		matchBudget:      matchBudget,
 	}
 }
 
@@ -190,6 +203,11 @@ func (s PortfolioImportService) RunImportTask(ctx context.Context, userID string
 	if err != nil {
 		return "", fmt.Errorf("%w：请重新上传截图", err)
 	}
+	// Minutes of work with an AI call in the middle, and nothing else on the box
+	// records that it happened: without these lines the only way to explain a slow
+	// import is to pair nginx timestamps against the provider's stderr.
+	start := time.Now()
+	log.Printf("portfolio import %s: start (%d bytes, %s)", spec.ImportID, len(image.Bytes), image.ContentType)
 	preview, err := s.ImportScreenshot(ctx, ImportPortfolioScreenshotArgs{
 		UserID:      userID,
 		Image:       image,
@@ -197,14 +215,18 @@ func (s PortfolioImportService) RunImportTask(ctx context.Context, userID string
 		OnProgress:  onProgress,
 	})
 	if err != nil {
+		log.Printf("portfolio import %s: failed after %s: %v", spec.ImportID, since(start), err)
 		return "", err
 	}
 	// The preview is addressed by the import id, not by the random id buildPreview
 	// minted: the page only ever learns the former.
 	preview.ID = spec.ImportID
 	if err := s.store.SavePreview(spec.ImportID, preview); err != nil {
+		log.Printf("portfolio import %s: failed after %s: %v", spec.ImportID, since(start), err)
 		return "", err
 	}
+	log.Printf("portfolio import %s: done in %s (engine=%s items=%d warnings=%d)",
+		spec.ImportID, since(start), preview.Engine, len(preview.Items), len(preview.Warnings))
 	return spec.ImportID, nil
 }
 
@@ -321,6 +343,7 @@ func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []Im
 		Total:   len(slices),
 	})
 
+	start := time.Now()
 	sem := make(chan struct{}, visionSliceConcurrency)
 	var wg sync.WaitGroup
 	for i, slice := range slices {
@@ -348,6 +371,13 @@ func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []Im
 		}(i, slice)
 	}
 	wg.Wait()
+	read := 0
+	for i := range errs {
+		if errs[i] == nil {
+			read++
+		}
+	}
+	log.Printf("portfolio import: vision read %d/%d slices in %s", read, len(slices), since(start))
 	return drafts, errs
 }
 
@@ -372,6 +402,20 @@ func sliceFailureReason(err error, perSliceTimeout time.Duration) error {
 		return errors.New("识别超时：整体时间已用完，这一段被中断")
 	}
 	return err
+}
+
+// structureFailureReason does for the OCR path's AI call what sliceFailureReason
+// does for a vision slice. It points at the AI service rather than at the
+// picture: this deadline has nothing to do with how long the screenshot is, so
+// "把截图裁短一些" would be the wrong advice here.
+func structureFailureReason(err error, timeout time.Duration) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("识别超时：AI 抽取 %s 没有返回，请稍后重试，或检查 AI 服务是否可用", timeout)
+	case errors.Is(err, context.Canceled):
+		return errors.New("识别中断：AI 抽取被取消")
+	}
+	return fmt.Errorf("structure import text: %w", err)
 }
 
 // matchFailureReason says what to do about a lookup that did not land. Our own
@@ -425,15 +469,35 @@ func (s PortfolioImportService) recognizeWithOCR(ctx context.Context, img Import
 	if err := ocrConfig.Validate(); err != nil {
 		return nil, err
 	}
+	startOCR := time.Now()
 	lines, err := s.ocr.Recognize(ctx, RecognizeImageArgs{Image: img, Config: ocrConfig})
 	if err != nil {
+		log.Printf("portfolio import: ocr failed after %s: %v", since(startOCR), err)
 		return nil, fmt.Errorf("ocr recognize: %w", err)
 	}
-	drafts, err := s.structurer.Structure(ctx, strings.Join(lines, "\n"), aiConfig)
-	if err != nil {
-		return nil, fmt.Errorf("structure import text: %w", err)
+	log.Printf("portfolio import: ocr read %d lines in %s", len(lines), since(startOCR))
+
+	timeout := s.structureTimeout
+	if timeout <= 0 {
+		timeout = ocrStructureTimeout
 	}
+	structureCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	startAI := time.Now()
+	drafts, err := s.structurer.Structure(structureCtx, strings.Join(lines, "\n"), aiConfig)
+	if err != nil {
+		log.Printf("portfolio import: ai structuring failed after %s: %v", since(startAI), err)
+		return nil, structureFailureReason(err, timeout)
+	}
+	log.Printf("portfolio import: ai structured %d holdings in %s", len(drafts), since(startAI))
 	return drafts, nil
+}
+
+// since is the one rounding rule for every duration these logs report:
+// milliseconds, because a leg measured in minutes reads no better with the
+// nanoseconds attached.
+func since(start time.Time) time.Duration {
+	return time.Since(start).Round(time.Millisecond)
 }
 
 func (s PortfolioImportService) buildPreview(ctx context.Context, drafts []domain.ImportedHoldingDraft, warnings []string, engine string, declaredTotal float64, onProgress func(domain.AnalysisProgress)) domain.PortfolioImportPreview {
