@@ -23,6 +23,12 @@ export type Overview = {
   upcoming_jobs: DashJob[]
   recent_reports: DashReport[]
   asset_trend?: DashAssetPoint[]
+  /** Banked profit from the ledger — separate from total_gain, which is on paper. */
+  realized_pnl?: number
+  /** Codes left out of realized_pnl because their cost could not be amortized. */
+  realized_skipped_codes?: string[]
+  /** Portfolios with any trades recorded. 0 means "no ledger", not "0 profit". */
+  ledger_portfolios?: number
 }
 
 export type DashAssetPoint = {

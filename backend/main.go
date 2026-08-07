@@ -223,6 +223,7 @@ func main() {
 		Schedules:     scheduleRepo,
 		Reports:       reportRepo,
 		DailyTotals:   snapshotRepo,
+		Trades:        tradeRepo,
 	})
 
 	alertService := application.NewAlertService(application.AlertServiceArgs{

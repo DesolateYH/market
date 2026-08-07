@@ -3,6 +3,8 @@ package application
 import (
 	"context"
 	"log"
+	"math"
+	"sort"
 	"time"
 
 	"market-backend/internal/domain"
@@ -37,6 +39,13 @@ type DashDailyTotalsReader interface {
 	DailyTotals(ctx context.Context, userID string, sinceUnix int64) ([]repository.DailyTotal, error)
 }
 
+// DashTradeReader reads the account's whole ledger in one go
+// (repository.TradeRepository). Oldest-first, which is the order the basis
+// derivation needs.
+type DashTradeReader interface {
+	ListByUser(ctx context.Context, userID string) ([]domain.Trade, error)
+}
+
 type DashboardServiceArgs struct {
 	Portfolios    DashPortfolioReader
 	Runs          DashRunReader
@@ -45,6 +54,7 @@ type DashboardServiceArgs struct {
 	Schedules     DashScheduleReader
 	Reports       DashReportReader
 	DailyTotals   DashDailyTotalsReader
+	Trades        DashTradeReader
 }
 
 type DashboardService struct {
@@ -55,13 +65,14 @@ type DashboardService struct {
 	schedules     DashScheduleReader
 	reports       DashReportReader
 	dailyTotals   DashDailyTotalsReader
+	trades        DashTradeReader
 }
 
 func NewDashboardService(args DashboardServiceArgs) *DashboardService {
 	return &DashboardService{
 		portfolios: args.Portfolios, runs: args.Runs, notifications: args.Notifications,
 		alerts: args.Alerts, schedules: args.Schedules, reports: args.Reports,
-		dailyTotals: args.DailyTotals,
+		dailyTotals: args.DailyTotals, trades: args.Trades,
 	}
 }
 
@@ -89,6 +100,47 @@ type Overview struct {
 	// AssetTrend is total value per trading day across all the account's
 	// portfolios, from the daily snapshots.
 	AssetTrend []repository.DailyTotal `json:"asset_trend"`
+	// RealizedPnL is money actually banked — sales and dividends, net of the cost
+	// they carried away. It is derived from the ledger and so is entirely separate
+	// from TotalGain, which is the paper gain on what is still held.
+	RealizedPnL float64 `json:"realized_pnl"`
+	// RealizedSkippedCodes names the codes left out of that total because their
+	// cost could not be amortized. A total that silently drops them reads as
+	// complete, and it is the one number on this page a user cannot re-derive.
+	RealizedSkippedCodes []string `json:"realized_skipped_codes,omitempty"`
+	// LedgerPortfolios is how many portfolios have any trades at all. Zero means
+	// "no ledger yet", which the card shows instead of asserting a confident 0.
+	LedgerPortfolios int `json:"ledger_portfolios"`
+}
+
+// fillRealized derives the account-wide realized P&L one portfolio at a time.
+//
+// Pooling every trade by code instead would net a buy in one portfolio against a
+// sale in another, and the dashboard total would then disagree with the sum of
+// the ledger tabs that feed it — which is the only way a user can check it.
+func (s *DashboardService) fillRealized(ov *Overview, trades []domain.Trade) {
+	byPortfolio := map[string][]domain.Trade{}
+	order := []string{}
+	for _, trade := range trades {
+		if _, seen := byPortfolio[trade.PortfolioID]; !seen {
+			order = append(order, trade.PortfolioID)
+		}
+		byPortfolio[trade.PortfolioID] = append(byPortfolio[trade.PortfolioID], trade)
+	}
+	skipped := map[string]bool{}
+	for _, portfolioID := range order {
+		basis := domain.BuildLedgerBasis(byPortfolio[portfolioID])
+		ov.RealizedPnL += basis.RealizedPnL
+		for _, code := range basis.SkippedCodes {
+			skipped[code] = true
+		}
+	}
+	ov.LedgerPortfolios = len(order)
+	ov.RealizedPnL = math.Round(ov.RealizedPnL*100) / 100
+	for code := range skipped {
+		ov.RealizedSkippedCodes = append(ov.RealizedSkippedCodes, code)
+	}
+	sort.Strings(ov.RealizedSkippedCodes)
 }
 
 func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Overview, error) {
@@ -177,6 +229,17 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 	}
 	if ov.AssetTrend == nil {
 		ov.AssetTrend = []repository.DailyTotal{}
+	}
+
+	// Like the trend, one card: a ledger read that fails logs and leaves the card
+	// empty rather than failing the whole overview.
+	if s.trades != nil {
+		trades, err := s.trades.ListByUser(ctx, userID)
+		if err != nil {
+			log.Printf("dashboard: realized p&l for %s: %v", userID, err)
+		} else {
+			s.fillRealized(&ov, trades)
+		}
 	}
 
 	if ov.LatestNotifications == nil {

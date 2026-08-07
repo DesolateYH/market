@@ -210,6 +210,27 @@ describe('DashboardPage', () => {
     expect(screen.queryByTestId('stat-累计收益')).toBeNull()
   })
 
+  it('shows banked profit from the ledger, naming what it left out', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 1200, total_cash: 0,
+      realized_pnl: 340.5, ledger_portfolios: 2, realized_skipped_codes: ['110022'],
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+    const card = await screen.findByTestId('stat-已实现盈亏')
+    expect(within(card).getByText('+341')).toBeInTheDocument()
+    expect(within(card).getByText(/不含 1 个无法摊销成本的标的（110022）/)).toBeInTheDocument()
+  })
+
+  // No ledger is not "you have banked 0". Showing a confident zero would tell a
+  // user who has never recorded a trade that their selling made them nothing.
+  it('hides the realized card until some portfolio has a ledger', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('仪表盘')).toBeInTheDocument())
+    expect(screen.queryByTestId('stat-已实现盈亏')).toBeNull()
+  })
+
   it('sums today\'s P&L across every portfolio', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
       { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }] },

@@ -102,6 +102,14 @@ function countFreshAlerts(
   }).length
 }
 
+// The realized total states its own denominator. A code whose cost could not be
+// amortized is left out of the sum, and a total that drops rows without saying so
+// is the one number on this page a user has no way to check.
+function realizedHint(skipped?: string[]): string {
+  if (!skipped?.length) return '流水里卖出与分红已入账的部分'
+  return `不含 ${skipped.length} 个无法摊销成本的标的（${skipped.join('、')}）`
+}
+
 // A bare 「—」 meant "still loading", "the quote source is down" and "nothing
 // could be priced" all at once — so an outage read as a flat market, with no
 // hint that only 6 of 20 holdings had a price.
@@ -268,6 +276,13 @@ export function DashboardPage() {
               <Delta value={data.total_gain ?? 0} digits={0} />
               <Delta value={((data.total_gain ?? 0) / totalCost) * 100} percent className="text-base" />
             </span>
+          </StatCard>
+        )}
+        {/* Only once a ledger exists. Without trades this would be a confident 0,
+            which claims "you have banked nothing" rather than "nothing recorded". */}
+        {(data.ledger_portfolios ?? 0) > 0 && (
+          <StatCard title="已实现盈亏" hint={realizedHint(data.realized_skipped_codes)}>
+            <Delta value={data.realized_pnl ?? 0} digits={0} />
           </StatCard>
         )}
       </div>
