@@ -126,3 +126,97 @@ export function useConfirm() {
 
   return { confirm, confirmDialog }
 }
+
+export type PromptOptions = {
+  title: string
+  description?: string
+  label: string
+  placeholder?: string
+  initialValue?: string
+  /** 'password' keeps a new passphrase off the screen while it is typed. */
+  type?: 'text' | 'password'
+  confirmLabel?: string
+  /** Returns a message to show, or '' when the value is acceptable. */
+  validate?: (value: string) => string
+}
+
+/**
+ * An in-app replacement for window.prompt, resolving to the entered string or
+ * null if dismissed.
+ *
+ * Beyond everything wrong with window.confirm, prompt has one more: it cannot
+ * mask what is typed, so the account page was showing a new passphrase in clear
+ * text on screen. It also cannot validate — the rejection had to come after the
+ * box closed, by which point what the user typed was gone.
+ */
+export function usePrompt() {
+  const [pending, setPending] = React.useState<{
+    options: PromptOptions
+    resolve: (value: string | null) => void
+  } | null>(null)
+  const [value, setValue] = React.useState('')
+  const [error, setError] = React.useState('')
+
+  const prompt = React.useCallback(
+    (options: PromptOptions) =>
+      new Promise<string | null>((resolve) => {
+        setValue(options.initialValue ?? '')
+        setError('')
+        setPending({ options, resolve })
+      }),
+    [],
+  )
+
+  const settle = (result: string | null) => {
+    setPending((current) => {
+      current?.resolve(result)
+      return null
+    })
+  }
+
+  const submit = () => {
+    const trimmed = value.trim()
+    const message = pending?.options.validate?.(trimmed) ?? (trimmed === '' ? '请填写内容' : '')
+    if (message) {
+      setError(message)
+      return
+    }
+    settle(trimmed)
+  }
+
+  const options = pending?.options
+  const promptDialog = (
+    <Dialog open={pending != null} onOpenChange={(open) => { if (!open) settle(null) }}>
+      <DialogContent aria-describedby={options?.description ? undefined : ''}>
+        <DialogTitle>{options?.title}</DialogTitle>
+        {options?.description && <DialogDescription>{options.description}</DialogDescription>}
+        <form
+          className="mt-3 space-y-2"
+          onSubmit={(event) => { event.preventDefault(); submit() }}
+        >
+          <label className="block text-sm font-medium text-foreground" htmlFor="prompt-dialog-input">
+            {options?.label}
+          </label>
+          <input
+            id="prompt-dialog-input"
+            autoFocus
+            type={options?.type ?? 'text'}
+            value={value}
+            placeholder={options?.placeholder}
+            onChange={(event) => { setValue(event.target.value); setError('') }}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          />
+          {/* Inline, and while the value is still there to fix — the native
+              prompt could only reject after it had thrown the input away. */}
+          {error && <p role="status" className="text-sm text-destructive">{error}</p>}
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" size="sm" onClick={() => settle(null)}>取消</Button>
+            <Button type="submit" size="sm">{options?.confirmLabel ?? '确定'}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+
+  return { prompt, promptDialog }
+}

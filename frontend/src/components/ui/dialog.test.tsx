@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useConfirm } from './dialog'
+import { useConfirm, usePrompt } from './dialog'
 
 afterEach(() => cleanup())
 
@@ -63,5 +63,62 @@ describe('useConfirm', () => {
     await userEvent.click(screen.getByRole('button', { name: '触发' }))
     const confirmButton = await screen.findByRole('button', { name: '删除' })
     expect(confirmButton.className).toContain('bg-destructive')
+  })
+})
+
+function PromptHarness({ onAnswer }: { onAnswer: (v: string | null) => void }) {
+  const { prompt, promptDialog } = usePrompt()
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => void prompt({
+          title: '重置该账号的口令',
+          label: '新口令',
+          type: 'password',
+          validate: (value) => (value.length < 6 ? '口令至少 6 位' : ''),
+        }).then(onAnswer)}
+      >
+        触发
+      </button>
+      {promptDialog}
+    </>
+  )
+}
+
+describe('usePrompt', () => {
+  // The native prompt could only reject after it had closed and thrown away what
+  // was typed, so the account page's "口令至少 6 位" arrived with an empty box.
+  it('validates in place, keeping what was typed', async () => {
+    const onAnswer = vi.fn()
+    render(<PromptHarness onAnswer={onAnswer} />)
+    await userEvent.click(screen.getByRole('button', { name: '触发' }))
+
+    const input = await screen.findByLabelText('新口令')
+    await userEvent.type(input, 'abc')
+    await userEvent.click(screen.getByRole('button', { name: '确定' }))
+    expect(await screen.findByText('口令至少 6 位')).toBeTruthy()
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect((input as HTMLInputElement).value).toBe('abc')
+
+    await userEvent.type(input, 'def')
+    await userEvent.click(screen.getByRole('button', { name: '确定' }))
+    expect(onAnswer).toHaveBeenCalledWith('abcdef')
+  })
+
+  // An admin resets a passphrase with the account holder next to them more often
+  // than not; the native prompt shows it in clear text.
+  it('masks a passphrase while it is typed', async () => {
+    render(<PromptHarness onAnswer={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: '触发' }))
+    expect((await screen.findByLabelText('新口令')).getAttribute('type')).toBe('password')
+  })
+
+  it('resolves null when cancelled', async () => {
+    const onAnswer = vi.fn()
+    render(<PromptHarness onAnswer={onAnswer} />)
+    await userEvent.click(screen.getByRole('button', { name: '触发' }))
+    await userEvent.click(await screen.findByRole('button', { name: '取消' }))
+    expect(onAnswer).toHaveBeenCalledWith(null)
   })
 })

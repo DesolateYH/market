@@ -14,7 +14,7 @@ import type { AIConfigUpdate } from '@/lib/settings-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { AIConfigForm } from '@/components/AIConfigForm'
 import { Button } from '@/components/ui/button'
-import { useConfirm } from '@/components/ui/dialog'
+import { useConfirm, usePrompt } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
@@ -26,6 +26,7 @@ import { ErrorState, PageHeader } from '@/components/states'
 export function AccountsPage() {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
+  const { prompt, promptDialog } = usePrompt()
   const {
     data: accounts,
     isLoading: accountsLoading,
@@ -75,13 +76,17 @@ export function AccountsPage() {
     if (ok) del.mutate(id)
   }
 
-  function handleResetPassphrase(id: string) {
-    const next = window.prompt('输入新口令（至少 6 位）')
-    if (!next) return
-    if (next.length < 6) {
-      setError('口令至少 6 位')
-      return
-    }
+  async function handleResetPassphrase(id: string) {
+    // type=password rather than the native prompt's clear text: an admin resets
+    // these with someone standing next to them more often than not.
+    const next = await prompt({
+      title: '重置该账号的口令',
+      label: '新口令',
+      type: 'password',
+      confirmLabel: '重置',
+      validate: (value) => (value.length < 6 ? '口令至少 6 位' : ''),
+    })
+    if (next == null) return
     setError(null)
     reset.mutate({ id, next })
   }
@@ -89,6 +94,7 @@ export function AccountsPage() {
   return (
     <div className="flex flex-col gap-6">
       {confirmDialog}
+      {promptDialog}
       <PageHeader title="账号管理" />
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
@@ -163,7 +169,7 @@ export function AccountsPage() {
                   <Button type="button" variant="outline" onClick={() => setAiUserId(a.id)}>
                     AI 与数据源配置
                   </Button>
-                  <Button type="button" variant="outline" onClick={() => handleResetPassphrase(a.id)}>
+                  <Button type="button" variant="outline" onClick={() => void handleResetPassphrase(a.id)}>
                     重置口令
                   </Button>
                   <Button type="button" variant="destructive" onClick={() => handleDelete(a.id)}>

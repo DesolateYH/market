@@ -104,7 +104,6 @@ describe('QuickAnalyzePage', () => {
   it('saves the entered holdings as a new portfolio and navigates to it', async () => {
     vi.mocked(getMyAIModel).mockResolvedValue({ provider: 'openai_compatible', model_label: 'm', ready: true })
     vi.mocked(createPortfolio).mockResolvedValue({ id: 'p9' })
-    vi.spyOn(window, 'prompt').mockReturnValue('我的组合')
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={qc}>
@@ -118,6 +117,8 @@ describe('QuickAnalyzePage', () => {
     )
     fireEvent.change(screen.getByPlaceholderText('金额'), { target: { value: '1000' } })
     fireEvent.click(screen.getByRole('button', { name: /保存为组合/ }))
+    fireEvent.change(await screen.findByLabelText('组合名称'), { target: { value: '我的组合' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() =>
       expect(createPortfolio).toHaveBeenCalledWith({
         name: '我的组合',

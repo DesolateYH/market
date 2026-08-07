@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { usePrompt } from '@/components/ui/dialog'
 import { Select } from '@/components/ui/select'
 import { PageHeader } from '@/components/states'
 import { HoldingsEditor } from '@/components/HoldingsEditor'
@@ -26,6 +27,7 @@ export function QuickAnalyzePage() {
   const { enqueueQuickAnalysis, getTask } = useTaskCenter()
   const { user } = useAuth()
   const navigate = useNavigate()
+  const { prompt, promptDialog } = usePrompt()
 
   const [searchParams] = useSearchParams()
   const [holdings, setHoldings] = useState<HoldingDraft[]>(() => [
@@ -86,16 +88,22 @@ export function QuickAnalyzePage() {
     },
   })
 
-  const handleSaveAsPortfolio = () => {
+  const handleSaveAsPortfolio = async () => {
     const parsed = parseHoldingDrafts(holdings)
     if (parsed.error) {
       setError(parsed.error)
       return
     }
-    const name = window.prompt('组合名称')
-    if (!name?.trim()) return
+    const name = await prompt({
+      title: '保存为组合',
+      description: '这次快速分析里的持仓会存成一个新组合，之后可以继续跟踪。',
+      label: '组合名称',
+      placeholder: '例如：核心仓',
+      confirmLabel: '保存',
+    })
+    if (name == null) return
     setError('')
-    save.mutate({ name: name.trim(), holdings: parsed.holdings })
+    save.mutate({ name, holdings: parsed.holdings })
   }
 
   const handleAnalyze = async () => {
@@ -123,6 +131,7 @@ export function QuickAnalyzePage() {
 
   return (
     <div className="space-y-5">
+      {promptDialog}
       <PageHeader
         title="快速分析"
         subtitle="单次组合分析，结果会存档在下方「最近的快速分析」。满意的话可以把持仓保存为正式组合。"
@@ -147,7 +156,7 @@ export function QuickAnalyzePage() {
                 </Select>
               </label>
             )}
-            <Button variant="outline" size="sm" onClick={handleSaveAsPortfolio} disabled={save.isPending}>
+            <Button variant="outline" size="sm" onClick={() => void handleSaveAsPortfolio()} disabled={save.isPending}>
               <Save className="h-4 w-4" /> 保存为组合
             </Button>
           </>

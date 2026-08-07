@@ -44,6 +44,39 @@ describe('select primitive', () => {
   })
 })
 
+describe('confirmation dialogs', () => {
+  /**
+   * Rule 3: no native modal. Fifteen destructive actions used window.confirm and
+   * one used window.prompt. They are blocking, unstyled, limited to a single
+   * paragraph of plain text, and suppressed by browsers when called after an
+   * await — which turns "ask first" into "just do it" with no visible symptom.
+   * `components/ui/dialog.tsx` owns confirmation now.
+   */
+  const DIALOG_PRIMITIVE = 'components/ui/dialog.tsx'
+  // `confirm(` without a preceding dot or letter is the bare global call; the
+  // hook's own `confirm({...})` reads the same, so options-object calls are the
+  // shape allowed through.
+  const NATIVE_MODAL = /(?<![\w.])(?:window\.)?(confirm|alert|prompt)\s*\(\s*(?!\{)/g
+
+  it('never falls back to a native modal', () => {
+    const offenders: string[] = []
+    for (const [path, source] of Object.entries(SOURCES)) {
+      if (isTestFile(path) || path.endsWith(DIALOG_PRIMITIVE)) continue
+      for (const call of source.match(NATIVE_MODAL) ?? []) {
+        offenders.push(`${path}: ${call.trim()}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('is actually being used, so the rule above is not passing on an app with no confirmations', () => {
+    const uses = Object.entries(SOURCES)
+      .filter(([path]) => !isTestFile(path))
+      .flatMap(([, source]) => source.match(/useConfirm\(\)/g) ?? [])
+    expect(uses.length).toBeGreaterThan(8)
+  })
+})
+
 describe('page headings', () => {
   // Pages that legitimately have no page title:
   //  - LoginPage is a single centred card and its own screen, with the product

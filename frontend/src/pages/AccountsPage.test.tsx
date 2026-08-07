@@ -123,22 +123,26 @@ describe('AccountsPage', () => {
 
   it('rejects a short reset passphrase from the prompt', async () => {
     vi.mocked(api.listAccounts).mockResolvedValue([{ id: 'a1', name: '小李', role: 'user' }])
-    vi.spyOn(window, 'prompt').mockReturnValue('123')
     renderPage()
     await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '重置口令' }))
+    fireEvent.change(await screen.findByLabelText('新口令'), { target: { value: '123' } })
+    fireEvent.click(screen.getByRole('button', { name: '重置' }))
     await waitFor(() => expect(screen.getByText(/至少 6 位/)).toBeInTheDocument())
     expect(api.updateAccount).not.toHaveBeenCalled()
+    // The rejected value stays put, which the native prompt could not do.
+    expect((screen.getByLabelText('新口令') as HTMLInputElement).value).toBe('123')
   })
 
   it('confirms a reset with a toast instead of window.alert', async () => {
     vi.mocked(api.listAccounts).mockResolvedValue([{ id: 'a1', name: '小李', role: 'user' }])
     vi.mocked(api.updateAccount).mockResolvedValue(undefined as never)
-    vi.spyOn(window, 'prompt').mockReturnValue('secret-9')
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
     renderPage()
     await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '重置口令' }))
+    fireEvent.change(await screen.findByLabelText('新口令'), { target: { value: 'secret-9' } })
+    fireEvent.click(screen.getByRole('button', { name: '重置' }))
     await waitFor(() => expect(api.updateAccount).toHaveBeenCalledWith('a1', { passphrase: 'secret-9' }))
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('口令已重置'))
     expect(alertSpy).not.toHaveBeenCalled()
