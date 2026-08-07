@@ -3,6 +3,7 @@ package notifier
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/wneessen/go-mail"
 
@@ -40,24 +41,35 @@ func (m *ReportMailer) Send(ctx context.Context, recipients []string, subject, b
 	return m.send(ctx, cfg, recipients, subject, body, attachmentPath)
 }
 
-func liveReportSend(ctx context.Context, cfg domain.SMTPConfig, recipients []string, subject, body, attachmentPath string) error {
+// reportTimeout is longer than a notification's: a report carries an attachment,
+// and an xlsx of a year of daily values is not a two-line email.
+const reportTimeout = 20 * time.Second
+
+// buildReportMessage assembles the report email. The recipients argument wins
+// over cfg.To on purpose — a template addresses its own audience, and falling
+// back to the global 收件人 would mail one team's report to another.
+func buildReportMessage(cfg domain.SMTPConfig, recipients []string, subject, body, attachmentPath string) (*mail.Msg, error) {
 	msg := mail.NewMsg()
 	if err := msg.From(cfg.From); err != nil {
-		return fmt.Errorf("report mail: from: %w", err)
+		return nil, fmt.Errorf("report mail: from: %w", err)
 	}
 	if err := msg.To(recipients...); err != nil {
-		return fmt.Errorf("report mail: to: %w", err)
+		return nil, fmt.Errorf("report mail: to: %w", err)
 	}
 	msg.Subject(subject)
 	msg.SetBodyString(mail.TypeTextPlain, body)
 	if attachmentPath != "" {
 		msg.AttachFile(attachmentPath)
 	}
-	opts := []mail.Option{mail.WithPort(cfg.Port), mail.WithTimeout(20_000_000_000)}
-	if cfg.Username != "" {
-		opts = append(opts, mail.WithSMTPAuth(mail.SMTPAuthPlain), mail.WithUsername(cfg.Username), mail.WithPassword(cfg.Password))
+	return msg, nil
+}
+
+func liveReportSend(ctx context.Context, cfg domain.SMTPConfig, recipients []string, subject, body, attachmentPath string) error {
+	msg, err := buildReportMessage(cfg, recipients, subject, body, attachmentPath)
+	if err != nil {
+		return err
 	}
-	client, err := mail.NewClient(cfg.Host, opts...)
+	client, err := mail.NewClient(cfg.Host, mailClientOptions(cfg, reportTimeout)...)
 	if err != nil {
 		return fmt.Errorf("report mail: client: %w", err)
 	}
