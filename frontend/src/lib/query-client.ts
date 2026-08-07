@@ -39,6 +39,21 @@ export const queryClient = new QueryClient({
     },
   }),
   mutationCache: new MutationCache({
+    /**
+     * The dashboard overview is a digest of eight different resources —
+     * portfolios, holdings, the trade ledger, notifications, alert rules and
+     * events, schedules, report runs. Almost none of the mutations that change
+     * those invalidated it, and with staleTime at 30s that is a real window:
+     * record a trade, click 仪表盘, and 已实现盈亏 is the total from before it.
+     *
+     * Doing it centrally rather than at each call site because the list of
+     * things the overview aggregates only grows, and the next addition would be
+     * forgotten in the same way. One extra refetch of one cheap query per
+     * mutation, and only while the dashboard is actually mounted.
+     */
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
     // Safety net for mutations that don't report failures themselves; the ones
     // that do would otherwise raise two identical toasts for one failure.
     onError: (error, _variables, _onMutateResult, mutation) => {

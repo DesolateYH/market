@@ -89,3 +89,38 @@ describe('global query error toasts', () => {
     expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
   })
 })
+
+
+/**
+ * The dashboard overview is a digest of eight resources — portfolios, holdings,
+ * the trade ledger, notifications, alert rules and events, schedules, report
+ * runs. Almost none of the mutations that change them invalidated it, and with
+ * staleTime at 30s that is a real window: record a trade, click 仪表盘, and
+ * 已实现盈亏 is the total from before it. Pinned centrally because the list only
+ * grows, and the next addition would be forgotten at each call site the same way.
+ */
+describe('dashboard freshness', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  function fireMutationSuccess() {
+    const onSuccess = queryClient.getMutationCache().config.onSuccess
+    onSuccess?.('ok' as never, undefined, undefined, { options: {} } as never, {} as never)
+  }
+
+  it('invalidates the overview after any successful mutation', () => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockImplementation(async () => {})
+    fireMutationSuccess()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboard'] })
+    invalidate.mockRestore()
+  })
+
+  // A failed mutation changed nothing, so refetching would be pure noise on a
+  // page already showing the error.
+  it('leaves it alone when the mutation failed', () => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockImplementation(async () => {})
+    const onError = queryClient.getMutationCache().config.onError
+    onError?.(new Error('boom'), undefined, undefined, { options: {} } as never, {} as never)
+    expect(invalidate).not.toHaveBeenCalled()
+    invalidate.mockRestore()
+  })
+})
