@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -20,12 +21,23 @@ type fakeBacktestUC struct {
 	gotRunID    string
 	gotHorizon  int
 	callCounter int
+
+	overview        application.RecommendationBacktestOverview
+	overviewErr     error
+	gotRunWindow    int
+	overviewCounter int
 }
 
 func (f *fakeBacktestUC) BacktestRun(_ context.Context, userID, runID string, horizonDays int) (application.RecommendationBacktest, error) {
 	f.callCounter++
 	f.gotUserID, f.gotRunID, f.gotHorizon = userID, runID, horizonDays
 	return f.result, f.err
+}
+
+func (f *fakeBacktestUC) BacktestRecent(_ context.Context, userID string, horizonDays, runWindow int) (application.RecommendationBacktestOverview, error) {
+	f.overviewCounter++
+	f.gotUserID, f.gotHorizon, f.gotRunWindow = userID, horizonDays, runWindow
+	return f.overview, f.overviewErr
 }
 
 func backtestRouter(t *testing.T, uc *fakeBacktestUC) http.Handler {
@@ -203,5 +215,58 @@ func TestBacktestEndpointMapsItsErrors(t *testing.T) {
 				t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), tc.want)
 			}
 		})
+	}
+}
+
+// The aggregate is its own route, not the per-run one with a filter, because the
+// denominator differs. The router has to keep them apart: a static segment and a
+// :id sibling are easy to register in an order where one shadows the other.
+func TestBacktestOverviewRouteIsNotShadowedByTheRunRoute(t *testing.T) {
+	uc := &fakeBacktestUC{overview: application.RecommendationBacktestOverview{
+		HorizonDays: 30, RunsRead: 5, RunsCovered: 4,
+		ByIndustry: []application.IndustryBacktestSlice{{IndustryKey: "semi", IndustryLabel: "半导体", RunCount: 2}},
+		Caveats:    []string{"每次推荐算一次"},
+	}}
+	req := httptest.NewRequest(http.MethodGet, "/api/industry-recommendation-runs/backtest?horizon=45&runs=7", nil)
+	rec := httptest.NewRecorder()
+	backtestRouter(t, uc).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.overviewCounter != 1 || uc.callCounter != 0 {
+		t.Fatalf("expected the aggregate handler, got overview=%d run=%d", uc.overviewCounter, uc.callCounter)
+	}
+	if uc.gotHorizon != 45 || uc.gotRunWindow != 7 {
+		t.Fatalf("expected horizon 45 and window 7, got %d/%d", uc.gotHorizon, uc.gotRunWindow)
+	}
+	var body struct {
+		RunsCovered int      `json:"runs_covered"`
+		Caveats     []string `json:"caveats"`
+		ByIndustry  []struct {
+			IndustryLabel string `json:"industry_label"`
+		} `json:"by_industry"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+	if body.RunsCovered != 4 || len(body.ByIndustry) != 1 || body.ByIndustry[0].IndustryLabel != "半导体" {
+		t.Fatalf("unexpected body: %+v", body)
+	}
+	if len(body.Caveats) == 0 {
+		t.Fatal("the aggregate must ship its accounting caveats")
+	}
+}
+
+func TestBacktestOverviewRejectsAGarbageRunWindow(t *testing.T) {
+	uc := &fakeBacktestUC{}
+	req := httptest.NewRequest(http.MethodGet, "/api/industry-recommendation-runs/backtest?runs=abc", nil)
+	rec := httptest.NewRecorder()
+	backtestRouter(t, uc).ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d, want 400", rec.Code)
+	}
+	if uc.overviewCounter != 0 {
+		t.Fatal("a rejected request must not reach the service")
 	}
 }

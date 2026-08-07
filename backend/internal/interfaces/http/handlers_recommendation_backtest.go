@@ -15,6 +15,7 @@ import (
 
 type RecommendationBacktestUseCase interface {
 	BacktestRun(ctx context.Context, userID, runID string, horizonDays int) (application.RecommendationBacktest, error)
+	BacktestRecent(ctx context.Context, userID string, horizonDays, runWindow int) (application.RecommendationBacktestOverview, error)
 }
 
 type BacktestHandler struct {
@@ -42,6 +43,31 @@ func (h BacktestHandler) Get(c *gin.Context) {
 		return
 	}
 	result, err := h.useCase.BacktestRun(c.Request.Context(), currentUserID(c), c.Param("id"), horizon)
+	if err != nil {
+		writeBacktestError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+// Overview answers GET /industry-recommendation-runs/backtest?horizon=30&runs=20.
+//
+// It is a separate route rather than a filter on Get because the denominator is
+// a different thing: the per-run answer is over that run's picks, this one is
+// over recommendations across runs. Same numbers, different meaning — so it is
+// worth a route whose response can state which it is.
+func (h BacktestHandler) Overview(c *gin.Context) {
+	horizon, ok := parseBacktestHorizon(c.Query("horizon"))
+	if !ok {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "horizon 需为交易日数（正整数）")
+		return
+	}
+	runWindow, ok := parseBacktestHorizon(c.Query("runs"))
+	if !ok {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "runs 需为正整数")
+		return
+	}
+	result, err := h.useCase.BacktestRecent(c.Request.Context(), currentUserID(c), horizon, runWindow)
 	if err != nil {
 		writeBacktestError(c, err)
 		return

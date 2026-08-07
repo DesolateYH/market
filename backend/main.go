@@ -197,6 +197,7 @@ func main() {
 	// walks every pick of a run — cache it like index closes.
 	backtestService := application.NewRecommendationBacktestService(application.RecommendationBacktestServiceArgs{
 		Runs:     industryRunRepo,
+		RunList:  industryRunRepo,
 		Nav:      marketdata.NewCachingFundNavHistory(marketProvider, 30*time.Minute),
 		Outcomes: repository.NewRecommendationOutcomeRepository(conn),
 	})

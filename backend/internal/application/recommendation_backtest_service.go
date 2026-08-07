@@ -70,13 +70,17 @@ type RecommendationBacktestServiceArgs struct {
 	Runs     BacktestRunSource
 	Nav      BacktestNavHistory
 	Outcomes BacktestOutcomeStore
-	Now      func() time.Time
+	// RunList is only needed by the cross-run aggregate; without it BacktestRun
+	// still works and BacktestRecent answers a 400.
+	RunList BacktestRunLister
+	Now     func() time.Time
 }
 
 type RecommendationBacktestService struct {
 	runs     BacktestRunSource
 	nav      BacktestNavHistory
 	outcomes BacktestOutcomeStore
+	runList  BacktestRunLister
 	now      func() time.Time
 }
 
@@ -85,7 +89,9 @@ func NewRecommendationBacktestService(args RecommendationBacktestServiceArgs) *R
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &RecommendationBacktestService{runs: args.Runs, nav: args.Nav, outcomes: args.Outcomes, now: now}
+	return &RecommendationBacktestService{
+		runs: args.Runs, nav: args.Nav, outcomes: args.Outcomes, runList: args.RunList, now: now,
+	}
 }
 
 // BacktestRun measures every pick of one run over horizonDays trading bars.
