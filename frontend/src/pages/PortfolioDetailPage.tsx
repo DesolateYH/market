@@ -14,6 +14,7 @@ import { RecommendationTab } from '@/components/RecommendationTab'
 import { TradesTab } from '@/components/TradesTab'
 import { RebalancePanel } from '@/components/RebalancePanel'
 import { createPortfolio, deletePortfolio, deleteRun, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
+import { listTrades } from '@/lib/trade-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 import { concentration } from '@/lib/concentration'
@@ -283,10 +284,20 @@ function StatTile({ label, children, hint }: { label: string; children: React.Re
 // What this book is worth, on every tab. It used to live only in the holdings
 // table footer, so 绩效 / 告警 / 历史 showed a name, a description and six
 // buttons — and the 概览 tab made you scroll past every row to reach it.
-function PortfolioSummary({ holdings, cash }: {
+function PortfolioSummary({ holdings, cash, portfolioId }: {
   holdings: { amount: number; cost_amount?: number; holding_gain?: number }[]
   cash?: number
+  portfolioId: string
 }) {
+  // The ledger answers a different question from 累计收益 above: that is paper
+  // gain on what is still held, this is money actually banked. Shown here rather
+  // than only inside the 流水 tab, because a summary that omits realized profit
+  // reads as the whole picture. Cheap to ask for — the tab loads it anyway, and
+  // react-query shares the cache entry.
+  const ledger = useQuery({
+    queryKey: ['trades', portfolioId],
+    queryFn: () => listTrades(portfolioId),
+  })
   const invested = holdings.reduce((sum, h) => sum + h.amount, 0)
   const total = invested + (cash ?? 0)
   // Cost is optional per holding, so pair each gain with its own cost — see
@@ -314,6 +325,20 @@ function PortfolioSummary({ holdings, cash }: {
             <Delta value={(totalGain / totalCost) * 100} percent className="text-base" />
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">相对已记录的持仓成本 {formatMoney(totalCost)}</p>
+        </div>
+      )}
+      {/* Only with a ledger: a 0.00 here would tell someone who has never
+          recorded a trade that their selling made them nothing. */}
+      {(ledger.data?.trades.length ?? 0) > 0 && (
+        <div>
+          <p className="text-xs text-muted-foreground">已实现盈亏</p>
+          <p className="text-2xl font-bold"><Delta value={ledger.data!.basis.realized_pnl} digits={0} /></p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            净投入 {formatMoney(ledger.data!.basis.net_invested)}
+            {ledger.data!.basis.skipped_codes?.length
+              ? ` · 不含 ${ledger.data!.basis.skipped_codes.length} 个无法摊销成本的标的`
+              : ''}
+          </p>
         </div>
       )}
     </div>
@@ -512,7 +537,7 @@ export function PortfolioDetailPage() {
         }
       />
 
-      <PortfolioSummary holdings={data.holdings} cash={data.cash_amount} />
+      <PortfolioSummary holdings={data.holdings} cash={data.cash_amount} portfolioId={id!} />
 
       <Tabs value={tab} onValueChange={(v) => setParams({ tab: v }, { replace: true })}>
         <TabsList>

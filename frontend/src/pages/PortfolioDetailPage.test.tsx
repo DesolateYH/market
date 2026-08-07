@@ -23,8 +23,13 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
   listRelevantNews: vi.fn().mockResolvedValue([]),
 }))
+vi.mock('@/lib/trade-api', async (importOriginal) => ({
+  ...(await importOriginal() as object),
+  listTrades: vi.fn().mockResolvedValue({ trades: [], basis: { by_code: [], net_invested: 0, realized_pnl: 0 } }),
+}))
 import { getPortfolio, createPortfolio, listRuns, deleteRun } from '@/lib/portfolio-api'
 import { listRelevantNews } from '@/lib/news-api'
+import { listTrades } from '@/lib/trade-api'
 import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 const TODAY = (() => {
@@ -155,6 +160,35 @@ describe('PortfolioDetailPage workbench', () => {
     renderAt('/portfolios/p1?tab=recommendations')
     await waitFor(() => expect(screen.getByRole('tab', { name: '调仓建议' })).toHaveAttribute('data-state', 'active'))
     expect(screen.getByText('调仓建议内容')).toBeInTheDocument()
+  })
+
+  // 累计收益 is paper gain on what is still held; a summary that omits banked
+  // profit reads as the whole picture when it is half of it.
+  it('shows realized P&L in the summary once a ledger exists', async () => {
+    vi.mocked(listTrades).mockResolvedValue({
+      trades: [{
+        id: 't1', portfolio_id: 'p1', code: '005827', side: 'sell',
+        trade_date: '2026-07-01', amount: 900, created_at: '2026-07-01T00:00:00Z',
+      }],
+      basis: { by_code: [], net_invested: -300, realized_pnl: 406.86, skipped_codes: ['110022'] },
+    } as never)
+    renderAt('/portfolios/p1')
+    const header = await screen.findByTestId('portfolio-summary')
+    await waitFor(() => expect(within(header).getByText('已实现盈亏')).toBeInTheDocument())
+    expect(within(header).getByText('+407')).toBeInTheDocument()
+    expect(within(header).getByText(/不含 1 个无法摊销成本的标的/)).toBeInTheDocument()
+  })
+
+  it('hides it entirely when the portfolio has no ledger', async () => {
+    // mockResolvedValue, not Once, in the test above — reset it here rather than
+    // inherit a ledger from a neighbour.
+    vi.mocked(listTrades).mockResolvedValue({
+      trades: [], basis: { by_code: [], net_invested: 0, realized_pnl: 0 },
+    } as never)
+    renderAt('/portfolios/p1')
+    const header = await screen.findByTestId('portfolio-summary')
+    await waitFor(() => expect(within(header).getByText('总资产')).toBeInTheDocument())
+    expect(within(header).queryByText('已实现盈亏')).toBeNull()
   })
 })
 
@@ -632,3 +666,4 @@ describe('PortfolioDetailPage history tab', () => {
     await waitFor(() => expect(listRuns).toHaveBeenCalled())
   })
 })
+
