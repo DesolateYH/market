@@ -15,7 +15,7 @@ import (
 )
 
 // ErrAlertNotFound mirrors the repository not-found at the application layer.
-var ErrAlertNotFound = errors.New("alert not found")
+var ErrAlertNotFound = errors.New("告警规则不存在或已被删除")
 
 type AlertRepo interface {
 	CreateRule(ctx context.Context, userID string, r domain.AlertRule) (string, error)

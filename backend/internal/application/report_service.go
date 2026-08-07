@@ -14,7 +14,7 @@ import (
 	"market-backend/internal/infrastructure/reportgen"
 )
 
-var ErrReportNotFound = errors.New("report not found")
+var ErrReportNotFound = errors.New("报表不存在或已被删除")
 
 type ReportRepo interface {
 	CreateTemplate(ctx context.Context, userID string, t domain.ReportTemplate) (string, error)

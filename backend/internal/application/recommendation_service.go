@@ -11,7 +11,7 @@ import (
 	"market-backend/internal/infrastructure/repository"
 )
 
-var ErrRecommendationConflict = errors.New("recommendation conflict")
+var ErrRecommendationConflict = errors.New("这份建议的状态已变化，无法继续执行")
 
 type RecommendationRepo interface {
 	Create(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy) (string, error)

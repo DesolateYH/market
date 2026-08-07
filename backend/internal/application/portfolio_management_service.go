@@ -10,7 +10,7 @@ import (
 
 // ErrPortfolioNotFound mirrors the repository's not-found at the application layer
 // so handlers/tests can map it to 404 without importing the repository package.
-var ErrPortfolioNotFound = errors.New("portfolio not found")
+var ErrPortfolioNotFound = errors.New("组合不存在或已被删除")
 
 type PortfolioRepo interface {
 	Create(ctx context.Context, userID string, p domain.Portfolio) (string, error)

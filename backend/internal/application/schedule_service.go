@@ -14,7 +14,7 @@ import (
 )
 
 // ErrScheduleNotFound mirrors the repository's not-found at the application layer.
-var ErrScheduleNotFound = errors.New("schedule not found")
+var ErrScheduleNotFound = errors.New("定时任务不存在或已被删除")
 
 // ScheduleRepo is the persistence port for scheduled jobs.
 type ScheduleRepo interface {
@@ -230,7 +230,7 @@ func (s *ScheduleService) executeJob(ctx context.Context, jobID string) {
 // at (a portfolio, a template) no longer exists. Deleting a portfolio cascades
 // its alert rules away but leaves the schedules that target it, and those would
 // otherwise fail on every tick forever.
-var ErrJobTargetGone = errors.New("job target no longer exists")
+var ErrJobTargetGone = errors.New("任务的目标已不存在")
 
 // runJob records a job_run, dispatches by kind to the registered handler, then
 // finishes the run and updates the schedule's last/next run timestamps.
@@ -294,8 +294,8 @@ func runHandler(ctx context.Context, handler JobHandler, job domain.ScheduledJob
 
 // disableAfterTargetGone stops a job that can never succeed again, so it stops
 // filling the run history with the same failure.
-// targetGoneReason strips the sentinel's own (English) text, leaving the part
-// the handler wrote for a person to read.
+// targetGoneReason strips the sentinel's own text, leaving the more specific
+// part the handler wrote (which names what is gone).
 func targetGoneReason(err error) string {
 	reason := strings.TrimSpace(err.Error())
 	reason = strings.TrimPrefix(reason, ErrJobTargetGone.Error())

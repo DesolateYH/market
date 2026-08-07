@@ -17,7 +17,7 @@ import (
 // ErrDigestUpstream marks a Generate failure that originated from the AI /
 // upstream call (not a local config or DB error), so the HTTP layer can map it
 // to 502 instead of a blanket 500.
-var ErrDigestUpstream = errors.New("news digest upstream failure")
+var ErrDigestUpstream = errors.New("资讯解读的上游服务调用失败")
 
 const (
 	digestMaxArticles  = 60             // 每次最多喂给模型的文章数
