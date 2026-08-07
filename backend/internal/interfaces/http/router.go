@@ -159,6 +159,9 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/portfolios/:id/trades", args.TradeHandler.List)
 		api.POST("/portfolios/:id/trades", requireJSONContentType(), args.TradeHandler.Create)
 		api.GET("/portfolios/:id/trades/export", args.TradeHandler.ExportCSV)
+		// 2MB is several times the biggest ledger the cap allows, so the limit only
+		// ever catches a wrong file rather than a long history.
+		api.POST("/portfolios/:id/trades/import", requestSizeLimit(2<<20), requireJSONContentType(), args.TradeHandler.ImportCSV)
 		api.POST("/portfolios/:id/trades/apply-cost", args.TradeHandler.ApplyCostBasis)
 		api.PUT("/trades/:tradeId", requireJSONContentType(), args.TradeHandler.Update)
 		api.DELETE("/trades/:tradeId", args.TradeHandler.Delete)

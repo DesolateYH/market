@@ -16,17 +16,21 @@ import (
 )
 
 type fakeTradeUseCase struct {
-	view        application.TradeLedgerView
-	createErr   error
-	listErr     error
-	updateErr   error
-	deleteErr   error
-	lastCreate  application.TradeCommand
-	lastUpdate  application.TradeCommand
-	lastID      string
-	portfolio   string
-	applyResult application.CostBasisApplyResult
-	applyErr    error
+	view         application.TradeLedgerView
+	createErr    error
+	listErr      error
+	updateErr    error
+	deleteErr    error
+	lastCreate   application.TradeCommand
+	lastUpdate   application.TradeCommand
+	lastID       string
+	portfolio    string
+	applyResult  application.CostBasisApplyResult
+	applyErr     error
+	importResult application.TradeImportResult
+	importErr    error
+	lastCSV      string
+	lastDryRun   bool
 }
 
 func (f *fakeTradeUseCase) Create(_ context.Context, _, portfolioID string, cmd application.TradeCommand) (string, error) {
@@ -57,6 +61,13 @@ func (f *fakeTradeUseCase) Delete(_ context.Context, _, id string) error {
 func (f *fakeTradeUseCase) ApplyCostBasis(_ context.Context, _, portfolioID string) (application.CostBasisApplyResult, error) {
 	f.portfolio = portfolioID
 	return f.applyResult, f.applyErr
+}
+
+func (f *fakeTradeUseCase) ImportCSV(_ context.Context, _, portfolioID, raw string, dryRun bool) (application.TradeImportResult, error) {
+	f.portfolio = portfolioID
+	f.lastCSV = raw
+	f.lastDryRun = dryRun
+	return f.importResult, f.importErr
 }
 
 func tradeRouter(uc *fakeTradeUseCase) http.Handler {
@@ -317,6 +328,63 @@ func TestTradeHandlerExportIs404ForAnUnknownPortfolio(t *testing.T) {
 	tradeRouter(uc).ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status=%d, want 404", rec.Code)
+	}
+}
+
+func TestTradeHandlerImportPassesTheFileAndTheDryRunFlagThrough(t *testing.T) {
+	uc := &fakeTradeUseCase{importResult: application.TradeImportResult{Parsed: 2, Imported: 0, DryRun: true}}
+	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPost, "/api/portfolios/p1/trades/import",
+		`{"csv":"trade_date,side,code,amount\n2026-07-01,buy,005827,1000\n","dry_run":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.portfolio != "p1" || !uc.lastDryRun {
+		t.Fatalf("expected portfolio p1 and a dry run, got %q/%v", uc.portfolio, uc.lastDryRun)
+	}
+	if !strings.Contains(uc.lastCSV, "2026-07-01") {
+		t.Fatalf("expected the file body forwarded, got %q", uc.lastCSV)
+	}
+}
+
+// A file with bad rows is a 400, but it still carries the full result: the UI
+// needs the line numbers to tell the user which rows to fix, and a flat error
+// string would force it to re-parse the file to find out.
+func TestTradeHandlerImportAnswers400WithTheOffendingLines(t *testing.T) {
+	uc := &fakeTradeUseCase{importResult: application.TradeImportResult{
+		Parsed:     3,
+		ErrorCount: 2,
+		Errors: []domain.TradeCSVError{
+			{Line: 4, Reason: "金额必须大于 0"},
+			{Line: 7, Reason: "交易日期不能晚于今天"},
+		},
+	}}
+	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPost, "/api/portfolios/p1/trades/import", `{"csv":"x"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		ErrorCount int `json:"error_count"`
+		Errors     []struct {
+			Line   int    `json:"line"`
+			Reason string `json:"reason"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+	if body.ErrorCount != 2 || len(body.Errors) != 2 || body.Errors[0].Line != 4 {
+		t.Fatalf("unexpected body: %+v", body)
+	}
+}
+
+func TestTradeHandlerImportMapsAnUnreadableFileTo400(t *testing.T) {
+	uc := &fakeTradeUseCase{importErr: domain.ErrInvalidTradeCSV}
+	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPost, "/api/portfolios/p1/trades/import", `{"csv":"nope"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte("流水文件无法解析")) {
+		t.Fatalf("expected the Chinese reason, got %s", rec.Body.String())
 	}
 }
 

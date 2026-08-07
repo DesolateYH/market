@@ -19,6 +19,7 @@ type TradeUseCase interface {
 	Update(ctx context.Context, userID, id string, cmd application.TradeCommand) error
 	Delete(ctx context.Context, userID, id string) error
 	ApplyCostBasis(ctx context.Context, userID, portfolioID string) (application.CostBasisApplyResult, error)
+	ImportCSV(ctx context.Context, userID, portfolioID, raw string, dryRun bool) (application.TradeImportResult, error)
 }
 
 type TradeHandler struct {
@@ -145,6 +146,35 @@ func (h TradeHandler) ExportCSV(c *gin.Context) {
 	w.Flush()
 	c.Header("Content-Disposition", attachmentDisposition("trades-"+c.Param("id")+".csv"))
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(b.String()))
+}
+
+// ImportCSV replays a CSV file into the ledger.
+//
+// The file arrives as a JSON string rather than a multipart upload because the
+// browser has to read it anyway to offer the dry run, and one shape for both
+// calls means the preview and the commit cannot disagree about what was parsed.
+//
+// A file with bad rows answers 400 carrying the same result body as a success,
+// so the UI shows the offending line numbers instead of one flat message.
+func (h TradeHandler) ImportCSV(c *gin.Context) {
+	var req struct {
+		CSV    string `json:"csv"`
+		DryRun bool   `json:"dry_run"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeBindError(c, err)
+		return
+	}
+	result, err := h.trades.ImportCSV(c.Request.Context(), currentUserID(c), c.Param("id"), req.CSV, req.DryRun)
+	if err != nil {
+		writePortfolioError(c, err)
+		return
+	}
+	if result.ErrorCount > 0 {
+		c.JSON(http.StatusBadRequest, result)
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 // ApplyCostBasis is a POST rather than part of the ledger read because it rewrites
