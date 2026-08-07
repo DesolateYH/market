@@ -30,6 +30,13 @@ import { getApiErrorMessage } from '@/lib/api'
 const SIDES: TradeSide[] = ['buy', 'sell', 'dividend']
 
 /**
+ * How many ledger rows to render at once. The cap is 5000 per portfolio, and a
+ * table that renders all of them makes the tab unusable long before the cap —
+ * every keystroke in the form above re-renders the lot.
+ */
+const TRADE_PAGE_SIZE = 50
+
+/**
  * Today in the browser's own zone. toISOString() would give the UTC day, so a CN
  * user recording an evening trade before 08:00 UTC would get yesterday's date
  * pre-filled — and the backend accepts it, because yesterday is a valid past date.
@@ -74,6 +81,12 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
   const [form, setForm] = useState(emptyForm())
   // The id being corrected, or null when the form is filing a new row.
   const [editingId, setEditingId] = useState<string | null>(null)
+  // Filters narrow the listing only. Every derived total above it stays over the
+  // whole ledger: a 已实现盈亏 that moved when you filtered by code would be a
+  // different number wearing the same label.
+  const [codeFilter, setCodeFilter] = useState('')
+  const [sideFilter, setSideFilter] = useState('')
+  const [visibleRows, setVisibleRows] = useState(TRADE_PAGE_SIZE)
   const [error, setError] = useState('')
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['trades', portfolioId],
@@ -182,6 +195,11 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
 
   const { trades, basis } = data
   const skipped = basis.skipped_codes ?? []
+  const filtered = trades.filter(
+    (trade) => (!codeFilter || trade.code === codeFilter) && (!sideFilter || trade.side === sideFilter),
+  )
+  const shown = filtered.slice(0, visibleRows)
+  const filtering = codeFilter !== '' || sideFilter !== ''
 
   return (
     <div className="space-y-4">
@@ -327,7 +345,35 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
           </Card>
 
           <Card>
-            <CardHeader><CardTitle className="text-base">流水（{trades.length}）</CardTitle></CardHeader>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base">
+                流水（{filtering ? `${filtered.length} / ${trades.length}` : trades.length}）
+              </CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <Label htmlFor="trade-filter-code" className="sr-only">按标的筛选</Label>
+                <Select
+                  id="trade-filter-code"
+                  value={codeFilter}
+                  onChange={(e) => { setCodeFilter(e.target.value); setVisibleRows(TRADE_PAGE_SIZE) }}
+                >
+                  <option value="">全部标的</option>
+                  {basis.by_code.map((row) => (
+                    <option key={row.code} value={row.code}>{row.name || row.code}</option>
+                  ))}
+                </Select>
+                <Label htmlFor="trade-filter-side" className="sr-only">按类型筛选</Label>
+                <Select
+                  id="trade-filter-side"
+                  value={sideFilter}
+                  onChange={(e) => { setSideFilter(e.target.value); setVisibleRows(TRADE_PAGE_SIZE) }}
+                >
+                  <option value="">全部类型</option>
+                  {SIDES.map((side) => (
+                    <option key={side} value={side}>{TRADE_SIDE_LABEL[side]}</option>
+                  ))}
+                </Select>
+              </div>
+            </CardHeader>
             <CardContent>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-sm">
@@ -344,7 +390,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {trades.map((trade) => (
+                    {shown.map((trade) => (
                       <tr key={trade.id} className="border-t border-border">
                         <td className="py-1.5 tabular-nums">{trade.trade_date}</td>
                         <td className={`py-1.5 ${sideClass[trade.side]}`}>{TRADE_SIDE_LABEL[trade.side] ?? trade.side}</td>
@@ -385,6 +431,18 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                   </tbody>
                 </table>
               </div>
+              {filtered.length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  没有符合筛选条件的流水。上面的合计仍是全部流水的结果。
+                </p>
+              )}
+              {shown.length < filtered.length && (
+                <div className="mt-3 flex justify-center">
+                  <Button variant="outline" size="sm" onClick={() => setVisibleRows((n) => n + TRADE_PAGE_SIZE)}>
+                    加载更多（还有 {filtered.length - shown.length} 条）
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         </>

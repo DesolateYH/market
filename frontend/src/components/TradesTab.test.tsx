@@ -241,4 +241,45 @@ describe('TradesTab', () => {
     expect(screen.queryByRole('button', { name: '保存修改' })).toBeNull()
     expect((screen.getByLabelText('成交金额') as HTMLInputElement).value).toBe('')
   })
+
+  // The cap is 5000 rows a portfolio and the table used to render every one of
+  // them, so every keystroke in the form above re-rendered the lot.
+  it('renders the first page of a long ledger and loads more on demand', async () => {
+    const many = Array.from({ length: 120 }, (_, i) => ({
+      id: `t${i}`, portfolio_id: 'p1', code: '005827', name: '易方达蓝筹', side: 'buy' as const,
+      trade_date: '2026-07-01', amount: 100 + i, created_at: '2026-07-01T02:00:00Z',
+    }))
+    vi.mocked(listTrades).mockResolvedValue({ ...ledger, trades: many })
+    renderTab()
+    await screen.findByText('流水（120）')
+
+    expect(screen.getAllByRole('button', { name: /^编辑 / })).toHaveLength(50)
+    fireEvent.click(screen.getByRole('button', { name: /加载更多（还有 70 条）/ }))
+    expect(screen.getAllByRole('button', { name: /^编辑 / })).toHaveLength(100)
+  })
+
+  // Filtering must not move the totals: a 已实现盈亏 that changed when you picked
+  // a code would be a different number wearing the same label.
+  it('filters the listing without touching the derived totals', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+    await screen.findByText('流水（2）')
+
+    fireEvent.change(screen.getByLabelText('按类型筛选'), { target: { value: 'sell' } })
+    expect(screen.getByText('流水（1 / 2）')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^编辑 / })).toHaveLength(1)
+    // 已实现盈亏 is still over the whole ledger, in both places it appears: the
+    // headline card and the per-code roll-up. Filtering the basis would drop one.
+    expect(screen.getAllByText('+299.50')).toHaveLength(2)
+    expect(screen.getByText('按标的（1）')).toBeTruthy()
+  })
+
+  it('says the totals are unfiltered when a filter matches nothing', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+    await screen.findByText('流水（2）')
+
+    fireEvent.change(screen.getByLabelText('按类型筛选'), { target: { value: 'dividend' } })
+    expect(screen.getByText(/上面的合计仍是全部流水的结果/)).toBeTruthy()
+  })
 })
