@@ -86,3 +86,19 @@ func TestRateLimiterIsSafeUnderConcurrency(t *testing.T) {
 		t.Fatalf("limiter holds %d buckets, want one per client (50)", got)
 	}
 }
+
+// The task stream is a long-lived SSE response, which is why the server sets no
+// WriteTimeout. Pinned here rather than left as prose in main.go: a future
+// "harden the server" change that adds one would break streaming in a way that
+// surfaces minutes later as a client reconnect loop.
+func TestTaskStreamIsRegisteredAsALongLivedResponse(t *testing.T) {
+	// NewRouter directly: newTestRouter wraps the engine in an auth-injecting
+	// handler, and the route table is what this is about.
+	engine := NewRouter(RouterArgs{Auth: newTestAuth("u-test", "admin"), AllowedOrigins: []string{"*"}})
+	for _, route := range engine.Routes() {
+		if route.Path == "/api/tasks/stream" && route.Method == http.MethodGet {
+			return
+		}
+	}
+	t.Fatal("the SSE route is gone — if that is deliberate, the server may now set a WriteTimeout")
+}

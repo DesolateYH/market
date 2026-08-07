@@ -604,9 +604,25 @@ func main() {
 	})
 
 	server := &http.Server{
-		Addr:              ":" + port,
-		Handler:           router,
+		Addr:    ":" + port,
+		Handler: router,
+		// Headers are small and instant; anything slower is a client dribbling
+		// bytes to hold a connection open.
 		ReadHeaderTimeout: 5 * time.Second,
+		// Covers the body too. Generous because the screenshot upload is 8MB and
+		// a phone on a bad connection is a legitimate slow client — but bounded,
+		// so a request that stops sending mid-body eventually frees its slot
+		// instead of occupying one until the process restarts.
+		ReadTimeout: 2 * time.Minute,
+		// Deliberately no WriteTimeout: the task stream is a long-lived SSE
+		// response and a write deadline would cut it off at a fixed age, which is
+		// exactly what it exists not to do. The screenshot import's own budget
+		// (150s, under the browser's 180s) bounds the slow handler instead.
+		//
+		// IdleTimeout is what actually reclaims keep-alive connections; without
+		// it Go falls back to ReadTimeout, so before this there was no bound at
+		// all and an idle connection lived until the peer dropped it.
+		IdleTimeout: 3 * time.Minute,
 	}
 
 	go func() {
