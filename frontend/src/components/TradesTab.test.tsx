@@ -282,4 +282,28 @@ describe('TradesTab', () => {
     fireEvent.change(screen.getByLabelText('按类型筛选'), { target: { value: 'dividend' } })
     expect(screen.getByText(/上面的合计仍是全部流水的结果/)).toBeTruthy()
   })
+
+  // The dashboard's 已实现盈亏 card is derived from this ledger, so a write that
+  // refetches only this tab leaves the headline number asserting a total from
+  // before the trade existed.
+  it('invalidates the dashboard after a ledger write, not just this tab', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const invalidate = vi.spyOn(qc, 'invalidateQueries')
+    render(
+      <QueryClientProvider client={qc}>
+        <TradesTab portfolioId="p1" />
+      </QueryClientProvider>,
+    )
+    await screen.findByText('流水（2）')
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 2026-07-20 卖出 005827' }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
+    await waitFor(() => expect(deleteTrade).toHaveBeenCalled())
+
+    const keys = invalidate.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey))
+    expect(keys).toContain(JSON.stringify(['dashboard']))
+    expect(keys).toContain(JSON.stringify(['trades', 'p1']))
+  })
 })

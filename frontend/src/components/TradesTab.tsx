@@ -93,8 +93,13 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
     queryFn: () => listTrades(portfolioId),
   })
 
+  // The ledger feeds three screens now, not one: this tab, the summary bar on
+  // the detail page (which reads the same query key), and the dashboard's
+  // 已实现盈亏 card. Refetching only this tab left the dashboard asserting a
+  // realized total from before the trade was recorded.
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['trades', portfolioId] })
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   }
 
   const formPayload = (): TradeInput => ({
