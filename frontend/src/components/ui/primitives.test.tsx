@@ -14,6 +14,24 @@ describe('ui primitives', () => {
     expect(screen.getByTestId('sk').className).toContain('animate-pulse')
   })
 
+  // A pulsing grey box is a purely visual cue. Without this the page was simply
+  // empty to a screen reader and then, seconds later, had content in it, with
+  // nothing in between to say it was working.
+  it('Skeleton announces that something is loading', () => {
+    render(<Skeleton data-testid="sk" className="h-4 w-10" />)
+    const block = screen.getByTestId('sk')
+    expect(block.getAttribute('role')).toBe('status')
+    expect(block.getAttribute('aria-busy')).toBe('true')
+    expect(block.textContent).toBe('加载中')
+  })
+
+  // Several regions loading at once would otherwise say 「加载中」 three times and
+  // tell the listener nothing about which is which.
+  it('Skeleton takes a more specific label', () => {
+    render(<Skeleton data-testid="sk" label="正在加载绩效曲线" />)
+    expect(screen.getByTestId('sk').textContent).toBe('正在加载绩效曲线')
+  })
+
   it('Tabs shows the active tab content', () => {
     render(
       <Tabs defaultValue="a">

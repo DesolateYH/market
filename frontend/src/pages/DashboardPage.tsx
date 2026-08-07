@@ -169,12 +169,14 @@ function CountStrip({ items }: { items: { label: string; value: number; to?: str
 function DashboardSkeleton() {
   return (
     <div className="space-y-5">
-      <Skeleton className="h-8 w-40" />
+      <Skeleton className="h-8 w-40" label="正在加载仪表盘" />
+      {/* One announcement for the page, not nine: the blocks below are the same
+          wait, and labelling each would read 「加载中」 eight times over. */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 w-full" />)}
+        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 w-full" label="" />)}
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-40 w-full" />)}
+        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-40 w-full" label="" />)}
       </div>
     </div>
   )
