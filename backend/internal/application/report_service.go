@@ -42,6 +42,12 @@ type PerformanceReader interface {
 	Series(ctx context.Context, userID, portfolioID, rng, benchmarkCode string) (Performance, error)
 }
 
+// ReportTradeReader lists one portfolio's ledger (repository.TradeRepository).
+// Optional: a report template written before the ledger existed still renders.
+type ReportTradeReader interface {
+	ListByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.Trade, error)
+}
+
 // AlertEventReader lists recent alert events.
 type AlertEventReader interface {
 	ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
@@ -58,6 +64,7 @@ type ReportServiceArgs struct {
 	LatestRun  LatestRunReader
 	Perf       PerformanceReader
 	Alerts     AlertEventReader
+	Trades     ReportTradeReader // optional
 	Renderers  []reportgen.Renderer
 	ReportsDir string
 	Mailer     ReportMailer // optional
@@ -69,6 +76,7 @@ type ReportService struct {
 	latestRun  LatestRunReader
 	perf       PerformanceReader
 	alerts     AlertEventReader
+	trades     ReportTradeReader
 	renderers  map[string]reportgen.Renderer
 	reportsDir string
 	mailer     ReportMailer
@@ -85,7 +93,8 @@ func NewReportService(args ReportServiceArgs) *ReportService {
 	}
 	return &ReportService{
 		reports: args.Reports, portfolios: args.Portfolios, latestRun: args.LatestRun,
-		perf: args.Perf, alerts: args.Alerts, renderers: renderers, reportsDir: dir, mailer: args.Mailer,
+		perf: args.Perf, alerts: args.Alerts, trades: args.Trades,
+		renderers: renderers, reportsDir: dir, mailer: args.Mailer,
 	}
 }
 
@@ -252,6 +261,19 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 		}
 		if events, err := s.alerts.ListEventsByPortfolio(ctx, userID, pid, 10); err == nil {
 			sec.RecentEvents = events
+		}
+		// Left nil when there are no trades: the renderers read nil as "no ledger"
+		// and omit the lines entirely, rather than printing a realized P&L of 0.
+		if s.trades != nil {
+			if trades, err := s.trades.ListByPortfolio(ctx, userID, pid); err == nil && len(trades) > 0 {
+				basis := domain.BuildLedgerBasis(chronological(trades))
+				sec.Ledger = &reportgen.LedgerSummary{
+					RealizedPnL:  basis.RealizedPnL,
+					NetInvested:  basis.NetInvested,
+					TradeCount:   len(trades),
+					SkippedCodes: basis.SkippedCodes,
+				}
+			}
 		}
 		data.Portfolios = append(data.Portfolios, sec)
 	}

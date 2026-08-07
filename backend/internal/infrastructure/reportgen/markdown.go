@@ -37,6 +37,14 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 			if p.BenchmarkName != "" {
 				fmt.Fprintf(&b, "- %s 同期: %.2f%%\n- 超额收益: %.2f%%\n", p.BenchmarkName, p.BenchmarkReturnPct, p.ExcessReturnPct)
 			}
+			if p.Ledger != nil {
+				fmt.Fprintf(&b, "- 已实现盈亏: %.2f（来自 %d 条流水）\n- 净投入: %.2f\n",
+					p.Ledger.RealizedPnL, p.Ledger.TradeCount, p.Ledger.NetInvested)
+				if len(p.Ledger.SkippedCodes) > 0 {
+					fmt.Fprintf(&b, "- 已实现盈亏不含 %d 个无法摊销成本的标的: %s\n",
+						len(p.Ledger.SkippedCodes), strings.Join(p.Ledger.SkippedCodes, "、"))
+				}
+			}
 			b.WriteString("\n")
 			// One month only restates the cumulative figure above.
 			if len(p.MonthlyReturns) > 1 {

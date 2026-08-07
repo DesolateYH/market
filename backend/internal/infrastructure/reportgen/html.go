@@ -59,6 +59,14 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 				fmt.Fprintf(&b, "<li>%s 同期: %.2f%%</li><li>超额收益: %.2f%%</li>",
 					html.EscapeString(p.BenchmarkName), p.BenchmarkReturnPct, p.ExcessReturnPct)
 			}
+			if p.Ledger != nil {
+				fmt.Fprintf(&b, "<li>已实现盈亏: %.2f（来自 %d 条流水）</li><li>净投入: %.2f</li>",
+					p.Ledger.RealizedPnL, p.Ledger.TradeCount, p.Ledger.NetInvested)
+				if len(p.Ledger.SkippedCodes) > 0 {
+					fmt.Fprintf(&b, "<li>已实现盈亏不含 %d 个无法摊销成本的标的: %s</li>",
+						len(p.Ledger.SkippedCodes), html.EscapeString(strings.Join(p.Ledger.SkippedCodes, "、")))
+				}
+			}
 			b.WriteString("</ul>")
 			// One month only restates the cumulative figure above.
 			if len(p.MonthlyReturns) > 1 {

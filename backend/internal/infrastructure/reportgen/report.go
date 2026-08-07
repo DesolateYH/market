@@ -32,6 +32,22 @@ type PortfolioSection struct {
 	BenchmarkReturnPct float64
 	ExcessReturnPct    float64
 	MonthlyReturns     []MonthlyReturn
+	// Ledger is nil when the portfolio has no trades recorded. A zero-valued
+	// struct would render as "已实现盈亏 0.00", telling the reader their selling
+	// made them nothing rather than that nothing was recorded.
+	Ledger *LedgerSummary
+}
+
+// LedgerSummary is what the 交易流水 adds to a report: money actually banked,
+// against the cash actually put in. Both are separate from the return figures
+// above, which are about what is still held.
+type LedgerSummary struct {
+	RealizedPnL float64
+	NetInvested float64
+	TradeCount  int
+	// SkippedCodes are left out of RealizedPnL because their cost could not be
+	// amortized. Naming them is what keeps the total from reading as complete.
+	SkippedCodes []string
 }
 
 type ValuePoint struct {

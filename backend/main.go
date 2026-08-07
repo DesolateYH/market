@@ -142,6 +142,7 @@ func main() {
 		LatestRun:  runRepo,
 		Perf:       performanceService,
 		Alerts:     alertRepo,
+		Trades:     tradeRepo,
 		Renderers: []reportgen.Renderer{
 			reportgen.NewMarkdownRenderer(),
 			reportgen.NewHTMLRenderer(),
