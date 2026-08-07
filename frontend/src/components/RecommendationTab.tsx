@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { useTaskCenter } from '@/components/task-center-context'
@@ -42,6 +43,7 @@ const AMOUNT_PLACEHOLDER: Partial<Record<RecommendationActionType, string>> = {
 
 export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const { enqueueRecommendation, getTask } = useTaskCenter()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [taskId, setTaskId] = useState<string | null>(null)
@@ -109,6 +111,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm text-muted-foreground">
           {detail.data
@@ -181,13 +184,15 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
                   {detail.data.status === 'completed' ? (
                     <Button
                       variant="outline"
-                      onClick={() => {
+                      onClick={() => void confirm({
                         // Executing replaces the whole holdings table server-side: the
                         // manually entered cost basis is dropped and cannot be restored,
                         // so the prompt has to name that instead of sounding like a flag.
-                        const warning = `确认改写这个组合的持仓？将执行 ${grouped.buy.length} 笔买入、${grouped.sell.length} 笔卖出，直接覆盖当前持仓和现金，成本基准会丢失，此操作无法撤销。建议先在组合页导出备份。`
-                        if (confirm(warning)) execute.mutate(detail.data.id)
-                      }}
+                        title: '确认改写这个组合的持仓？',
+                        description: `将执行 ${grouped.buy.length} 笔买入、${grouped.sell.length} 笔卖出，直接覆盖当前持仓和现金，成本基准会丢失，此操作无法撤销。\n建议先在组合页导出备份。`,
+                        confirmLabel: '改写持仓',
+                        destructive: true,
+                      }).then((ok) => { if (ok) execute.mutate(detail.data.id) })}
                       disabled={execute.isPending}
                     >
                       按建议更新持仓

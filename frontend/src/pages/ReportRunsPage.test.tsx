@@ -10,6 +10,7 @@ vi.mock('@/lib/report-api', async () => {
   return { ...actual, listRuns: vi.fn(), listTemplates: vi.fn(), deleteReportRun: vi.fn().mockResolvedValue(undefined) }
 })
 import { deleteReportRun, listRuns, listTemplates } from '@/lib/report-api'
+import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 const run: ReportRun = {
   id: 'r1',
@@ -91,19 +92,21 @@ describe('ReportRunsPage', () => {
   })
 
   it('deletes a run after confirming, so old files can be cleared', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderPage()
     await waitFor(() => expect(screen.getByText(/周报|markdown|MARKDOWN/i)).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: /删除本次报表/ }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(deleteReportRun).toHaveBeenCalledWith('r1'))
   })
 
   it('keeps the run when the confirm is dismissed', async () => {
     vi.mocked(deleteReportRun).mockClear()
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: /删除本次报表/ }))
+    await screen.findByRole('dialog')
+    rejectConfirm()
     expect(deleteReportRun).not.toHaveBeenCalled()
   })
 

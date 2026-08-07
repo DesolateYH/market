@@ -25,6 +25,7 @@ import { listWatchlists, updateWatchlist, deleteWatchlist } from '@/lib/watchlis
 import { listPortfolios, getPortfolio, updatePortfolio, addHolding } from '@/lib/portfolio-api'
 import { getQuotes } from '@/lib/quote-api'
 import { WatchlistsPage } from './WatchlistsPage'
+import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 function AnalyzeStub() {
   const [sp] = useSearchParams()
@@ -353,26 +354,27 @@ describe('WatchlistsPage', () => {
 
   it('confirms before deleting a whole watchlist and skips when cancelled', async () => {
     vi.mocked(deleteWatchlist).mockResolvedValue()
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
     await waitFor(() => screen.getByText('科技股'))
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await screen.findByRole('dialog')
+    rejectConfirm()
     expect(vi.mocked(deleteWatchlist)).not.toHaveBeenCalled()
 
-    confirmSpy.mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(vi.mocked(deleteWatchlist)).toHaveBeenCalledWith('w1'))
-    confirmSpy.mockRestore()
   })
 
   it('surfaces an error toast when deleting a watchlist fails', async () => {
     vi.mocked(deleteWatchlist).mockRejectedValue(new Error('boom'))
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderPage()
     await waitFor(() => screen.getByText('科技股'))
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled())
-    confirmSpy.mockRestore()
   })
 })
 

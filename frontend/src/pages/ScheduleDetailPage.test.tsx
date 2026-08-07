@@ -17,6 +17,7 @@ vi.mock('@/lib/schedule-api', async () => {
 })
 import { toast } from 'sonner'
 import { getSchedule, listJobRuns, deleteSchedule, runScheduleNow } from '@/lib/schedule-api'
+import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -143,15 +144,16 @@ describe('ScheduleDetailPage', () => {
   })
 
   it('confirms before deleting', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
     await waitFor(() => expect(screen.getByText('夜间分析')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await screen.findByRole('dialog')
+    rejectConfirm()
     expect(deleteSchedule).not.toHaveBeenCalled()
 
-    confirmSpy.mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(deleteSchedule).toHaveBeenCalledWith('s1'))
-    confirmSpy.mockRestore()
   })
 })

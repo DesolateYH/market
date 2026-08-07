@@ -15,6 +15,7 @@ vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn() }))
 import { listPortfolios, restoreBackup } from '@/lib/portfolio-api'
 import { getQuotes } from '@/lib/quote-api'
+import { acceptConfirm } from '@/test/confirm'
 
 const TODAY = (() => {
   const d = new Date()
@@ -175,7 +176,6 @@ describe('PortfoliosPage restore', () => {
     vi.mocked(listPortfolios).mockResolvedValue([] as never)
     vi.mocked(getQuotes).mockResolvedValue({})
     vi.mocked(restoreBackup).mockResolvedValue({ portfolios: 2, watchlists: 1, alerts: 3, trades: 7, skipped: [] })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
   afterEach(() => {
     cleanup()
@@ -188,6 +188,8 @@ describe('PortfoliosPage restore', () => {
     const input = await screen.findByLabelText('恢复备份')
     const file = new File([JSON.stringify({ version: 1, portfolios: [] })], 'backup.json', { type: 'application/json' })
     fireEvent.change(input, { target: { files: [file] } })
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(restoreBackup).toHaveBeenCalled())
     // react-query passes a context alongside the variables, so check arg 0.
     expect(vi.mocked(restoreBackup).mock.calls[0][0]).toEqual({ version: 1, portfolios: [] })

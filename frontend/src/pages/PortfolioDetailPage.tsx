@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState, EmptyState } from '@/components/states'
@@ -383,6 +384,7 @@ function AlertsTab({ id }: { id: string }) {
 // the standalone 分析历史 page that had it was never routed.
 function HistoryTab({ id }: { id: string }) {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['runs', id], queryFn: () => listRuns(id) })
   const del = useMutation({
     mutationFn: (runId: string) => deleteRun(runId),
@@ -394,6 +396,7 @@ function HistoryTab({ id }: { id: string }) {
   if (data.length === 0) return <EmptyState title="暂无分析历史" hint="发起一次分析后会记录在此" />
   return (
     <Card>
+      {confirmDialog}
       <CardHeader><CardTitle className="text-base">分析历史 ({data.length})</CardTitle></CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
@@ -424,7 +427,7 @@ function HistoryTab({ id }: { id: string }) {
                       size="icon"
                       aria-label={`删除 ${formatDateTime(r.started_at)} 的分析记录`}
                       disabled={del.isPending}
-                      onClick={() => { if (confirm('确认删除该次分析记录？删除后无法恢复。')) del.mutate(r.id) }}
+                      onClick={() => void confirm({ title: '删除该次分析记录？', description: '删除后无法恢复。', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(r.id) })}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -443,6 +446,7 @@ export function PortfolioDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
   const tab: TabKey = (TABS as readonly string[]).includes(tabParam ?? '') ? (tabParam as TabKey) : 'overview'
@@ -480,6 +484,7 @@ export function PortfolioDetailPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         title={data.name}
         subtitle={data.description || '无描述'}
@@ -498,7 +503,7 @@ export function PortfolioDetailPage() {
                 type="button"
                
                 className={`${menuItemClass} text-destructive hover:bg-destructive/10 hover:text-destructive`}
-                onClick={() => { if (confirm('确认删除该组合及其所有历史？')) del.mutate() }}
+                onClick={() => void confirm({ title: '删除该组合？', description: '持仓、流水、分析记录、快照和告警事件都会一并删除，无法撤销。', confirmLabel: '删除组合', destructive: true }).then((ok) => { if (ok) del.mutate() })}
               >
                 删除组合
               </button>

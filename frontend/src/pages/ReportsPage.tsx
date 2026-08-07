@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, FileText, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
@@ -11,6 +12,7 @@ import { getApiErrorMessage } from '@/lib/api'
 
 export function ReportsPage() {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['report-templates'], queryFn: listTemplates })
 
   const render = useMutation({
@@ -43,6 +45,7 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         title="报表"
         actions={
@@ -64,7 +67,7 @@ export function ReportsPage() {
           <Card key={t.id}>
             <CardHeader className="flex-row items-center justify-between">
               <CardTitle><Link to={`/reports/${t.id}/edit`} className="hover:underline">{t.name}</Link></CardTitle>
-              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该报表模板？')) del.mutate(t.id) }}><Trash2 className="h-4 w-4" /></Button>
+              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => void confirm({ title: '删除该报表模板？', description: '已生成的报表文件不受影响。', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(t.id) })}><Trash2 className="h-4 w-4" /></Button>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <p className="text-muted-foreground">{FORMAT_LABELS[t.output_format]} · {t.portfolio_ids.length} 个组合 · {t.sections.length} 个区块</p>

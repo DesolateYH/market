@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TradesTab } from './TradesTab'
 import { applyCostBasis, createTrade, deleteTrade, listTrades } from '@/lib/trade-api'
 import type { TradeLedger } from '@/lib/trade-api'
+import { acceptConfirm, confirmText, rejectConfirm } from '@/test/confirm'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -146,38 +147,38 @@ describe('TradesTab', () => {
 
   it('deletes a row after confirmation and says the totals will be recomputed', async () => {
     vi.mocked(listTrades).mockResolvedValue(ledger)
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderTab()
     await screen.findByText('流水（2）')
     fireEvent.click(screen.getByRole('button', { name: '删除 2026-07-20 卖出 005827' }))
+    await screen.findByRole('dialog')
+    expect(confirmText()).toContain('重算')
+    acceptConfirm()
     await waitFor(() => expect(deleteTrade).toHaveBeenCalledWith('t2'))
-    expect(confirmSpy.mock.calls[0][0]).toContain('重算')
-    confirmSpy.mockRestore()
   })
 
   // The button overwrites hand-entered data, so the confirmation has to say that
   // rather than asking a vague "确认？".
   it('spells out what the cost write-back overwrites before doing it', async () => {
     vi.mocked(listTrades).mockResolvedValue(ledger)
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderTab()
     await screen.findByText('流水（2）')
     fireEvent.click(screen.getByRole('button', { name: '回填到持仓成本' }))
-    const prompt = String(confirmSpy.mock.calls[0][0])
+    await screen.findByRole('dialog')
+    const prompt = confirmText()
     expect(prompt).toContain('覆盖')
     expect(prompt).toContain('不可撤销')
+    acceptConfirm()
     await waitFor(() => expect(applyCostBasis).toHaveBeenCalledWith('p1'))
-    confirmSpy.mockRestore()
   })
 
   it('does nothing if the write-back is not confirmed', async () => {
     vi.mocked(listTrades).mockResolvedValue(ledger)
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderTab()
     await screen.findByText('流水（2）')
     fireEvent.click(screen.getByRole('button', { name: '回填到持仓成本' }))
+    await screen.findByRole('dialog')
+    rejectConfirm()
     expect(applyCostBasis).not.toHaveBeenCalled()
-    confirmSpy.mockRestore()
   })
 
   it('explains what the ledger buys you when it is empty', async () => {

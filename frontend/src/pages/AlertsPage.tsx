@@ -4,6 +4,7 @@ import { BellRing, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleButton } from '@/components/ui/toggle'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
@@ -27,6 +28,7 @@ const CHANNEL_LABELS: Record<string, string> = { inapp: '站内通知', smtp: '�
 
 export function AlertsPage() {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['alerts'], queryFn: () => listAlerts() })
   // Rules carry a portfolio_id only; without the name a card is unattributable.
   const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
@@ -70,6 +72,7 @@ export function AlertsPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         title="告警"
         actions={<Button asChild><Link to="/alerts/new"><Plus className="h-4 w-4" /> 新建告警</Link></Button>}
@@ -92,7 +95,7 @@ export function AlertsPage() {
               <CardTitle>
                 <Link to={`/alerts/${rule.id}/edit`} className="hover:underline">{rule.name}</Link>
               </CardTitle>
-              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该告警规则？')) del.mutate(rule.id) }}>
+              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => void confirm({ title: '删除该告警规则？', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(rule.id) })}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </CardHeader>

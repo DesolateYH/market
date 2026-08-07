@@ -16,6 +16,7 @@ vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
 import { toast } from 'sonner'
 import { listAlerts, deleteAlert, testAlert, createAlert } from '@/lib/alert-api'
 import { listPortfolios } from '@/lib/portfolio-api'
+import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -151,17 +152,17 @@ describe('AlertsPage', () => {
   })
 
   it('confirms before deleting and skips the call when cancelled', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
     await waitFor(() => screen.getByText('drop'))
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
-    expect(confirmSpy).toHaveBeenCalled()
+    await screen.findByRole('dialog')
+    rejectConfirm()
     expect(vi.mocked(deleteAlert)).not.toHaveBeenCalled()
 
-    confirmSpy.mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(vi.mocked(deleteAlert)).toHaveBeenCalledWith('a1'))
-    confirmSpy.mockRestore()
   })
 
   it('shows the test-rule result as a toast, not a blocking alert', async () => {

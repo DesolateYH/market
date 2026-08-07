@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { RecommendationTab } from './RecommendationTab'
 import { TaskCenterContext, type TaskCenterValue } from './task-center-context'
+import { acceptConfirm, confirmText, rejectConfirm } from '@/test/confirm'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -97,33 +98,35 @@ describe('RecommendationTab', () => {
 
   it('spells out the destructive outcome before applying the plan to the portfolio', async () => {
     const api = await import('@/lib/recommendation-api')
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderTab()
     await waitFor(() => expect(screen.getByRole('button', { name: '按建议更新持仓' })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '按建议更新持仓' }))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(vi.mocked(api.executeRecommendation)).not.toHaveBeenCalled()
-    const message = confirmSpy.mock.calls[0][0] as string
+    await screen.findByRole('dialog')
+    const message = confirmText()
     expect(message).toContain('1 笔买入')
     expect(message).toContain('1 笔卖出')
     expect(message).toContain('成本基准')
     expect(message).toContain('无法撤销')
 
-    confirmSpy.mockReturnValue(true)
+    rejectConfirm()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(vi.mocked(api.executeRecommendation)).not.toHaveBeenCalled()
+
     fireEvent.click(screen.getByRole('button', { name: '按建议更新持仓' }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(vi.mocked(api.executeRecommendation)).toHaveBeenCalledWith('r1'))
-    confirmSpy.mockRestore()
   })
 
   it('says what the successful execution changed', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.mocked(toast.success).mockClear()
     renderTab()
     await waitFor(() => expect(screen.getByRole('button', { name: '按建议更新持仓' })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '按建议更新持仓' }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled())
     expect(vi.mocked(toast.success).mock.calls[0][0]).toMatch(/持仓和现金已被覆盖/)
-    confirmSpy.mockRestore()
   })
 
   it('explains a failed run and offers a regenerate', async () => {

@@ -11,6 +11,7 @@ vi.mock('@/lib/report-api', async () => {
 })
 import { toast } from 'sonner'
 import { listTemplates, deleteTemplate, renderTemplate, createTemplate } from '@/lib/report-api'
+import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -37,16 +38,17 @@ describe('ReportsPage', () => {
   })
 
   it('confirms before deleting and skips the call when cancelled', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
     await waitFor(() => screen.getByText('周报'))
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await screen.findByRole('dialog')
+    rejectConfirm()
     expect(vi.mocked(deleteTemplate)).not.toHaveBeenCalled()
 
-    confirmSpy.mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(vi.mocked(deleteTemplate)).toHaveBeenCalledWith('t1'))
-    confirmSpy.mockRestore()
   })
 
   it('duplicates a template with a copied name and the same config', async () => {

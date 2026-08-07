@@ -14,6 +14,7 @@ import type { AIConfigUpdate } from '@/lib/settings-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { AIConfigForm } from '@/components/AIConfigForm'
 import { Button } from '@/components/ui/button'
+import { useConfirm } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
@@ -24,6 +25,7 @@ import { ErrorState, PageHeader } from '@/components/states'
 
 export function AccountsPage() {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const {
     data: accounts,
     isLoading: accountsLoading,
@@ -63,9 +65,14 @@ export function AccountsPage() {
     onError: (err) => setError(getApiErrorMessage(err)),
   })
 
-  function handleDelete(id: string) {
-    if (!window.confirm('确定删除该账号？名下数据将一并删除。')) return
-    del.mutate(id)
+  async function handleDelete(id: string) {
+    const ok = await confirm({
+      title: '删除该账号？',
+      description: '名下的组合、流水、告警和报表都会一并删除，无法撤销。',
+      confirmLabel: '删除账号',
+      destructive: true,
+    })
+    if (ok) del.mutate(id)
   }
 
   function handleResetPassphrase(id: string) {
@@ -81,6 +88,7 @@ export function AccountsPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      {confirmDialog}
       <PageHeader title="账号管理" />
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 

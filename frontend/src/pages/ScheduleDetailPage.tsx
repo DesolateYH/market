@@ -4,6 +4,7 @@ import { Play } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState, PageHeader } from '@/components/states'
 import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns, runScheduleNow, type ScheduledJob } from '@/lib/schedule-api'
@@ -35,6 +36,7 @@ export function ScheduleDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
 
   const { data: job, isLoading, isError, refetch } = useQuery({
     queryKey: ['schedule', id],
@@ -71,6 +73,7 @@ export function ScheduleDetailPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         title={job.name}
         actions={
@@ -80,7 +83,7 @@ export function ScheduleDetailPage() {
             </Button>
             <Button asChild variant="outline"><Link to={`/schedules/${id}/edit`}>编辑</Link></Button>
             <Button asChild variant="outline"><Link to="/schedules">返回</Link></Button>
-            <Button variant="destructive" onClick={() => { if (confirm('确认删除该调度？')) del.mutate() }}>删除</Button>
+            <Button variant="destructive" onClick={() => void confirm({ title: '删除该调度？', description: '已经产生的运行记录会保留。', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate() })}>删除</Button>
           </>
         }
       />

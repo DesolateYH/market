@@ -13,6 +13,7 @@ vi.mock('@/lib/notification-api', async () => {
   }
 })
 import { deleteNotification, deleteReadNotifications, listNotifications, markRead } from '@/lib/notification-api'
+import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -124,34 +125,36 @@ describe('NotificationsPage', () => {
   })
 
   it('asks before deleting a single notification', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 告警')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '删除通知' }))
-    expect(confirmSpy).toHaveBeenCalled()
+    await screen.findByRole('dialog')
+    rejectConfirm()
     expect(deleteNotification).not.toHaveBeenCalled()
 
-    confirmSpy.mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: '删除通知' }))
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(deleteNotification).toHaveBeenCalledWith('n1'))
   })
 
   it('clears the read notifications after confirming', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderPage()
     await waitFor(() => expect(listNotifications).toHaveBeenCalled())
 
     fireEvent.click(screen.getByRole('button', { name: /清空已读/ }))
-    expect(confirmSpy).toHaveBeenCalled()
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(deleteReadNotifications).toHaveBeenCalled())
   })
 
   it('does nothing when the confirm is dismissed', async () => {
     vi.mocked(deleteReadNotifications).mockClear() // calls carry over between tests here
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
     await waitFor(() => expect(listNotifications).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: /清空已读/ }))
+    await screen.findByRole('dialog')
+    rejectConfirm()
     expect(deleteReadNotifications).not.toHaveBeenCalled()
   })
 })

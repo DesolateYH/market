@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { useConfirm } from '@/components/ui/dialog'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleButton } from '@/components/ui/toggle'
@@ -35,6 +36,7 @@ const PAGE = 50
 
 export function NotificationsPage() {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [limit, setLimit] = useState(PAGE)
   const { data, isLoading, isError, refetch } = useQuery({
@@ -89,6 +91,7 @@ export function NotificationsPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         title="通知"
         actions={
@@ -100,9 +103,12 @@ export function NotificationsPage() {
             <Button
               variant="outline"
               disabled={clearRead.isPending}
-              onClick={() => {
-                if (window.confirm('清空所有已读通知？未读的会保留。')) clearRead.mutate()
-              }}
+              onClick={() => void confirm({
+                title: '清空所有已读通知？',
+                description: '未读的会保留。已清空的通知无法恢复。',
+                confirmLabel: '清空已读',
+                destructive: true,
+              }).then((ok) => { if (ok) clearRead.mutate() })}
             >
               {clearRead.isPending ? '清空中…' : '清空已读'}
             </Button>
@@ -131,9 +137,11 @@ export function NotificationsPage() {
                     size="icon"
                     aria-label="删除通知"
                     // Same guard as 清空已读: deleting is not undoable.
-                    onClick={() => {
-                      if (window.confirm('删除这条通知？')) del.mutate(n.id)
-                    }}
+                    onClick={() => void confirm({
+                      title: '删除这条通知？',
+                      confirmLabel: '删除',
+                      destructive: true,
+                    }).then((ok) => { if (ok) del.mutate(n.id) })}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>

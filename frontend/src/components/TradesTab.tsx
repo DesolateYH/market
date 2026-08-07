@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
@@ -48,6 +49,7 @@ function emptyForm(side: TradeSide = 'buy') {
 
 export function TradesTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const [form, setForm] = useState(emptyForm())
   const [error, setError] = useState('')
   const { data, isLoading, isError, refetch } = useQuery({
@@ -130,6 +132,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">记一笔</CardTitle>
@@ -232,15 +235,13 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                 variant="outline"
                 size="sm"
                 disabled={apply.isPending}
-                onClick={() => {
-                  if (
-                    confirm(
-                      '把流水算出的成本写进组合持仓？\n\n会覆盖你手填或截图导入的「成本」和「持有收益」，且不可撤销。\n没有流水的持仓、以及算不出成本的标的都会原样保留。',
-                    )
-                  ) {
-                    apply.mutate()
-                  }
-                }}
+                onClick={() => void confirm({
+                  title: '把流水算出的成本写进组合持仓？',
+                  description:
+                    '会覆盖你手填或截图导入的「成本」和「持有收益」，且不可撤销。\n没有流水的持仓、以及算不出成本的标的都会原样保留。',
+                  confirmLabel: '回填成本',
+                  destructive: true,
+                }).then((ok) => { if (ok) apply.mutate() })}
               >
                 {apply.isPending ? '回填中…' : '回填到持仓成本'}
               </Button>
@@ -303,9 +304,12 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                             size="icon"
                             aria-label={`删除 ${trade.trade_date} ${TRADE_SIDE_LABEL[trade.side]} ${trade.code}`}
                             disabled={del.isPending}
-                            onClick={() => {
-                              if (confirm('确认删除这条流水？成本和已实现盈亏会随之重算。')) del.mutate(trade.id)
-                            }}
+                            onClick={() => void confirm({
+                              title: '删除这条流水？',
+                              description: '成本和已实现盈亏会随之重算。',
+                              confirmLabel: '删除',
+                              destructive: true,
+                            }).then((ok) => { if (ok) del.mutate(trade.id) })}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>

@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { getApiErrorMessage } from '@/lib/api'
 import { Download, Trash2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
@@ -17,6 +18,7 @@ const FILTERABLE_STATUSES = ['running', 'completed', 'failed'] as const
 
 export function ReportRunsPage() {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['report-runs'], queryFn: () => listRuns(undefined, 50), refetchInterval: 5000 })
   const del = useMutation({
     mutationFn: (runId: string) => deleteReportRun(runId),
@@ -33,6 +35,7 @@ export function ReportRunsPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader title="报表生成记录" />
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
@@ -82,11 +85,12 @@ export function ReportRunsPage() {
                             aria-label={`删除本次报表（${formatDateTime(run.generated_at)}）`}
                             title="删除本次报表"
                             className="inline-flex text-muted-foreground hover:text-destructive"
-                            onClick={() => {
-                              if (window.confirm('删除这次报表？服务器上的文件也会一并删除。')) {
-                                del.mutate(run.id)
-                              }
-                            }}
+                            onClick={() => void confirm({
+                              title: '删除这次报表？',
+                              description: '服务器上的文件也会一并删除，无法恢复。',
+                              confirmLabel: '删除',
+                              destructive: true,
+                            }).then((ok) => { if (ok) del.mutate(run.id) })}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>

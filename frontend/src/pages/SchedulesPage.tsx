@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, Play, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleButton } from '@/components/ui/toggle'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
@@ -21,6 +22,7 @@ import {
 
 export function SchedulesPage() {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['schedules'], queryFn: listSchedules })
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['schedules'] })
@@ -38,6 +40,7 @@ export function SchedulesPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         title="调度"
         actions={
@@ -63,7 +66,7 @@ export function SchedulesPage() {
               <CardTitle>
                 <Link to={`/schedules/${s.id}`} className="hover:underline">{s.name}</Link>
               </CardTitle>
-              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该定时任务？')) del.mutate(s.id) }}>
+              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => void confirm({ title: '删除该定时任务？', description: '已经产生的运行记录会保留。', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(s.id) })}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </CardHeader>

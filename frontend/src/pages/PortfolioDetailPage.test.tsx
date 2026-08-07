@@ -25,6 +25,7 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
 }))
 import { getPortfolio, createPortfolio, listRuns, deleteRun } from '@/lib/portfolio-api'
 import { listRelevantNews } from '@/lib/news-api'
+import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 const TODAY = (() => {
   const d = new Date()
@@ -605,29 +606,29 @@ describe('PortfolioDetailPage history tab', () => {
 
   it('deletes a run after confirming, and leaves it alone when dismissed', async () => {
     vi.mocked(deleteRun).mockResolvedValue()
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderAt('/portfolios/p1?tab=history')
     await waitFor(() => expect(screen.getAllByRole('button', { name: /删除/ })).toHaveLength(2))
 
     // The failed run is the second row; deleting it is the whole point.
     fireEvent.click(screen.getAllByRole('button', { name: /删除/ })[1])
-    expect(confirmSpy).toHaveBeenCalled()
+    await screen.findByRole('dialog')
+    rejectConfirm()
     expect(deleteRun).not.toHaveBeenCalled()
 
-    confirmSpy.mockReturnValue(true)
     fireEvent.click(screen.getAllByRole('button', { name: /删除/ })[1])
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(deleteRun).toHaveBeenCalledWith('r2'))
-    confirmSpy.mockRestore()
   })
 
   it('refetches the list once a run is gone', async () => {
     vi.mocked(deleteRun).mockResolvedValue()
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderAt('/portfolios/p1?tab=history')
     await waitFor(() => expect(screen.getAllByRole('button', { name: /删除/ })).toHaveLength(2))
     vi.mocked(listRuns).mockClear()
     fireEvent.click(screen.getAllByRole('button', { name: /删除/ })[0])
+    await screen.findByRole('dialog')
+    acceptConfirm()
     await waitFor(() => expect(listRuns).toHaveBeenCalled())
-    confirmSpy.mockRestore()
   })
 })

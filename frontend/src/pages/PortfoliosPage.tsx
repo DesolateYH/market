@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Briefcase, Download, Plus, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useConfirm } from '@/components/ui/dialog'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
@@ -20,6 +21,7 @@ export function PortfoliosPage() {
   const [restoreNote, setRestoreNote] = useState('')
   const [restoreError, setRestoreError] = useState('')
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
 
   const restore = useMutation({
     mutationFn: restoreBackup,
@@ -55,7 +57,12 @@ export function PortfoliosPage() {
       setRestoreError('这不是有效的备份文件（缺少 version 字段）')
       return
     }
-    if (!window.confirm('恢复只会新增，不会覆盖或删除现有数据。如果账号里已有同样的组合，会出现重复。确认继续？')) return
+    const ok = await confirm({
+      title: '从备份恢复？',
+      description: '恢复只会新增，不会覆盖或删除现有数据。如果账号里已有同样的组合，会出现重复。',
+      confirmLabel: '开始恢复',
+    })
+    if (!ok) return
     setRestoreError('')
     restore.mutate(parsed)
   }
@@ -76,6 +83,7 @@ export function PortfoliosPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         title="组合"
         actions={

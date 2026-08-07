@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
 import { ToggleButton } from '@/components/ui/toggle'
@@ -109,6 +110,7 @@ function QuoteRow({
 
 export function WatchlistsPage() {
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const navigate = useNavigate()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['watchlists'], queryFn: listWatchlists })
   const codes = useMemo(
@@ -286,6 +288,7 @@ export function WatchlistsPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         title="观察名单"
         actions={
@@ -400,7 +403,7 @@ export function WatchlistsPage() {
                     <Pencil className="h-4 w-4" />
                   </Button>
                 )}
-                <Button variant="ghost" size="icon" aria-label="删除" onClick={() => { if (confirm('确认删除该观察名单？')) del.mutate(wl.id) }}>
+                <Button variant="ghost" size="icon" aria-label="删除" onClick={() => void confirm({ title: '删除该观察名单？', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(wl.id) })}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
