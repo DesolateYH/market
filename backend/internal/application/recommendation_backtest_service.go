@@ -109,7 +109,12 @@ func (s *RecommendationBacktestService) BacktestRun(ctx context.Context, userID,
 	if err != nil {
 		return RecommendationBacktest{}, err
 	}
+	return s.backtestLoadedRun(ctx, userID, run, horizon), nil
+}
 
+// backtestLoadedRun is BacktestRun with the run already in hand, so the
+// cross-run aggregate does not read each run from the database twice.
+func (s *RecommendationBacktestService) backtestLoadedRun(ctx context.Context, userID string, run domain.IndustryFundRun, horizon int) RecommendationBacktest {
 	out := RecommendationBacktest{
 		RunID: run.ID, IndustryKey: run.IndustryKey, IndustryLabel: run.IndustryLabel,
 		RunCreatedAt: run.CreatedAt, HorizonDays: horizon,
@@ -126,7 +131,7 @@ func (s *RecommendationBacktestService) BacktestRun(ctx context.Context, userID,
 		out.Outcomes = append(out.Outcomes, *outcome)
 	}
 	out.Summary = domain.SummarizeBacktest(horizon, len(run.Picks), out.Outcomes, out.Skipped)
-	return out, nil
+	return out
 }
 
 // measure returns either an outcome or the reason there isn't one, never both.

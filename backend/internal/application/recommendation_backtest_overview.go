@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"sync"
 
 	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/repository"
@@ -18,6 +19,10 @@ const (
 	// maxBacktestRunWindow bounds the same. Past this the request is doing enough
 	// upstream work to be a background job rather than a page load.
 	maxBacktestRunWindow = 100
+	// navPrewarmConcurrency is how many net value histories are fetched at once.
+	// Same shape and the same reasoning as QuoteBatchService's cap: enough to stop
+	// a cold cache serialising, few enough not to look like a scrape.
+	navPrewarmConcurrency = 6
 )
 
 // aggregateUnitCaveat states what the denominator counts. Without it "上涨比例
@@ -95,16 +100,36 @@ func (s *RecommendationBacktestService) BacktestRecent(ctx context.Context, user
 	var allSkipped []domain.RecommendationSkip
 	picksTotal := 0
 
+	// Load the runs first, then warm every distinct code's net value history
+	// concurrently.
+	//
+	// Without this the whole thing is serial: twenty runs of five picks each is a
+	// hundred sequential ~400KB fetches on a cold cache, which no browser is going
+	// to wait for. Measuring afterwards then hits the cache, so the per-run path
+	// stays exactly as it was.
+	loaded := make([]domain.IndustryFundRun, 0, len(runs))
+	labels := make([]repository.IndustryRunSummary, 0, len(runs))
 	for _, summary := range runs {
 		if summary.Status != domain.IndustryRunCompleted {
 			continue
 		}
-		result, err := s.BacktestRun(ctx, userID, summary.ID, horizon)
+		run, err := s.runs.Get(ctx, userID, summary.ID)
 		if err != nil {
 			// One unreadable run must not lose the other nineteen; it simply
 			// contributes nothing and is not counted as covered.
 			continue
 		}
+		if len(run.Picks) == 0 {
+			continue
+		}
+		loaded = append(loaded, run)
+		labels = append(labels, summary)
+	}
+	s.prewarmNav(ctx, loaded)
+
+	for i, run := range loaded {
+		summary := labels[i]
+		result := s.backtestLoadedRun(ctx, userID, run, horizon)
 		if result.Summary.PicksTotal == 0 {
 			continue
 		}
@@ -151,4 +176,43 @@ func normalizeBacktestRunWindow(runWindow int) (int, error) {
 		return 0, fmt.Errorf("%w：一次最多汇总 %d 轮推荐", domain.ErrInvalidBacktest, maxBacktestRunWindow)
 	}
 	return runWindow, nil
+}
+
+// prewarmNav fetches each distinct code's history once, concurrently. Errors are
+// ignored here: the measurement pass calls the same source and turns a failure
+// into a named skip with a reason, which is the only place that reporting
+// belongs.
+func (s *RecommendationBacktestService) prewarmNav(ctx context.Context, runs []domain.IndustryFundRun) {
+	seen := map[string]bool{}
+	codes := []string{}
+	for _, run := range runs {
+		for _, pick := range run.Picks {
+			// A pick with no entry anchor is never fetched by the measurement
+			// pass either, so warming it would be a request for nothing.
+			if pick.EntryNav == nil || pick.EntryNavDate == "" || seen[pick.Code] {
+				continue
+			}
+			seen[pick.Code] = true
+			codes = append(codes, pick.Code)
+		}
+	}
+
+	sem := make(chan struct{}, navPrewarmConcurrency)
+	var wg sync.WaitGroup
+	for _, code := range codes {
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			// Out of budget; the measurement pass will report what it cannot get.
+			wg.Wait()
+			return
+		}
+		wg.Add(1)
+		go func(code string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			_, _ = s.nav.FundNavHistory(ctx, code)
+		}(code)
+	}
+	wg.Wait()
 }

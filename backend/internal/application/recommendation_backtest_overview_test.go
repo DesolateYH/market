@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -186,4 +187,132 @@ func TestBacktestOverviewBoundsHowManyRunsItReads(t *testing.T) {
 	if lister.limit != DefaultBacktestRunWindow {
 		t.Fatalf("expected the default window, got %d", lister.limit)
 	}
+}
+
+// countingNav records how many fetches overlap and how many happen at all.
+type countingNav struct {
+	series []domain.FundNetValuePoint
+	delay  time.Duration
+
+	mu        sync.Mutex
+	inFlight  int
+	maxParall int
+	calls     map[string]int
+}
+
+func (c *countingNav) FundNavHistory(_ context.Context, code string) ([]domain.FundNetValuePoint, error) {
+	c.mu.Lock()
+	c.inFlight++
+	if c.inFlight > c.maxParall {
+		c.maxParall = c.inFlight
+	}
+	if c.calls == nil {
+		c.calls = map[string]int{}
+	}
+	c.calls[code]++
+	c.mu.Unlock()
+
+	time.Sleep(c.delay)
+
+	c.mu.Lock()
+	c.inFlight--
+	c.mu.Unlock()
+	return c.series, nil
+}
+
+// A cold cache over twenty runs of five picks is a hundred ~400KB fetches. Done
+// one at a time nothing answers inside a browser's timeout, so the aggregate
+// warms the distinct codes concurrently before it measures anything.
+func TestBacktestOverviewFetchesNetValueHistoriesConcurrently(t *testing.T) {
+	entry := 1.0
+	runs := map[string]domain.IndustryFundRun{}
+	summaries := []repository.IndustryRunSummary{}
+	for i := 0; i < 4; i++ {
+		id := string(rune('a' + i))
+		picks := []domain.IndustryFundPick{}
+		for j := 0; j < 3; j++ {
+			picks = append(picks, domain.IndustryFundPick{
+				Code: id + string(rune('0'+j)), EntryNav: &entry, EntryNavDate: "2026-01-05",
+			})
+		}
+		runs[id] = domain.IndustryFundRun{ID: id, IndustryKey: "semi", IndustryLabel: "半导体", Picks: picks}
+		summaries = append(summaries, repository.IndustryRunSummary{
+			ID: id, IndustryKey: "semi", IndustryLabel: "半导体", Status: domain.IndustryRunCompleted,
+		})
+	}
+	nav := &countingNav{series: navSeries("2026-01-05", 40, 1.01), delay: 20 * time.Millisecond}
+	svc := NewRecommendationBacktestService(RecommendationBacktestServiceArgs{
+		Runs:     &fakeBacktestRunsByID{runs: runs},
+		RunList:  &fakeBacktestRunLister{runs: summaries},
+		Nav:      nav,
+		Outcomes: &fakeOutcomeStore{},
+		Now:      func() time.Time { return time.Unix(1700000200, 0).UTC() },
+	})
+
+	if _, err := svc.BacktestRecent(context.Background(), "u1", 10, 0); err != nil {
+		t.Fatalf("BacktestRecent: %v", err)
+	}
+	if nav.maxParall < 2 {
+		t.Fatalf("expected the warm-up to overlap fetches, peak concurrency was %d", nav.maxParall)
+	}
+	if nav.maxParall > navPrewarmConcurrency {
+		t.Fatalf("expected at most %d at once, saw %d", navPrewarmConcurrency, nav.maxParall)
+	}
+}
+
+// The warm-up must not double the upstream load it exists to reduce: the
+// measurement pass has to be served from cache, not fetch a second time.
+func TestBacktestOverviewDoesNotFetchTheSameCodeTwice(t *testing.T) {
+	entry := 1.0
+	shared := []domain.IndustryFundPick{{Code: "A", EntryNav: &entry, EntryNavDate: "2026-01-05"}}
+	runs := map[string]domain.IndustryFundRun{
+		"r1": {ID: "r1", IndustryKey: "semi", Picks: shared},
+		"r2": {ID: "r2", IndustryKey: "semi", Picks: shared},
+	}
+	nav := &countingNav{series: navSeries("2026-01-05", 40, 1.01)}
+	cached := &cachingNavOnce{inner: nav}
+	svc := NewRecommendationBacktestService(RecommendationBacktestServiceArgs{
+		Runs: &fakeBacktestRunsByID{runs: runs},
+		RunList: &fakeBacktestRunLister{runs: []repository.IndustryRunSummary{
+			{ID: "r1", IndustryKey: "semi", Status: domain.IndustryRunCompleted},
+			{ID: "r2", IndustryKey: "semi", Status: domain.IndustryRunCompleted},
+		}},
+		Nav:      cached,
+		Outcomes: &fakeOutcomeStore{},
+		Now:      func() time.Time { return time.Unix(1700000200, 0).UTC() },
+	})
+	if _, err := svc.BacktestRecent(context.Background(), "u1", 10, 0); err != nil {
+		t.Fatalf("BacktestRecent: %v", err)
+	}
+	if nav.calls["A"] != 1 {
+		t.Fatalf("expected one upstream fetch for the shared code, got %d", nav.calls["A"])
+	}
+}
+
+// Stands in for marketdata.CachingFundNavHistory, which is what production wires
+// in — without a cache behind it the warm-up is pointless, so the test needs one.
+type cachingNavOnce struct {
+	inner *countingNav
+	mu    sync.Mutex
+	held  map[string][]domain.FundNetValuePoint
+}
+
+func (c *cachingNavOnce) FundNavHistory(ctx context.Context, code string) ([]domain.FundNetValuePoint, error) {
+	c.mu.Lock()
+	if series, ok := c.held[code]; ok {
+		c.mu.Unlock()
+		return series, nil
+	}
+	c.mu.Unlock()
+	series, err := c.inner.FundNavHistory(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	if c.held == nil {
+		c.held = map[string][]domain.FundNetValuePoint{}
+	}
+	c.held[code] = series
+	c.mu.Unlock()
+	return series, nil
 }

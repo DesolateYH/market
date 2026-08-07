@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,14 +20,20 @@ func (f *fakeBacktestRuns) Get(_ context.Context, _, _ string) (domain.IndustryF
 	return f.run, f.err
 }
 
+// The cross-run aggregate warms histories concurrently, so this stand-in has to
+// be safe under -race the way the real CachingFundNavHistory is.
 type fakeNavHistory struct {
 	byCode map[string][]domain.FundNetValuePoint
 	errs   map[string]error
-	calls  int
+
+	mu    sync.Mutex
+	calls int
 }
 
 func (f *fakeNavHistory) FundNavHistory(_ context.Context, code string) ([]domain.FundNetValuePoint, error) {
+	f.mu.Lock()
 	f.calls++
+	f.mu.Unlock()
 	if err := f.errs[code]; err != nil {
 		return nil, err
 	}
