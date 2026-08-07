@@ -26,6 +26,7 @@ import {
 } from '@/lib/trade-api'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
+import { getPortfolio } from '@/lib/portfolio-api'
 import { resolveSecurityName } from '@/lib/security-name-api'
 
 const SIDES: TradeSide[] = ['buy', 'sell', 'dividend']
@@ -126,6 +127,12 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['trades', portfolioId],
     queryFn: () => listTrades(portfolioId),
+  })
+  // Same key the detail page uses, so this is served from cache rather than
+  // being a second request.
+  const portfolio = useQuery({
+    queryKey: ['portfolio', portfolioId],
+    queryFn: () => getPortfolio(portfolioId),
   })
 
   useResolvedName(form.code, (resolve) => setForm((current) => ({ ...current, name: resolve(current) })))
@@ -235,6 +242,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
 
   const { trades, basis } = data
   const skipped = basis.skipped_codes ?? []
+  const reconciliation = reconcile(basis.by_code, portfolio.data?.holdings)
   const filtered = trades.filter(
     (trade) => (!codeFilter || trade.code === codeFilter) && (!sideFilter || trade.side === sideFilter),
   )
@@ -305,6 +313,26 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
           </div>
         </CardContent>
       </Card>
+
+      {reconciliation && (
+        <Card className="border-amber-500/40 bg-amber-500/5">
+          <CardHeader className="pb-2"><CardTitle className="text-base">流水和持仓对不上</CardTitle></CardHeader>
+          <CardContent className="space-y-1 text-sm text-muted-foreground">
+            {reconciliation.notHeld.length > 0 && (
+              <p>
+                流水显示还持有 {reconciliation.notHeld.join('、')}，但组合持仓里没有这几个标的。
+                要么是持仓忘了加，要么是清仓的那笔卖出还没记。
+              </p>
+            )}
+            {reconciliation.noLedger.length > 0 && (
+              <p>
+                {reconciliation.noLedger.join('、')} 有持仓但没有任何流水，它们的成本仍然是手填的，
+                「回填到持仓成本」不会动这几行。
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <TradeImportCard
         portfolioId={portfolioId}
@@ -489,6 +517,27 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
       )}
     </div>
   )
+}
+
+/**
+ * Where the ledger and the holdings disagree — the main way anyone finds out
+ * they forgot to record a trade. Both directions are real and mean different
+ * things, so they are worded separately rather than counted together.
+ *
+ * A code the ledger reports as closed is not a discrepancy: a sold-out position
+ * legitimately has trades and no holding.
+ */
+function reconcile(
+  byCode: CodeBasis[],
+  holdings?: { code: string }[],
+): { notHeld: string[]; noLedger: string[] } | null {
+  if (!holdings) return null
+  const held = new Set(holdings.map((h) => h.code))
+  const ledgered = new Set(byCode.map((row) => row.code))
+  const notHeld = byCode.filter((row) => !row.closed && !held.has(row.code)).map((row) => row.code)
+  const noLedger = holdings.filter((h) => !ledgered.has(h.code)).map((h) => h.code)
+  if (notHeld.length === 0 && noLedger.length === 0) return null
+  return { notHeld, noLedger }
 }
 
 function CodeRow({ row }: { row: CodeBasis }) {

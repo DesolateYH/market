@@ -6,9 +6,11 @@ import { applyCostBasis, createTrade, deleteTrade, listTrades, updateTrade } fro
 import type { TradeLedger } from '@/lib/trade-api'
 import { acceptConfirm, confirmText, rejectConfirm } from '@/test/confirm'
 import { resolveSecurityName } from '@/lib/security-name-api'
+import { getPortfolio } from '@/lib/portfolio-api'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/security-name-api', () => ({ resolveSecurityName: vi.fn() }))
+vi.mock('@/lib/portfolio-api', () => ({ getPortfolio: vi.fn() }))
 
 vi.mock('@/lib/trade-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/trade-api')>('@/lib/trade-api')
@@ -67,6 +69,10 @@ describe('TradesTab', () => {
     vi.mocked(deleteTrade).mockClear()
     vi.mocked(applyCostBasis).mockClear()
     vi.mocked(updateTrade).mockClear()
+    vi.mocked(getPortfolio).mockReset()
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '组合', holdings: [{ code: '005827', amount: 1000 }],
+    } as never)
   })
 
   it('renders the ledger, the per-code roll-up and the totals', async () => {
@@ -309,5 +315,40 @@ describe('TradesTab', () => {
     await vi.advanceTimersByTimeAsync(600)
     expect((screen.getByLabelText(/名称/) as HTMLInputElement).value).toBe('我的叫法')
     vi.useRealTimers()
+  })
+
+  // Forgetting to record a trade is silent otherwise: every derived number stays
+  // internally consistent and simply describes a book you no longer have.
+  it('flags a ledger position the portfolio does not hold', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '组合', holdings: [{ code: '110022', amount: 500 }],
+    } as never)
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+    await screen.findByText('流水（2）')
+
+    expect(await screen.findByText('流水和持仓对不上')).toBeTruthy()
+    expect(screen.getByText(/流水显示还持有 005827/)).toBeTruthy()
+    expect(screen.getByText(/110022 有持仓但没有任何流水/)).toBeTruthy()
+  })
+
+  // A sold-out position legitimately has trades and no holding; calling that a
+  // discrepancy would leave the warning permanently lit for anyone who sells.
+  it('does not flag a position the ledger reports as closed', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+    vi.mocked(listTrades).mockResolvedValue({
+      ...ledger,
+      basis: { ...ledger.basis, by_code: [{ ...ledger.basis.by_code[0], closed: true }] },
+    })
+    renderTab()
+    await screen.findByText('流水（2）')
+    expect(screen.queryByText('流水和持仓对不上')).toBeNull()
+  })
+
+  it('stays quiet when the two agree', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+    await screen.findByText('流水（2）')
+    expect(screen.queryByText('流水和持仓对不上')).toBeNull()
   })
 })
