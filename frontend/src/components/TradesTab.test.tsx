@@ -5,8 +5,10 @@ import { TradesTab } from './TradesTab'
 import { applyCostBasis, createTrade, deleteTrade, listTrades, updateTrade } from '@/lib/trade-api'
 import type { TradeLedger } from '@/lib/trade-api'
 import { acceptConfirm, confirmText, rejectConfirm } from '@/test/confirm'
+import { resolveSecurityName } from '@/lib/security-name-api'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/security-name-api', () => ({ resolveSecurityName: vi.fn() }))
 
 vi.mock('@/lib/trade-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/trade-api')>('@/lib/trade-api')
@@ -283,4 +285,29 @@ describe('TradesTab', () => {
     expect(screen.getByText(/上面的合计仍是全部流水的结果/)).toBeTruthy()
   })
 
+
+  // A row saved without a name shows a bare 005827 in every table it lands in,
+  // and the per-code roll-up loses its only human-readable label.
+  it('fills the name from the code, but never over one the user typed', async () => {
+    vi.useFakeTimers()
+    vi.mocked(listTrades).mockResolvedValue(emptyLedger)
+    vi.mocked(resolveSecurityName).mockResolvedValue('易方达蓝筹')
+    renderTab()
+    await vi.waitFor(() => screen.getByLabelText('代码'))
+
+    fireEvent.change(screen.getByLabelText('代码'), { target: { value: '005827' } })
+    await vi.advanceTimersByTimeAsync(600)
+    await vi.waitFor(() =>
+      expect((screen.getByLabelText(/名称/) as HTMLInputElement).value).toBe('易方达蓝筹'),
+    )
+
+    // A name already in the box is the user's, and a resolver that overwrote it
+    // would fight whoever is typing.
+    fireEvent.change(screen.getByLabelText(/名称/), { target: { value: '我的叫法' } })
+    fireEvent.change(screen.getByLabelText('代码'), { target: { value: '110022' } })
+    vi.mocked(resolveSecurityName).mockResolvedValue('易方达增强回报')
+    await vi.advanceTimersByTimeAsync(600)
+    expect((screen.getByLabelText(/名称/) as HTMLInputElement).value).toBe('我的叫法')
+    vi.useRealTimers()
+  })
 })

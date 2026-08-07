@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Pencil, Trash2 } from 'lucide-react'
@@ -26,6 +26,7 @@ import {
 } from '@/lib/trade-api'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
+import { resolveSecurityName } from '@/lib/security-name-api'
 
 const SIDES: TradeSide[] = ['buy', 'sell', 'dividend']
 
@@ -75,6 +76,40 @@ function formFromTrade(trade: Trade) {
   }
 }
 
+/**
+ * Fills the name box from the code, but never over something the user typed.
+ *
+ * The name is a stored field here, not a hint: a ledger row saved without one
+ * shows a bare 005827 in every table it appears in, and the roll-up loses the
+ * only human-readable label it has. Debounced so a six-digit code is one
+ * request rather than six, and re-checked at apply time so a slow response
+ * cannot land on a box that has since been typed into or a different code.
+ */
+function useResolvedName(
+  code: string,
+  apply: (resolve: (current: { code: string; name: string }) => string) => void,
+) {
+  useEffect(() => {
+    const trimmed = code.trim()
+    if (!trimmed) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      resolveSecurityName(trimmed.toUpperCase())
+        .then((name) => {
+          if (cancelled || !name) return
+          apply((current) => (current.code.trim() === trimmed && current.name === '' ? name : current.name))
+        })
+        .catch(() => {})
+    }, 500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+    // apply is a stable setState wrapper; re-running on it would refire per keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code])
+}
+
 export function TradesTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
@@ -92,6 +127,8 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
     queryKey: ['trades', portfolioId],
     queryFn: () => listTrades(portfolioId),
   })
+
+  useResolvedName(form.code, (resolve) => setForm((current) => ({ ...current, name: resolve(current) })))
 
   // The detail page's summary bar reads this same key, so one invalidation
   // covers both. The dashboard's 已实现盈亏 card is handled globally — see the
@@ -230,7 +267,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
               <Input id="trade-code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="005827 或 600519.SH" />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="trade-name">名称（选填）</Label>
+              <Label htmlFor="trade-name">名称（选填，按代码自动填）</Label>
               <Input id="trade-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
             <div className="space-y-1">
