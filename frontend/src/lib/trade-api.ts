@@ -1,3 +1,4 @@
+import { withAccessToken } from './auth-token'
 import { createClient } from './http'
 
 const client = createClient(30_000)
@@ -96,4 +97,37 @@ export type CostBasisApplyResult = {
 
 export async function applyCostBasis(portfolioId: string): Promise<CostBasisApplyResult> {
   return (await client.post<CostBasisApplyResult>(`/portfolios/${portfolioId}/trades/apply-cost`)).data
+}
+
+/** Direct browser download URL for the ledger as CSV (served as an attachment). */
+export function tradesExportUrl(portfolioId: string): string {
+  // 直链下载无法设请求头，token 走 access_token 查询参数（与组合导出一致）。
+  const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+  return withAccessToken(`${base}/portfolios/${portfolioId}/trades/export`)
+}
+
+export type TradeImportRowError = { line: number; reason: string }
+
+export type TradeImportResult = {
+  parsed: number
+  imported: number
+  dry_run: boolean
+  error_count: number
+  /** At most the first 20; error_count is the true total. */
+  errors?: TradeImportRowError[]
+  /** Lines whose trade is already in the ledger — a warning, not a rejection. */
+  duplicate_lines?: number[]
+}
+
+/**
+ * Replays a CSV into the ledger. With dryRun the server parses and checks but
+ * writes nothing, which is what the preview shows.
+ *
+ * A file with bad rows answers 400 carrying this same shape, so the caller has to
+ * read the error body rather than only its status.
+ */
+export async function importTrades(portfolioId: string, csv: string, dryRun: boolean): Promise<TradeImportResult> {
+  return (
+    await client.post<TradeImportResult>(`/portfolios/${portfolioId}/trades/import`, { csv, dry_run: dryRun })
+  ).data
 }

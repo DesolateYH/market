@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { TradeImportCard } from '@/components/TradeImportCard'
 import {
   applyCostBasis,
   createTrade,
@@ -185,6 +186,16 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
           <Button onClick={submit} disabled={create.isPending}>{create.isPending ? '保存中…' : '记一笔'}</Button>
         </CardContent>
       </Card>
+
+      <TradeImportCard
+        portfolioId={portfolioId}
+        onImported={() => {
+          // A bulk import moves the derived basis, which the overview tab and the
+          // list page both show — refetching only this tab would leave them stale.
+          invalidate()
+          queryClient.invalidateQueries({ queryKey: ['portfolio', portfolioId] })
+        }}
+      />
 
       {trades.length === 0 ? (
         <EmptyState
