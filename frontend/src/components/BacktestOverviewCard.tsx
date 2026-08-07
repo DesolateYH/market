@@ -49,9 +49,10 @@ export function BacktestOverviewCard() {
         {horizon == null ? (
           <p className="text-muted-foreground">
             选一个区间，把最近的多轮推荐放在一起看：整体表现如何、哪些行业的推荐更靠谱。
+            每只推荐要取一次净值历史，第一次算可能要等十几秒。
           </p>
         ) : query.isLoading ? (
-          <Skeleton className="h-32 w-full" />
+          <Skeleton className="h-32 w-full" label="正在汇总推荐回测，首次可能要十几秒" />
         ) : query.isError ? (
           <ErrorState hint={getApiErrorMessage(query.error)} onRetry={() => query.refetch()} />
         ) : query.data ? (
