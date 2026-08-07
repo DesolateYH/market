@@ -2,13 +2,32 @@ import { createClient } from './http'
 
 const client = createClient(30_000)
 
-export type JobKind = 'run_portfolio_analysis' | 'evaluate_alerts' | 'generate_report' | 'generate_recommendation'
+export type JobKind =
+  | 'run_portfolio_analysis'
+  | 'evaluate_alerts'
+  | 'generate_report'
+  | 'generate_recommendation'
+  | 'refresh_backtest'
 
 export const JOB_KIND_LABELS: Record<JobKind, string> = {
   run_portfolio_analysis: '组合分析',
   evaluate_alerts: '告警检查（可选）',
   generate_report: '生成报表',
   generate_recommendation: '生成调仓建议',
+  refresh_backtest: '刷新推荐回测',
+}
+
+/**
+ * What a kind needs pointed at. 'none' is not an oversight: refreshing the
+ * backtest covers the whole account, so asking which portfolio would be asking a
+ * question with no answer.
+ */
+export const JOB_KIND_TARGET: Record<JobKind, 'portfolio' | 'template' | 'none'> = {
+  run_portfolio_analysis: 'portfolio',
+  evaluate_alerts: 'portfolio',
+  generate_report: 'template',
+  generate_recommendation: 'portfolio',
+  refresh_backtest: 'none',
 }
 
 /** What each kind does, and when it is worth scheduling at all. */
@@ -17,6 +36,7 @@ export const JOB_KIND_HINTS: Record<JobKind, string> = {
   evaluate_alerts: '告警规则本身已经每 15 分钟自动检查一次，这个调度只在你想按固定时间额外检查一次时才需要。',
   generate_report: '按计划生成报表；模板里填了收件人就会同时发邮件。',
   generate_recommendation: '按计划生成调仓建议，仍需你手动确认执行。',
+  refresh_backtest: '回测是打开页面时才算的，所以刚满评估周期的推荐要等到有人去看才会更新。这个调度按计划把最近几轮推荐重算一遍并落库，覆盖整个账号，不用选组合。',
 }
 
 export type ScheduledJob = {

@@ -396,6 +396,24 @@ func main() {
 		}
 		return "已生成调仓建议，运行 " + runID, nil
 	})
+	scheduleService.RegisterHandler(domain.JobKindRefreshBacktest, func(ctx context.Context, job domain.ScheduledJob) (string, error) {
+		var p domain.RefreshBacktestPayload
+		// An absent payload is valid here: both fields fall back to the service's
+		// defaults, which is what the simplest schedule form sends.
+		if len(job.Payload) > 0 {
+			if err := json.Unmarshal(job.Payload, &p); err != nil {
+				return "", fmt.Errorf("bad payload: %w", err)
+			}
+		}
+		result, err := backtestService.BacktestRecent(ctx, job.UserID, p.HorizonDays, p.Runs)
+		if err != nil {
+			return "", err
+		}
+		// The measurements are upserted as a side effect of computing them, so the
+		// useful thing to report is how much of the sample is now answerable.
+		return fmt.Sprintf("已刷新 %d 轮推荐的回测：%d/%d 只已到评估时点",
+			result.RunsCovered, result.Summary.EvaluatedCount, result.Summary.PicksTotal), nil
+	})
 	if err := scheduleService.LoadAll(context.Background()); err != nil {
 		log.Fatalf("scheduler load: %v", err)
 	}

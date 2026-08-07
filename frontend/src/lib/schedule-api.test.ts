@@ -41,3 +41,20 @@ describe('schedule-api', () => {
     expect(mockedAxios.post).toHaveBeenCalledWith('/schedules/s1/enable')
   })
 })
+
+describe('refresh_backtest', () => {
+  it('is labelled and explains why a scheduled refresh is needed at all', async () => {
+    const { JOB_KIND_LABELS, JOB_KIND_HINTS } = await import('./schedule-api')
+    expect(JOB_KIND_LABELS.refresh_backtest).toBe('刷新推荐回测')
+    expect(JOB_KIND_HINTS.refresh_backtest).toMatch(/打开页面时才算/)
+  })
+
+  // Asking which portfolio to refresh the account-wide backtest for would be a
+  // question with no answer, so the form must not require one.
+  it('needs no target, unlike every other kind', async () => {
+    const { JOB_KIND_TARGET } = await import('./schedule-api')
+    expect(JOB_KIND_TARGET.refresh_backtest).toBe('none')
+    expect(JOB_KIND_TARGET.generate_report).toBe('template')
+    expect(JOB_KIND_TARGET.run_portfolio_analysis).toBe('portfolio')
+  })
+})

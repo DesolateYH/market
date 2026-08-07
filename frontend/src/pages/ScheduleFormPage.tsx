@@ -16,6 +16,7 @@ import {
   CRON_PRESETS,
   JOB_KIND_LABELS,
   JOB_KIND_HINTS,
+  JOB_KIND_TARGET,
   createSchedule,
   getSchedule,
   updateSchedule,
@@ -49,14 +50,15 @@ function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
   const mutation = useMutation({
     mutationFn: async () => {
       if (!name.trim()) throw new Error('请填写名称')
-      if (kind === 'generate_report') {
-        if (!templateId) throw new Error('请选择报表模板')
-      } else {
-        if (!portfolioId) throw new Error('请选择组合')
-      }
-      const payload = kind === 'generate_report'
-        ? { template_id: templateId }
-        : { portfolio_id: portfolioId }
+      const target = JOB_KIND_TARGET[kind]
+      if (target === 'template' && !templateId) throw new Error('请选择报表模板')
+      if (target === 'portfolio' && !portfolioId) throw new Error('请选择组合')
+      // An account-wide job carries an empty payload rather than a stale
+      // portfolio_id left in the form from a kind the user switched away from.
+      const payload =
+        target === 'template' ? { template_id: templateId }
+          : target === 'portfolio' ? { portfolio_id: portfolioId }
+            : {}
       const input = {
         name: name.trim(),
         kind,
@@ -110,7 +112,7 @@ function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
             <p className="text-xs text-muted-foreground">{JOB_KIND_HINTS[kind]}</p>
           </div>
 
-          {kind === 'generate_report' ? (
+          {JOB_KIND_TARGET[kind] === 'none' ? null : JOB_KIND_TARGET[kind] === 'template' ? (
             <div className="space-y-2">
               <Label htmlFor="template">报表模板</Label>
               <Select

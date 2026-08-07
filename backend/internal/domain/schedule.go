@@ -17,11 +17,17 @@ const (
 	JobKindEvaluateAlerts         JobKind = "evaluate_alerts"
 	JobKindGenerateReport         JobKind = "generate_report"
 	JobKindGenerateRecommendation JobKind = "generate_recommendation"
+	// JobKindRefreshBacktest recomputes the recommendation backtest. The numbers
+	// are derived on read, so without this they are only ever as fresh as the last
+	// time somebody opened the page — and a pick that has just aged into its
+	// horizon is exactly the one nobody thinks to go and look at.
+	JobKindRefreshBacktest JobKind = "refresh_backtest"
 )
 
 func (k JobKind) Valid() bool {
 	switch k {
-	case JobKindRunPortfolioAnalysis, JobKindEvaluateAlerts, JobKindGenerateReport, JobKindGenerateRecommendation:
+	case JobKindRunPortfolioAnalysis, JobKindEvaluateAlerts, JobKindGenerateReport,
+		JobKindGenerateRecommendation, JobKindRefreshBacktest:
 		return true
 	}
 	return false
@@ -81,6 +87,14 @@ type GenerateReportPayload struct {
 // GenerateRecommendationPayload is the payload for JobKindGenerateRecommendation.
 type GenerateRecommendationPayload struct {
 	PortfolioID string `json:"portfolio_id"`
+}
+
+// RefreshBacktestPayload is the payload for JobKindRefreshBacktest. Both fields
+// are optional; the service's own defaults apply when they are absent, which is
+// what a schedule created from the UI's simplest form sends.
+type RefreshBacktestPayload struct {
+	HorizonDays int `json:"horizon_days"`
+	Runs        int `json:"runs"`
 }
 
 func ValidateScheduledJob(name string, kind JobKind) error {

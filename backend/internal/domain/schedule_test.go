@@ -42,3 +42,15 @@ func TestValidateScheduledJob(t *testing.T) {
 		t.Fatalf("expected valid, got %v", err)
 	}
 }
+
+// The scheduler dispatches by kind, and an unknown kind fails the run with "no
+// handler". A kind added to the constant block but not to Valid() is rejected at
+// creation instead, which reads as a UI bug rather than a missing case.
+func TestRefreshBacktestIsAValidJobKind(t *testing.T) {
+	if !JobKindRefreshBacktest.Valid() {
+		t.Fatal("refresh_backtest must be creatable")
+	}
+	if err := ValidateScheduledJob("每日回测刷新", JobKindRefreshBacktest); err != nil {
+		t.Fatalf("ValidateScheduledJob: %v", err)
+	}
+}
