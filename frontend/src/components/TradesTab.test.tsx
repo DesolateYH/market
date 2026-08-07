@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TradesTab } from './TradesTab'
-import { applyCostBasis, createTrade, deleteTrade, listTrades } from '@/lib/trade-api'
+import { applyCostBasis, createTrade, deleteTrade, listTrades, updateTrade } from '@/lib/trade-api'
 import type { TradeLedger } from '@/lib/trade-api'
 import { acceptConfirm, confirmText, rejectConfirm } from '@/test/confirm'
 
@@ -16,6 +16,7 @@ vi.mock('@/lib/trade-api', async () => {
     createTrade: vi.fn().mockResolvedValue({ id: 't9' }),
     deleteTrade: vi.fn().mockResolvedValue(undefined),
     applyCostBasis: vi.fn().mockResolvedValue({ applied: 1 }),
+    updateTrade: vi.fn().mockResolvedValue(undefined),
   }
 })
 
@@ -63,6 +64,7 @@ describe('TradesTab', () => {
     vi.mocked(createTrade).mockClear()
     vi.mocked(deleteTrade).mockClear()
     vi.mocked(applyCostBasis).mockClear()
+    vi.mocked(updateTrade).mockClear()
   })
 
   it('renders the ledger, the per-code roll-up and the totals', async () => {
@@ -185,5 +187,58 @@ describe('TradesTab', () => {
     vi.mocked(listTrades).mockResolvedValue(emptyLedger)
     renderTab()
     expect(await screen.findByText('还没有流水')).toBeTruthy()
+  })
+
+  // Correcting a row by deleting and re-entering it is not equivalent: the new
+  // row lands at the end of the insertion order, and that order is the tie-break
+  // for amortizing a same-day sale against the buy that funded it.
+  it('edits a row in place rather than making it a delete-and-retype', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+    await screen.findByText('流水（2）')
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑 2026-07-20 卖出 005827' }))
+    expect(screen.getByText('编辑流水')).toBeTruthy()
+    expect((screen.getByLabelText('成交金额') as HTMLInputElement).value).toBe('1800')
+    expect((screen.getByLabelText('份额（选填）') as HTMLInputElement).value).toBe('1000')
+    expect((screen.getByLabelText('备注（选填）') as HTMLInputElement).value).toBe('减仓')
+
+    fireEvent.change(screen.getByLabelText('成交金额'), { target: { value: '1750' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
+
+    await waitFor(() => expect(updateTrade).toHaveBeenCalled())
+    expect(vi.mocked(updateTrade).mock.calls[0][0]).toBe('t2')
+    expect(vi.mocked(updateTrade).mock.calls[0][1]).toMatchObject({ amount: 1750, side: 'sell', code: '005827' })
+    expect(createTrade).not.toHaveBeenCalled()
+  })
+
+  // A share count cleared during an edit has to reach the server as null. Sent as
+  // 0 it becomes a real share count; omitted, the stored one survives the edit.
+  it('sends a cleared share count as null, not as 0 or nothing', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+    await screen.findByText('流水（2）')
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑 2026-07-20 卖出 005827' }))
+    fireEvent.change(screen.getByLabelText('份额（选填）'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
+
+    await waitFor(() => expect(updateTrade).toHaveBeenCalled())
+    expect(vi.mocked(updateTrade).mock.calls[0][1].shares).toBeNull()
+  })
+
+  it('leaves the row alone when the edit is cancelled', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+    await screen.findByText('流水（2）')
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑 2026-01-05 买入 005827' }))
+    fireEvent.change(screen.getByLabelText('成交金额'), { target: { value: '999' } })
+    fireEvent.click(screen.getByRole('button', { name: '取消编辑' }))
+
+    expect(updateTrade).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '记一笔' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '保存修改' })).toBeNull()
+    expect((screen.getByLabelText('成交金额') as HTMLInputElement).value).toBe('')
   })
 })

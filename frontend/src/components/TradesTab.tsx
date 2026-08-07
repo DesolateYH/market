@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/ui/dialog'
@@ -18,7 +18,10 @@ import {
   deleteTrade,
   listTrades,
   TRADE_SIDE_LABEL,
+  updateTrade,
   type CodeBasis,
+  type Trade,
+  type TradeInput,
   type TradeSide,
 } from '@/lib/trade-api'
 import { formatAmount, formatMoney } from '@/lib/format-number'
@@ -47,10 +50,30 @@ function emptyForm(side: TradeSide = 'buy') {
   return { side, code: '', name: '', trade_date: todayLocal(), amount: '', shares: '', fee: '', note: '' }
 }
 
+/**
+ * Fills the form from an existing row. Shares and fee become '' when absent
+ * rather than '0': the empty box is what the ledger reads as "not recorded", and
+ * showing 0 would make an edit silently assert a share count of zero.
+ */
+function formFromTrade(trade: Trade) {
+  return {
+    side: trade.side,
+    code: trade.code,
+    name: trade.name ?? '',
+    trade_date: trade.trade_date,
+    amount: String(trade.amount),
+    shares: trade.shares == null ? '' : String(trade.shares),
+    fee: trade.fee ? String(trade.fee) : '',
+    note: trade.note ?? '',
+  }
+}
+
 export function TradesTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
   const [form, setForm] = useState(emptyForm())
+  // The id being corrected, or null when the form is filing a new row.
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['trades', portfolioId],
@@ -61,24 +84,41 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
     queryClient.invalidateQueries({ queryKey: ['trades', portfolioId] })
   }
 
+  const formPayload = (): TradeInput => ({
+    code: form.code,
+    name: form.name || undefined,
+    side: form.side,
+    trade_date: form.trade_date,
+    amount: Number(form.amount),
+    // An empty share box means "not recorded", which the ledger keeps distinct
+    // from zero — sending 0 would be a real share count. On an edit it also has
+    // to be an explicit null: omitted, the stored count would survive the edit.
+    shares: form.shares.trim() === '' ? null : Number(form.shares),
+    fee: form.fee.trim() === '' ? 0 : Number(form.fee),
+    note: form.note || undefined,
+  })
+
   const create = useMutation({
-    mutationFn: () =>
-      createTrade(portfolioId, {
-        code: form.code,
-        name: form.name || undefined,
-        side: form.side,
-        trade_date: form.trade_date,
-        amount: Number(form.amount),
-        // An empty share box means "not recorded", which the ledger keeps distinct
-        // from zero — sending 0 would be a real share count.
-        shares: form.shares.trim() === '' ? null : Number(form.shares),
-        fee: form.fee.trim() === '' ? 0 : Number(form.fee),
-        note: form.note || undefined,
-      }),
+    mutationFn: () => createTrade(portfolioId, formPayload()),
     onSuccess: () => {
       toast.success('已记一笔流水')
       // Keep the side so a batch of buys stays a batch of buys.
       setForm(emptyForm(form.side))
+      setError('')
+      invalidate()
+    },
+    onError: (err) => setError(getApiErrorMessage(err)),
+  })
+
+  // Correcting in place rather than delete-and-retype: a re-entered row lands at
+  // the end of the insertion order, and that order is the only tie-break for
+  // amortizing a same-day sale against the buy that funded it.
+  const update = useMutation({
+    mutationFn: (id: string) => updateTrade(id, formPayload()),
+    onSuccess: () => {
+      toast.success('已保存修改')
+      setEditingId(null)
+      setForm(emptyForm())
       setError('')
       invalidate()
     },
@@ -121,7 +161,20 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
       return
     }
     setError('')
-    create.mutate()
+    if (editingId) update.mutate(editingId)
+    else create.mutate()
+  }
+
+  const startEdit = (trade: Trade) => {
+    setEditingId(trade.id)
+    setForm(formFromTrade(trade))
+    setError('')
+  }
+
+  const cancelEdit = () => {
+    setEditingId(null)
+    setForm(emptyForm())
+    setError('')
   }
 
   if (isLoading) return <Skeleton className="h-32 w-full" />
@@ -135,7 +188,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
       {confirmDialog}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">记一笔</CardTitle>
+          <CardTitle className="text-base">{editingId ? '编辑流水' : '记一笔'}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -186,7 +239,12 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
             只买不卖时，成本由金额直接算出，份额可以不填。一旦有卖出，份额是摊销成本的唯一依据——缺了就只能显示「无法计算」，不会拿 0 顶替。
           </p>
           {error && <p role="status" className="text-sm text-destructive">{error}</p>}
-          <Button onClick={submit} disabled={create.isPending}>{create.isPending ? '保存中…' : '记一笔'}</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={submit} disabled={create.isPending || update.isPending}>
+              {create.isPending || update.isPending ? '保存中…' : editingId ? '保存修改' : '记一笔'}
+            </Button>
+            {editingId && <Button variant="ghost" onClick={cancelEdit}>取消编辑</Button>}
+          </div>
         </CardContent>
       </Card>
 
@@ -282,7 +340,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                       <th className="py-1 text-right tabular-nums">份额</th>
                       <th className="py-1 text-right tabular-nums">费用</th>
                       <th className="py-1">备注</th>
-                      <th className="py-1 w-8"><span className="sr-only">操作</span></th>
+                      <th className="py-1 w-20"><span className="sr-only">操作</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -298,7 +356,15 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                         <td className="py-1.5 text-right tabular-nums">{trade.shares == null ? '—' : formatAmount(trade.shares, 2)}</td>
                         <td className="py-1.5 text-right tabular-nums">{trade.fee ? formatMoney(trade.fee, 2) : '—'}</td>
                         <td className="py-1.5 text-muted-foreground">{trade.note || '—'}</td>
-                        <td className="py-1.5 text-right">
+                        <td className="py-1.5 text-right whitespace-nowrap">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`编辑 ${trade.trade_date} ${TRADE_SIDE_LABEL[trade.side]} ${trade.code}`}
+                            onClick={() => startEdit(trade)}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
                           <Button
                             variant="ghost"
                             size="icon"
