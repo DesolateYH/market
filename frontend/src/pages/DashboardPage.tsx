@@ -5,7 +5,7 @@ import { Bell, BellRing, Briefcase, CalendarClock, FileText, Newspaper, Trending
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { PageHeader, ErrorState, EmptyState } from '@/components/states'
+import { PageHeader, ErrorState, EmptyState, InlineEmpty } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { getOverview } from '@/lib/dashboard-api'
 import { listPortfolios } from '@/lib/portfolio-api'
@@ -364,7 +364,7 @@ export function DashboardPage() {
         <Card>
           <CardHeader className="flex-row items-center gap-2"><Bell className="h-4 w-4 text-muted-foreground" /><CardTitle className="text-base">最新通知</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">
-            {data.latest_notifications.length === 0 && <p className="text-muted-foreground">暂无</p>}
+            {data.latest_notifications.length === 0 && <InlineEmpty hint="暂无通知，有告警或报表结果时会出现在这里。" />}
             {data.latest_notifications.map((n) => (
               <div key={n.id} className="border-b border-border pb-1">
                 <p className="text-foreground">{n.title}</p>
@@ -378,7 +378,12 @@ export function DashboardPage() {
         <Card>
           <CardHeader className="flex-row items-center gap-2"><BellRing className="h-4 w-4 text-muted-foreground" /><CardTitle className="text-base">最近告警</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">
-            {data.recent_alert_events.length === 0 && <p className="text-muted-foreground">暂无</p>}
+            {data.recent_alert_events.length === 0 && (
+              <InlineEmpty
+                hint="近期没有触发过告警。"
+                action={<Link to="/alerts" className="text-xs text-primary hover:underline">管理告警规则 →</Link>}
+              />
+            )}
             {data.recent_alert_events.map((e) => (
               <div key={e.id} className="border-b border-border pb-1">
                 <p className="text-foreground">{e.message}</p>
@@ -392,7 +397,12 @@ export function DashboardPage() {
         <Card>
           <CardHeader className="flex-row items-center gap-2"><CalendarClock className="h-4 w-4 text-muted-foreground" /><CardTitle className="text-base">即将执行</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">
-            {data.upcoming_jobs.length === 0 && <p className="text-muted-foreground">暂无启用的调度</p>}
+            {data.upcoming_jobs.length === 0 && (
+              <InlineEmpty
+                hint="没有启用中的定时任务。"
+                action={<Link to="/schedules/new" className="text-xs text-primary hover:underline">新建一个 →</Link>}
+              />
+            )}
             {data.upcoming_jobs.map((j) => (
               <div key={j.id} className="border-b border-border pb-1">
                 <p className="text-foreground">{j.name}</p>
@@ -406,7 +416,12 @@ export function DashboardPage() {
         <Card>
           <CardHeader className="flex-row items-center gap-2"><FileText className="h-4 w-4 text-muted-foreground" /><CardTitle className="text-base">最近报表</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">
-            {data.recent_reports.length === 0 && <p className="text-muted-foreground">暂无</p>}
+            {data.recent_reports.length === 0 && (
+              <InlineEmpty
+                hint="还没有生成过报表。"
+                action={<Link to="/reports" className="text-xs text-primary hover:underline">配置报表模板 →</Link>}
+              />
+            )}
             {data.recent_reports.map((r) => (
               <div key={r.id} className="flex items-center justify-between border-b border-border pb-1">
                 <span className="text-foreground">{r.output_format.toUpperCase()} · {formatDateTime(r.generated_at)}</span>

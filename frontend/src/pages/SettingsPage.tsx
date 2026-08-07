@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
-import { PageHeader } from '@/components/states'
+import { InlineEmpty, PageHeader } from '@/components/states'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { FormStatus } from '@/components/FormStatus'
 import { fetchSettings, sendTestEmail, testDigestAI, updateSettings, type SettingsView } from '@/lib/settings-api'
@@ -166,7 +166,7 @@ function InformationSourcesCard({ initial }: { initial: SourceConfig }) {
             )
           })}
           {config.information_sources.length === 0 ? (
-            <p className="text-sm text-muted-foreground">暂无信息源，点击下方按钮添加。</p>
+            <InlineEmpty hint="还没有配置信息源。分析时会只依赖行情与内置资讯，补上信息源可以让研判引用更多材料。" />
           ) : null}
         </div>
 

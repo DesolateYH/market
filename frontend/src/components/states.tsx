@@ -37,6 +37,28 @@ export function EmptyState({ icon, title, hint, action, className }: {
   )
 }
 
+/**
+ * The empty case for a list living inside a card, where the full EmptyState's
+ * dashed box and 3rem of padding would dwarf the card it sits in.
+ *
+ * `hint` is required rather than optional, which is the point of the component.
+ * Four dashboard cards each rendered a bare 「暂无」, and scanning the page you
+ * could not tell whether that meant "nothing has happened", "nothing is
+ * configured" or "the thing is off" — three states with different next actions.
+ */
+export function InlineEmpty({ hint, action, className }: {
+  hint: string
+  action?: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={cn('py-1 text-sm text-muted-foreground', className)}>
+      <p>{hint}</p>
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  )
+}
+
 export function ErrorState({ title = '加载失败', hint, onRetry, className }: {
   title?: string
   hint?: string

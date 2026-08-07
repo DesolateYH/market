@@ -44,7 +44,7 @@ describe('TaskCenter', () => {
     renderWith([])
     // The pill is the only entry point to the task list; hiding it strands the user.
     fireEvent.click(screen.getByRole('button', { name: /任务/ }))
-    expect(screen.getByText('暂无进行中的任务')).toBeInTheDocument()
+    expect(screen.getByText(/暂无进行中的任务/)).toBeInTheDocument()
   })
 
   it('reports a failed cancel instead of swallowing it', async () => {

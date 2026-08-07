@@ -101,3 +101,32 @@ describe('page headings', () => {
     expect(pages.length).toBeGreaterThan(20)
   })
 })
+
+describe('empty states', () => {
+  /**
+   * Rule 4: an empty placeholder has to say what is empty. Four dashboard cards
+   * each rendered a bare 「暂无」, so scanning the page you could not tell whether
+   * that meant "nothing has happened", "nothing is configured" or "the feature is
+   * off" — three states with different next actions. EmptyState and InlineEmpty
+   * both require a title/hint, so the rule is simply: no bare one.
+   */
+  const BARE_PLACEHOLDER = /[>{]\s*暂无\s*[<}]/g
+
+  it('never renders a bare 暂无 with nothing after it', () => {
+    const offenders: string[] = []
+    for (const [path, source] of Object.entries(SOURCES)) {
+      if (isTestFile(path)) continue
+      for (const hit of source.match(BARE_PLACEHOLDER) ?? []) {
+        offenders.push(`${path}: ${hit.trim()}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('is actually being used, so the rule above is not passing on an app with no lists', () => {
+    const uses = Object.entries(SOURCES)
+      .filter(([path]) => !isTestFile(path))
+      .flatMap(([, source]) => source.match(/<(EmptyState|InlineEmpty)[\s>]/g) ?? [])
+    expect(uses.length).toBeGreaterThan(15)
+  })
+})

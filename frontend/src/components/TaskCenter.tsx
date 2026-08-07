@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { getApiErrorMessage } from '@/lib/api'
 import { useTaskCenter } from './task-center-context'
 import type { Task } from '@/types'
+import { InlineEmpty } from '@/components/states'
 
 function resultPath(t: Task): string | null {
   if (!t.result_run_id && t.type !== 'recommendation') return null
@@ -72,7 +73,7 @@ export function TaskCenter() {
             )}
           </div>
           {tasks.length === 0 && (
-            <p className="px-3 py-4 text-sm text-muted-foreground">暂无进行中的任务</p>
+            <InlineEmpty className="px-3 py-4" hint="暂无进行中的任务。分析、截图导入这类后台任务会显示在这里。" />
           )}
           <ul className="divide-y divide-border">
             {tasks.map((t) => {
