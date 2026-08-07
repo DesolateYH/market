@@ -158,6 +158,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/portfolios/:id/export", args.PortfolioHandler.Export)
 		api.GET("/portfolios/:id/trades", args.TradeHandler.List)
 		api.POST("/portfolios/:id/trades", requireJSONContentType(), args.TradeHandler.Create)
+		api.GET("/portfolios/:id/trades/export", args.TradeHandler.ExportCSV)
 		api.POST("/portfolios/:id/trades/apply-cost", args.TradeHandler.ApplyCostBasis)
 		api.PUT("/trades/:tradeId", requireJSONContentType(), args.TradeHandler.Update)
 		api.DELETE("/trades/:tradeId", args.TradeHandler.Delete)

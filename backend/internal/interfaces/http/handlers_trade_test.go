@@ -3,9 +3,11 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"market-backend/internal/application"
@@ -249,6 +251,72 @@ func TestTradeHandlerApplyCostBasisReportsWhatItTouched(t *testing.T) {
 	}
 	if len(body.NoLedger) != 1 || body.NoLedger[0] != "600519.SH" {
 		t.Fatalf("expected the un-ledgered holding named, got %v", body.NoLedger)
+	}
+}
+
+// The export has to round-trip back through the importer, so the two things a
+// naive writer gets wrong are pinned here: an unrecorded share count must stay an
+// empty cell (0 is a real share count that would drive the amortization), and the
+// note must survive Excel's formula interpretation.
+func TestTradeHandlerExportsCSVTheImporterCanReadBack(t *testing.T) {
+	shares := 812.34
+	uc := &fakeTradeUseCase{view: application.TradeLedgerView{Trades: []domain.Trade{
+		{ID: "t2", Code: "005827", Name: "易方达蓝筹", Side: domain.TradeSideBuy, TradeDate: "2026-07-02", Amount: 1000, Fee: 1.5, Note: "=SUM(A1)"},
+		{ID: "t1", Code: "110022", Side: domain.TradeSideSell, TradeDate: "2026-07-01", Amount: 900, Shares: &shares},
+	}}}
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/p1/trades/export", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(uc).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.portfolio != "p1" {
+		t.Fatalf("expected the portfolio from the path, got %q", uc.portfolio)
+	}
+	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/csv") {
+		t.Fatalf("content-type=%q", got)
+	}
+	if !strings.Contains(rec.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("expected an attachment, got %q", rec.Header().Get("Content-Disposition"))
+	}
+	body := rec.Body.String()
+	if !strings.HasPrefix(body, "\ufeff") {
+		t.Fatalf("expected a BOM so Excel reads the Chinese names, got %q", body[:12])
+	}
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatalf("parse: %v (%s)", err, body)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("expected a header and two rows, got %d: %v", len(rows), rows)
+	}
+	if strings.Join(rows[0], ",") != "trade_date,side,code,name,amount,shares,fee,note" {
+		t.Fatalf("unexpected header: %v", rows[0])
+	}
+	// Oldest first: the importer replays rows in file order, and same-day buys must
+	// amortize before the sells they funded.
+	if rows[1][0] != "2026-07-01" || rows[2][0] != "2026-07-02" {
+		t.Fatalf("expected oldest-first rows, got %v then %v", rows[1], rows[2])
+	}
+	if rows[1][5] != "812.34" {
+		t.Fatalf("expected the recorded share count, got %q", rows[1][5])
+	}
+	if rows[2][5] != "" {
+		t.Fatalf("an unrecorded share count must export blank, not %q", rows[2][5])
+	}
+	if !strings.HasPrefix(rows[2][7], "'=") {
+		t.Fatalf("expected the formula-looking note neutralized, got %q", rows[2][7])
+	}
+}
+
+func TestTradeHandlerExportIs404ForAnUnknownPortfolio(t *testing.T) {
+	uc := &fakeTradeUseCase{listErr: application.ErrPortfolioNotFound}
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/missing/trades/export", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(uc).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d, want 404", rec.Code)
 	}
 }
 
