@@ -99,11 +99,11 @@ func TestRecommendationPromptExplainsNewSectorAndTodayChange(t *testing.T) {
 	// prove nothing: they appear in the serialized payload no matter what the
 	// instructions say.
 	for _, want := range []string{
-		"预先筛出",                          // new_sector_candidates 的语义说明
-		"不得提出输入中不存在的代码",              // 候选缺失时的禁令
-		"rules.max_new_sector_weight",   // 探索仓上限
-		"rules.chase_block_pct",         // 追高禁区
-		"today_change_pct（当日位置",        // 位置判断要引用当日涨跌幅
+		"预先筛出", // new_sector_candidates 的语义说明
+		"不得提出输入中不存在的代码",               // 候选缺失时的禁令
+		"rules.max_new_sector_weight", // 探索仓上限
+		"rules.chase_block_pct",       // 追高禁区
+		"today_change_pct（当日位置",       // 位置判断要引用当日涨跌幅
 	} {
 		if !strings.Contains(generator.user, want) {
 			t.Fatalf("prompt 缺少约束 %q：%s", want, generator.user)
