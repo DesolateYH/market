@@ -96,6 +96,28 @@ export type BacktestSummary = {
   metric_note: string
 }
 
+/** One industry's share of the cross-run aggregate. */
+export type IndustryBacktestSlice = {
+  industry_key: string
+  industry_label: string
+  run_count: number
+  summary: BacktestSummary
+}
+
+/**
+ * Many runs on one horizon. Not the per-run shape with more rows: the
+ * denominator counts recommendations (run × code), so a fund picked three times
+ * counts three times. The caveats say so.
+ */
+export type RecommendationBacktestOverview = {
+  horizon_days: number
+  runs_read: number
+  runs_covered: number
+  summary: BacktestSummary
+  by_industry: IndustryBacktestSlice[]
+  caveats: string[]
+}
+
 export type RecommendationBacktest = {
   run_id: string
   industry_key: string
@@ -112,6 +134,14 @@ export type RecommendationBacktest = {
 export async function getRunBacktest(runId: string, horizon: number): Promise<RecommendationBacktest> {
   return (
     await client.get<RecommendationBacktest>(`/industry-recommendation-runs/${runId}/backtest`, {
+      params: { horizon },
+    })
+  ).data
+}
+
+export async function getBacktestOverview(horizon: number): Promise<RecommendationBacktestOverview> {
+  return (
+    await client.get<RecommendationBacktestOverview>('/industry-recommendation-runs/backtest', {
       params: { horizon },
     })
   ).data

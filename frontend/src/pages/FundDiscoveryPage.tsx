@@ -13,6 +13,7 @@ import { Select } from '@/components/ui/select'
 import { FilterChip } from '@/components/ui/toggle'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { BacktestCard } from '@/components/BacktestCard'
+import { BacktestOverviewCard } from '@/components/BacktestOverviewCard'
 import { useTaskCenter } from '@/components/task-center-context'
 import { cn } from '@/lib/utils'
 import { getIndustryRun, listIndustries, listIndustryRuns, type IndustryFundPick } from '@/lib/industry-api'
@@ -217,6 +218,10 @@ export function FundDiscoveryPage() {
           ) : null}
         </div>
       ) : null}
+
+      {/* Above the run list rather than inside a run: the question it answers —
+          是不是整体靠谱、哪个行业更靠谱 — is about all of them at once. */}
+      {runs.data && runs.data.length > 0 ? <BacktestOverviewCard /> : null}
 
       {runs.data && runs.data.length > 0 ? (
         <Card>
