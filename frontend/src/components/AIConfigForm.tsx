@@ -68,7 +68,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
           acp_command: initial.acp_config?.command ?? '',
           acp_args: initial.acp_config?.args?.join('\n') ?? '',
           acp_cwd: initial.acp_config?.cwd ?? '',
-          acp_timeout_seconds: initial.acp_config?.timeout_seconds || 300,
+          acp_timeout_seconds: initial.acp_config?.timeout_seconds || 900,
           acp_auto_approve: initial.acp_config?.auto_approve ?? false,
           acp_model: initial.acp_config?.model ?? '',
           acp_thought_level: initial.acp_config?.thought_level ?? '',
@@ -108,6 +108,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
                   }
                 : {
                     agent: values.acp_agent,
+                    timeout_seconds: values.acp_timeout_seconds,
                     model: values.acp_model,
                     thought_level: values.acp_thought_level,
                   },
@@ -234,6 +235,16 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
               <Input id="acp_thought_level" placeholder="留空 = agent 默认" {...form.register('acp_thought_level')} />
             )}
           </div>
+          {/* Applies to every agent, not just custom ones: the preset agents are
+              the ones that actually run long enough to hit this, and hiding the
+              field meant raising the cap took a code change and a redeploy. */}
+          <div className="space-y-2">
+            <Label htmlFor="acp_timeout_seconds">Timeout Seconds</Label>
+            <Input id="acp_timeout_seconds" type="number" {...form.register('acp_timeout_seconds')} />
+            <p className="text-xs text-muted-foreground">
+              生成的绝对上限。agent 只要还在输出就不会被打断，静默 3 分钟才判定为挂起，所以这个值一般无需调整。
+            </p>
+          </div>
           {isCustomACP && (
             <>
               <div className="space-y-2">
@@ -246,10 +257,6 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
               <div className="space-y-2">
                 <Label htmlFor="acp_cwd">ACP CWD</Label>
                 <Input id="acp_cwd" placeholder="/path/to/workdir" {...form.register('acp_cwd')} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="acp_timeout_seconds">Timeout Seconds</Label>
-                <Input id="acp_timeout_seconds" type="number" {...form.register('acp_timeout_seconds')} />
               </div>
               <div className="space-y-2 md:col-span-2">
                 <Label htmlFor="acp_args">ACP Args</Label>

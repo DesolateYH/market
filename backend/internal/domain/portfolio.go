@@ -132,15 +132,33 @@ func (c ACPConfig) CommandLine() (string, []string) {
 	}
 }
 
+// acpDefaultStall 是 agent 完全不出声多久算卡死。ACP 会话在干活期间持续推送
+// session/update（正文、思考、工具事件），所以「多久没有任何输出」才是活性信号；
+// 3 分钟静默对正常生成来说是极宽的余量，对真正挂死的进程又比旧的 300s 墙钟更快。
+const acpDefaultStall = 3 * time.Minute
+
+// Timeout 是单次 ACP 调用的绝对上限，只是兜底，不是日常判据——真正抓挂死的是
+// StallTimeout。
+//
+// 这里曾经是唯一的判据，两次被打穿：120s（2026-07-21）和 300s（2026-08-07、
+// 08-10 线上 recommendation_run 分别跑了 330s/331s 被砍，而 08-05 那次成功只用了
+// 295s）。固定墙钟和「agent 是否还活着」没有任何关系，它只决定一次健康的生成被
+// 允许跑多久，所以每次调大都只是把同一堵墙往后挪。改成活性判据后，这个值只需要
+// 大到不误伤任何合理的生成即可。
 func (c ACPConfig) Timeout() time.Duration {
 	if c.TimeoutSeconds <= 0 {
-		// 默认 5 分钟：claude-code 高思考档生成整份调仓 JSON 实测常跑 40~100s+，
-		// 120s 上限在行情数据齐全（prompt 更大）时会被打穿（2026-07-21 线上
-		// "acp prompt: context deadline exceeded"）。且前端对非 custom agent
-		// 不提交 timeout_seconds，用户无法自行调大，默认值必须留足余量。
-		return 300 * time.Second
+		return 15 * time.Minute
 	}
 	return time.Duration(c.TimeoutSeconds) * time.Second
+}
+
+// StallTimeout 是 agent 连续多久没有推送任何 session/update 就判定为卡死。
+// 上限被用户调到比它还小时跟随上限，否则收紧上限反而会让静默检测彻底失效。
+func (c ACPConfig) StallTimeout() time.Duration {
+	if ceiling := c.Timeout(); ceiling < acpDefaultStall {
+		return ceiling
+	}
+	return acpDefaultStall
 }
 
 type AIConfig struct {

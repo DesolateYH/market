@@ -65,7 +65,28 @@ describe('AIConfigForm', () => {
     expect(screen.queryByLabelText('ACP Command')).not.toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('ACP Agent'), 'custom')
     expect(screen.getByLabelText('ACP Command')).toBeInTheDocument()
-    expect(screen.getByLabelText('Timeout Seconds')).toBeInTheDocument()
+  })
+
+  // The preset agents are the ones that actually hit the ceiling in production,
+  // and hiding this field is why raising it needed a redeploy every time.
+  it('lets preset agents set the timeout too', async () => {
+    const user = userEvent.setup()
+    const onSave = renderForm(openaiInitial)
+    await user.selectOptions(screen.getByLabelText('AI Provider'), 'acp')
+    await user.selectOptions(screen.getByLabelText('ACP Agent'), 'claude_code_cli')
+
+    const timeout = screen.getByLabelText('Timeout Seconds')
+    await user.clear(timeout)
+    await user.type(timeout, '1200')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          acp_config: expect.objectContaining({ agent: 'claude_code_cli', timeout_seconds: 1200 }),
+        }),
+      ),
+    )
   })
 
   it('auto-probes on mount for an ACP agent and renders options', async () => {

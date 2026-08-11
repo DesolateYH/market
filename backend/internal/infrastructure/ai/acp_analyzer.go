@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"market-backend/internal/domain"
@@ -17,19 +19,78 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 )
 
-type ACPAnalyzer struct{}
+// acpHandshakeTimeout bounds the silent parts of a run — spawning the agent,
+// initialize, session/new and the config RPCs. Nothing streams during these, so
+// the stall watchdog has no signal to work with and a plain deadline is right.
+// It also keeps a wedged launch from sitting on the (much larger) run ceiling.
+const acpHandshakeTimeout = 60 * time.Second
+
+var (
+	// errACPStalled means the agent stopped emitting session updates entirely —
+	// the run is hung, not slow.
+	errACPStalled = errors.New("AI agent 无响应")
+	// errACPCeiling means the agent was still alive but the absolute cap hit.
+	errACPCeiling = errors.New("AI 生成超时")
+)
+
+type ACPAnalyzer struct {
+	// stall overrides the stall window the config would pick. Tests set it to
+	// sub-second values so the watchdog is observable without a multi-minute
+	// run; zero means the config decides.
+	stall time.Duration
+}
 
 func NewACPAnalyzer() ACPAnalyzer {
 	return ACPAnalyzer{}
+}
+
+func (a ACPAnalyzer) stallFor(config domain.AIConfig) time.Duration {
+	if a.stall > 0 {
+		return a.stall
+	}
+	return config.ACPConfig.StallTimeout()
 }
 
 type acpAnalysisClient struct {
 	autoApprove bool
 	mu          sync.Mutex
 	chunks      []string
+	// lastActivity is the heartbeat the stall watchdog reads: any traffic from
+	// the agent refreshes it, whether or not it contributed report text.
+	lastActivity time.Time
+	updates      int
+	firstUpdate  time.Time
+}
+
+func (c *acpAnalysisClient) touch() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.touchLocked()
+}
+
+func (c *acpAnalysisClient) touchLocked() {
+	c.lastActivity = time.Now()
+}
+
+func (c *acpAnalysisClient) lastSeen() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lastActivity
+}
+
+// stats reports what the run looked like from the client side, for the log line
+// that makes the next timeout diagnosable without a trip to the database.
+func (c *acpAnalysisClient) stats() (updates int, firstUpdate time.Time, chars int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, chunk := range c.chunks {
+		chars += len(chunk)
+	}
+	return c.updates, c.firstUpdate, chars
 }
 
 func (c *acpAnalysisClient) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	c.touch()
 	if !c.autoApprove {
 		return acp.RequestPermissionResponse{
 			Outcome: acp.RequestPermissionOutcome{Cancelled: &acp.RequestPermissionOutcomeCancelled{}},
@@ -57,6 +118,17 @@ func (c *acpAnalysisClient) RequestPermission(_ context.Context, params acp.Requ
 }
 
 func (c *acpAnalysisClient) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// Every update is a heartbeat, including thought chunks and tool events: an
+	// agent reasoning or running a tool is working even though the report has
+	// not grown. Only counting report text would let the watchdog kill a run
+	// that is thinking hard about a large portfolio.
+	c.touchLocked()
+	c.updates++
+	if c.firstUpdate.IsZero() {
+		c.firstUpdate = c.lastActivity
+	}
 	if params.Update.AgentMessageChunk == nil {
 		return nil
 	}
@@ -64,8 +136,6 @@ func (c *acpAnalysisClient) SessionUpdate(_ context.Context, params acp.SessionN
 	if content.Text == nil {
 		return nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.chunks = append(c.chunks, content.Text.Text)
 	return nil
 }
@@ -158,7 +228,11 @@ func envWithout(env []string, keys ...string) []string {
 }
 
 // startACPSession 启动 agent 子进程、完成 Initialize + NewSession，返回会话句柄。
-// 调用方负责在用完后调用 sess.cleanup()。传入的 ctx 应已带超时。
+// 调用方负责在用完后调用 sess.cleanup()。
+//
+// ctx 决定子进程的存活期（会一直用到 cleanup），握手本身另走 acpHandshakeTimeout：
+// 这两段的判据不一样——握手不产生任何流式输出，卡住就是卡住，不该跟着整轮生成的
+// 大上限一起等下去。
 func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, *acpAnalysisClient, error) {
 	command, args := resolveAgentCommand(config)
 	cmd := exec.CommandContext(ctx, command, args...)
@@ -192,9 +266,12 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 		_ = cmd.Wait()
 	}
 
+	handshakeCtx, cancelHandshake := context.WithTimeout(ctx, acpHandshakeTimeout)
+	defer cancelHandshake()
+
 	client := &acpAnalysisClient{autoApprove: config.ACPConfig.AutoApprove}
 	conn := acp.NewClientSideConnection(client, stdin, stdout)
-	if _, err := conn.Initialize(ctx, acp.InitializeRequest{
+	if _, err := conn.Initialize(handshakeCtx, acp.InitializeRequest{
 		ProtocolVersion: acp.ProtocolVersionNumber,
 		ClientCapabilities: acp.ClientCapabilities{
 			Fs: acp.FileSystemCapabilities{
@@ -207,7 +284,7 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 		return nil, nil, fmt.Errorf("acp initialize: %w", err)
 	}
 
-	session, err := conn.NewSession(ctx, acp.NewSessionRequest{
+	session, err := conn.NewSession(handshakeCtx, acp.NewSessionRequest{
 		Cwd:        config.ACPConfig.Cwd,
 		McpServers: []acp.McpServer{},
 	})
@@ -446,10 +523,65 @@ func (a ACPAnalyzer) AnalyzePortfolio(ctx context.Context, analysis domain.Portf
 	return a.GenerateText(ctx, systemPrompt, userPrompt, config)
 }
 
+// watchACPStall cancels the returned context once the agent has sent nothing at
+// all for stall. It is what actually bounds a prompt: the agent streams session
+// updates continuously while it works, so silence distinguishes a hung run from
+// a slow one, which elapsed wall-clock never could.
+func watchACPStall(parent context.Context, client *acpAnalysisClient, stall time.Duration) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(parent)
+	stop := make(chan struct{})
+	// Poll at a fraction of the window so the worst-case overshoot stays small
+	// without spinning.
+	tick := stall / 4
+	if tick < time.Millisecond {
+		tick = time.Millisecond
+	}
+	go func() {
+		ticker := time.NewTicker(tick)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if time.Since(client.lastSeen()) >= stall {
+					cancel(fmt.Errorf("%w：已静默 %s 没有任何输出，判定为挂起（agent 可能崩溃或登录态已失效）", errACPStalled, stall))
+					return
+				}
+			}
+		}
+	}()
+	return ctx, func() {
+		close(stop)
+		cancel(nil)
+	}
+}
+
+// classifyPromptError turns the SDK's JSON-RPC wrapper back into something a
+// user can act on. Both a stall and the ceiling reach Prompt as the same opaque
+// `{"code":-32603,...,"error":"context deadline exceeded"}`, which is exactly
+// what made the production failures unreadable; the cancel cause says which.
+func classifyPromptError(promptCtx context.Context, config domain.AIConfig, err error) error {
+	if cause := context.Cause(promptCtx); cause != nil {
+		if errors.Is(cause, errACPStalled) {
+			return cause
+		}
+		if errors.Is(cause, context.DeadlineExceeded) {
+			return fmt.Errorf("%w：agent 仍在输出，但已到 %s 的绝对上限；如需更久可在账号管理 → 配置里调大 Timeout Seconds",
+				errACPCeiling, config.ACPConfig.Timeout())
+		}
+	}
+	return fmt.Errorf("acp prompt: %w", err)
+}
+
 func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, userPrompt string, config domain.AIConfig) (string, error) {
 	if err := config.Validate(); err != nil {
 		return "", err
 	}
+	// The ceiling only bounds the process lifetime; watchACPStall below is what
+	// decides whether the run is still worth waiting for.
 	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
 	defer cancel()
 
@@ -459,21 +591,53 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 	}
 	defer sess.cleanup()
 
-	applyACPConfigOptions(runCtx, sess, config)
-	if err := applyClaudeCodeModel(runCtx, sess, config); err != nil {
+	setupCtx, cancelSetup := context.WithTimeout(runCtx, acpHandshakeTimeout)
+	applyACPConfigOptions(setupCtx, sess, config)
+	err = applyClaudeCodeModel(setupCtx, sess, config)
+	cancelSetup()
+	if err != nil {
 		return "", err
 	}
 
+	// Seed the heartbeat at send time so the watchdog measures the wait for the
+	// first update rather than time.Since(zero).
+	client.touch()
+	stall := a.stallFor(config)
+	promptCtx, stopWatch := watchACPStall(runCtx, client, stall)
+	defer stopWatch()
+
 	prompt := systemPrompt + "\n\n" + userPrompt
-	if _, err := sess.conn.Prompt(runCtx, acp.PromptRequest{
+	started := time.Now()
+	_, promptErr := sess.conn.Prompt(promptCtx, acp.PromptRequest{
 		SessionId: sess.id,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(prompt)},
-	}); err != nil {
-		return "", fmt.Errorf("acp prompt: %w", err)
+	})
+	logACPRun(config, stall, started, client, promptErr)
+	if promptErr != nil {
+		return "", classifyPromptError(promptCtx, config, promptErr)
 	}
 	report := strings.TrimSpace(client.Report())
 	if report == "" {
 		return "", fmt.Errorf("acp text request returned empty response")
 	}
 	return report, nil
+}
+
+// logACPRun records what a run actually looked like. Diagnosing the 2026-08-10
+// timeout took a dump of the production sqlite file because ACP runs left no
+// trace in the container log at all; time-to-first-update is also the number
+// that says whether the stall window is set sensibly.
+func logACPRun(config domain.AIConfig, stall time.Duration, started time.Time, client *acpAnalysisClient, err error) {
+	updates, firstUpdate, chars := client.stats()
+	firstDelay := time.Duration(-1)
+	if !firstUpdate.IsZero() {
+		firstDelay = firstUpdate.Sub(started)
+	}
+	outcome := "ok"
+	if err != nil {
+		outcome = "failed: " + err.Error()
+	}
+	log.Printf("acp prompt: agent=%s model=%q elapsed=%s first_update=%s updates=%d report_bytes=%d stall_window=%s ceiling=%s %s",
+		config.ACPConfig.Agent, config.ACPConfig.Model, time.Since(started).Round(time.Millisecond),
+		firstDelay.Round(time.Millisecond), updates, chars, stall, config.ACPConfig.Timeout(), outcome)
 }

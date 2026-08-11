@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 )
@@ -186,6 +187,35 @@ func TestAIConfigValidateMessagesAreActionable(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s: expected the message to mention %q, got %q", tc.name, tc.want, err.Error())
+		}
+	}
+}
+
+// A live ACP run streams session updates the whole time it works, so silence —
+// not elapsed time — is what tells a hung agent apart from a slow one. Timeout()
+// is only the backstop, and StallTimeout() must never outlive it or a user who
+// tightens the ceiling would get no stall detection at all.
+func TestACPConfigStallTimeoutStaysUnderTheCeiling(t *testing.T) {
+	cases := []struct {
+		name        string
+		seconds     int
+		wantCeiling time.Duration
+		wantStall   time.Duration
+	}{
+		{"unset uses generous ceiling", 0, 15 * time.Minute, 3 * time.Minute},
+		{"ceiling above stall keeps stall", 600, 10 * time.Minute, 3 * time.Minute},
+		{"ceiling below stall clamps stall", 45, 45 * time.Second, 45 * time.Second},
+	}
+	for _, tc := range cases {
+		cfg := domain.ACPConfig{TimeoutSeconds: tc.seconds}
+		if got := cfg.Timeout(); got != tc.wantCeiling {
+			t.Fatalf("%s: Timeout() = %s, want %s", tc.name, got, tc.wantCeiling)
+		}
+		if got := cfg.StallTimeout(); got != tc.wantStall {
+			t.Fatalf("%s: StallTimeout() = %s, want %s", tc.name, got, tc.wantStall)
+		}
+		if cfg.StallTimeout() > cfg.Timeout() {
+			t.Fatalf("%s: stall %s outlives ceiling %s", tc.name, cfg.StallTimeout(), cfg.Timeout())
 		}
 	}
 }
