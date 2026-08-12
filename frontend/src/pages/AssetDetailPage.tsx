@@ -1,0 +1,251 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link, useParams } from 'react-router-dom'
+import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState, InlineEmpty, PageHeader } from '@/components/states'
+import { VerdictTimeline } from '@/components/VerdictPanel'
+import { Delta } from '@/components/Delta'
+import { fetchAssetDetail } from '@/lib/ask-api'
+import { formatMoney } from '@/lib/format-number'
+import { formatDateTime } from '@/lib/format-date'
+import { chartAxisProps, chartTooltipProps } from '@/lib/chart-theme'
+
+const pct = (value: number, digits = 1) => `${value.toFixed(digits)}%`
+
+/**
+ * NavTrendCard plots the recent unit net value.
+ *
+ * Two points is not a trend, so a series that short renders nothing rather than
+ * a line implying a direction it cannot support.
+ */
+function NavTrendCard({ points }: { points: { date: string; net_value: number }[] }) {
+  if (points.length < 2) return null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>近期净值走势</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="h-56">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={points}>
+              <XAxis dataKey="date" {...chartAxisProps} />
+              <YAxis domain={['auto', 'auto']} width={56} {...chartAxisProps} />
+              <Tooltip {...chartTooltipProps} />
+              <Line type="monotone" dataKey="net_value" name="单位净值" stroke="#2563eb" dot={false} strokeWidth={2} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          这是单位净值：分红当日会下跌，用它算区间收益会把一次分红读成一次亏损。收益口径请看上面的累计净值。
+        </p>
+      </CardContent>
+    </Card>
+  )
+}
+
+/**
+ * AssetDetailPage gathers what the app already knew about one code but kept on
+ * four different pages: the net value on the analysis view, the position in a
+ * portfolio table, the judgements inside a run, the news in a feed.
+ *
+ * Every section is independent. One upstream being down leaves a gap, not a
+ * blank page.
+ */
+export function AssetDetailPage() {
+  const { code } = useParams()
+  const query = useQuery({
+    queryKey: ['asset-detail', code],
+    queryFn: () => fetchAssetDetail(code!),
+    enabled: !!code,
+    staleTime: 5 * 60 * 1000,
+  })
+
+  if (query.isLoading) {
+    return (
+      <div className="space-y-4" role="status" aria-label="正在加载标的详情">
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    )
+  }
+  if (query.isError) {
+    return <ErrorState hint="未能取到该标的的信息" onRetry={() => query.refetch()} />
+  }
+
+  const detail = query.data!
+  const trend = detail.quote?.net_value_trend ?? []
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title={detail.name || detail.code} subtitle={detail.code} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>行情</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {detail.quote ? (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <p className="text-sm text-muted-foreground">单位净值</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums">{detail.quote.net_value || '—'}</p>
+                {detail.quote.date ? (
+                  <p className="mt-1 text-xs text-muted-foreground">截至 {detail.quote.date}</p>
+                ) : null}
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">累计净值</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums">
+                  {detail.quote.accumulated_net_value || '—'}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">含分红再投，收益按这个口径算</p>
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">当日涨跌</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums">
+                  {detail.quote.today_change_pct == null ? (
+                    <span className="text-muted-foreground">—</span>
+                  ) : (
+                    <Delta value={detail.quote.today_change_pct} percent />
+                  )}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <InlineEmpty
+              hint={
+                detail.quote_error
+                  ? `这次没能取到行情：${detail.quote_error}。下面的持仓与判断不受影响。`
+                  : '这次没能取到行情。下面的持仓与判断不受影响。'
+              }
+            />
+          )}
+        </CardContent>
+      </Card>
+
+      <NavTrendCard points={trend} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>我在哪里持有它</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {detail.held_in.length === 0 ? (
+            <InlineEmpty hint="任何组合里都没有这只标的。可以把它加入观察名单，或在编辑组合时录入。" />
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[360px] text-sm">
+                  <thead>
+                    <tr className="text-left text-muted-foreground">
+                      <th className="py-1.5 font-medium">组合</th>
+                      <th className="py-1.5 text-right font-medium">金额</th>
+                      <th className="py-1.5 text-right font-medium">占该组合</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.held_in.map((held) => (
+                      <tr key={held.portfolio_id} className="border-t border-border">
+                        <td className="py-1.5">
+                          <Link className="underline underline-offset-2" to={`/portfolios/${held.portfolio_id}`}>
+                            {held.portfolio_name}
+                          </Link>
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums">{formatMoney(held.amount)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{pct(held.weight_pct)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                合计持有 <span className="font-medium tabular-nums text-foreground">{formatMoney(detail.total_amount)}</span>。
+                占比是各组合内部的比例——同样一笔钱在小组合里是重仓，在大组合里可能微不足道。
+              </p>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>它自己重仓了什么</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!detail.disclosure ? (
+            <InlineEmpty hint="没有取到这只基金的十大重仓披露：可能是场内标的、也可能上游暂时不可用。" />
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[320px] text-sm">
+                  <thead>
+                    <tr className="text-left text-muted-foreground">
+                      <th className="py-1.5 font-medium">代码</th>
+                      <th className="py-1.5 font-medium">名称</th>
+                      <th className="py-1.5 text-right font-medium">占净值</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.disclosure.holdings.map((line) => (
+                      <tr key={line.stock_code} className="border-t border-border">
+                        <td className="py-1.5 font-medium tabular-nums">{line.stock_code}</td>
+                        <td className="py-1.5">{line.stock_name}</td>
+                        <td className="py-1.5 text-right tabular-nums">{pct(line.weight_pct, 2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                截至 {detail.disclosure.report_date} 的十大重仓，合计占净值{' '}
+                {pct(detail.disclosure.holdings.reduce((sum, line) => sum + line.weight_pct, 0))}。
+                基金按季度披露，这之后的调仓看不到。
+              </p>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>历史 AI 判断</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <VerdictTimeline verdicts={detail.verdicts} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>相关资讯</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {detail.news.length === 0 ? (
+            <InlineEmpty hint="最近抓到的资讯里没有提到它。资讯只保留最近 7 天，且按名称匹配。" />
+          ) : (
+            <ul className="space-y-2">
+              {detail.news.map((item) => (
+                <li key={item.id} className="border-t border-border pt-2 first:border-t-0 first:pt-0">
+                  <a
+                    className="text-sm underline underline-offset-2"
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {item.title}
+                  </a>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {item.source} · {formatDateTime(item.published_at)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

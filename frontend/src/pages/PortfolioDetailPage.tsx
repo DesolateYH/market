@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { LookThroughTab } from '@/components/LookThroughTab'
+import { AskPanel } from '@/components/AskPanel'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
@@ -148,7 +149,7 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
                 const pnl = dayPnL(h)
                 const pct = dayPct(h)
                 return (
-                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium">{h.code}</td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{formatAmount(h.amount)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}{portfolioId && <td className="py-1.5 text-right"><span className="inline-flex items-center justify-end gap-2"><Link to={stopLossLink(h)} aria-label={`为 ${h.code} 设置止损`} title="设置止损（持有收益率跌破阈值）" className="inline-flex text-muted-foreground hover:text-foreground"><TrendingDown className="h-4 w-4" /></Link><Link to={alertLink(h)} aria-label={`为 ${h.code} 设置告警`} title="设置告警" className="inline-flex text-muted-foreground hover:text-foreground"><BellPlus className="h-4 w-4" /></Link></span></td>}</tr>
+                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium"><Link to={`/assets/${h.code}`} className="underline underline-offset-2">{h.code}</Link></td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{formatAmount(h.amount)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}{portfolioId && <td className="py-1.5 text-right"><span className="inline-flex items-center justify-end gap-2"><Link to={stopLossLink(h)} aria-label={`为 ${h.code} 设置止损`} title="设置止损（持有收益率跌破阈值）" className="inline-flex text-muted-foreground hover:text-foreground"><TrendingDown className="h-4 w-4" /></Link><Link to={alertLink(h)} aria-label={`为 ${h.code} 设置告警`} title="设置告警" className="inline-flex text-muted-foreground hover:text-foreground"><BellPlus className="h-4 w-4" /></Link></span></td>}</tr>
                 )
               })}
             </tbody>
@@ -544,7 +545,7 @@ export function PortfolioDetailPage() {
         <TabsList>
           {TABS.map((t) => <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>)}
         </TabsList>
-        <TabsContent value="overview"><OverviewTab holdings={data.holdings} cash={data.cash_amount} portfolioId={id!} /></TabsContent>
+        <TabsContent value="overview" className="space-y-4"><OverviewTab holdings={data.holdings} cash={data.cash_amount} portfolioId={id!} /><AskPanel portfolioId={id!} /></TabsContent>
         <TabsContent value="look-through">{tab === 'look-through' && <LookThroughTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="trades">{tab === 'trades' && <TradesTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="recommendations">{tab === 'recommendations' && <RecommendationTab portfolioId={id!} />}</TabsContent>

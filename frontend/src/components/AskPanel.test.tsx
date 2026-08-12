@@ -1,0 +1,119 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { AskPanel } from './AskPanel'
+import { askPortfolio } from '@/lib/ask-api'
+
+vi.mock('@/lib/ask-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/ask-api')>('@/lib/ask-api')
+  return { ...actual, askPortfolio: vi.fn() }
+})
+
+function renderPanel() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <AskPanel portfolioId="p1" />
+    </QueryClientProvider>,
+  )
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('AskPanel', () => {
+  it('提问后渲染问答对', async () => {
+    vi.mocked(askPortfolio).mockResolvedValue({ answer: '110022 占 60%，是最大的一笔。', context_notes: [] })
+    renderPanel()
+
+    fireEvent.change(screen.getByLabelText('向组合助理提问'), { target: { value: '哪个占比最大？' } })
+    fireEvent.click(screen.getByRole('button', { name: '提问' }))
+
+    expect(await screen.findByText('哪个占比最大？')).toBeInTheDocument()
+    expect(await screen.findByText(/110022 占 60%/)).toBeInTheDocument()
+  })
+
+  // What the answer could not draw on is part of the answer: without it,
+  // "没有相关资讯" and "资讯源这次没抓到" read identically.
+  it('把「这次能用到哪些数据」跟着答案一起显示', async () => {
+    vi.mocked(askPortfolio).mockResolvedValue({
+      answer: '这个我没有数据。',
+      context_notes: ['以下持仓这次取不到行情，相关问题无法回答：005827'],
+    })
+    renderPanel()
+
+    fireEvent.change(screen.getByLabelText('向组合助理提问'), { target: { value: '005827 怎么样' } })
+    fireEvent.click(screen.getByRole('button', { name: '提问' }))
+
+    expect(await screen.findByText('本次回答可用的数据范围')).toBeInTheDocument()
+    expect(screen.getByText(/取不到行情.*005827/)).toBeInTheDocument()
+  })
+
+  it('多轮追问时把此前的对话一起送上去', async () => {
+    vi.mocked(askPortfolio)
+      .mockResolvedValueOnce({ answer: '110022 最大。', context_notes: [] })
+      .mockResolvedValueOnce({ answer: '005827 第二。', context_notes: [] })
+    renderPanel()
+
+    const input = screen.getByLabelText('向组合助理提问')
+    fireEvent.change(input, { target: { value: '哪个最大' } })
+    fireEvent.click(screen.getByRole('button', { name: '提问' }))
+    await screen.findByText('110022 最大。')
+
+    fireEvent.change(input, { target: { value: '那第二个呢' } })
+    fireEvent.click(screen.getByRole('button', { name: '提问' }))
+
+    await waitFor(() =>
+      expect(vi.mocked(askPortfolio).mock.calls[1]).toEqual([
+        'p1',
+        '那第二个呢',
+        [{ question: '哪个最大', answer: '110022 最大。' }],
+      ]),
+    )
+  })
+
+  it('说明回答的数据边界与对话不保存', () => {
+    renderPanel()
+
+    expect(screen.getByText(/助理会直接说没有，不会替你猜/)).toBeInTheDocument()
+    expect(screen.getByText(/对话不会保存/)).toBeInTheDocument()
+  })
+
+  it('还没问过时给可点的示例问题', async () => {
+    vi.mocked(askPortfolio).mockResolvedValue({ answer: '答', context_notes: [] })
+    renderPanel()
+
+    const suggestion = screen.getByRole('button', { name: '我这个组合里哪个持仓风险最大？' })
+    fireEvent.click(suggestion)
+
+    await waitFor(() =>
+      expect(askPortfolio).toHaveBeenCalledWith('p1', '我这个组合里哪个持仓风险最大？', []),
+    )
+  })
+
+  it('出错时就地报错，已有的问答不受影响', async () => {
+    vi.mocked(askPortfolio)
+      .mockResolvedValueOnce({ answer: '第一个答案', context_notes: [] })
+      .mockRejectedValueOnce(new Error('boom'))
+    renderPanel()
+
+    const input = screen.getByLabelText('向组合助理提问')
+    fireEvent.change(input, { target: { value: '第一问' } })
+    fireEvent.click(screen.getByRole('button', { name: '提问' }))
+    await screen.findByText('第一个答案')
+
+    fireEvent.change(input, { target: { value: '第二问' } })
+    fireEvent.click(screen.getByRole('button', { name: '提问' }))
+
+    await waitFor(() => expect(screen.getByText(/boom|失败|错误/)).toBeInTheDocument())
+    expect(screen.getByText('第一个答案')).toBeInTheDocument()
+  })
+
+  it('空问题不发请求', () => {
+    renderPanel()
+    expect(screen.getByRole('button', { name: '提问' })).toBeDisabled()
+    expect(askPortfolio).not.toHaveBeenCalled()
+  })
+})

@@ -1,0 +1,215 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"market-backend/internal/domain"
+)
+
+type stubAssetPortfolios struct {
+	portfolios []domain.Portfolio
+	err        error
+}
+
+func (s stubAssetPortfolios) List(context.Context, string) ([]domain.Portfolio, error) {
+	return s.portfolios, s.err
+}
+
+type stubAssetFund struct {
+	disclosures map[string]domain.FundPortfolio
+}
+
+func (s stubAssetFund) FundPortfolios(_ context.Context, codes []string, _ time.Duration) (map[string]domain.FundPortfolio, map[string]string) {
+	out := map[string]domain.FundPortfolio{}
+	for _, code := range codes {
+		if disclosure, ok := s.disclosures[code]; ok {
+			out[code] = disclosure
+		}
+	}
+	return out, map[string]string{}
+}
+
+type stubAssetNews struct {
+	items      []domain.NewsItem
+	gotKeyword string
+}
+
+func (s *stubAssetNews) List(_ context.Context, _, _, keyword string, _ int) ([]domain.NewsItem, error) {
+	s.gotKeyword = keyword
+	return s.items, nil
+}
+
+func assetPortfolios() []domain.Portfolio {
+	return []domain.Portfolio{
+		{ID: "p1", Name: "核心组合", Holdings: []domain.Holding{
+			{Code: "110022", Name: "易方达消费", Amount: 6000},
+			{Code: "005827", Amount: 4000},
+		}},
+		{ID: "p2", Name: "卫星组合", Holdings: []domain.Holding{
+			{Code: "110022", Amount: 1000},
+			{Code: "000961", Amount: 9000},
+		}},
+	}
+}
+
+func TestAssetDetailFindsEveryPortfolioHoldingIt(t *testing.T) {
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{},
+	})
+
+	detail, err := service.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.HeldIn) != 2 {
+		t.Fatalf("期望在 2 个组合中找到，得到 %+v", detail.HeldIn)
+	}
+	if detail.TotalAmount != 7000 {
+		t.Fatalf("合计持有期望 7000，得到 %.2f", detail.TotalAmount)
+	}
+	// The same ¥1,000 is a rounding error in one book and a tenth of another, so
+	// the weight is per-portfolio rather than one number across them.
+	if detail.HeldIn[0].WeightPct != 60 || detail.HeldIn[1].WeightPct != 10 {
+		t.Fatalf("各组合内占比不对: %+v", detail.HeldIn)
+	}
+}
+
+// The page is reachable from the watchlist and from a recommendation, neither of
+// which implies a position. "You do not hold this" is the answer, not a 404.
+func TestAssetDetailAnswersForACodeNobodyHolds(t *testing.T) {
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{},
+	})
+
+	detail, err := service.Detail(context.Background(), "u1", "159915")
+	if err != nil {
+		t.Fatalf("未持有的代码不应报错: %v", err)
+	}
+	if len(detail.HeldIn) != 0 || detail.TotalAmount != 0 {
+		t.Fatalf("未持有时应为空: %+v", detail)
+	}
+	if detail.Code != "159915" {
+		t.Fatalf("代码应原样带回，得到 %q", detail.Code)
+	}
+}
+
+// One upstream being down must not blank the page: the judgement history and the
+// positions are still worth showing when the quote failed.
+func TestAssetDetailSurvivesAFailedQuote(t *testing.T) {
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{failFor: map[string]bool{"110022": true}},
+		Verdicts: stubAskVerdicts{byCode: map[string][]domain.Verdict{
+			"110022": {{Code: "110022", Action: domain.VerdictActionAdd}},
+		}},
+	})
+
+	detail, err := service.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("行情失败不应让整页失败: %v", err)
+	}
+	if detail.Quote != nil || detail.QuoteError == "" {
+		t.Fatalf("行情失败应被记录而不是伪装成成功: %+v", detail)
+	}
+	if len(detail.HeldIn) != 2 || len(detail.Verdicts) != 1 {
+		t.Fatalf("其他区块应照常返回: heldIn=%d verdicts=%d", len(detail.HeldIn), len(detail.Verdicts))
+	}
+	// The name still resolves from the holding row when the quote could not
+	// provide it.
+	if detail.Name != "易方达消费" {
+		t.Fatalf("名称应回退到持仓里记的，得到 %q", detail.Name)
+	}
+}
+
+// Chinese financial feeds write 易方达消费, never 110022, so searching by code
+// returns nothing for every fund there is.
+func TestAssetDetailSearchesNewsByNameNotCode(t *testing.T) {
+	news := &stubAssetNews{items: []domain.NewsItem{{Title: "消费板块回暖"}}}
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{},
+		News:       news,
+	})
+
+	detail, err := service.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if news.gotKeyword != "基金110022" {
+		t.Fatalf("应按名称检索资讯，得到关键词 %q", news.gotKeyword)
+	}
+	if len(detail.News) != 1 {
+		t.Fatalf("资讯未带回: %+v", detail.News)
+	}
+}
+
+func TestAssetDetailSkipsTheNewsSearchWhenTheNameIsTooShort(t *testing.T) {
+	news := &stubAssetNews{}
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		// No quotes and no holdings, so the name falls back to the code itself —
+		// searching a feed for "X" would match everything.
+		Portfolios: stubAssetPortfolios{},
+		News:       news,
+	})
+
+	if _, err := service.Detail(context.Background(), "u1", "X"); err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if news.gotKeyword != "" {
+		t.Fatalf("名称过短时不应检索资讯，得到 %q", news.gotKeyword)
+	}
+}
+
+func TestAssetDetailCarriesTheFundDisclosure(t *testing.T) {
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{},
+		Fund: stubAssetFund{disclosures: map[string]domain.FundPortfolio{
+			"110022": {FundCode: "110022", ReportDate: "2026-06-30",
+				Holdings: []domain.FundHolding{{StockCode: "600519", StockName: "贵州茅台", WeightPct: 9.77}}},
+		}},
+	})
+
+	detail, err := service.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.Disclosure == nil || detail.Disclosure.ReportDate != "2026-06-30" {
+		t.Fatalf("十大重仓未带回: %+v", detail.Disclosure)
+	}
+}
+
+func TestAssetDetailToleratesAFailedPortfolioList(t *testing.T) {
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{err: errors.New("db down")},
+		Quotes:     stubAskQuotes{},
+	})
+
+	detail, err := service.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("组合列表失败不应让整页失败: %v", err)
+	}
+	if detail.Quote == nil {
+		t.Fatal("行情区块应照常返回")
+	}
+}
+
+func TestAssetDetailNormalizesTheCode(t *testing.T) {
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{},
+	})
+
+	detail, err := service.Detail(context.Background(), "u1", "  110022  ")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.Code != "110022" || len(detail.HeldIn) != 2 {
+		t.Fatalf("代码应先规范化再匹配: %+v", detail)
+	}
+}

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { AlertTriangle, Info } from 'lucide-react'
 
@@ -200,8 +201,12 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
                 <tbody>
                   {result.overlaps.map((overlap) => (
                     <tr key={`${overlap.fund_a}-${overlap.fund_b}`} className="border-t border-border">
-                      <td className="py-1.5 font-medium tabular-nums">{overlap.fund_a}</td>
-                      <td className="py-1.5 font-medium tabular-nums">{overlap.fund_b}</td>
+                      <td className="py-1.5 font-medium tabular-nums">
+                        <Link className="underline underline-offset-2" to={`/assets/${overlap.fund_a}`}>{overlap.fund_a}</Link>
+                      </td>
+                      <td className="py-1.5 font-medium tabular-nums">
+                        <Link className="underline underline-offset-2" to={`/assets/${overlap.fund_b}`}>{overlap.fund_b}</Link>
+                      </td>
                       <td className="py-1.5 text-right tabular-nums">{pct(overlap.overlap_pct)}</td>
                       <td className="py-1.5 text-xs text-muted-foreground">{overlap.shared_stocks.join('、')}</td>
                     </tr>

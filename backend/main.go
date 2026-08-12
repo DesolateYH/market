@@ -230,6 +230,28 @@ func main() {
 		Portfolios: portfolioRepo,
 	})
 
+	// Gathers what the app already knew about one code but kept on four
+	// different pages.
+	assetDetailService := application.NewAssetDetailService(application.AssetDetailServiceArgs{
+		Portfolios: portfolioRepo,
+		Quotes:     marketProvider,
+		Fund:       fundPortfolios,
+		Verdicts:   verdictRepo,
+		News:       newsService,
+	})
+
+	// Answers questions from a snapshot the server assembles, so the model is
+	// held to data it was actually given rather than what it can recall.
+	askService := application.NewAskService(application.AskServiceArgs{
+		Portfolios:  portfolioRepo,
+		Quotes:      marketProvider,
+		LookThrough: lookThroughService,
+		Config:      settingsService,
+		Generator:   ai.NewAskAnswerer(),
+		News:        newsService,
+		Verdicts:    verdictRepo,
+	})
+
 	newsDigestService := application.NewNewsDigestService(application.NewsDigestServiceArgs{
 		News:     newsRepo,
 		Digests:  repository.NewNewsDigestRepository(conn),
@@ -624,6 +646,8 @@ func main() {
 		TradeHandler:           httpapi.NewTradeHandler(tradeService),
 		LookThroughHandler:     httpapi.NewLookThroughHandler(lookThroughService),
 		VerdictHandler:         httpapi.NewVerdictHandler(verdictService),
+		AskHandler:             httpapi.NewAskHandler(askService),
+		AssetDetailHandler:     httpapi.NewAssetDetailHandler(assetDetailService),
 		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService, accountService),
 		AllowedOrigins:         allowedOrigins,
 	})

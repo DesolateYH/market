@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { LookThroughTab } from './LookThroughTab'
 import { fetchLookThrough, type LookThroughResult } from '@/lib/look-through-api'
 
@@ -33,7 +34,9 @@ function renderTab() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <LookThroughTab portfolioId="p1" />
+      <MemoryRouter>
+        <LookThroughTab portfolioId="p1" />
+      </MemoryRouter>
     </QueryClientProvider>,
   )
 }

@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type React from 'react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { PortfolioDetailPage, HoldingsTab } from './PortfolioDetailPage'
 
@@ -48,6 +49,12 @@ function renderAt(path: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+// HoldingsTab links each code to its asset detail page, so it needs Router
+// context even when rendered on its own.
+function renderHoldings(ui: React.ReactElement) {
+  return render(<MemoryRouter>{ui}</MemoryRouter>)
 }
 
 describe('PortfolioDetailPage workbench', () => {
@@ -196,7 +203,7 @@ describe('HoldingsTab', () => {
   afterEach(() => cleanup())
 
   it('renders a name column with a dash fallback for empty names', () => {
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[
           { code: '600519', name: '贵州茅台', amount: 1000 },
@@ -212,12 +219,12 @@ describe('HoldingsTab', () => {
   })
 
   it('lets the holdings table scroll on its own instead of stretching the page', () => {
-    render(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]} />)
+    renderHoldings(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]} />)
     expect(screen.getByRole('table').closest('.overflow-x-auto')).not.toBeNull()
   })
 
   it('right-aligns the numeric columns so digits line up', () => {
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[
           { code: '600519', name: '贵州茅台', amount: 1000 },
@@ -240,7 +247,7 @@ describe('HoldingsTab', () => {
   ]
 
   it('shows each holding own gain and return, not just the total', () => {
-    render(<HoldingsTab holdings={withCost} />)
+    renderHoldings(<HoldingsTab holdings={withCost} />)
     expect(screen.getByText('持有收益')).toBeInTheDocument()
     expect(screen.getByText('收益率')).toBeInTheDocument()
     expect(screen.getByText('+50.0%')).toBeInTheDocument() // 1000 / 2000
@@ -249,7 +256,7 @@ describe('HoldingsTab', () => {
 
   it('sorts by gain so the drag on the portfolio surfaces', async () => {
     const user = userEvent.setup()
-    render(<HoldingsTab holdings={withCost} />)
+    renderHoldings(<HoldingsTab holdings={withCost} />)
     await user.click(screen.getByRole('button', { name: /持有收益/ }))  // desc
     const codesDesc = screen.getAllByRole('row').slice(1, 3).map((r) => r.textContent?.slice(0, 6))
     expect(codesDesc).toEqual(['600519', '110011'])
@@ -259,7 +266,7 @@ describe('HoldingsTab', () => {
   })
 
   it('leaves the gain columns out when no holding has cost data', () => {
-    render(<HoldingsTab holdings={[{ code: 'AAPL', amount: 500 }]} />)
+    renderHoldings(<HoldingsTab holdings={[{ code: 'AAPL', amount: 500 }]} />)
     expect(screen.queryByText('持有收益')).toBeNull()
   })
 
@@ -302,7 +309,7 @@ describe('HoldingsTab', () => {
 
   it('offers a filter once the book is long enough to need one', async () => {
     const user = userEvent.setup()
-    render(<HoldingsTab holdings={manyHoldings} />)
+    renderHoldings(<HoldingsTab holdings={manyHoldings} />)
     const box = screen.getByPlaceholderText('筛选代码或名称')
 
     await user.type(box, '茅台')
@@ -313,7 +320,7 @@ describe('HoldingsTab', () => {
 
   it('matches on code as well, case-insensitively', async () => {
     const user = userEvent.setup()
-    render(<HoldingsTab holdings={[...manyHoldings, { code: 'AAPL', name: '苹果', amount: 500 }]} />)
+    renderHoldings(<HoldingsTab holdings={[...manyHoldings, { code: 'AAPL', name: '苹果', amount: 500 }]} />)
     await user.type(screen.getByPlaceholderText('筛选代码或名称'), 'aapl')
     const rows = screen.getAllByRole('row').slice(1, -1)
     expect(rows).toHaveLength(1)
@@ -322,13 +329,13 @@ describe('HoldingsTab', () => {
 
   it('says so when the filter matches nothing', async () => {
     const user = userEvent.setup()
-    render(<HoldingsTab holdings={manyHoldings} />)
+    renderHoldings(<HoldingsTab holdings={manyHoldings} />)
     await user.type(screen.getByPlaceholderText('筛选代码或名称'), 'zzzz')
     expect(screen.getByText(/没有匹配的持仓/)).toBeInTheDocument()
   })
 
   it('stays out of the way for a short book', () => {
-    render(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]} />)
+    renderHoldings(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]} />)
     expect(screen.queryByPlaceholderText('筛选代码或名称')).toBeNull()
   })
 
@@ -339,7 +346,7 @@ describe('HoldingsTab', () => {
     const quotes = new Map([
       ['110011', { code: '110011', name: 'F', pct_chg: 0.67, date: '2026-07-27', estimate_growth: '-1.2' } as never],
     ])
-    render(<HoldingsTab holdings={[{ code: '110011', name: 'F', amount: 10000 }]} quoteByCode={quotes} />)
+    renderHoldings(<HoldingsTab holdings={[{ code: '110011', name: 'F', amount: 10000 }]} quoteByCode={quotes} />)
     // Row and footer both show it (single holding).
     expect(screen.getAllByText('-120').length).toBeGreaterThan(0) // 10000 × -1.2%
     expect(screen.getByText(/-1\.20%/)).toBeInTheDocument()
@@ -352,7 +359,7 @@ describe('HoldingsTab', () => {
     const quotes = new Map([
       ['110011', { code: '110011', name: 'F', pct_chg: 5, date: '2020-01-01' } as never],
     ])
-    render(<HoldingsTab holdings={[{ code: '110011', name: 'F', amount: 10000 }]} quoteByCode={quotes} />)
+    renderHoldings(<HoldingsTab holdings={[{ code: '110011', name: 'F', amount: 10000 }]} quoteByCode={quotes} />)
     const footer = screen.getByText('总额').closest('tr')!
     expect(within(footer).queryByText('0')).toBeNull()
   })
@@ -361,7 +368,7 @@ describe('HoldingsTab', () => {
     // cost_amount and holding_gain are independent optional fields, so a book
     // where only some rows carry cost is normal. Putting a cost-less row's gain
     // in the numerator without its cost in the denominator inflates the return.
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[
           { code: 'A', amount: 11000, cost_amount: 10000, holding_gain: 1000 },
@@ -376,7 +383,7 @@ describe('HoldingsTab', () => {
   })
 
   it('shows per-holding weight and a total row', () => {
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[
           { code: '110011', name: '易方达', amount: 1000 },
@@ -392,7 +399,7 @@ describe('HoldingsTab', () => {
   })
 
   it('shows dash weights when the total amount is zero', () => {
-    render(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 0 }]} />)
+    renderHoldings(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 0 }]} />)
     expect(screen.getByText('占比')).toBeInTheDocument()
     // weight cells (row + total) fall back to the em dash instead of NaN%
     expect(screen.getAllByText('—').length).toBeGreaterThan(0)
@@ -404,7 +411,7 @@ describe('HoldingsTab', () => {
       ['110011', { code: '110011', pct_chg: 2, date: TODAY }],
       ['600519', { code: '600519', pct_chg: -1, date: TODAY }],
     ])
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[
           { code: '110011', name: '易方达', amount: 1000 },
@@ -420,7 +427,7 @@ describe('HoldingsTab', () => {
   })
 
   it('shows total holding gain and cumulative return when cost data is present', () => {
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[
           { code: '110011', name: '易方达', amount: 1000, cost_amount: 1000, holding_gain: 100 },
@@ -435,7 +442,7 @@ describe('HoldingsTab', () => {
   })
 
   it('sorts holdings by amount (desc then asc) when the 金额 header is clicked', () => {
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[
           { code: 'SMALL', name: '小', amount: 1000 },
@@ -459,19 +466,19 @@ describe('HoldingsTab', () => {
   })
 
   it('shows cash and total assets when a cash amount is provided', () => {
-    render(<HoldingsTab holdings={[{ code: 'A', name: 'A', amount: 1000 }]} cash={500} />)
+    renderHoldings(<HoldingsTab holdings={[{ code: 'A', name: 'A', amount: 1000 }]} cash={500} />)
     expect(screen.getByText(/现金/)).toBeInTheDocument()
     // total assets = holdings 1000 + cash 500
     expect(screen.getByText(/1,500/)).toBeInTheDocument()
   })
 
   it('omits the return summary when no holding has cost data', () => {
-    render(<HoldingsTab holdings={[{ code: 'AAPL', amount: 500 }]} />)
+    renderHoldings(<HoldingsTab holdings={[{ code: 'AAPL', amount: 500 }]} />)
     expect(screen.queryByText(/持有收益/)).not.toBeInTheDocument()
   })
 
   it('hides the day column entirely when no quotes resolved (empty map)', () => {
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]}
         quoteByCode={new Map() as never}
@@ -484,7 +491,7 @@ describe('HoldingsTab', () => {
 
   it('shows each holding day change percent alongside the ¥ P&L', () => {
     const quotes = new Map([['110011', { code: '110011', pct_chg: 2, date: TODAY }]])
-    render(
+    renderHoldings(
       <HoldingsTab holdings={[{ code: '110011', name: '易方达', amount: 1000 }]} quoteByCode={quotes as never} />,
     )
     expect(screen.getAllByText('+20').length).toBeGreaterThan(0) // 1000 × +2% in ¥
@@ -492,7 +499,7 @@ describe('HoldingsTab', () => {
   })
 
   it('summarises concentration and flags a dominant holding', () => {
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[
           { code: 'BIG', name: '大', amount: 7000 },
@@ -507,7 +514,7 @@ describe('HoldingsTab', () => {
   })
 
   it('shows no concentration warning for an evenly spread book', () => {
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={['A', 'B', 'C', 'D', 'E'].map((code) => ({ code, name: code, amount: 1000 }))}
       />,
@@ -517,13 +524,13 @@ describe('HoldingsTab', () => {
   })
 
   it('omits the concentration line for a single holding', () => {
-    render(<HoldingsTab holdings={[{ code: 'ONLY', name: '独', amount: 1000 }]} />)
+    renderHoldings(<HoldingsTab holdings={[{ code: 'ONLY', name: '独', amount: 1000 }]} />)
     expect(screen.queryByText(/最大持仓/)).not.toBeInTheDocument()
   })
 
   it('renders a dash in the day column when a holding has no quote', () => {
     const quotes = new Map([['110011', { code: '110011', pct_chg: 2, date: TODAY }]])
-    render(
+    renderHoldings(
       <HoldingsTab
         holdings={[
           { code: '110011', name: '易方达', amount: 1000 },

@@ -37,7 +37,7 @@ func TestEveryRouteRequiresASession(t *testing.T) {
 		// Fill path params with something harmless; the request must be
 		// rejected before any handler looks at them.
 		path := route.Path
-		for _, param := range []string{":id", ":runId", ":userId", ":tradeId"} {
+		for _, param := range []string{":id", ":runId", ":userId", ":tradeId", ":code"} {
 			path = strings.ReplaceAll(path, param, "x")
 		}
 		if strings.Contains(path, ":") || strings.Contains(path, "*") {

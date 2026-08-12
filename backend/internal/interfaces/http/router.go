@@ -53,6 +53,8 @@ type RouterArgs struct {
 	TradeHandler           TradeHandler
 	LookThroughHandler     LookThroughHandler
 	VerdictHandler         VerdictHandler
+	AskHandler             AskHandler
+	AssetDetailHandler     AssetDetailHandler
 	AllowedOrigins         []string
 }
 
@@ -132,6 +134,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.Use(requestSizeLimit(1 << 20))
 		api.GET("/assets/quote", handler.GetQuote)
 		api.GET("/assets/quotes", args.QuoteBatchHandler.List)
+		api.GET("/assets/:code/detail", args.AssetDetailHandler.Detail)
 		api.GET("/securities/resolve-name", args.SecurityNameHandler.Resolve)
 		api.GET("/fund/info", handler.GetQuote)
 		api.POST("/portfolio/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
@@ -157,6 +160,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/portfolios/:id/recommendations", args.RecommendationHandler.Generate)
 		api.GET("/portfolios/:id/recommendations", args.RecommendationHandler.ListByPortfolio)
 		api.GET("/portfolios/:id/look-through", args.LookThroughHandler.Get)
+		api.POST("/portfolios/:id/ask", requireJSONContentType(), args.AskHandler.Ask)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
 		api.GET("/portfolios/:id/export", args.PortfolioHandler.Export)
 		api.GET("/portfolios/:id/trades", args.TradeHandler.List)
