@@ -51,6 +51,7 @@ type RouterArgs struct {
 	AccountAIHandler       AccountAIHandler
 	SnapshotHandler        SnapshotHandler
 	TradeHandler           TradeHandler
+	LookThroughHandler     LookThroughHandler
 	AllowedOrigins         []string
 }
 
@@ -154,6 +155,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/portfolios/:id/analyze", args.PortfolioHandler.Analyze)
 		api.POST("/portfolios/:id/recommendations", args.RecommendationHandler.Generate)
 		api.GET("/portfolios/:id/recommendations", args.RecommendationHandler.ListByPortfolio)
+		api.GET("/portfolios/:id/look-through", args.LookThroughHandler.Get)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
 		api.GET("/portfolios/:id/export", args.PortfolioHandler.Export)
 		api.GET("/portfolios/:id/trades", args.TradeHandler.List)

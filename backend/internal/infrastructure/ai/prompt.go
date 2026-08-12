@@ -24,12 +24,35 @@ const portfolioAnalysisSystemPrompt = `你是一个专业、谨慎的基金和�
 - scale_yi / scale_date：最新基金规模（亿元）及统计日期，可用于评估规模过大/过小或快速变化的风险；
 - asset_allocation：最新一期的资产配置（stock_pct 股票、bond_pct 债券、cash_pct 现金，占净值百分比），用于判断仓位与风格；
 - net_value_trend：近期单位净值序列（date + net_value），用于刻画近期净值曲线与回撤。
-请将上述信息用于"持仓结构""主要风险"与"观察清单"的判断，但不得据此给出确定的收益承诺。`
+请将上述信息用于"持仓结构""主要风险"与"观察清单"的判断，但不得据此给出确定的收益承诺。
+
+当 look_through 字段存在时，它是把组合里的基金按各自披露的十大重仓股穿透到底层个股后的结果：
+- stocks：穿透后每只个股在整个组合中的占比（weight_pct）与经由哪些基金持有（via_funds）；
+- overlaps：两只基金重仓股的重叠度（overlap_pct，分母是这两只基金的合计披露仓位）；
+- weighted_coverage_pct：这些十大重仓合计只覆盖了对应基金净值的百分之多少；
+- uncovered_funds：完全没能穿透的基金及原因；
+- findings：已经算好的体检结论。
+请在"持仓结构与集中度"里使用穿透后的真实个股暴露与基金重叠，而不是只按基金只数谈分散。
+**必须在结论旁写明覆盖率**：这些数字只描述已披露的部分，剩余仓位看不见，报告期也可能落后一个季度。
+uncovered_funds 里的基金不得当作"没有风险"，只能说"未能穿透"。`
+
+// lookThroughAbsentNote is appended when the look-through produced nothing.
+//
+// Silence is the failure mode this guards against: a model given holdings and
+// no underlying data will happily discuss sector exposure it inferred from fund
+// names. Saying the evidence is missing is the only way to stop that.
+const lookThroughAbsentNote = "\n\n注意：本次未取到任何基金的持仓穿透数据（look_through 缺失或为空）。" +
+	"请不要推测底层个股、行业暴露或基金之间的重叠，也不要根据基金名称臆断其重仓方向；" +
+	"在报告中明确说明本次缺少穿透证据。"
 
 func BuildPortfolioAnalysisMessages(analysis domain.PortfolioAnalysis) (string, string, error) {
 	portfolioJSON, err := json.MarshalIndent(analysis, "", "  ")
 	if err != nil {
 		return "", "", fmt.Errorf("portfolio serialization failed: %w", err)
 	}
-	return portfolioAnalysisSystemPrompt, fmt.Sprintf("请分析以下投资组合数据：\n%s", string(portfolioJSON)), nil
+	systemPrompt := portfolioAnalysisSystemPrompt
+	if analysis.LookThrough == nil || !analysis.LookThrough.HasEvidence() {
+		systemPrompt += lookThroughAbsentNote
+	}
+	return systemPrompt, fmt.Sprintf("请分析以下投资组合数据：\n%s", string(portfolioJSON)), nil
 }

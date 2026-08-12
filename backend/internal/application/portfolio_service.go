@@ -20,16 +20,25 @@ type SourceCollector interface {
 	Collect(ctx context.Context, config domain.SourceConfig, aiConfig domain.AIConfig, holdings []domain.Holding) []domain.SourceResult
 }
 
+// HoldingsLookThrough resolves holdings down to the stocks underneath them.
+// Optional: without it the analysis is exactly what it was before, minus the
+// underlying exposure section.
+type HoldingsLookThrough interface {
+	LookThroughHoldings(ctx context.Context, holdings []domain.Holding) domain.LookThroughResult
+}
+
 type PortfolioServiceArgs struct {
 	MarketDataProvider MarketDataProvider
 	SourceCollector    SourceCollector
 	AIAnalyzer         AIAnalyzer
+	LookThrough        HoldingsLookThrough
 }
 
 type PortfolioService struct {
 	marketDataProvider MarketDataProvider
 	sourceCollector    SourceCollector
 	aiAnalyzer         AIAnalyzer
+	lookThrough        HoldingsLookThrough
 }
 
 func NewPortfolioService(args PortfolioServiceArgs) PortfolioService {
@@ -37,6 +46,7 @@ func NewPortfolioService(args PortfolioServiceArgs) PortfolioService {
 		marketDataProvider: args.MarketDataProvider,
 		sourceCollector:    args.SourceCollector,
 		aiAnalyzer:         args.AIAnalyzer,
+		lookThrough:        args.LookThrough,
 	}
 }
 
@@ -150,6 +160,28 @@ func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzeP
 			if sourceResult.Status == domain.SourceResultStatusFailed || sourceResult.Status == domain.SourceResultStatusSkipped {
 				analysis.Warnings = append(analysis.Warnings, fmt.Sprintf("%s: %s", sourceResult.Name, sourceResult.Error))
 			}
+		}
+	}
+
+	if s.lookThrough != nil {
+		command.notify(domain.AnalysisProgress{Stage: domain.StageSources, Message: "穿透基金持仓"})
+		result := s.lookThrough.LookThroughHoldings(ctx, command.Holdings)
+		if result.HasEvidence() {
+			analysis.LookThrough = &result
+			dataSources["look_through:基金十大重仓"] = struct{}{}
+			// The coverage caveat travels as a warning as well as inside the
+			// result: warnings are what the UI and the report already surface, and
+			// a percentage buried in a nested object gets read as a complete
+			// holdings list.
+			analysis.Warnings = append(analysis.Warnings, fmt.Sprintf(
+				"持仓穿透基于各基金已披露的十大重仓（最早报告期 %s），合计覆盖对应基金净值的 %.1f%%，其余仓位未纳入",
+				result.OldestReportDate, result.WeightedCoveragePct))
+			for _, uncovered := range result.UncoveredFunds {
+				analysis.Warnings = append(analysis.Warnings, fmt.Sprintf(
+					"%s 未能穿透：%s", uncovered.Code, uncovered.Reason))
+			}
+		} else {
+			analysis.Warnings = append(analysis.Warnings, "本次未取到任何基金的持仓穿透数据，报告中不含底层个股与基金重叠分析")
 		}
 	}
 

@@ -371,11 +371,15 @@ type PortfolioSummary struct {
 }
 
 type PortfolioAnalysis struct {
-	Report        string            `json:"report"`
-	Summary       PortfolioSummary  `json:"summary"`
-	Holdings      []AnalyzedHolding `json:"holdings"`
-	Warnings      []string          `json:"warnings"`
-	DataSources   []string          `json:"data_sources"`
-	SourceResults []SourceResult    `json:"source_results"`
-	GeneratedAt   time.Time         `json:"generated_at"`
+	Report   string            `json:"report"`
+	Summary  PortfolioSummary  `json:"summary"`
+	Holdings []AnalyzedHolding `json:"holdings"`
+	// LookThrough is what the funds actually hold underneath, when it could be
+	// resolved. Nil means it could not be — the prompt says so explicitly rather
+	// than letting the model fill the silence.
+	LookThrough   *LookThroughResult `json:"look_through,omitempty"`
+	Warnings      []string           `json:"warnings"`
+	DataSources   []string           `json:"data_sources"`
+	SourceResults []SourceResult     `json:"source_results"`
+	GeneratedAt   time.Time          `json:"generated_at"`
 }

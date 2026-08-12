@@ -98,6 +98,15 @@ func main() {
 	})
 
 	newsRepo := repository.NewNewsRepository(conn)
+	portfolioRepo := repository.NewPortfolioRepository(conn)
+
+	// Funds disclose their top holdings quarterly, so a week-old copy is the same
+	// copy. The cache exists to stop a ten-fund portfolio from hitting the
+	// upstream ten times per page load, not to chase data that does not move.
+	fundPortfolios := marketdata.NewCachingFundPortfolio(
+		marketdata.NewFundPortfolioProvider(marketdata.FundPortfolioArgs{}), marketdata.FundPortfolioTTL)
+	lookThroughService := application.NewLookThroughService(portfolioRepo, fundPortfolios)
+
 	portfolioService := application.NewPortfolioService(application.PortfolioServiceArgs{
 		MarketDataProvider: marketProvider,
 		SourceCollector: source.NewCollector(source.CollectorArgs{
@@ -105,10 +114,10 @@ func main() {
 			WebSearcher: ai.NewOpenAIWebSearcher(20 * time.Second),
 			News:        newsRepo,
 		}),
-		AIAnalyzer: ai.NewAnalyzerDispatcher(),
+		AIAnalyzer:  ai.NewAnalyzerDispatcher(),
+		LookThrough: lookThroughService,
 	})
 
-	portfolioRepo := repository.NewPortfolioRepository(conn)
 	watchlistRepo := repository.NewWatchlistRepository(conn)
 	runRepo := repository.NewAnalysisRunRepository(conn)
 	marketCacheRepo := repository.NewMarketCacheRepository(conn)
@@ -599,6 +608,7 @@ func main() {
 		RestoreHandler:         httpapi.NewRestoreHandler(portfolioMgmt, watchlistService, alertService, tradeService),
 		SnapshotHandler:        httpapi.NewSnapshotHandler(snapshotService),
 		TradeHandler:           httpapi.NewTradeHandler(tradeService),
+		LookThroughHandler:     httpapi.NewLookThroughHandler(lookThroughService),
 		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService, accountService),
 		AllowedOrigins:         allowedOrigins,
 	})
