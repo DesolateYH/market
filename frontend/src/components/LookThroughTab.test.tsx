@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { LookThroughTab } from './LookThroughTab'
+import { fetchLookThrough, type LookThroughResult } from '@/lib/look-through-api'
+
+vi.mock('@/lib/look-through-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/look-through-api')>('@/lib/look-through-api')
+  return { ...actual, fetchLookThrough: vi.fn() }
+})
+
+const resolved: LookThroughResult = {
+  total_amount: 100000,
+  covered_amount: 50000,
+  weighted_coverage_pct: 56.15,
+  oldest_report_date: '2026-06-30',
+  stocks: [
+    { stock_code: '600519', stock_name: '贵州茅台', amount: 2931, weight_pct: 2.93, via_funds: ['110022'] },
+    { stock_code: '000333', stock_name: '美的集团', amount: 2793, weight_pct: 2.79, via_funds: ['110022'] },
+  ],
+  overlaps: [
+    { fund_a: '110022', fund_b: '519068', shared_stocks: ['600519'], overlap_pct: 24.5 },
+  ],
+  uncovered_funds: [
+    { code: '000961', name: '沪深300ETF联接', amount: 50000, reason: '十大重仓仅占该基金净值的 0.53%（低于 10%），可能是联接基金或以债券为主，穿透结果不可用' },
+  ],
+  findings: [
+    { rule: 'fund_overlap', severity: 'warning', title: '110022 与 519068 重仓重叠 24.5%', detail: '两只基金各自净值的 24.5% 押在同一批 1 只股票上。' },
+  ],
+}
+
+function renderTab() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <LookThroughTab portfolioId="p1" />
+    </QueryClientProvider>,
+  )
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('LookThroughTab', () => {
+  // The coverage figure qualifies every number on the page. Without it a "2.93%
+  // in 贵州茅台" reads as the whole truth when it is 2.93% of the part that can
+  // be seen.
+  it('绝不脱离覆盖率单独给出穿透数字', async () => {
+    vi.mocked(fetchLookThrough).mockResolvedValue(resolved)
+    renderTab()
+
+    expect(await screen.findByText('56.1%')).toBeInTheDocument()
+    expect(screen.getByText(/最早报告期 2026-06-30/)).toBeInTheDocument()
+    expect(screen.getByText(/基金按季度披露/)).toBeInTheDocument()
+  })
+
+  it('列出未能穿透的持仓及其原因，并说明它们没进任何计算', async () => {
+    vi.mocked(fetchLookThrough).mockResolvedValue(resolved)
+    renderTab()
+
+    expect(await screen.findByText('000961')).toBeInTheDocument()
+    expect(screen.getByText(/可能是联接基金/)).toBeInTheDocument()
+    expect(screen.getByText(/不是「没有风险」，只是看不到/)).toBeInTheDocument()
+  })
+
+  it('渲染体检结论与基金重叠', async () => {
+    vi.mocked(fetchLookThrough).mockResolvedValue(resolved)
+    renderTab()
+
+    expect(await screen.findByText('110022 与 519068 重仓重叠 24.5%')).toBeInTheDocument()
+    expect(screen.getByText('24.5%')).toBeInTheDocument()
+    expect(screen.getByText(/较小的那个/)).toBeInTheDocument()
+  })
+
+  // Nothing resolved is a real answer with a real explanation, not an error and
+  // not a blank panel — and the reasons are the whole point of showing it.
+  it('一只都没穿透到时说明原因，而不是报错或留白', async () => {
+    vi.mocked(fetchLookThrough).mockResolvedValue({
+      ...resolved,
+      covered_amount: 0,
+      weighted_coverage_pct: 0,
+      stocks: [],
+      overlaps: [],
+      findings: [],
+    })
+    renderTab()
+
+    expect(await screen.findByText('本次没有可用的穿透数据')).toBeInTheDocument()
+    expect(screen.getByText(/可能是联接基金/)).toBeInTheDocument()
+  })
+
+  it('没有触发任何规则时说清「空的是什么」', async () => {
+    vi.mocked(fetchLookThrough).mockResolvedValue({ ...resolved, findings: [] })
+    renderTab()
+
+    expect(await screen.findByText(/没有触发任何体检规则/)).toBeInTheDocument()
+  })
+
+  it('取数失败时给出可重试的错误态', async () => {
+    vi.mocked(fetchLookThrough).mockRejectedValue(new Error('boom'))
+    renderTab()
+
+    expect(await screen.findByText('未能取到基金持仓穿透结果')).toBeInTheDocument()
+  })
+})

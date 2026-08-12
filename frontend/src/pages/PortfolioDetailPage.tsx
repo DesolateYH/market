@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import { LookThroughTab } from '@/components/LookThroughTab'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
@@ -28,9 +29,9 @@ import { formatDateTime } from '@/lib/format-date'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
 
-const TABS = ['overview', 'trades', 'recommendations', 'performance', 'alerts', 'history'] as const
+const TABS = ['overview', 'look-through', 'trades', 'recommendations', 'performance', 'alerts', 'history'] as const
 type TabKey = (typeof TABS)[number]
-const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', trades: '交易流水', recommendations: '调仓建议', performance: '绩效', alerts: '告警', history: '历史' }
+const TAB_LABEL: Record<TabKey, string> = { overview: '概览/持仓', 'look-through': '穿透', trades: '交易流水', recommendations: '调仓建议', performance: '绩效', alerts: '告警', history: '历史' }
 
 // The broad-market index, matching what the reports use. The full 绩效 page is
 // where a different one gets picked; this summary does not need a selector.
@@ -544,6 +545,7 @@ export function PortfolioDetailPage() {
           {TABS.map((t) => <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="overview"><OverviewTab holdings={data.holdings} cash={data.cash_amount} portfolioId={id!} /></TabsContent>
+        <TabsContent value="look-through">{tab === 'look-through' && <LookThroughTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="trades">{tab === 'trades' && <TradesTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="recommendations">{tab === 'recommendations' && <RecommendationTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="performance">{tab === 'performance' && <PerformanceTab id={id!} />}</TabsContent>
