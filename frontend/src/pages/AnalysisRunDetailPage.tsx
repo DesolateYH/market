@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { ReportPanel } from '@/components/ReportPanel'
+import { VerdictPanel } from '@/components/VerdictPanel'
 import { HoldingsAnalysisPanel } from '@/components/HoldingsAnalysisPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -129,7 +130,10 @@ export function AnalysisRunDetailPage() {
           </CardContent>
         </Card>
       ) : (
-        <ReportPanel report={run.report} isAnalyzing={run.status === 'running'} />
+        <>
+          <VerdictPanel runId={runId!} />
+          <ReportPanel report={run.report} isAnalyzing={run.status === 'running'} />
+        </>
       )}
     </div>
   )

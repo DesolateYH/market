@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Newspaper, Search, Settings as SettingsIcon, TrendingUp, Users } from 'lucide-react'
+import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Newspaper, Search, Settings as SettingsIcon, Target, TrendingUp, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth-context'
 import { BuildInfo } from '@/components/BuildInfo'
@@ -21,6 +21,7 @@ const navItems = [
   { to: '/fund-discovery', label: '基金发现', icon: Compass },
   { to: '/news', label: '财经资讯', icon: Newspaper },
   { to: '/watchlists', label: '观察名单', icon: Eye },
+  { to: '/verdict-scorecard', label: '判断记分卡', icon: Target },
   { to: '/schedules', label: '调度', icon: CalendarClock },
   { to: '/alerts', label: '告警', icon: BellRing },
   { to: '/reports', label: '报表', icon: FileText },

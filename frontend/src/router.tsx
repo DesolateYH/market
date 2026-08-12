@@ -41,6 +41,7 @@ const ReportFormPage = lazyPage(() => import('@/pages/ReportFormPage'), 'ReportF
 const ReportRunsPage = lazyPage(() => import('@/pages/ReportRunsPage'), 'ReportRunsPage')
 const AccountsPage = lazyPage(() => import('@/pages/AccountsPage'), 'AccountsPage')
 const LoginEventsPage = lazyPage(() => import('@/pages/LoginEventsPage'), 'LoginEventsPage')
+const VerdictScorecardPage = lazyPage(() => import('@/pages/VerdictScorecardPage'), 'VerdictScorecardPage')
 
 export const router = createBrowserRouter([
   {
@@ -81,6 +82,7 @@ export const router = createBrowserRouter([
       { path: 'portfolios/:id/performance', element: <PerformancePage />, handle: { title: '绩效' } },
       { path: 'portfolios/:id/runs/:runId', element: <AnalysisRunDetailPage />, handle: { title: '分析详情' } },
       { path: 'runs/:runId', element: <AnalysisRunDetailPage />, handle: { title: '分析详情' } },
+      { path: 'verdict-scorecard', element: <VerdictScorecardPage />, handle: { title: '判断记分卡' } },
       { path: 'watchlists', element: <WatchlistsPage />, handle: { title: '观察名单' } },
       { path: 'schedules', element: <SchedulesPage />, handle: { title: '调度' } },
       { path: 'schedules/new', element: <ScheduleFormPage />, handle: { title: '新建调度' } },
