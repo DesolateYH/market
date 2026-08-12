@@ -377,9 +377,14 @@ type PortfolioAnalysis struct {
 	// LookThrough is what the funds actually hold underneath, when it could be
 	// resolved. Nil means it could not be — the prompt says so explicitly rather
 	// than letting the model fill the silence.
-	LookThrough   *LookThroughResult `json:"look_through,omitempty"`
-	Warnings      []string           `json:"warnings"`
-	DataSources   []string           `json:"data_sources"`
-	SourceResults []SourceResult     `json:"source_results"`
-	GeneratedAt   time.Time          `json:"generated_at"`
+	LookThrough *LookThroughResult `json:"look_through,omitempty"`
+	// Mode is how the report was produced; Debate carries the two sides when it
+	// was an argument. Nil Debate with Mode=debate means the debate was attempted
+	// and fell back — the warnings say why.
+	Mode          AnalysisMode      `json:"mode,omitempty"`
+	Debate        *DebateTranscript `json:"debate,omitempty"`
+	Warnings      []string          `json:"warnings"`
+	DataSources   []string          `json:"data_sources"`
+	SourceResults []SourceResult    `json:"source_results"`
+	GeneratedAt   time.Time         `json:"generated_at"`
 }

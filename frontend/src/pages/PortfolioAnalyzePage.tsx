@@ -49,6 +49,7 @@ export function PortfolioAnalyzePage() {
   const { user } = useAuth()
   const [taskId, setTaskId] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [deep, setDeep] = useState(false)
 
   const { data: portfolio } = useQuery({ queryKey: ['portfolio', id], queryFn: () => getPortfolio(id!), enabled: !!id })
   const { data: aiModel, isSuccess: aiModelLoaded } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
@@ -71,7 +72,8 @@ export function PortfolioAnalyzePage() {
   const onAnalyze = async () => {
     setError('')
     try {
-      const newTaskId = await enqueuePortfolioAnalysis(id!, '组合分析 · ' + (portfolio?.name ?? ''))
+      const label = (deep ? '组合分析（深度） · ' : '组合分析 · ') + (portfolio?.name ?? '')
+      const newTaskId = await enqueuePortfolioAnalysis(id!, label, deep ? 'debate' : 'standard')
       setTaskId(newTaskId)
       queryClient.invalidateQueries({ queryKey: ['runs', id] })
     } catch (err) {
@@ -110,8 +112,29 @@ export function PortfolioAnalyzePage() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">分析结果会自动存档到该组合的历史记录。</p>
+          <div className="rounded-md border border-border p-3">
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={deep}
+                onChange={(e) => setDeep(e.target.checked)}
+                disabled={isAnalyzing}
+              />
+              <span>
+                <span className="font-medium text-foreground">深度分析（多空辩论）</span>
+                {/* The cost is stated before the click, not discovered during the
+                    wait: three sequential model calls is a materially different
+                    thing to start than one. */}
+                <span className="mt-0.5 block text-muted-foreground">
+                  先由看多方论证、看空方逐条反驳，再由裁决方综合成报告。约需常规分析三倍的时间与 token；
+                  某一轮失败会自动退回常规分析并说明是哪一轮。
+                </span>
+              </span>
+            </label>
+          </div>
           <Button onClick={onAnalyze} disabled={isAnalyzing || !aiConfigured}>
-            {isAnalyzing ? '分析中…' : '开始分析'}
+            {isAnalyzing ? '分析中…' : deep ? '开始深度分析' : '开始分析'}
           </Button>
           {error && <p className="text-sm text-destructive">{error}</p>}
         </CardContent>

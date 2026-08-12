@@ -29,7 +29,7 @@ func newTaskTestRouter(reg *task.Registry) *gin.Engine {
 
 func TestEnqueuePortfolioAnalysisReturnsTaskID(t *testing.T) {
 	reg := task.New(task.Config{Workers: 1, Executors: task.Executors{
-		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			return "run1", nil
 		},
 	}})
@@ -57,7 +57,7 @@ func TestEnqueuePortfolioAnalysisReturnsTaskID(t *testing.T) {
 func TestTaskStreamEmitsSnapshotAndTaskEvents(t *testing.T) {
 	release := make(chan struct{})
 	reg := task.New(task.Config{Workers: 1, Executors: task.Executors{
-		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			<-release
 			return "run1", nil
 		},
@@ -213,5 +213,52 @@ func TestTaskRoutesRefuseAnotherUsersTask(t *testing.T) {
 	owner.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/tasks/"+theirs+"/cancel", nil))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("the owner got %d cancelling their own task", rec.Code)
+	}
+}
+
+// Debate mode costs three model calls. A typo in the mode must be refused, not
+// silently answered with the cheaper analysis under the more expensive label.
+func TestEnqueuePortfolioAnalysisRejectsAnUnknownMode(t *testing.T) {
+	registry := task.New(task.Config{Workers: 1})
+	registry.Start()
+	t.Cleanup(registry.Stop)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolios/p1/analyze/async",
+		strings.NewReader(`{"mode":"deep"}`))
+	req.Header.Set("Content-Type", "application/json")
+	newTaskTestRouter(registry).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("未知模式应 400，得到 %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEnqueuePortfolioAnalysisDefaultsToStandardWithoutABody(t *testing.T) {
+	var gotMode domain.AnalysisMode
+	registry := task.New(task.Config{
+		Workers: 1,
+		Executors: task.Executors{
+			PortfolioAnalysis: func(_ context.Context, _, _ string, mode domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
+				gotMode = mode
+				return "run-1", nil
+			},
+		},
+	})
+	registry.Start()
+	t.Cleanup(registry.Stop)
+
+	rec := httptest.NewRecorder()
+	newTaskTestRouter(registry).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/portfolios/p1/analyze/async", nil))
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("期望 202，得到 %d: %s", rec.Code, rec.Body.String())
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for gotMode == "" && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if gotMode != domain.AnalysisModeStandard {
+		t.Fatalf("默认应为 standard，得到 %q", gotMode)
 	}
 }

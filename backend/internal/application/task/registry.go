@@ -258,7 +258,7 @@ func (r *Registry) exec(ctx context.Context, spec Spec, onProgress func(domain.A
 		if r.ex.PortfolioAnalysis == nil {
 			return "", unconfigured(spec.Type)
 		}
-		return r.ex.PortfolioAnalysis(ctx, spec.UserID, spec.PortfolioID, onProgress)
+		return r.ex.PortfolioAnalysis(ctx, spec.UserID, spec.PortfolioID, spec.Mode, onProgress)
 	case TypeRecommendation:
 		if r.ex.Recommendation == nil {
 			return "", unconfigured(spec.Type)

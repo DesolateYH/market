@@ -118,6 +118,7 @@ func main() {
 		}),
 		AIAnalyzer:  ai.NewAnalyzerDispatcher(),
 		LookThrough: lookThroughService,
+		Debate:      ai.NewDebateAnalyzer(),
 	})
 
 	watchlistRepo := repository.NewWatchlistRepository(conn)
@@ -306,8 +307,8 @@ func main() {
 					SourceConfig: spec.SourceConfig,
 				}, onProgress)
 			},
-			PortfolioAnalysis: func(ctx context.Context, userID, portfolioID string, onProgress func(domain.AnalysisProgress)) (string, error) {
-				return orchestrator.RunAndPersist(ctx, userID, portfolioID, domain.TriggeredByManual, onProgress)
+			PortfolioAnalysis: func(ctx context.Context, userID, portfolioID string, mode domain.AnalysisMode, onProgress func(domain.AnalysisProgress)) (string, error) {
+				return orchestrator.RunModeAndPersist(ctx, userID, portfolioID, domain.TriggeredByManual, mode, onProgress)
 			},
 			Recommendation: func(ctx context.Context, userID, portfolioID string) (string, error) {
 				return recommendationService.Generate(ctx, userID, application.GenerateRecommendationArgs{

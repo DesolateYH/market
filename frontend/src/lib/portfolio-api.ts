@@ -79,6 +79,10 @@ export type AnalysisRun = {
   source_results: PortfolioAnalysis['source_results']
   data_sources: string[]
   error_message: string
+  /** How the report was produced; absent on runs made before debate mode existed. */
+  mode?: 'standard' | 'debate'
+  /** Present when a debate ran, including one that fell back partway. */
+  debate?: { bull: string; bear: string }
 }
 
 export async function listPortfolios(): Promise<PortfolioListItem[]> {

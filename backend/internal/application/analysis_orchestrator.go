@@ -84,6 +84,13 @@ func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrato
 // the run is marked failed and the error is returned. An optional progress callback
 // receives stage events while the analysis runs.
 func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy, onProgress ...func(domain.AnalysisProgress)) (string, error) {
+	return o.RunModeAndPersist(ctx, userID, portfolioID, trigger, domain.AnalysisModeStandard, onProgress...)
+}
+
+// RunModeAndPersist is RunAndPersist with the analysis mode chosen explicitly.
+// Debate mode costs three model calls, so it is never the default a scheduled
+// job or an untouched button falls into.
+func (o *AnalysisOrchestrator) RunModeAndPersist(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy, mode domain.AnalysisMode, onProgress ...func(domain.AnalysisProgress)) (string, error) {
 	portfolio, err := o.portfolios.Get(ctx, userID, portfolioID)
 	if err != nil {
 		return "", err
@@ -114,6 +121,7 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, userID, portfo
 		Holdings:     portfolio.Holdings,
 		AIConfig:     aiConfig,
 		SourceConfig: sourceConfig,
+		Mode:         mode,
 		OnProgress:   progress,
 	})
 	if err != nil {
@@ -152,6 +160,8 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, userID, portfo
 		Warnings:      analysis.Warnings,
 		SourceResults: analysis.SourceResults,
 		DataSources:   analysis.DataSources,
+		Mode:          analysis.Mode,
+		Debate:        analysis.Debate,
 	}
 	if err := o.runs.Complete(ctx, runID, result); err != nil {
 		return runID, fmt.Errorf("orchestrator: complete run: %w", err)
@@ -211,6 +221,8 @@ func (o *AnalysisOrchestrator) RunQuickAndPersist(ctx context.Context, userID st
 		Warnings:      analysis.Warnings,
 		SourceResults: analysis.SourceResults,
 		DataSources:   analysis.DataSources,
+		Mode:          analysis.Mode,
+		Debate:        analysis.Debate,
 	}
 	if err := o.runs.Complete(ctx, runID, result); err != nil {
 		return runID, fmt.Errorf("orchestrator: complete quick run: %w", err)

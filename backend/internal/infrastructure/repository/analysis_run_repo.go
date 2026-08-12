@@ -70,15 +70,21 @@ func (r *AnalysisRunRepository) Complete(ctx context.Context, id string, result 
 	sourceResults, _ := json.Marshal(orEmptySourceResults(result.SourceResults))
 	dataSources, _ := json.Marshal(orEmptySlice(result.DataSources))
 	sourceConfig, _ := json.Marshal(result.SourceConfig)
+	bull, bear := "", ""
+	if result.Debate != nil {
+		bull, bear = result.Debate.Bull, result.Debate.Bear
+	}
 	now := time.Now().Unix()
 
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE analysis_run SET
 			status = ?, completed_at = ?, source_config_json = ?, holdings_json = ?,
-			summary_json = ?, report_md = ?, warnings_json = ?, source_results_json = ?, data_sources_json = ?
+			summary_json = ?, report_md = ?, warnings_json = ?, source_results_json = ?, data_sources_json = ?,
+			mode = ?, debate_bull = ?, debate_bear = ?
 		WHERE id = ?`,
 		string(domain.RunStatusCompleted), now, string(sourceConfig), string(holdings),
 		string(summary), result.Report, string(warnings), string(sourceResults), string(dataSources),
+		string(result.Mode.Normalized()), bull, bear,
 		id,
 	)
 	if err != nil {
@@ -121,6 +127,9 @@ type runRow struct {
 	SourceResultsJSON string         `db:"source_results_json"`
 	DataSourcesJSON   string         `db:"data_sources_json"`
 	ErrorMessage      string         `db:"error_message"`
+	Mode              string         `db:"mode"`
+	DebateBull        string         `db:"debate_bull"`
+	DebateBear        string         `db:"debate_bear"`
 }
 
 func (r *AnalysisRunRepository) Get(ctx context.Context, userID, id string) (domain.AnalysisRun, error) {
@@ -128,7 +137,8 @@ func (r *AnalysisRunRepository) Get(ctx context.Context, userID, id string) (dom
 	err := r.db.GetContext(ctx, &row, `
 		SELECT id, portfolio_id, triggered_by, status, started_at, completed_at,
 		       source_config_json, holdings_json, summary_json, report_md,
-		       warnings_json, source_results_json, data_sources_json, error_message
+		       warnings_json, source_results_json, data_sources_json, error_message,
+		       mode, debate_bull, debate_bear
 		FROM analysis_run WHERE id = ? AND user_id = ?`, id, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.AnalysisRun{}, ErrNotFound
@@ -222,6 +232,12 @@ func rowToRun(row runRow) domain.AnalysisRun {
 		StartedAt:    time.Unix(row.StartedAt, 0).UTC(),
 		Report:       row.ReportMD,
 		ErrorMessage: row.ErrorMessage,
+		Mode:         domain.AnalysisMode(row.Mode).Normalized(),
+	}
+	// Only attach a transcript when there is one: an empty struct would render
+	// as a debate panel with two blank sides.
+	if row.DebateBull != "" || row.DebateBear != "" {
+		run.Debate = &domain.DebateTranscript{Bull: row.DebateBull, Bear: row.DebateBear}
 	}
 	if row.CompletedAt.Valid {
 		t := time.Unix(row.CompletedAt.Int64, 0).UTC()

@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { ReportPanel } from '@/components/ReportPanel'
 import { VerdictPanel } from '@/components/VerdictPanel'
+import { DebatePanel } from '@/components/DebatePanel'
 import { HoldingsAnalysisPanel } from '@/components/HoldingsAnalysisPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -133,6 +134,11 @@ export function AnalysisRunDetailPage() {
         <>
           <VerdictPanel runId={runId!} />
           <ReportPanel report={run.report} isAnalyzing={run.status === 'running'} />
+          {run.debate ? (
+            // mode falls back to 'standard' when a round failed, so a transcript
+            // on a standard run is exactly the partial case worth flagging.
+            <DebatePanel debate={run.debate} fellBack={run.mode !== 'debate'} />
+          ) : null}
         </>
       )}
     </div>

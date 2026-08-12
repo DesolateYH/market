@@ -51,8 +51,12 @@ function requireTaskId(payload: { task_id?: string }): string {
   return payload.task_id
 }
 
-export async function enqueuePortfolioAnalysis(id: string, label?: string): Promise<string> {
-  return requireTaskId(await postJSON<{ task_id: string }>(`/portfolios/${id}/analyze/async`, { label }))
+/** 'debate' runs the analysis as bull → bear → judge: three model calls, three
+ *  times the wait. Opt-in per run, never a stored setting. */
+export type AnalysisMode = 'standard' | 'debate'
+
+export async function enqueuePortfolioAnalysis(id: string, label?: string, mode?: AnalysisMode): Promise<string> {
+  return requireTaskId(await postJSON<{ task_id: string }>(`/portfolios/${id}/analyze/async`, { label, mode }))
 }
 
 export async function enqueueRecommendation(id: string, label?: string): Promise<string> {

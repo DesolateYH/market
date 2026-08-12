@@ -93,6 +93,10 @@ type AnalysisRun struct {
 	SourceResults []SourceResult    `json:"source_results"`
 	DataSources   []string          `json:"data_sources"`
 	ErrorMessage  string            `json:"error_message"`
+	// Mode is how this report was produced; Debate holds the two sides when it
+	// was an argument. Both are optional so older runs read back unchanged.
+	Mode   AnalysisMode      `json:"mode,omitempty"`
+	Debate *DebateTranscript `json:"debate,omitempty"`
 }
 
 func ValidatePortfolioName(name string) error {

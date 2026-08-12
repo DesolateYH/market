@@ -42,7 +42,7 @@ func waitFor(t *testing.T, cond func() bool) {
 func TestEnqueueRunsExecutorAndSucceeds(t *testing.T) {
 	var gotUserID string
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, userID, portfolioID string, onProgress func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, userID, portfolioID string, _ domain.AnalysisMode, onProgress func(domain.AnalysisProgress)) (string, error) {
 			gotUserID = userID
 			onProgress(domain.AnalysisProgress{Stage: domain.StageAI, Message: "ai"})
 			return "run-" + portfolioID, nil
@@ -68,7 +68,7 @@ func TestEnqueueRunsExecutorAndSucceeds(t *testing.T) {
 func TestConcurrencyCapQueuesThirdTask(t *testing.T) {
 	release := make(chan struct{})
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			<-release
 			return "ok", nil
 		},
@@ -87,7 +87,7 @@ func TestConcurrencyCapQueuesThirdTask(t *testing.T) {
 func TestCancelRunningTask(t *testing.T) {
 	started := make(chan struct{})
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(ctx context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(ctx context.Context, _, _ string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			close(started)
 			<-ctx.Done() // block until canceled
 			return "", ctx.Err()
@@ -102,7 +102,7 @@ func TestCancelRunningTask(t *testing.T) {
 func TestRetryFailedTask(t *testing.T) {
 	calls := 0
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			calls++
 			if calls == 1 {
 				return "", context.DeadlineExceeded
@@ -125,7 +125,7 @@ func TestRetryFailedTask(t *testing.T) {
 
 func TestClearFinishedRemovesAndPublishesRemoval(t *testing.T) {
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			return "ok", nil
 		},
 	})
@@ -153,7 +153,7 @@ func TestClearFinishedRemovesAndPublishesRemoval(t *testing.T) {
 func TestClearRunningTaskRejected(t *testing.T) {
 	release := make(chan struct{})
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			<-release
 			return "ok", nil
 		},
@@ -189,7 +189,7 @@ func TestCancelQueuedTaskNeverRunsIt(t *testing.T) {
 	release := make(chan struct{})
 	var executed int32
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _, portfolioID string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, portfolioID string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			atomic.AddInt32(&executed, 1)
 			if portfolioID == "blocker" {
 				<-release
@@ -216,7 +216,7 @@ func TestCancelQueuedTaskNeverRunsIt(t *testing.T) {
 
 func TestRetryRejectsATaskThatSucceeded(t *testing.T) {
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			return "ok", nil
 		},
 	})
@@ -257,7 +257,7 @@ func TestOnTerminalFiresOnceWithTheFinalView(t *testing.T) {
 	var mu sync.Mutex
 	var seen []TaskView
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _, _ string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, _ string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			return "run-1", nil
 		},
 		OnTerminal: func(v TaskView) {
@@ -301,7 +301,7 @@ func TestUnknownTaskTypeFails(t *testing.T) {
 
 func TestPanickingExecutorFailsOnlyThatTask(t *testing.T) {
 	r := testRegistry(t, Executors{
-		PortfolioAnalysis: func(_ context.Context, _, portfolioID string, _ func(domain.AnalysisProgress)) (string, error) {
+		PortfolioAnalysis: func(_ context.Context, _, portfolioID string, _ domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
 			if portfolioID == "boom" {
 				panic("upstream client blew up")
 			}

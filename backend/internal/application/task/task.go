@@ -50,6 +50,7 @@ type Spec struct {
 	Label       string
 	UserID      string               // owning user; the worker executes as this user
 	PortfolioID string               // portfolio_analysis / recommendation
+	Mode        domain.AnalysisMode  // portfolio_analysis only; "" = standard
 	Industry    string               // industry_recommendation only
 	Quick       *QuickAnalysisSpec   // quick_analysis only
 	Import      *PortfolioImportSpec // portfolio_import only
@@ -121,7 +122,7 @@ type Event struct {
 // imports concrete services. onProgress is nil-safe.
 type Executors struct {
 	QuickAnalysis          func(ctx context.Context, userID string, spec QuickAnalysisSpec, onProgress func(domain.AnalysisProgress)) (runID string, err error)
-	PortfolioAnalysis      func(ctx context.Context, userID, portfolioID string, onProgress func(domain.AnalysisProgress)) (runID string, err error)
+	PortfolioAnalysis      func(ctx context.Context, userID, portfolioID string, mode domain.AnalysisMode, onProgress func(domain.AnalysisProgress)) (runID string, err error)
 	Recommendation         func(ctx context.Context, userID, portfolioID string) (runID string, err error)
 	IndustryRecommendation func(ctx context.Context, userID, industry string) (runID string, err error)
 	// PortfolioImport returns the import id whose preview is now readable, which

@@ -65,7 +65,30 @@ describe('PortfolioAnalyzePage', () => {
     // itself — its name is what goes into the task label.
     await screen.findByRole('heading', { name: '分析 · 核心组合' })
     fireEvent.click(screen.getByRole('button', { name: '开始分析' }))
-    await waitFor(() => expect(enqueue).toHaveBeenCalledWith('p1', '组合分析 · 核心组合'))
+    await waitFor(() => expect(enqueue).toHaveBeenCalledWith('p1', '组合分析 · 核心组合', 'standard'))
+  })
+
+  // Three model calls is a materially different thing to start than one, so the
+  // deeper mode has to be chosen deliberately — it can never be what an
+  // untouched button does.
+  it('只有勾选后才发起深度分析，默认走常规', async () => {
+    const { enqueue } = renderPage()
+    await screen.findByRole('heading', { name: '分析 · 核心组合' })
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /深度分析/ }))
+    fireEvent.click(screen.getByRole('button', { name: '开始深度分析' }))
+
+    await waitFor(() =>
+      expect(enqueue).toHaveBeenCalledWith('p1', '组合分析（深度） · 核心组合', 'debate'),
+    )
+  })
+
+  it('勾选前说清深度分析的代价', async () => {
+    renderPage()
+    await screen.findByRole('heading', { name: '分析 · 核心组合' })
+
+    expect(screen.getByText(/约需常规分析三倍的时间与 token/)).toBeInTheDocument()
+    expect(screen.getByText(/某一轮失败会自动退回常规分析并说明是哪一轮/)).toBeInTheDocument()
   })
 
   it('blocks the button and warns when no AI is configured', async () => {

@@ -21,6 +21,9 @@ func NewTaskHandler(registry *task.Registry, settings SettingsUseCase) TaskHandl
 
 type enqueueLabelRequest struct {
 	Label string `json:"label"`
+	// Mode is "standard" (default) or "debate". Debate costs three model calls,
+	// so it is opt-in per run — never a setting a scheduled job inherits.
+	Mode string `json:"mode"`
 }
 
 // writeTaskEnqueueError turns a rejected enqueue into a response the UI can
@@ -36,15 +39,24 @@ func writeTaskEnqueueError(c *gin.Context, err error) {
 func (h TaskHandler) EnqueuePortfolioAnalysis(c *gin.Context) {
 	var req enqueueLabelRequest
 	_ = c.ShouldBindJSON(&req) // label optional
+	mode := domain.AnalysisMode(req.Mode).Normalized()
+	if !mode.Valid() {
+		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "分析模式只能是 standard 或 debate")
+		return
+	}
 	label := req.Label
 	if label == "" {
 		label = "组合分析"
+		if mode == domain.AnalysisModeDebate {
+			label = "组合分析（深度）"
+		}
 	}
 	id, err := h.registry.EnqueueChecked(task.Spec{
 		Type:        task.TypePortfolioAnalysis,
 		Label:       label,
 		UserID:      currentUserID(c),
 		PortfolioID: c.Param("id"),
+		Mode:        mode,
 	})
 	if err != nil {
 		writeTaskEnqueueError(c, err)

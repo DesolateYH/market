@@ -20,6 +20,14 @@ type SourceCollector interface {
 	Collect(ctx context.Context, config domain.SourceConfig, aiConfig domain.AIConfig, holdings []domain.Holding) []domain.SourceResult
 }
 
+// DebateAnalyzer runs the analysis as an argument: a bull case, a bear rebuttal
+// that has read it, and a judge that must engage with both (ai.DebateAnalyzer).
+// Optional — without it a debate-mode request falls back to a standard report.
+type DebateAnalyzer interface {
+	Debate(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig,
+		onRound func(domain.DebateRound)) (domain.DebateTranscript, string, error)
+}
+
 // HoldingsLookThrough resolves holdings down to the stocks underneath them.
 // Optional: without it the analysis is exactly what it was before, minus the
 // underlying exposure section.
@@ -32,6 +40,7 @@ type PortfolioServiceArgs struct {
 	SourceCollector    SourceCollector
 	AIAnalyzer         AIAnalyzer
 	LookThrough        HoldingsLookThrough
+	Debate             DebateAnalyzer
 }
 
 type PortfolioService struct {
@@ -39,6 +48,7 @@ type PortfolioService struct {
 	sourceCollector    SourceCollector
 	aiAnalyzer         AIAnalyzer
 	lookThrough        HoldingsLookThrough
+	debate             DebateAnalyzer
 }
 
 func NewPortfolioService(args PortfolioServiceArgs) PortfolioService {
@@ -47,6 +57,7 @@ func NewPortfolioService(args PortfolioServiceArgs) PortfolioService {
 		sourceCollector:    args.SourceCollector,
 		aiAnalyzer:         args.AIAnalyzer,
 		lookThrough:        args.LookThrough,
+		debate:             args.Debate,
 	}
 }
 
@@ -54,6 +65,9 @@ type AnalyzePortfolioCommand struct {
 	Holdings     []domain.Holding    `json:"holdings"`
 	AIConfig     domain.AIConfig     `json:"ai_config"`
 	SourceConfig domain.SourceConfig `json:"source_config"`
+	// Mode selects a standard single call or a three-round debate. An empty
+	// value is standard.
+	Mode domain.AnalysisMode `json:"mode,omitempty"`
 	// OnProgress, when non-nil, is invoked synchronously as the analysis
 	// enters each stage. It must not block for long.
 	OnProgress func(domain.AnalysisProgress) `json:"-"`
@@ -187,6 +201,30 @@ func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzeP
 
 	for source := range dataSources {
 		analysis.DataSources = append(analysis.DataSources, source)
+	}
+
+	analysis.Mode = domain.AnalysisModeStandard
+	if command.Mode.Normalized() == domain.AnalysisModeDebate && s.debate != nil {
+		transcript, report, err := s.debate.Debate(ctx, analysis, command.AIConfig, func(round domain.DebateRound) {
+			command.notify(domain.AnalysisProgress{Stage: domain.StageAI, Message: "AI " + round.Label()})
+		})
+		if err == nil {
+			analysis.Mode = domain.AnalysisModeDebate
+			analysis.Debate = &transcript
+			analysis.Report = report
+			return analysis, nil
+		}
+		// A failed round degrades to the standard report rather than failing the
+		// run: the reader asked for an analysis, and the debate was how they
+		// hoped to get it, not what they asked for. The warning names the round
+		// so "深度分析" is never silently downgraded.
+		analysis.Warnings = append(analysis.Warnings,
+			fmt.Sprintf("%s，已退回常规分析", err.Error()))
+		if transcript.HasContent() {
+			// Two rounds of argument survived; keeping them costs nothing and they
+			// are the part a reader could not have written themselves.
+			analysis.Debate = &transcript
+		}
 	}
 
 	command.notify(domain.AnalysisProgress{Stage: domain.StageAI, Message: "AI 生成分析报告"})
