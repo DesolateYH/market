@@ -1,0 +1,272 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
+)
+
+// VerdictGenerator turns one analysis into structured judgements
+// (ai.VerdictStructurer).
+type VerdictGenerator interface {
+	Verdicts(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) ([]domain.VerdictDraft, error)
+}
+
+// VerdictStore persists judgements and their settlements
+// (repository.VerdictRepository).
+type VerdictStore interface {
+	ReplaceForRun(ctx context.Context, userID, runID string, verdicts []domain.Verdict) error
+	ListByRun(ctx context.Context, userID, runID string) ([]domain.Verdict, error)
+	ListSince(ctx context.Context, userID string, since time.Time, limit int) ([]domain.Verdict, error)
+	ListByCode(ctx context.Context, userID, code string, limit int) ([]domain.Verdict, error)
+	UpsertOutcome(ctx context.Context, outcome repository.VerdictOutcomeRow) error
+}
+
+// VerdictNavHistory yields a fund's cumulative net value history, oldest first
+// (marketdata.CachingFundNavHistory).
+type VerdictNavHistory interface {
+	FundNavHistory(ctx context.Context, code string) ([]domain.FundNetValuePoint, error)
+}
+
+const (
+	// DefaultScorecardWindowDays is how far back the scorecard looks by default.
+	DefaultScorecardWindowDays = 180
+	// maxScorecardWindowDays bounds it. Every verdict in the window costs one net
+	// value history read; beyond this the page stops being a page load.
+	maxScorecardWindowDays = 730
+	// maxScorecardVerdicts bounds the scan for the same reason.
+	maxScorecardVerdicts = 500
+)
+
+type VerdictServiceArgs struct {
+	Store     VerdictStore
+	Generator VerdictGenerator
+	Nav       VerdictNavHistory
+	Now       func() time.Time
+}
+
+type VerdictService struct {
+	store     VerdictStore
+	generator VerdictGenerator
+	nav       VerdictNavHistory
+	now       func() time.Time
+}
+
+func NewVerdictService(args VerdictServiceArgs) *VerdictService {
+	now := args.Now
+	if now == nil {
+		now = func() time.Time { return time.Now().UTC() }
+	}
+	return &VerdictService{store: args.Store, generator: args.Generator, nav: args.Nav, now: now}
+}
+
+// RecordForRun asks the model to compress one analysis into judgements and
+// stores them.
+//
+// It returns warnings rather than errors for everything short of a total
+// failure. The report is the primary product and it is already written by the
+// time this runs; letting a JSON parse failure or a flaky second call fail the
+// whole analysis would trade the thing the user asked for against the thing
+// that makes it scoreable later.
+func (s *VerdictService) RecordForRun(ctx context.Context, userID, runID string, analysis domain.PortfolioAnalysis, config domain.AIConfig) []string {
+	if s == nil || s.store == nil || s.generator == nil {
+		return nil
+	}
+	drafts, err := s.generator.Verdicts(ctx, analysis, config)
+	if err != nil {
+		return []string{"结构化判断生成失败，本次报告不带可对账的判断：" + err.Error()}
+	}
+
+	warnings := []string{}
+	// 累计净值, matching the basis the settlement divides on. It is a snapshot for
+	// display and for spotting an upstream restatement — the settlement itself
+	// reads both ends out of the same series, so a missing snapshot here does not
+	// stop this verdict from being scored.
+	navByCode := map[string]float64{}
+	for _, holding := range analysis.Holdings {
+		if nav, _, ok := entryNavFromQuote(holding.Quote); ok {
+			navByCode[holding.Code] = nav
+		}
+	}
+	// The verdict date is the market's calendar day, not the server's: a run at
+	// 23:30 UTC is the next trading day in Shanghai, and anchoring the evaluation
+	// window to the wrong day shifts every settlement by one bar.
+	verdictDate := s.now().In(marketLocation()).Format("2006-01-02")
+
+	seen := map[string]struct{}{}
+	verdicts := make([]domain.Verdict, 0, len(drafts))
+	for _, draft := range drafts {
+		normalized, err := domain.NormalizeVerdictDraft(draft)
+		if err != nil {
+			warnings = append(warnings, err.Error())
+			continue
+		}
+		if _, duplicate := seen[normalized.Code]; duplicate {
+			warnings = append(warnings, fmt.Sprintf("%s 有多条结构化判断，只保留第一条", normalized.Code))
+			continue
+		}
+		seen[normalized.Code] = struct{}{}
+		if normalized.KeyAssumption == "" {
+			// Not fatal, but worth saying: without it a wrong call cannot be
+			// reviewed for what it actually got wrong.
+			warnings = append(warnings, fmt.Sprintf("%s 的判断缺少关键假设，事后无法复盘它错在哪", normalized.Code))
+		}
+		verdicts = append(verdicts, domain.Verdict{
+			RunID: runID, Code: normalized.Code, Name: normalized.Name,
+			Action: normalized.Action, Confidence: normalized.Confidence,
+			HorizonDays: normalized.HorizonDays, KeyAssumption: normalized.KeyAssumption,
+			Rationale: normalized.Rationale, NavAtVerdict: navByCode[normalized.Code], VerdictDate: verdictDate,
+			CreatedAt: s.now(),
+		})
+	}
+	if len(verdicts) == 0 {
+		return append(warnings, "本次没有产出任何可用的结构化判断")
+	}
+	if err := s.store.ReplaceForRun(ctx, userID, runID, verdicts); err != nil {
+		return append(warnings, "结构化判断保存失败："+err.Error())
+	}
+	return warnings
+}
+
+// ListByRun returns one analysis's judgements, actionable ones first.
+func (s *VerdictService) ListByRun(ctx context.Context, userID, runID string) ([]domain.Verdict, error) {
+	verdicts, err := s.store.ListByRun(ctx, userID, runID)
+	if err != nil {
+		return nil, err
+	}
+	domain.SortVerdicts(verdicts)
+	return verdicts, nil
+}
+
+// ListByCode returns one asset's judgement history, newest first.
+func (s *VerdictService) ListByCode(ctx context.Context, userID, code string, limit int) ([]domain.Verdict, error) {
+	return s.store.ListByCode(ctx, userID, code, limit)
+}
+
+// VerdictScorecardResult is the scorecard plus the settled rows behind it.
+type VerdictScorecardResult struct {
+	WindowDays int                     `json:"window_days"`
+	Scorecard  domain.VerdictScorecard `json:"scorecard"`
+	Outcomes   []domain.VerdictOutcome `json:"outcomes"`
+	// Skipped is every verdict that produced no outcome, each with a reason.
+	// Dropping them silently would shrink the denominator without saying so.
+	Skipped []domain.VerdictSkip `json:"skipped"`
+}
+
+// Scorecard settles every verdict in the window against what the price did.
+func (s *VerdictService) Scorecard(ctx context.Context, userID string, windowDays int) (VerdictScorecardResult, error) {
+	window, err := normalizeScorecardWindow(windowDays)
+	if err != nil {
+		return VerdictScorecardResult{}, err
+	}
+	since := s.now().AddDate(0, 0, -window)
+	verdicts, err := s.store.ListSince(ctx, userID, since, maxScorecardVerdicts)
+	if err != nil {
+		return VerdictScorecardResult{}, err
+	}
+
+	result := VerdictScorecardResult{
+		WindowDays: window,
+		Outcomes:   []domain.VerdictOutcome{},
+		Skipped:    []domain.VerdictSkip{},
+	}
+	// One net value history per code, not per verdict: the same fund is judged in
+	// every weekly run, and each of those would otherwise be its own upstream read.
+	seriesByCode := map[string][]domain.FundNetValuePoint{}
+	failedCodes := map[string]struct{}{}
+
+	for _, verdict := range verdicts {
+		outcome, skip := s.settle(ctx, userID, verdict, seriesByCode, failedCodes)
+		if skip != nil {
+			result.Skipped = append(result.Skipped, *skip)
+			continue
+		}
+		result.Outcomes = append(result.Outcomes, *outcome)
+	}
+	result.Scorecard = domain.SummarizeVerdicts(result.Outcomes, result.Skipped)
+	return result, nil
+}
+
+// settle returns either an outcome or the reason there isn't one, never both.
+func (s *VerdictService) settle(
+	ctx context.Context, userID string, verdict domain.Verdict,
+	seriesByCode map[string][]domain.FundNetValuePoint, failedCodes map[string]struct{},
+) (*domain.VerdictOutcome, *domain.VerdictSkip) {
+	skip := func(kind domain.VerdictSkipKind, reason string) *domain.VerdictSkip {
+		return &domain.VerdictSkip{
+			VerdictID: verdict.ID, Code: verdict.Code, Name: verdict.Name,
+			Action: verdict.Action, Kind: kind, Reason: reason,
+		}
+	}
+	// hold and watch are excluded before any upstream work: they are never scored,
+	// so fetching a history for them would be a request spent on nothing.
+	if !verdict.Action.Directional() {
+		return nil, skip(domain.VerdictSkipNotDirectional,
+			fmt.Sprintf("%s 没有方向，不计入准确率", verdict.Action.Label()))
+	}
+	if verdict.VerdictDate == "" {
+		return nil, skip(domain.VerdictSkipNoEntryNav, "判断当时未记录交易日，无法定位入场 bar")
+	}
+
+	series, cached := seriesByCode[verdict.Code]
+	if !cached {
+		if _, failed := failedCodes[verdict.Code]; failed {
+			return nil, skip(domain.VerdictSkipNavUnavailable, "净值历史暂时取不到，本次无法评估")
+		}
+		fetched, err := s.nav.FundNavHistory(ctx, verdict.Code)
+		if err != nil {
+			failedCodes[verdict.Code] = struct{}{}
+			return nil, skip(domain.VerdictSkipNavUnavailable, "净值历史暂时取不到，本次无法评估")
+		}
+		seriesByCode[verdict.Code] = fetched
+		series = fetched
+	}
+
+	entry, eval, err := domain.EvalBarAfter(series, verdict.VerdictDate, verdict.HorizonDays)
+	switch {
+	case errors.Is(err, domain.ErrBacktestNotDue):
+		return nil, skip(domain.VerdictSkipNotDue,
+			fmt.Sprintf("还不到评估时点（%s 判断，需满 %d 个交易日）", verdict.VerdictDate, verdict.HorizonDays))
+	case err != nil:
+		return nil, skip(domain.VerdictSkipNavUnavailable,
+			fmt.Sprintf("净值序列中定位不到判断日 %s，无法评估", verdict.VerdictDate))
+	}
+	returnPct, ok := domain.ReturnPctBetween(entry.NetValue, eval.NetValue)
+	if !ok {
+		return nil, skip(domain.VerdictSkipNavUnavailable, "净值数据异常（非正数），无法计算收益")
+	}
+
+	outcome := domain.VerdictOutcome{
+		VerdictID: verdict.ID, RunID: verdict.RunID, Code: verdict.Code, Name: verdict.Name,
+		Action: verdict.Action, Confidence: verdict.Confidence, HorizonDays: verdict.HorizonDays,
+		EntryTradeDate: entry.Date, EntryNav: entry.NetValue,
+		EvalTradeDate: eval.Date, EvalNav: eval.NetValue,
+		ReturnPct: returnPct, Correct: domain.ScoreVerdict(verdict.Action, returnPct),
+	}
+	if err := s.store.UpsertOutcome(ctx, repository.VerdictOutcomeRow{
+		VerdictID: outcome.VerdictID, UserID: userID,
+		EntryTradeDate: outcome.EntryTradeDate, EntryNav: outcome.EntryNav,
+		EvalTradeDate: outcome.EvalTradeDate, EvalNav: outcome.EvalNav,
+		ReturnPct: outcome.ReturnPct, Correct: outcome.Correct, ComputedAt: s.now(),
+	}); err != nil {
+		// The number is computed and correct; only the durable copy failed.
+		// Discarding the answer over a write error would be the worse outcome.
+		log.Printf("verdict outcome upsert failed: verdict=%s: %v", outcome.VerdictID, err)
+	}
+	return &outcome, nil
+}
+
+func normalizeScorecardWindow(windowDays int) (int, error) {
+	if windowDays == 0 {
+		return DefaultScorecardWindowDays, nil
+	}
+	if windowDays < 0 || windowDays > maxScorecardWindowDays {
+		return 0, fmt.Errorf("%w：统计窗口需在 1-%d 天之间", domain.ErrInvalidBacktest, maxScorecardWindowDays)
+	}
+	return windowDays, nil
+}

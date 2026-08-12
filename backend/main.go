@@ -107,6 +107,8 @@ func main() {
 		marketdata.NewFundPortfolioProvider(marketdata.FundPortfolioArgs{}), marketdata.FundPortfolioTTL)
 	lookThroughService := application.NewLookThroughService(portfolioRepo, fundPortfolios)
 
+	verdictRepo := repository.NewVerdictRepository(conn)
+
 	portfolioService := application.NewPortfolioService(application.PortfolioServiceArgs{
 		MarketDataProvider: marketProvider,
 		SourceCollector: source.NewCollector(source.CollectorArgs{
@@ -203,12 +205,22 @@ func main() {
 	})
 
 	// A fund's net value history is ~400KB and gains one bar a day, and a backtest
-	// walks every pick of a run — cache it like index closes.
+	// walks every pick of a run — cache it like index closes. The verdict
+	// scorecard walks the same histories, so both share one cache.
+	fundNavHistory := marketdata.NewCachingFundNavHistory(marketProvider, 30*time.Minute)
 	backtestService := application.NewRecommendationBacktestService(application.RecommendationBacktestServiceArgs{
 		Runs:     industryRunRepo,
 		RunList:  industryRunRepo,
-		Nav:      marketdata.NewCachingFundNavHistory(marketProvider, 30*time.Minute),
+		Nav:      fundNavHistory,
 		Outcomes: repository.NewRecommendationOutcomeRepository(conn),
+	})
+
+	// Compresses each finished report into judgements a later price can settle,
+	// and scores the ones that have aged past their window.
+	verdictService := application.NewVerdictService(application.VerdictServiceArgs{
+		Store:     verdictRepo,
+		Generator: ai.NewVerdictStructurer(),
+		Nav:       fundNavHistory,
 	})
 
 	newsService := application.NewNewsService(application.NewsServiceArgs{
@@ -276,6 +288,7 @@ func main() {
 		Analyzer:       portfolioService,
 		Config:         settingsService,
 		AlertEvaluator: alertService,
+		Verdicts:       verdictService,
 	})
 
 	taskRegistry := task.New(task.Config{
@@ -609,6 +622,7 @@ func main() {
 		SnapshotHandler:        httpapi.NewSnapshotHandler(snapshotService),
 		TradeHandler:           httpapi.NewTradeHandler(tradeService),
 		LookThroughHandler:     httpapi.NewLookThroughHandler(lookThroughService),
+		VerdictHandler:         httpapi.NewVerdictHandler(verdictService),
 		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService, accountService),
 		AllowedOrigins:         allowedOrigins,
 	})

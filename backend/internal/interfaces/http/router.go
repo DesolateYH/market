@@ -52,6 +52,7 @@ type RouterArgs struct {
 	SnapshotHandler        SnapshotHandler
 	TradeHandler           TradeHandler
 	LookThroughHandler     LookThroughHandler
+	VerdictHandler         VerdictHandler
 	AllowedOrigins         []string
 }
 
@@ -171,6 +172,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/backup/restore", requireJSONContentType(), args.RestoreHandler.Restore)
 		api.GET("/analysis-runs", args.PortfolioHandler.ListQuickRuns)
 		api.GET("/analysis-runs/:runId", args.PortfolioHandler.GetRun)
+		api.GET("/analysis-runs/:runId/verdicts", args.VerdictHandler.ListByRun)
 		api.DELETE("/analysis-runs/:runId", args.PortfolioHandler.DeleteRun)
 		api.GET("/recommendation-runs/:id", args.RecommendationHandler.Get)
 		api.POST("/recommendation-runs/:id/execute", args.RecommendationHandler.Execute)
@@ -210,6 +212,8 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/portfolios/:id/snapshot", args.SnapshotHandler.Record)
 		api.GET("/portfolios/:id/performance/export", args.PerformanceHandler.ExportCSV)
 		api.GET("/benchmarks", args.PerformanceHandler.ListBenchmarks)
+		api.GET("/verdicts", args.VerdictHandler.ListByCode)
+		api.GET("/verdict-scorecard", args.VerdictHandler.Scorecard)
 		api.GET("/dashboard/overview", args.DashboardHandler.Overview)
 
 		api.GET("/report-templates", args.ReportHandler.ListTemplates)

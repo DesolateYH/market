@@ -33,6 +33,15 @@ type ConfigSource interface {
 	GetSourceConfig(ctx context.Context) (domain.SourceConfig, error)
 }
 
+// VerdictRecorder compresses a finished analysis into machine-readable
+// judgements so it can be scored later. Optional (may be nil).
+//
+// It returns warnings, never an error: the report is the primary product and is
+// already written by the time this runs.
+type VerdictRecorder interface {
+	RecordForRun(ctx context.Context, userID, runID string, analysis domain.PortfolioAnalysis, config domain.AIConfig) []string
+}
+
 // AlertEvaluator evaluates a portfolio's alert rules after a run. Optional (may be nil).
 type AlertEvaluator interface {
 	EvaluatePortfolio(ctx context.Context, userID, portfolioID string) (EvaluationSummary, error)
@@ -45,6 +54,7 @@ type AnalysisOrchestratorArgs struct {
 	Analyzer       PortfolioAnalyzer
 	Config         ConfigSource
 	AlertEvaluator AlertEvaluator
+	Verdicts       VerdictRecorder
 }
 
 type AnalysisOrchestrator struct {
@@ -54,6 +64,7 @@ type AnalysisOrchestrator struct {
 	analyzer       PortfolioAnalyzer
 	config         ConfigSource
 	alertEvaluator AlertEvaluator
+	verdicts       VerdictRecorder
 }
 
 func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrator {
@@ -64,6 +75,7 @@ func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrato
 		analyzer:       args.Analyzer,
 		config:         args.Config,
 		alertEvaluator: args.AlertEvaluator,
+		verdicts:       args.Verdicts,
 	}
 }
 
@@ -120,6 +132,16 @@ func (o *AnalysisOrchestrator) RunAndPersist(ctx context.Context, userID, portfo
 			// Caching is best-effort; do not fail the run on a cache error.
 			continue
 		}
+	}
+
+	// Verdicts run before Complete so their warnings travel with the run record
+	// rather than in a second write nobody reads. Everything they can go wrong
+	// with comes back as a warning — the report is already written.
+	if o.verdicts != nil {
+		if progress != nil {
+			progress(domain.AnalysisProgress{Stage: domain.StageAI, Message: "提取可对账的结构化判断"})
+		}
+		analysis.Warnings = append(analysis.Warnings, o.verdicts.RecordForRun(ctx, userID, runID, analysis, aiConfig)...)
 	}
 
 	result := domain.AnalysisRun{
