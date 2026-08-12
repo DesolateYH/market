@@ -612,7 +612,7 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 		SessionId: sess.id,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(prompt)},
 	})
-	logACPRun(config, stall, started, client, promptErr)
+	logACPRun(config, stall, started, client, len(prompt), promptErr)
 	if promptErr != nil {
 		return "", classifyPromptError(promptCtx, config, promptErr)
 	}
@@ -627,7 +627,11 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 // timeout took a dump of the production sqlite file because ACP runs left no
 // trace in the container log at all; time-to-first-update is also the number
 // that says whether the stall window is set sensibly.
-func logACPRun(config domain.AIConfig, stall time.Duration, started time.Time, client *acpAnalysisClient, err error) {
+//
+// prompt_bytes is here because its absence cost an afternoon: the log said how
+// much came back but never how much went in, so "the big prompt hangs and the
+// small ones do not" stayed a hypothesis with no number attached to it.
+func logACPRun(config domain.AIConfig, stall time.Duration, started time.Time, client *acpAnalysisClient, promptBytes int, err error) {
 	updates, firstUpdate, chars := client.stats()
 	firstDelay := time.Duration(-1)
 	if !firstUpdate.IsZero() {
@@ -637,7 +641,7 @@ func logACPRun(config domain.AIConfig, stall time.Duration, started time.Time, c
 	if err != nil {
 		outcome = "failed: " + err.Error()
 	}
-	log.Printf("acp prompt: agent=%s model=%q elapsed=%s first_update=%s updates=%d report_bytes=%d stall_window=%s ceiling=%s %s",
+	log.Printf("acp prompt: agent=%s model=%q elapsed=%s first_update=%s updates=%d prompt_bytes=%d report_bytes=%d stall_window=%s ceiling=%s %s",
 		config.ACPConfig.Agent, config.ACPConfig.Model, time.Since(started).Round(time.Millisecond),
-		firstDelay.Round(time.Millisecond), updates, chars, stall, config.ACPConfig.Timeout(), outcome)
+		firstDelay.Round(time.Millisecond), updates, promptBytes, chars, stall, config.ACPConfig.Timeout(), outcome)
 }
