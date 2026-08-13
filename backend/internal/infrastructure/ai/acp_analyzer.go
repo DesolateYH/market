@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -59,6 +60,7 @@ type acpAnalysisClient struct {
 	// the agent refreshes it, whether or not it contributed report text.
 	lastActivity time.Time
 	updates      int
+	kinds        map[string]int
 	firstUpdate  time.Time
 }
 
@@ -80,6 +82,25 @@ func (c *acpAnalysisClient) lastSeen() time.Time {
 
 // stats reports what the run looked like from the client side, for the log line
 // that makes the next timeout diagnosable without a trip to the database.
+// kindTally renders the update mix as "msg:12,thought:3", stable order.
+func (c *acpAnalysisClient) kindTally() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.kinds) == 0 {
+		return "none"
+	}
+	names := make([]string, 0, len(c.kinds))
+	for name := range c.kinds {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, fmt.Sprintf("%s:%d", name, c.kinds[name]))
+	}
+	return strings.Join(parts, ",")
+}
+
 func (c *acpAnalysisClient) stats() (updates int, firstUpdate time.Time, chars int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -117,6 +138,31 @@ func (c *acpAnalysisClient) RequestPermission(_ context.Context, params acp.Requ
 	}, nil
 }
 
+// updateKind names which arm of the SessionUpdate union arrived. The kind is
+// what distinguishes "the agent is thinking" from "the agent acknowledged the
+// session and then stopped" — two updates and silence looks identical in a
+// bare count, and that ambiguity is what made the rebalance hang unreadable.
+func updateKind(u acp.SessionUpdate) string {
+	switch {
+	case u.AgentMessageChunk != nil:
+		return "msg"
+	case u.AgentThoughtChunk != nil:
+		return "thought"
+	case u.ToolCall != nil:
+		return "tool"
+	case u.ToolCallUpdate != nil:
+		return "tool_update"
+	case u.Plan != nil:
+		return "plan"
+	case u.PlanUpdate != nil:
+		return "plan_update"
+	case u.UserMessageChunk != nil:
+		return "user_msg"
+	default:
+		return "other"
+	}
+}
+
 func (c *acpAnalysisClient) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -126,6 +172,10 @@ func (c *acpAnalysisClient) SessionUpdate(_ context.Context, params acp.SessionN
 	// that is thinking hard about a large portfolio.
 	c.touchLocked()
 	c.updates++
+	if c.kinds == nil {
+		c.kinds = map[string]int{}
+	}
+	c.kinds[updateKind(params.Update)]++
 	if c.firstUpdate.IsZero() {
 		c.firstUpdate = c.lastActivity
 	}
@@ -641,7 +691,7 @@ func logACPRun(config domain.AIConfig, stall time.Duration, started time.Time, c
 	if err != nil {
 		outcome = "failed: " + err.Error()
 	}
-	log.Printf("acp prompt: agent=%s model=%q elapsed=%s first_update=%s updates=%d prompt_bytes=%d report_bytes=%d stall_window=%s ceiling=%s %s",
+	log.Printf("acp prompt: agent=%s model=%q elapsed=%s first_update=%s updates=%d kinds=%s prompt_bytes=%d report_bytes=%d stall_window=%s ceiling=%s %s",
 		config.ACPConfig.Agent, config.ACPConfig.Model, time.Since(started).Round(time.Millisecond),
-		firstDelay.Round(time.Millisecond), updates, promptBytes, chars, stall, config.ACPConfig.Timeout(), outcome)
+		firstDelay.Round(time.Millisecond), updates, client.kindTally(), promptBytes, chars, stall, config.ACPConfig.Timeout(), outcome)
 }
