@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -36,13 +37,11 @@ func inputWithTrends(holdings, points int) domain.RecommendationInput {
 	return domain.RecommendationInput{Quotes: quotes}
 }
 
-// The failure this guards against is not a wrong answer but no answer at all:
-// at 81KB the ACP agent emitted two protocol frames and went silent for the
-// full stall window, every run, since 2026-08-05.
+// Neither prompt reads the series, so shipping 21.5KB of it was pure freight.
 func TestRecommendationPromptDropsTheUnusedNavSeries(t *testing.T) {
 	input := inputWithTrends(19, 30)
 
-	prompt := buildRecommendationUserPrompt(input)
+	prompt := buildRecommendationTargetsPrompt(input)
 
 	if strings.Contains(prompt, "net_value_trend") {
 		t.Fatal("提示词里不该再出现 net_value_trend——它一次都没被引用过，却占了一半体积")
@@ -53,15 +52,15 @@ func TestRecommendationPromptDropsTheUnusedNavSeries(t *testing.T) {
 	}
 }
 
-func TestRecommendationPromptStaysWellUnderTheSizeThatHangsTheAgent(t *testing.T) {
+func TestRecommendationPromptStaysWithinItsPayloadBudget(t *testing.T) {
 	// 19 holdings is the production book that reproduced the hang.
-	prompt := buildRecommendationUserPrompt(inputWithTrends(19, 30))
+	prompt := buildRecommendationTargetsPrompt(inputWithTrends(19, 30))
 
-	// 81KB hung; 4.7KB answered in 30s. Half the failing size is a bound with
-	// real headroom that still fails loudly if the payload creeps back up.
+	// Not a hang threshold — the ask endpoint answers at 82KB. This just keeps
+	// the payload from silently regrowing the 21.5KB of series nothing reads.
 	const budget = 40 << 10
 	if len(prompt) > budget {
-		t.Fatalf("提示词 %d B 超出预算 %d B——ACP agent 在 81KB 时会直接哑掉", len(prompt), budget)
+		t.Fatalf("提示词 %d B 超出预算 %d B——大概率是又有不被引用的原始序列混了进来", len(prompt), budget)
 	}
 }
 
@@ -88,5 +87,58 @@ func TestTrimForPromptToleratesMissingProfiles(t *testing.T) {
 
 	if got := trimForPrompt(input); len(got.Quotes) != 2 {
 		t.Fatalf("没有 profile 的持仓不应被丢掉，得到 %d 条", len(got.Quotes))
+	}
+}
+
+// The split is the actual fix for the hang: one call decides, the other
+// explains. Pinning the call count keeps a future refactor from quietly
+// merging them back into the single prompt that stopped answering.
+func TestRecommendTargetsDecidesAndExplainsInSeparateCalls(t *testing.T) {
+	gen := &scriptedGenerator{responses: []string{
+		`{"targets":[{"code":"110022","target_weight":0.3}],"warnings":[]}`,
+		"# 调仓报告\n结论。",
+	}}
+
+	draft, err := NewRecommendationStructurerWithGenerator(gen).
+		RecommendTargets(context.Background(), domain.RecommendationInput{}, domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("RecommendTargets: %v", err)
+	}
+	if len(gen.calls) != 2 {
+		t.Fatalf("期望决策与报告分两次调用，得到 %d 次", len(gen.calls))
+	}
+	if strings.Contains(gen.calls[0].user, "写一份 Markdown 报告") {
+		t.Fatal("第一次调用不应再要求写报告")
+	}
+	if !strings.Contains(gen.calls[1].user, "已定目标仓位") || !strings.Contains(gen.calls[1].user, "110022") {
+		t.Fatal("第二次调用必须拿到已经定好的目标仓位，而不是重新决策")
+	}
+	if len(draft.Targets) != 1 || draft.Report == "" {
+		t.Fatalf("两半都应进到结果里: %+v", draft)
+	}
+}
+
+// Targets are the executable half. A failed write-up costs the explanation, not
+// the trades — and it says so rather than returning a blank report.
+func TestRecommendTargetsKeepsTheTargetsWhenTheReportCallFails(t *testing.T) {
+	gen := &scriptedGenerator{
+		responses: []string{`{"targets":[{"code":"110022","target_weight":0.3}],"warnings":[]}`, ""},
+		errAt:     2,
+	}
+
+	draft, err := NewRecommendationStructurerWithGenerator(gen).
+		RecommendTargets(context.Background(), domain.RecommendationInput{}, domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("报告失败不应让整次建议失败: %v", err)
+	}
+	if len(draft.Targets) != 1 {
+		t.Fatalf("目标仓位应保留: %+v", draft.Targets)
+	}
+	if draft.Report != "" {
+		t.Fatalf("报告应为空而不是半截: %q", draft.Report)
+	}
+	joined := strings.Join(draft.Warnings, " ")
+	if !strings.Contains(joined, "报告生成失败") {
+		t.Fatalf("必须说明报告缺席的原因，得到 %v", draft.Warnings)
 	}
 }

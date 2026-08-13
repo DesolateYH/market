@@ -8,16 +8,30 @@ import (
 	"market-backend/internal/domain"
 )
 
+// RecommendTargets is two calls now — decide, then explain — so the fake keeps
+// both prompts. `system`/`user` stay pointed at the first (the decision), which
+// is what every constraint assertion below is about; the write-up prompt is
+// reachable as reportUser.
 type fakeRecommendationGenerator struct {
-	response string
-	system   string
-	user     string
+	response   string
+	reportText string
+	system     string
+	user       string
+	reportUser string
+	calls      int
 }
 
 func (f *fakeRecommendationGenerator) GenerateText(_ context.Context, systemPrompt string, userPrompt string, _ domain.AIConfig) (string, error) {
-	f.system = systemPrompt
-	f.user = userPrompt
-	return f.response, nil
+	f.calls++
+	if f.calls == 1 {
+		f.system, f.user = systemPrompt, userPrompt
+		return f.response, nil
+	}
+	f.reportUser = userPrompt
+	if f.reportText != "" {
+		return f.reportText, nil
+	}
+	return "报告", nil
 }
 
 func TestRecommendationStructurerParsesStrictJSON(t *testing.T) {
@@ -30,8 +44,12 @@ func TestRecommendationStructurerParsesStrictJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecommendTargets: %v", err)
 	}
-	if len(draft.Targets) != 1 || draft.Targets[0].Code != "510300" || draft.Report != "报告" {
+	if len(draft.Targets) != 1 || draft.Targets[0].Code != "510300" {
 		t.Fatalf("unexpected draft: %+v", draft)
+	}
+	// The report comes from the second call, not from the decision JSON.
+	if draft.Report != "报告" {
+		t.Fatalf("report should come from the write-up call, got %q", draft.Report)
 	}
 	if !strings.Contains(generator.system, "只输出 JSON 对象") || !strings.Contains(generator.user, "只能推荐基金/ETF") {
 		t.Fatalf("prompt did not include strict constraints: system=%q user=%q", generator.system, generator.user)
@@ -69,8 +87,12 @@ func TestRecommendationStructurerToleratesCodeFence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecommendTargets: %v", err)
 	}
-	if len(draft.Targets) != 1 || draft.Targets[0].Code != "510300" || draft.Report != "报告" {
+	if len(draft.Targets) != 1 || draft.Targets[0].Code != "510300" {
 		t.Fatalf("unexpected draft: %+v", draft)
+	}
+	// The report comes from the second call, not from the decision JSON.
+	if draft.Report != "报告" {
+		t.Fatalf("report should come from the write-up call, got %q", draft.Report)
 	}
 }
 
