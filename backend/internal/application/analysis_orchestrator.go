@@ -125,7 +125,10 @@ func (o *AnalysisOrchestrator) RunModeAndPersist(ctx context.Context, userID, po
 		OnProgress:   progress,
 	})
 	if err != nil {
-		if failErr := o.runs.Fail(ctx, runID, err.Error()); failErr != nil {
+		cleanupCtx, cancelCleanup := cleanupContext(ctx)
+		failErr := o.runs.Fail(cleanupCtx, runID, err.Error())
+		cancelCleanup()
+		if failErr != nil {
 			return runID, errors.Join(err, failErr)
 		}
 		return runID, err
@@ -199,7 +202,10 @@ func (o *AnalysisOrchestrator) RunQuickAndPersist(ctx context.Context, userID st
 	}
 	analysis, err := o.analyzer.AnalyzePortfolio(ctx, command)
 	if err != nil {
-		if failErr := o.runs.Fail(ctx, runID, err.Error()); failErr != nil {
+		cleanupCtx, cancelCleanup := cleanupContext(ctx)
+		failErr := o.runs.Fail(cleanupCtx, runID, err.Error())
+		cancelCleanup()
+		if failErr != nil {
 			return runID, errors.Join(err, failErr)
 		}
 		return runID, err

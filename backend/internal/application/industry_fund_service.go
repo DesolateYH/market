@@ -97,7 +97,10 @@ func (s *IndustryFundService) Generate(ctx context.Context, userID, industryKey 
 	}
 	run, err := s.buildRun(ctx, industry, aiConfig)
 	if err != nil {
-		if failErr := s.runs.Fail(ctx, runID, err.Error()); failErr != nil {
+		cleanupCtx, cancelCleanup := cleanupContext(ctx)
+		failErr := s.runs.Fail(cleanupCtx, runID, err.Error())
+		cancelCleanup()
+		if failErr != nil {
 			return runID, errors.Join(err, failErr)
 		}
 		return runID, err

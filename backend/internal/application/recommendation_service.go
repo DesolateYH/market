@@ -111,7 +111,10 @@ func (s *RecommendationService) Generate(ctx context.Context, userID string, arg
 	}
 	result, err := s.buildRecommendation(ctx, portfolio, args.TriggeredBy, aiConfig)
 	if err != nil {
-		if failErr := s.runs.Fail(ctx, runID, err.Error()); failErr != nil {
+		cleanupCtx, cancelCleanup := cleanupContext(ctx)
+		failErr := s.runs.Fail(cleanupCtx, runID, err.Error())
+		cancelCleanup()
+		if failErr != nil {
 			return runID, errors.Join(err, failErr)
 		}
 		return runID, err
@@ -119,7 +122,10 @@ func (s *RecommendationService) Generate(ctx context.Context, userID string, arg
 	if err := s.runs.Complete(ctx, runID, result); err != nil {
 		// Without this the row stays 'running' forever and the 调仓建议 page
 		// shows a permanently-spinning run.
-		if failErr := s.runs.Fail(ctx, runID, err.Error()); failErr != nil {
+		cleanupCtx, cancelCleanup := cleanupContext(ctx)
+		failErr := s.runs.Fail(cleanupCtx, runID, err.Error())
+		cancelCleanup()
+		if failErr != nil {
 			return runID, errors.Join(err, failErr)
 		}
 		return runID, err

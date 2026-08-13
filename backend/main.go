@@ -82,6 +82,15 @@ func main() {
 	if err := repository.BackfillOwnership(authBootstrapCtx, conn, adminID); err != nil {
 		log.Fatalf("ownership backfill: %v", err)
 	}
+	// Runs are executed by in-process workers, so nothing survives a restart
+	// still running. Anything left in that state lost its owner — and without
+	// this it spins on the page forever. Not fatal: a sweep that fails is worth
+	// a line in the log, not a server that refuses to boot.
+	if swept, err := repository.SweepOrphanRuns(authBootstrapCtx, conn); err != nil {
+		log.Printf("orphan run sweep failed: %v", err)
+	} else if swept > 0 {
+		log.Printf("orphan run sweep: marked %d run(s) failed that were still 'running' at boot", swept)
+	}
 
 	marketProvider := marketdata.NewProvider(marketdata.ProviderArgs{Timeout: 10 * time.Second})
 	nameResolver := marketdata.NewNameResolver(10 * time.Second)
