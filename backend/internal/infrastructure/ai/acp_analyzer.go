@@ -41,8 +41,27 @@ type ACPAnalyzer struct {
 	stall time.Duration
 }
 
+// ACPStallEnv overrides the stall window, as a Go duration ("10m").
+//
+// The window is a diagnosis as much as a limit: three minutes of total silence
+// says the agent is hung, but only if a healthy run never goes that quiet. When
+// a prompt does hang, raising this is how you tell "stopped working" from
+// "working without streaming" — the two look identical from outside and point
+// at opposite fixes. Unset it once the question is answered; the default is the
+// safe one, and a long window turns a wedged run into a wedged worker.
+const ACPStallEnv = "ACP_STALL_TIMEOUT"
+
 func NewACPAnalyzer() ACPAnalyzer {
-	return ACPAnalyzer{}
+	analyzer := ACPAnalyzer{}
+	if raw := strings.TrimSpace(os.Getenv(ACPStallEnv)); raw != "" {
+		if override, err := time.ParseDuration(raw); err == nil && override > 0 {
+			analyzer.stall = override
+			log.Printf("acp: stall window overridden to %s via %s", override, ACPStallEnv)
+		} else {
+			log.Printf("acp: ignoring unparseable %s=%q", ACPStallEnv, raw)
+		}
+	}
+	return analyzer
 }
 
 func (a ACPAnalyzer) stallFor(config domain.AIConfig) time.Duration {
