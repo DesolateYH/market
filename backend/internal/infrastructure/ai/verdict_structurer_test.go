@@ -100,10 +100,10 @@ func TestVerdictPromptCarriesTheConstraintsThatMakeScoringPossible(t *testing.T)
 		t.Fatalf("系统提示词缺少禁止编造的约束: %q", gen.system)
 	}
 	for _, needle := range []string{
-		"必须按证据强弱拉开差距",     // 否则置信度分桶毫无意义
+		"必须按证据强弱拉开差距",    // 否则置信度分桶毫无意义
 		"可以被后续数据检验的具体陈述", // 否则关键假设无法复盘
-		"交易日",                // 窗口单位必须与回测口径一致
-		"不要为了显得果断",         // 否则记分卡会被硬凑方向刷高
+		"交易日",      // 窗口单位必须与回测口径一致
+		"不要为了显得果断", // 否则记分卡会被硬凑方向刷高
 	} {
 		if !strings.Contains(gen.user, needle) {
 			t.Fatalf("用户提示词缺少约束 %q", needle)

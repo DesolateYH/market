@@ -35,8 +35,42 @@ func (s RecommendationStructurer) RecommendTargets(ctx context.Context, input do
 	return draft, nil
 }
 
+// trimForPrompt drops the raw net value series from the quotes before they are
+// serialized.
+//
+// This prompt never mentions net_value_trend: it judges position from
+// today_change_pct, return_1m and return_3m, all scalars the server computed
+// already. The series was 30 points per holding and, once indented, more than
+// half of an 81KB prompt — and 81KB is the size at which the ACP agent stops
+// answering. Measured on the production book (2026-08-12): the 4.7KB sector
+// call returned in 30s while the 81KB one emitted two protocol frames, zero
+// report bytes, and went silent until the stall watchdog killed it. Every
+// recommendation run had failed that way since the shortlist landed on 08-05.
+//
+// The series is still fetched and still used — IndustryShortlistBuilder derives
+// drawdown_from_recent_high_pct from it server-side before this runs, and the
+// portfolio analysis prompt does reference it. It is dropped here and only here.
+//
+// The copy is not incidental: Profile is a pointer shared with the caller's
+// quotes, and nilling the field in place would blank the series for whoever
+// looks at it next, including the persisted run input.
+func trimForPrompt(input domain.RecommendationInput) domain.RecommendationInput {
+	trimmed := make([]domain.AnalyzedHolding, len(input.Quotes))
+	copy(trimmed, input.Quotes)
+	for i := range trimmed {
+		if trimmed[i].Quote.Profile == nil || len(trimmed[i].Quote.Profile.NetValueTrend) == 0 {
+			continue
+		}
+		profile := *trimmed[i].Quote.Profile
+		profile.NetValueTrend = nil
+		trimmed[i].Quote.Profile = &profile
+	}
+	input.Quotes = trimmed
+	return input
+}
+
 func buildRecommendationUserPrompt(input domain.RecommendationInput) string {
-	payload, _ := json.MarshalIndent(input, "", "  ")
+	payload, _ := json.MarshalIndent(trimForPrompt(input), "", "  ")
 	return `请根据以下组合、行情、当日板块资金流向（market_context，可能缺失）和风险规则，自上而下生成目标仓位：先用 market_context 判断当日资金面与市场风格，再评估各持仓方向的景气与位置，最后给出目标仓位。
 约束：
 1. 只能推荐基金/ETF，不要推荐个股、港股、美股或加密资产；
