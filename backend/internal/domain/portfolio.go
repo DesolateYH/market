@@ -132,10 +132,20 @@ func (c ACPConfig) CommandLine() (string, []string) {
 	}
 }
 
-// acpDefaultStall 是 agent 完全不出声多久算卡死。ACP 会话在干活期间持续推送
-// session/update（正文、思考、工具事件），所以「多久没有任何输出」才是活性信号；
-// 3 分钟静默对正常生成来说是极宽的余量，对真正挂死的进程又比旧的 300s 墙钟更快。
-const acpDefaultStall = 3 * time.Minute
+// acpDefaultStall 是 agent 完全不出声多久算卡死。
+//
+// 这个窗口原本是 3 分钟，前提是「会话在干活期间持续推送 session/update，所以静默
+// 就等于没在干活」。对 claude-code-acp 这个前提不成立：它在长推理期间**完全不流
+// 式输出**。2026-08-13 实测，一次健康的调仓建议主调用耗时 5m16s，前几分钟一条
+// update 都没有，然后一次性吐出 67 条 msg、11KB 正文——3 分钟的窗口正好把还在工作
+// 的 agent 杀在中途。
+//
+// 时间线可以对上：08-05 候选池上线后提示词从 4.7KB 级涨到 30KB+，推理时间随之越过
+// 3 分钟，此后每一次调仓建议都失败，报错说 agent 崩溃或登录失效——两者都是好的。
+//
+// 8 分钟给实测的 5m16s 留了约 50% 余量。真正挂死的进程仍由 Timeout 的绝对上限兜底，
+// 只是慢一些才发现；把还在工作的运行杀掉是更贵的错误，它没有任何补救余地。
+const acpDefaultStall = 8 * time.Minute
 
 // Timeout 是单次 ACP 调用的绝对上限，只是兜底，不是日常判据——真正抓挂死的是
 // StallTimeout。

@@ -196,14 +196,19 @@ func TestAIConfigValidateMessagesAreActionable(t *testing.T) {
 // is only the backstop, and StallTimeout() must never outlive it or a user who
 // tightens the ceiling would get no stall detection at all.
 func TestACPConfigStallTimeoutStaysUnderTheCeiling(t *testing.T) {
+	// An unbounded ceiling leaves the stall window at its default.
+	defaultStall := domain.ACPConfig{}.StallTimeout()
 	cases := []struct {
 		name        string
 		seconds     int
 		wantCeiling time.Duration
 		wantStall   time.Duration
 	}{
-		{"unset uses generous ceiling", 0, 15 * time.Minute, 3 * time.Minute},
-		{"ceiling above stall keeps stall", 600, 10 * time.Minute, 3 * time.Minute},
+		// The default is read from the type rather than copied in: this table is
+		// about the clamping rule, and duplicating the number is what turned
+		// tuning the window into a failing test that had found nothing.
+		{"unset uses generous ceiling", 0, 15 * time.Minute, defaultStall},
+		{"ceiling above stall keeps stall", 600, 10 * time.Minute, defaultStall},
 		{"ceiling below stall clamps stall", 45, 45 * time.Second, 45 * time.Second},
 	}
 	for _, tc := range cases {
