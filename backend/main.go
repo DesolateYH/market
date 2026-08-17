@@ -200,15 +200,16 @@ func main() {
 	})
 
 	recommendationService := application.NewRecommendationService(application.RecommendationServiceArgs{
-		Portfolios: portfolioRepo,
-		Runs:       recommendationRepo,
-		Config:     settingsService,
-		AI:         ai.NewRecommendationStructurer(),
-		Validator:  marketdata.NewFundETFValidator(marketProvider),
-		Quotes:     marketProvider,
-		Flows:      sectorFlows,
-		Explorer:   sectorExplorer,
-		Names:      nameResolver,
+		Portfolios:  portfolioRepo,
+		Runs:        recommendationRepo,
+		Config:      settingsService,
+		AI:          ai.NewRecommendationStructurer(),
+		Validator:   marketdata.NewFundETFValidator(marketProvider),
+		Quotes:      marketProvider,
+		Flows:       sectorFlows,
+		Explorer:    sectorExplorer,
+		Names:       nameResolver,
+		IndustryMix: industryMixService,
 	})
 
 	industryRunRepo := repository.NewIndustryRunRepository(conn)

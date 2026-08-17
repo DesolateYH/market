@@ -82,8 +82,24 @@ func trimForPrompt(input domain.RecommendationInput) domain.RecommendationInput 
 		trimmed[i].Quote.Profile = &profile
 	}
 	input.Quotes = trimmed
+	// The mix travels as slices and findings only. The per-code uncategorised
+	// list is the longest part of it and answers a question the model is not
+	// being asked; the classified share already carries "there is money here I
+	// cannot see", which is the part that changes a decision.
+	if input.IndustryMix != nil {
+		mix := *input.IndustryMix
+		mix.Uncategorized = nil
+		if len(mix.Slices) > maxPromptIndustrySlices {
+			mix.Slices = mix.Slices[:maxPromptIndustrySlices]
+		}
+		input.IndustryMix = &mix
+	}
 	return input
 }
+
+// maxPromptIndustrySlices bounds the industry list. Slices are ordered biggest
+// first, and a tail of sub-percent industries cannot change a rebalance.
+const maxPromptIndustrySlices = 8
 
 // The rebalance used to be one call that both decided and explained: strict
 // JSON targets and a full Markdown report, inside one JSON string, under
@@ -116,7 +132,8 @@ func buildRecommendationTargetsPrompt(input domain.RecommendationInput) string {
 10. 不得承诺收益；
 11. new_sector_candidates 是系统为「组合当前完全没有暴露的领域」预先筛出的真实候选基金（含区间收益、同类排名、规模、回撤与当日涨跌幅），每组的 pick_reason 是选中该方向的初步理由。你**可以但不必**从中选 1-2 只作为新增标的：这些标的的 target_weight 合计不得超过 rules.max_new_sector_weight，若候选都处在高位，宁可不选并在 warnings 中说明原因；
 12. new_sector_candidates 缺失或为空时，不得提出输入中不存在的代码；此时只在现有持仓之间调整；
-13. 当日涨幅已达到或超过 rules.chase_block_pct 的标的，不得给出高于其当前权重的目标仓位；达到 rules.chase_trim_pct 的标的即使加仓也要在 risk_note 里写明为什么今天买而不是等回落。
+13. 当日涨幅已达到或超过 rules.chase_block_pct 的标的，不得给出高于其当前权重的目标仓位；达到 rules.chase_trim_pct 的标的即使加仓也要在 risk_note 里写明为什么今天买而不是等回落；
+14. industry_mix 是穿透基金后组合**已经**落在各行业上的钱（slices[].weight_pct 的分母是全部持仓金额，不是已归类的部分；findings 里已经标出超阈值的行业）。对 findings 里已被标为集中的行业，不得再加仓，除非在 risk_note 里写明为什么这次要加；挑新增标的时优先避开这些行业。classified_amount / total_amount 之外的钱是**看不见**而不是没有暴露，不得据此断言"该行业没有暴露"。industry_mix 缺失时不要对行业集中度下任何结论，也不要按基金名称推断其行业方向。
 
 输入:
 ` + string(payload)

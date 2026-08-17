@@ -113,6 +113,15 @@ func mergeHoldings(portfolios []domain.Portfolio) []domain.Holding {
 	return out
 }
 
+// MixForHoldings classifies an arbitrary book. The rebalance holds its
+// portfolio in hand already and must not re-read it under a different scope.
+func (s *IndustryMixService) MixForHoldings(ctx context.Context, holdings []domain.Holding) domain.IndustryMix {
+	if len(holdings) == 0 {
+		return domain.BuildIndustryMix(domain.LookThroughResult{}, nil, nil)
+	}
+	return s.MixFrom(ctx, s.look.LookThroughHoldings(ctx, holdings))
+}
+
 // IndustryMix looks the portfolio through, classifies everything it surfaced,
 // and folds the two together.
 //

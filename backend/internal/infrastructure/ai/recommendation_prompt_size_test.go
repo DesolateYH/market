@@ -142,3 +142,58 @@ func TestRecommendTargetsKeepsTheTargetsWhenTheReportCallFails(t *testing.T) {
 		t.Fatalf("必须说明报告缺席的原因，得到 %v", draft.Warnings)
 	}
 }
+
+// The rebalance is told where the book's money already sits, so it does not
+// pile into a sector the book is already concentrated in. The concentration
+// findings are the actionable half and have to survive the trim.
+func TestRecommendationPromptCarriesTheIndustryMixAndItsRule(t *testing.T) {
+	input := inputWithTrends(2, 5)
+	input.IndustryMix = &domain.IndustryMix{
+		TotalAmount:      20000,
+		ClassifiedAmount: 9000,
+		Slices:           []domain.IndustrySlice{{Industry: "白酒Ⅱ", Amount: 9000, WeightPct: 45, ViaCodes: []string{"600519"}}},
+		Findings: []domain.XRayFinding{
+			{Rule: "industry_concentration", Severity: "warning", Title: "单一行业占比 45.0%：白酒Ⅱ"},
+		},
+	}
+	prompt := buildRecommendationTargetsPrompt(input)
+
+	for _, want := range []string{"白酒Ⅱ", "industry_mix", "不得再加仓"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt is missing %q", want)
+		}
+	}
+}
+
+// The per-code uncategorised list is the longest part of the mix and answers a
+// question the rebalance is not being asked. The classified share already says
+// "there is money here I cannot see", which is the part that changes a decision.
+func TestRecommendationPromptDropsTheUncategorizedDetail(t *testing.T) {
+	uncategorized := make([]domain.UncategorizedAmount, 0, 40)
+	for i := 0; i < 40; i++ {
+		uncategorized = append(uncategorized, domain.UncategorizedAmount{
+			Code: "00070" + string(rune('0'+i%10)), Amount: 100,
+			Reason: "该代码没有所属行业板块，属于港股或海外标的，无法归入 A 股行业板块",
+		})
+	}
+	slices := make([]domain.IndustrySlice, 0, 20)
+	for i := 0; i < 20; i++ {
+		slices = append(slices, domain.IndustrySlice{Industry: "行业" + string(rune('A'+i)), Amount: float64(100 - i), WeightPct: float64(20 - i)})
+	}
+	input := inputWithTrends(1, 1)
+	input.IndustryMix = &domain.IndustryMix{TotalAmount: 20000, ClassifiedAmount: 9000, Slices: slices, Uncategorized: uncategorized}
+
+	prompt := buildRecommendationTargetsPrompt(input)
+
+	if strings.Contains(prompt, "无法归入 A 股行业板块") {
+		t.Fatal("the uncategorised detail reached the prompt")
+	}
+	// Slices are ordered biggest first, so the tail is what gets dropped.
+	if !strings.Contains(prompt, "行业A") || strings.Contains(prompt, "行业T") {
+		t.Fatal("expected the biggest slices kept and the tail dropped")
+	}
+	// The caller's own struct must not be mutated by the trim.
+	if len(input.IndustryMix.Uncategorized) != 40 || len(input.IndustryMix.Slices) != 20 {
+		t.Fatalf("trimForPrompt mutated its input: %d/%d", len(input.IndustryMix.Uncategorized), len(input.IndustryMix.Slices))
+	}
+}

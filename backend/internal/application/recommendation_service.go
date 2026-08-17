@@ -35,29 +35,38 @@ type RecommendationQuoteProvider interface {
 }
 
 type RecommendationServiceArgs struct {
-	Portfolios PortfolioRepo
-	Runs       RecommendationRepo
-	Config     ConfigSource
-	AI         RecommendationAI
-	Validator  FundETFValidator
-	Quotes     RecommendationQuoteProvider
-	Flows      MarketContextProvider // optional
-	Explorer   *SectorExplorer       // optional
-	Now        func() time.Time
-	Names      HoldingNameResolver
+	Portfolios  PortfolioRepo
+	Runs        RecommendationRepo
+	Config      ConfigSource
+	AI          RecommendationAI
+	Validator   FundETFValidator
+	Quotes      RecommendationQuoteProvider
+	Flows       MarketContextProvider // optional
+	Explorer    *SectorExplorer       // optional
+	Now         func() time.Time
+	Names       HoldingNameResolver
+	IndustryMix RecommendationIndustryMix // optional
 }
 
 type RecommendationService struct {
-	portfolios PortfolioRepo
-	runs       RecommendationRepo
-	config     ConfigSource
-	ai         RecommendationAI
-	validator  FundETFValidator
-	quotes     RecommendationQuoteProvider
-	flows      MarketContextProvider
-	explorer   *SectorExplorer
-	now        func() time.Time
-	names      HoldingNameResolver
+	portfolios  PortfolioRepo
+	runs        RecommendationRepo
+	config      ConfigSource
+	ai          RecommendationAI
+	validator   FundETFValidator
+	quotes      RecommendationQuoteProvider
+	flows       MarketContextProvider
+	explorer    *SectorExplorer
+	now         func() time.Time
+	names       HoldingNameResolver
+	industryMix RecommendationIndustryMix
+}
+
+// RecommendationIndustryMix files a book's holdings into industries. Optional:
+// without it the prompt forbids reasoning about sector concentration rather than
+// letting the model infer it from fund names.
+type RecommendationIndustryMix interface {
+	MixForHoldings(ctx context.Context, holdings []domain.Holding) domain.IndustryMix
 }
 
 func NewRecommendationService(args RecommendationServiceArgs) *RecommendationService {
@@ -66,16 +75,17 @@ func NewRecommendationService(args RecommendationServiceArgs) *RecommendationSer
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	return &RecommendationService{
-		portfolios: args.Portfolios,
-		runs:       args.Runs,
-		config:     args.Config,
-		ai:         args.AI,
-		validator:  args.Validator,
-		quotes:     args.Quotes,
-		flows:      args.Flows,
-		explorer:   args.Explorer,
-		now:        now,
-		names:      args.Names,
+		portfolios:  args.Portfolios,
+		runs:        args.Runs,
+		config:      args.Config,
+		ai:          args.AI,
+		validator:   args.Validator,
+		quotes:      args.Quotes,
+		flows:       args.Flows,
+		explorer:    args.Explorer,
+		now:         now,
+		names:       args.Names,
+		industryMix: args.IndustryMix,
 	}
 }
 
@@ -204,6 +214,14 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, portfol
 	input := domain.RecommendationInput{
 		Portfolio: portfolio, Quotes: quotes, Rules: rules,
 		MarketContext: marketContext, NewSectorCandidates: sectorGroups,
+	}
+	// Where the money already sits, so the rebalance does not pile into a sector
+	// the book is already concentrated in. Optional: without it the prompt
+	// forbids reasoning about concentration rather than letting the model guess.
+	if s.industryMix != nil {
+		if mix := s.industryMix.MixForHoldings(ctx, portfolio.Holdings); len(mix.Slices) > 0 {
+			input.IndustryMix = &mix
+		}
 	}
 	draft, err := s.ai.RecommendTargets(ctx, input, aiConfig)
 	if err != nil {

@@ -142,6 +142,11 @@ type RecommendationInput struct {
 	// does not hold. Empty means no exploration happened this run, and the
 	// prompt forbids the model from inventing codes to fill the gap.
 	NewSectorCandidates []SectorCandidateGroup `json:"new_sector_candidates,omitempty"`
+	// IndustryMix is where the book's money already sits by industry, funds seen
+	// through. Nil means it could not be worked out, and the prompt then forbids
+	// reasoning about sector concentration rather than letting the model infer it
+	// from fund names.
+	IndustryMix *IndustryMix `json:"industry_mix,omitempty"`
 }
 
 // SectorCandidateGroup is one uncovered industry the system pre-screened for
