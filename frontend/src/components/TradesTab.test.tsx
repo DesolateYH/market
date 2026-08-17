@@ -375,3 +375,60 @@ describe('TradesTab', () => {
     expect(screen.queryByText('流水和持仓对不上')).toBeNull()
   })
 })
+
+describe('TradesTab 按年份', () => {
+  afterEach(() => {
+    cleanup()
+    vi.mocked(listTrades).mockReset()
+    vi.mocked(getPortfolio).mockReset()
+    vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+  })
+
+  // "今年到底赚没赚" is not answerable from one lifetime total, and it is the
+  // question people actually ask of a ledger.
+  it('breaks the banked total down by year, newest first', async () => {
+    vi.mocked(listTrades).mockResolvedValue({
+      ...ledger,
+      basis: {
+        ...ledger.basis,
+        by_year: [
+          { year: '2026', realized_pnl: 299.5, realizing_count: 1 },
+          { year: '2025', realized_pnl: -120, realizing_count: 2 },
+        ],
+      },
+    })
+    renderTab()
+
+    const heading = await screen.findByText(/按年份/)
+    expect(heading).toBeInTheDocument()
+    const rows = screen.getAllByRole('row')
+    const years = rows.map((row) => row.textContent ?? '')
+    const first = years.findIndex((text) => text.includes('2026'))
+    const second = years.findIndex((text) => text.includes('2025'))
+    expect(first).toBeGreaterThan(-1)
+    expect(second).toBeGreaterThan(first)
+  })
+
+  // A year whose figure leaves a code out has to say so, exactly as the total does.
+  it('names the codes a year could not amortize', async () => {
+    vi.mocked(listTrades).mockResolvedValue({
+      ...ledger,
+      basis: {
+        ...ledger.basis,
+        by_year: [{ year: '2026', realized_pnl: 100, realizing_count: 1, skipped_codes: ['005827'] }],
+      },
+    })
+    renderTab()
+
+    expect(await screen.findByText(/不含 005827/)).toBeInTheDocument()
+  })
+
+  // Nothing sold yet means no year section at all, rather than an empty table.
+  it('shows no year section before anything has been sold', async () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+
+    await waitFor(() => expect(listTrades).toHaveBeenCalled())
+    expect(screen.queryByText(/按年份/)).toBeNull()
+  })
+})

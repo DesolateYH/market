@@ -375,6 +375,46 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
             </Card>
           </div>
 
+          {/* Absent until something has been sold. A year table of one row
+              reading 0.00 would answer "did I make anything this year" with a
+              number, when the honest answer is "you have not sold anything". */}
+          {basis.by_year && basis.by_year.length > 0 ? (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">按年份（{basis.by_year.length}）</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[420px] text-sm">
+                    <thead>
+                      <tr className="text-left text-muted-foreground">
+                        <th className="py-1 font-medium">年份</th>
+                        <th className="py-1 text-right font-medium">已实现盈亏</th>
+                        <th className="py-1 text-right font-medium">卖出/分红笔数</th>
+                        <th className="py-1 font-medium">备注</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {basis.by_year.map((year) => (
+                        <tr key={year.year} className="border-t border-border">
+                          <td className="py-1.5 font-medium tabular-nums">{year.year}</td>
+                          <td className="py-1.5 text-right tabular-nums"><Delta value={year.realized_pnl} digits={2} /></td>
+                          <td className="py-1.5 text-right tabular-nums text-muted-foreground">{year.realizing_count}</td>
+                          <td className="py-1.5 text-xs text-muted-foreground">
+                            {year.skipped_codes?.length ? `不含 ${year.skipped_codes.join('、')}（无法摊销成本）` : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  按卖出/分红发生的年份归属，不是按买入年份摊派——成本是哪一年付的不影响钱是哪一年落袋的。各年相加等于上面的已实现盈亏。
+                </p>
+              </CardContent>
+            </Card>
+          ) : null}
+
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-base">按标的（{basis.by_code.length}）</CardTitle>

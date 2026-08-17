@@ -48,12 +48,29 @@ export type CodeBasis = {
   last_date?: string
 }
 
+/**
+ * One calendar year's share of the banked P&L, newest first.
+ *
+ * It is a decomposition of realized_pnl, not a second opinion on it: the server
+ * attributes each sale during the single amortization walk, because a year
+ * amortized on its own has no cost basis carried in from the year before.
+ */
+export type YearlyRealized = {
+  year: string
+  realized_pnl: number
+  realizing_count: number
+  /** Codes that realized something that year but could not be amortized. */
+  skipped_codes?: string[]
+}
+
 export type LedgerBasis = {
   by_code: CodeBasis[]
   net_invested: number
   realized_pnl: number
   /** Codes left out of realized_pnl, so the total can state its denominator. */
   skipped_codes?: string[]
+  /** Absent when nothing has ever been sold; years with no sale are omitted. */
+  by_year?: YearlyRealized[]
 }
 
 export type TradeLedger = { trades: Trade[]; basis: LedgerBasis }

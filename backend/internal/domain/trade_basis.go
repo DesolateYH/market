@@ -39,6 +39,26 @@ type LedgerBasis struct {
 	// the rest: a total that silently drops them reads as complete.
 	RealizedPnL  float64  `json:"realized_pnl"`
 	SkippedCodes []string `json:"skipped_codes,omitempty"`
+	// ByYear decomposes RealizedPnL by the year the money was banked in, newest
+	// first. Years with no realizing event are absent rather than zero.
+	ByYear []YearlyRealized `json:"by_year,omitempty"`
+}
+
+// YearlyRealized is one calendar year's share of the banked P&L.
+//
+// It cannot be produced by slicing the ledger into years and amortizing each
+// separately: the cost carried into 2026 was paid in 2025, and a 2026-only walk
+// has no basis to amortize against. Attribution happens inside the single walk,
+// at the moment of each sale.
+type YearlyRealized struct {
+	Year        string  `json:"year"`
+	RealizedPnL float64 `json:"realized_pnl"`
+	// RealizingCount is how many sales and dividends this figure is made of —
+	// only the ones actually counted, so it never disagrees with the amount.
+	RealizingCount int `json:"realizing_count"`
+	// SkippedCodes are codes that realized something this year but could not be
+	// amortized. Without them the year reads as complete while missing a sale.
+	SkippedCodes []string `json:"skipped_codes,omitempty"`
 }
 
 // BuildLedgerBasis derives cost basis and realized P&L from a ledger.
@@ -85,6 +105,31 @@ func BuildLedgerBasis(trades []Trade) LedgerBasis {
 	}
 	states := map[string]*running{}
 	order := []string{}
+	// Year attribution lives beside the amortization state rather than inside it:
+	// it is only merged into the totals once a code turns out to be amortizable
+	// at all, and that is not known until the walk is over.
+	banked := map[string]map[string]float64{}
+	realizingYears := map[string]map[string]int{}
+	bank := func(code, tradeDate string, amount float64) {
+		year := tradeYear(tradeDate)
+		if year == "" {
+			return
+		}
+		if banked[code] == nil {
+			banked[code] = map[string]float64{}
+		}
+		banked[code][year] += amount
+	}
+	touch := func(code, tradeDate string) {
+		year := tradeYear(tradeDate)
+		if year == "" {
+			return
+		}
+		if realizingYears[code] == nil {
+			realizingYears[code] = map[string]int{}
+		}
+		realizingYears[code][year]++
+	}
 
 	for _, trade := range ordered {
 		state, ok := states[trade.Code]
@@ -116,6 +161,10 @@ func BuildLedgerBasis(trades []Trade) LedgerBasis {
 		case TradeSideSell:
 			state.out.SellAmount += trade.Amount
 			state.sold = true
+			// Marked before the amortization can bail out: a sale whose shares
+			// are missing still happened in this year, and the year has to be
+			// able to say so.
+			touch(trade.Code, trade.TradeDate)
 			if trade.Shares == nil {
 				state.sharesKnown = false
 				break
@@ -143,12 +192,16 @@ func BuildLedgerBasis(trades []Trade) LedgerBasis {
 				state.cost = 0
 			}
 			state.realized += trade.Amount - trade.Fee - removed
+			bank(trade.Code, trade.TradeDate, trade.Amount-trade.Fee-removed)
 		case TradeSideDividend:
 			state.out.DividendAmount += trade.Amount
 			state.realized += trade.Amount - trade.Fee
+			bank(trade.Code, trade.TradeDate, trade.Amount-trade.Fee)
+			touch(trade.Code, trade.TradeDate)
 		}
 	}
 
+	amortizable := map[string]bool{}
 	for _, code := range order {
 		state := states[code]
 		out := state.out
@@ -177,10 +230,12 @@ func BuildLedgerBasis(trades []Trade) LedgerBasis {
 		basis.NetInvested += out.BuyAmount + out.FeeAmount - out.SellAmount - out.DividendAmount
 		if out.RealizedPnL != nil {
 			basis.RealizedPnL += *out.RealizedPnL
+			amortizable[out.Code] = true
 		} else {
 			basis.SkippedCodes = append(basis.SkippedCodes, out.Code)
 		}
 	}
+	basis.ByYear = foldYears(order, amortizable, banked, realizingYears)
 	sort.Slice(basis.ByCode, func(i, j int) bool { return basis.ByCode[i].Code < basis.ByCode[j].Code })
 	sort.Strings(basis.SkippedCodes)
 	basis.NetInvested = round2(basis.NetInvested)
@@ -195,4 +250,57 @@ const shareTolerance = 1e-6
 
 func round2(value float64) float64 {
 	return math.Round(value*100) / 100
+}
+
+// tradeYear is the calendar year of a trade date. Dates are validated on the way
+// in, so anything shorter than a year here is a row this ledger cannot place in
+// time and is left out rather than filed under "".
+func tradeYear(tradeDate string) string {
+	if len(tradeDate) < 4 {
+		return ""
+	}
+	return tradeDate[:4]
+}
+
+// foldYears merges every amortizable code's per-year figures into one series,
+// newest first, and names the codes each year had to leave out.
+//
+// A code that could not be amortized contributes no money to any year — its
+// realized P&L is unknown, not zero — but the years it traded in still list it.
+// Otherwise a year reads as complete while a sale is missing from it.
+func foldYears(order []string, amortizable map[string]bool,
+	banked map[string]map[string]float64, realizingYears map[string]map[string]int) []YearlyRealized {
+	totals := map[string]float64{}
+	counts := map[string]int{}
+	skipped := map[string][]string{}
+	years := map[string]bool{}
+
+	for _, code := range order {
+		for year, count := range realizingYears[code] {
+			years[year] = true
+			if !amortizable[code] {
+				skipped[year] = append(skipped[year], code)
+				continue
+			}
+			counts[year] += count
+			totals[year] += banked[code][year]
+		}
+	}
+	if len(years) == 0 {
+		return nil
+	}
+	out := make([]YearlyRealized, 0, len(years))
+	for year := range years {
+		codes := skipped[year]
+		sort.Strings(codes)
+		out = append(out, YearlyRealized{
+			Year:           year,
+			RealizedPnL:    round2(totals[year]),
+			RealizingCount: counts[year],
+			SkippedCodes:   codes,
+		})
+	}
+	// Newest first: "what did I bank this year" is the question being asked.
+	sort.Slice(out, func(i, j int) bool { return out[i].Year > out[j].Year })
+	return out
 }
