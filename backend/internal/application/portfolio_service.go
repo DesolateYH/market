@@ -35,11 +35,20 @@ type HoldingsLookThrough interface {
 	LookThroughHoldings(ctx context.Context, holdings []domain.Holding) domain.LookThroughResult
 }
 
+// HoldingsIndustryMix files a resolved look-through into industries. Optional,
+// and deliberately takes the look-through rather than the holdings: resolving a
+// second one would double every upstream disclosure fetch on the slowest path
+// in the app.
+type HoldingsIndustryMix interface {
+	MixFrom(ctx context.Context, look domain.LookThroughResult) domain.IndustryMix
+}
+
 type PortfolioServiceArgs struct {
 	MarketDataProvider MarketDataProvider
 	SourceCollector    SourceCollector
 	AIAnalyzer         AIAnalyzer
 	LookThrough        HoldingsLookThrough
+	IndustryMix        HoldingsIndustryMix
 	Debate             DebateAnalyzer
 }
 
@@ -48,6 +57,7 @@ type PortfolioService struct {
 	sourceCollector    SourceCollector
 	aiAnalyzer         AIAnalyzer
 	lookThrough        HoldingsLookThrough
+	industryMix        HoldingsIndustryMix
 	debate             DebateAnalyzer
 }
 
@@ -57,6 +67,7 @@ func NewPortfolioService(args PortfolioServiceArgs) PortfolioService {
 		sourceCollector:    args.SourceCollector,
 		aiAnalyzer:         args.AIAnalyzer,
 		lookThrough:        args.LookThrough,
+		industryMix:        args.IndustryMix,
 		debate:             args.Debate,
 	}
 }
@@ -196,6 +207,25 @@ func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzeP
 			}
 		} else {
 			analysis.Warnings = append(analysis.Warnings, "本次未取到任何基金的持仓穿透数据，报告中不含底层个股与基金重叠分析")
+		}
+
+		// Built from the look-through just resolved rather than a second one. A
+		// portfolio with no disclosures still has an industry mix worth having:
+		// its directly held shares classify on their own codes.
+		if s.industryMix != nil {
+			command.notify(domain.AnalysisProgress{Stage: domain.StageSources, Message: "归类持仓行业"})
+			mix := s.industryMix.MixFrom(ctx, result)
+			if len(mix.Slices) > 0 {
+				analysis.IndustryMix = &mix
+				dataSources["industry_mix:行业板块归类"] = struct{}{}
+				// The share that could be classified is this section's coverage
+				// figure, and it belongs with the warnings for the same reason the
+				// look-through's does: a percentage nested inside an object gets
+				// read as if it described the whole book.
+				analysis.Warnings = append(analysis.Warnings, fmt.Sprintf(
+					"行业分布只覆盖了 %.0f%% 的持仓金额（%.0f / %.0f 元），其余为基金未披露仓位或无行业归属的标的",
+					mix.ClassifiedAmount/mix.TotalAmount*100, mix.ClassifiedAmount, mix.TotalAmount))
+			}
 		}
 	}
 

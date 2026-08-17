@@ -50,12 +50,21 @@ func (s *IndustryMixService) IndustryMix(ctx context.Context, userID, portfolioI
 	if err != nil {
 		return domain.IndustryMix{}, err
 	}
+	return s.MixFrom(ctx, look), nil
+}
+
+// MixFrom classifies a look-through the caller already has.
+//
+// The analysis pipeline resolves one on its way to the model; making it ask for
+// another would double every upstream disclosure fetch on the slowest path in
+// the app.
+func (s *IndustryMixService) MixFrom(ctx context.Context, look domain.LookThroughResult) domain.IndustryMix {
 	codes := distinctCodes(look)
 	if len(codes) == 0 || s.classifier == nil {
-		return domain.BuildIndustryMix(look, map[string]domain.StockIndustry{}, map[string]string{}), nil
+		return domain.BuildIndustryMix(look, map[string]domain.StockIndustry{}, map[string]string{})
 	}
 	industries, reasons := s.classifier.StockIndustries(ctx, codes, industryClassifyBudget)
-	return domain.BuildIndustryMix(look, industries, reasons), nil
+	return domain.BuildIndustryMix(look, industries, reasons)
 }
 
 // distinctCodes is every code the mix will need a verdict on, deduplicated: the

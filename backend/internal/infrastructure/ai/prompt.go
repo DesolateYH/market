@@ -45,6 +45,24 @@ const lookThroughAbsentNote = "\n\n注意：本次未取到任何基金的持仓
 	"请不要推测底层个股、行业暴露或基金之间的重叠，也不要根据基金名称臆断其重仓方向；" +
 	"在报告中明确说明本次缺少穿透证据。"
 
+// industryMixGuidance explains the one thing about this object that is easy to
+// get wrong: its percentages are over the whole book, not over the part that
+// could be classified, and the remainder is unknown rather than empty.
+const industryMixGuidance = "\n\nindustry_mix 是按行业板块归类后的真实暴露：\n" +
+	"- slices[].weight_pct 的分母是全部持仓金额（不含现金），不是已归类的部分；\n" +
+	"- classified_amount / total_amount 就是这份归类覆盖了多少钱，请在结论旁写明；\n" +
+	"- uncategorized 是无法归类的部分（基金未披露的仓位、指数 ETF、港股美股），" +
+	"它是「看不见」而不是「没有暴露」，不得当作低风险或现金处理；\n" +
+	"- slices[].via_codes 是这一行业的主要来源代码，可用来解释结论。\n" +
+	"谈行业集中度时请用这些数字，不要根据基金名称推断其行业方向。"
+
+// industryMixAbsentNote is the same guard as lookThroughAbsentNote, one level
+// up: a model handed fund names and no classification will discuss sector
+// exposure it inferred from those names, and it reads like evidence.
+const industryMixAbsentNote = "\n\n注意：本次未取到行业归类结果（industry_mix 缺失或为空）。" +
+	"请不要给出任何行业/板块层面的集中度结论，也不要按基金名称推断其行业方向；" +
+	"在报告中明确说明本次缺少行业归类证据。"
+
 func BuildPortfolioAnalysisMessages(analysis domain.PortfolioAnalysis) (string, string, error) {
 	portfolioJSON, err := json.MarshalIndent(analysis, "", "  ")
 	if err != nil {
@@ -53,6 +71,11 @@ func BuildPortfolioAnalysisMessages(analysis domain.PortfolioAnalysis) (string, 
 	systemPrompt := portfolioAnalysisSystemPrompt
 	if analysis.LookThrough == nil || !analysis.LookThrough.HasEvidence() {
 		systemPrompt += lookThroughAbsentNote
+	}
+	if analysis.IndustryMix == nil || len(analysis.IndustryMix.Slices) == 0 {
+		systemPrompt += industryMixAbsentNote
+	} else {
+		systemPrompt += industryMixGuidance
 	}
 	return systemPrompt, fmt.Sprintf("请分析以下投资组合数据：\n%s", string(portfolioJSON)), nil
 }

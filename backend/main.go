@@ -133,6 +133,7 @@ func main() {
 		}),
 		AIAnalyzer:  ai.NewAnalyzerDispatcher(),
 		LookThrough: lookThroughService,
+		IndustryMix: industryMixService,
 		Debate:      ai.NewDebateAnalyzer(),
 	})
 

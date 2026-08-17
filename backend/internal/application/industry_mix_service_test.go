@@ -132,3 +132,20 @@ func TestIndustryMixSkipsTheUpstreamForAnEmptyPortfolio(t *testing.T) {
 		t.Fatalf("slices = %+v", mix.Slices)
 	}
 }
+
+// The analysis pipeline already holds a look-through in hand; making it ask for
+// one again would double every upstream disclosure fetch on the slowest path in
+// the app.
+func TestMixFromReusesALookThroughAlreadyInHand(t *testing.T) {
+	_, look, classifier := industryServiceFixture()
+	svc := NewIndustryMixService(look, classifier)
+
+	mix := svc.MixFrom(context.Background(), look.result)
+
+	if look.asked != "" {
+		t.Fatalf("MixFrom re-ran the look-through for %q", look.asked)
+	}
+	if len(mix.Slices) != 2 {
+		t.Fatalf("slices = %+v", mix.Slices)
+	}
+}
