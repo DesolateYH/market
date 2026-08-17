@@ -255,3 +255,31 @@ func TestIndustryConcentrationDoesNotNarrateAMechanismItCannotSee(t *testing.T) 
 	}
 	t.Fatalf("expected a concentration finding: %+v", mix.Findings)
 }
+
+// The coverage finding must not name causes it cannot check. When the classifier
+// upstream is unreachable every code lands uncategorised, and a detail reading
+// "剩下的是基金未披露的仓位、指数 ETF 或港股美股" is then a confident explanation
+// of something that did not happen. The per-item reasons are the real answer and
+// they are right underneath it.
+func TestLowCoverageFindingDoesNotGuessWhyTheMoneyIsUnclassified(t *testing.T) {
+	look := LookThroughResult{
+		TotalAmount:    1000,
+		UncoveredFunds: []UncoveredFund{{Code: "600519", Amount: 1000, Reason: "直接持股"}},
+	}
+	mix := BuildIndustryMix(look, map[string]StockIndustry{}, map[string]string{
+		"600519": "获取 600519 所属行业失败：上游返回 502",
+	})
+
+	for _, finding := range mix.Findings {
+		if finding.Rule != "low_industry_coverage" {
+			continue
+		}
+		for _, guess := range []string{"指数 ETF", "港股", "未披露"} {
+			if strings.Contains(finding.Detail, guess) {
+				t.Fatalf("the finding asserts a cause it cannot see (%q): %q", guess, finding.Detail)
+			}
+		}
+		return
+	}
+	t.Fatalf("expected a low-coverage finding: %+v", mix.Findings)
+}

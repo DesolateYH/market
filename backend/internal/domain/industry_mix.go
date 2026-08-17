@@ -205,9 +205,13 @@ func industryFindings(mix IndustryMix) []XRayFinding {
 			Rule:     "low_industry_coverage",
 			Severity: XRaySeverityInfo,
 			Title:    fmt.Sprintf("只有 %.0f%% 的持仓能归到行业", coverage),
+			// Deliberately no list of causes: when the classifier upstream is
+			// down every code lands here, and "基金未披露 / 指数 ETF / 港股美股"
+			// would then be a confident explanation of something that did not
+			// happen. Each uncategorised line carries its own reason.
 			Detail: fmt.Sprintf(
-				"剩下的是基金未披露的仓位、指数 ETF 或港股美股。下面的行业占比只描述这 %.0f%%，"+
-					"没归上类的部分是「看不见」而不是「没有暴露」。", coverage),
+				"下面的行业占比只描述这 %.0f%%；没归上类的部分逐项列出，各有各的原因。"+
+					"它是「看不见」而不是「没有暴露」。", coverage),
 		})
 	}
 	for _, slice := range mix.Slices {
