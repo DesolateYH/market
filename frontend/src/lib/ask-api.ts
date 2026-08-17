@@ -44,6 +44,8 @@ export type FundDisclosureLine = {
 export type AssetDetail = {
   code: string
   name: string
+  /** The board a listed share trades under. Absent for funds, ETFs and offshore names. */
+  industry?: string
   quote?: {
     code: string
     name: string

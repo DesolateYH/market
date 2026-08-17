@@ -80,7 +80,12 @@ export function AssetDetailPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={detail.name || detail.code} subtitle={detail.code} />
+      {/* Only a listed share has a board to name; a fund or an ETF genuinely has
+          none, and an empty "所属行业：" would read as a lookup that failed. */}
+      <PageHeader
+        title={detail.name || detail.code}
+        subtitle={detail.industry ? `${detail.code} · 所属行业 ${detail.industry}` : detail.code}
+      />
 
       <Card>
         <CardHeader>

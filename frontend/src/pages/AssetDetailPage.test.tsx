@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AssetDetailPage } from './AssetDetailPage'
@@ -119,5 +119,26 @@ describe('AssetDetailPage', () => {
     )
 
     expect(await screen.findByText('未能取到该标的的信息')).toBeInTheDocument()
+  })
+})
+
+describe('AssetDetailPage 行业', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // "什么行业的" is the first question about a share, and every other thing the
+  // app knows about the code is already gathered on this page.
+  it('names the industry a share trades under', async () => {
+    renderPage({ ...detail, industry: '白酒Ⅱ' })
+    expect(await screen.findByText(/白酒Ⅱ/)).toBeInTheDocument()
+  })
+
+  // A fund has no industry board; an empty label would read as a lookup that failed.
+  it('shows no industry line for a code that has none', async () => {
+    renderPage({ ...detail, industry: undefined })
+    await waitFor(() => expect(fetchAssetDetail).toHaveBeenCalled())
+    expect(screen.queryByText(/所属行业/)).toBeNull()
   })
 })

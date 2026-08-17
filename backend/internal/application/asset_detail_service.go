@@ -32,8 +32,12 @@ type AssetHolding struct {
 // judgements in a run detail, and the news in a feed — four pages to answer
 // "what do I know about this fund".
 type AssetDetail struct {
-	Code       string             `json:"code"`
-	Name       string             `json:"name"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+	// Industry is the board a listed share trades under. Empty for a fund, an
+	// index ETF or an offshore name — none of those have one, which is a fact
+	// rather than a lookup that failed.
+	Industry   string             `json:"industry,omitempty"`
 	Quote      *domain.AssetQuote `json:"quote,omitempty"`
 	QuoteError string             `json:"quote_error,omitempty"`
 	// HeldIn is empty for a code that is only watched, not held. That is a real
@@ -51,6 +55,7 @@ type AssetDetailServiceArgs struct {
 	Fund       FundPortfolioFetcher
 	Verdicts   AskVerdicts
 	News       AssetNews
+	Industries StockIndustryClassifier
 }
 
 // AssetNews yields recent headlines mentioning a name.
@@ -64,6 +69,7 @@ type AssetDetailService struct {
 	fund       FundPortfolioFetcher
 	verdicts   AskVerdicts
 	news       AssetNews
+	industries StockIndustryClassifier
 }
 
 func NewAssetDetailService(args AssetDetailServiceArgs) *AssetDetailService {
@@ -73,6 +79,7 @@ func NewAssetDetailService(args AssetDetailServiceArgs) *AssetDetailService {
 		fund:       args.Fund,
 		verdicts:   args.Verdicts,
 		news:       args.News,
+		industries: args.Industries,
 	}
 }
 
@@ -134,6 +141,18 @@ func (s *AssetDetailService) Detail(ctx context.Context, userID, code string) (A
 		disclosures, _ := s.fund.FundPortfolios(ctx, []string{normalized}, 15*time.Second)
 		if disclosure, ok := disclosures[normalized]; ok {
 			detail.Disclosure = &disclosure
+		}
+	}
+
+	// Best-effort like everything else here: a code with no industry board (a
+	// fund, an index ETF, an offshore name) simply has no industry to show.
+	if s.industries != nil {
+		industries, _ := s.industries.StockIndustries(ctx, []string{normalized}, 10*time.Second)
+		if industry, ok := industries[normalized]; ok {
+			detail.Industry = industry.Industry
+			if detail.Name == "" {
+				detail.Name = industry.Name
+			}
 		}
 	}
 

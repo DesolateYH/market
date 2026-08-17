@@ -213,3 +213,55 @@ func TestAssetDetailNormalizesTheCode(t *testing.T) {
 		t.Fatalf("代码应先规范化再匹配: %+v", detail)
 	}
 }
+
+type stubAssetIndustry struct {
+	industries map[string]domain.StockIndustry
+	asked      []string
+}
+
+func (s *stubAssetIndustry) StockIndustries(_ context.Context, codes []string, _ time.Duration) (map[string]domain.StockIndustry, map[string]string) {
+	s.asked = append(s.asked, codes...)
+	out := map[string]domain.StockIndustry{}
+	reasons := map[string]string{}
+	for _, code := range codes {
+		if industry, ok := s.industries[code]; ok {
+			out[code] = industry
+			continue
+		}
+		reasons[code] = "该代码没有所属行业板块"
+	}
+	return out, reasons
+}
+
+// "什么行业的" is the first question about a share and the page could not answer
+// it, even though every other thing known about the code is gathered here.
+func TestAssetDetailNamesTheIndustryOfAShare(t *testing.T) {
+	industries := &stubAssetIndustry{industries: map[string]domain.StockIndustry{
+		"600519": {Code: "600519", Name: "贵州茅台", Industry: "白酒Ⅱ"},
+	}}
+	svc := NewAssetDetailService(AssetDetailServiceArgs{Industries: industries})
+
+	detail, err := svc.Detail(context.Background(), "u1", "600519")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.Industry != "白酒Ⅱ" {
+		t.Fatalf("industry = %q", detail.Industry)
+	}
+}
+
+// A fund has no industry board, and that is not an error worth showing. Every
+// other source on this page degrades the same way.
+func TestAssetDetailLeavesTheIndustryEmptyForAFund(t *testing.T) {
+	svc := NewAssetDetailService(AssetDetailServiceArgs{
+		Industries: &stubAssetIndustry{industries: map[string]domain.StockIndustry{}},
+	})
+
+	detail, err := svc.Detail(context.Background(), "u1", "005827")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.Industry != "" {
+		t.Fatalf("industry = %q, want empty", detail.Industry)
+	}
+}
