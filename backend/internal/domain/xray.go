@@ -39,6 +39,17 @@ const (
 	// XRayLowCoveragePct is when so little of the money was seen through that the
 	// findings above are not worth trusting. This one is reported first.
 	XRayLowCoveragePct = 40.0
+	// XRayIndustryConcentrationPct is when one industry is too much of the book.
+	//
+	// Higher than the single-stock threshold on purpose: an industry is a broader
+	// bucket, and a quarter of a portfolio in one of them is a deliberate tilt
+	// rather than an accident. Past that it is usually not deliberate — several
+	// funds each modestly overweight the same sector, which is exactly what a
+	// per-fund view cannot show.
+	XRayIndustryConcentrationPct = 25.0
+	// XRayLowIndustryCoveragePct is when too little of the book could be
+	// classified for the shares above it to be read as the portfolio's shape.
+	XRayLowIndustryCoveragePct = 60.0
 )
 
 // XRayFinding is one thing worth knowing about the portfolio's shape.

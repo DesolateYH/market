@@ -2,6 +2,7 @@ package domain
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -158,5 +159,69 @@ func TestBuildIndustryMixOnAnEmptyPortfolio(t *testing.T) {
 	mix := BuildIndustryMix(LookThroughResult{}, map[string]StockIndustry{}, map[string]string{})
 	if len(mix.Slices) != 0 || len(mix.Uncategorized) != 0 || mix.TotalAmount != 0 {
 		t.Fatalf("expected an empty mix, got %+v", mix)
+	}
+}
+
+// One industry quietly becoming a third of the book is the thing this whole
+// feature exists to surface, and it accumulates: four funds each modestly
+// overweight 白酒 add up to a bet nobody placed on purpose.
+func TestIndustryMixFlagsAnIndustryThatDominatesTheBook(t *testing.T) {
+	look, industries, reasons := industryMixFixture()
+	mix := BuildIndustryMix(look, industries, reasons)
+
+	var found *XRayFinding
+	for i, finding := range mix.Findings {
+		if finding.Rule == "industry_concentration" {
+			found = &mix.Findings[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("白酒Ⅱ is 38.7%% of the book and nothing flagged it: %+v", mix.Findings)
+	}
+	if !strings.Contains(found.Title, "白酒Ⅱ") {
+		t.Fatalf("finding does not name the industry: %q", found.Title)
+	}
+	// Linking to the codes is what makes it checkable rather than an assertion.
+	if len(found.Codes) == 0 {
+		t.Fatalf("finding names no codes: %+v", found)
+	}
+}
+
+// The threshold is a boundary, and a rule that fires exactly at it would make
+// its own test meaningless.
+func TestIndustryConcentrationDoesNotFireAtTheThreshold(t *testing.T) {
+	look := LookThroughResult{
+		TotalAmount:   1000,
+		CoveredAmount: 0,
+		UncoveredFunds: []UncoveredFund{
+			{Code: "600519", Amount: XRayIndustryConcentrationPct * 10, Reason: "直接持股"},
+			{Code: "300750", Amount: 1000 - XRayIndustryConcentrationPct*10, Reason: "直接持股"},
+		},
+	}
+	industries := map[string]StockIndustry{
+		"600519": {Code: "600519", Industry: "白酒Ⅱ"},
+		"300750": {Code: "300750", Industry: "电池"},
+	}
+	mix := BuildIndustryMix(look, industries, map[string]string{})
+
+	for _, finding := range mix.Findings {
+		if finding.Rule == "industry_concentration" && strings.Contains(finding.Title, "白酒") {
+			t.Fatalf("fired at exactly the threshold: %q", finding.Title)
+		}
+	}
+}
+
+// A concentration figure derived from a fifth of the book is a different claim
+// from the same number derived from all of it, and the reader has to see which
+// one they are looking at before they read the number.
+func TestIndustryMixWarnsFirstWhenBarelyAnythingCouldBeClassified(t *testing.T) {
+	look, industries, reasons := industryMixFixture()
+	mix := BuildIndustryMix(look, industries, reasons)
+
+	if len(mix.Findings) == 0 {
+		t.Fatal("expected findings")
+	}
+	if mix.Findings[0].Rule != "low_industry_coverage" {
+		t.Fatalf("first finding is %q; the coverage caveat qualifies the rest and must lead", mix.Findings[0].Rule)
 	}
 }

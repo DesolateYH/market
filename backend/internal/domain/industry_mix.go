@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // industryViaCodeLimit is how many contributing codes a slice carries. The point
@@ -46,7 +47,11 @@ type IndustryMix struct {
 	ClassifiedAmount float64               `json:"classified_amount"`
 	Slices           []IndustrySlice       `json:"slices"`
 	Uncategorized    []UncategorizedAmount `json:"uncategorized"`
-	Caveats          []string              `json:"caveats"`
+	// Findings are the shapes worth knowing about, same vocabulary as the
+	// look-through's X-ray: a concentration nobody chose is the whole reason to
+	// compute a mix rather than list it.
+	Findings []XRayFinding `json:"findings"`
+	Caveats  []string      `json:"caveats"`
 }
 
 // BuildIndustryMix folds a look-through and a set of classifications into one
@@ -62,6 +67,7 @@ func BuildIndustryMix(look LookThroughResult, industries map[string]StockIndustr
 		TotalAmount:   look.TotalAmount,
 		Slices:        []IndustrySlice{},
 		Uncategorized: []UncategorizedAmount{},
+		Findings:      []XRayFinding{},
 	}
 	if look.TotalAmount <= 0 {
 		return mix
@@ -155,7 +161,48 @@ func BuildIndustryMix(look LookThroughResult, industries map[string]StockIndustr
 	sort.SliceStable(mix.Uncategorized, func(i, j int) bool {
 		return mix.Uncategorized[i].Amount > mix.Uncategorized[j].Amount
 	})
+	mix.Findings = industryFindings(mix)
 	return mix
+}
+
+// industryFindings runs the concentration rules over a finished mix.
+//
+// Coverage comes first and for the same reason it does in the X-ray: "38% in
+// 白酒" derived from a fifth of the book is a different claim from the same
+// number derived from all of it, and the reader has to know which one they are
+// looking at before they read the number.
+func industryFindings(mix IndustryMix) []XRayFinding {
+	findings := []XRayFinding{}
+	if mix.TotalAmount <= 0 {
+		return findings
+	}
+	coverage := mix.ClassifiedAmount / mix.TotalAmount * 100
+	if coverage < XRayLowIndustryCoveragePct {
+		findings = append(findings, XRayFinding{
+			Rule:     "low_industry_coverage",
+			Severity: XRaySeverityInfo,
+			Title:    fmt.Sprintf("只有 %.0f%% 的持仓能归到行业", coverage),
+			Detail: fmt.Sprintf(
+				"剩下的是基金未披露的仓位、指数 ETF 或港股美股。下面的行业占比只描述这 %.0f%%，"+
+					"没归上类的部分是「看不见」而不是「没有暴露」。", coverage),
+		})
+	}
+	for _, slice := range mix.Slices {
+		if slice.WeightPct <= XRayIndustryConcentrationPct {
+			continue
+		}
+		findings = append(findings, XRayFinding{
+			Rule:     "industry_concentration",
+			Severity: XRaySeverityWarning,
+			Title:    fmt.Sprintf("单一行业占比 %.1f%%：%s", slice.WeightPct, slice.Industry),
+			Detail: fmt.Sprintf(
+				"由 %s 等 %d 个代码叠出来，超过 %.0f%% 阈值。几只基金各自略微超配同一个行业，"+
+					"合起来就是一笔没人专门下过的注。",
+				strings.Join(slice.ViaCodes, "、"), len(slice.ViaCodes), XRayIndustryConcentrationPct),
+			Codes: append([]string{}, slice.ViaCodes...),
+		})
+	}
+	return findings
 }
 
 type codeAmount struct {

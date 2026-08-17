@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { AlertTriangle, Info } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -100,6 +101,25 @@ export function IndustryMixCard({ portfolioId }: { portfolioId: string }) {
           <ErrorState hint="未能取到行业归类结果" onRetry={() => query.refetch()} />
         ) : query.data && (query.data.slices.length > 0 || query.data.uncategorized.length > 0) ? (
           <>
+            {/* Above the table: a concentration nobody chose is the reason to
+                compute a mix rather than just list one. */}
+            {query.data.findings?.length ? (
+              <ul className="space-y-2">
+                {query.data.findings.map((finding) => (
+                  <li key={`${finding.rule}-${finding.title}`} className="flex gap-2">
+                    {finding.severity === 'warning' ? (
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--down)]" aria-hidden />
+                    ) : (
+                      <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                    )}
+                    <div>
+                      <p className="text-sm font-medium">{finding.title}</p>
+                      <p className="text-xs text-muted-foreground">{finding.detail}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <MixTable mix={query.data} />
             {query.data.uncategorized.length > 0 ? (
               <div className="rounded-md border border-border bg-muted/40 p-3">

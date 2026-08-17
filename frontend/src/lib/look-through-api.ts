@@ -79,6 +79,8 @@ export type IndustryMix = {
   classified_amount: number
   slices: IndustrySlice[]
   uncategorized: UncategorizedAmount[]
+  /** Concentration rules, same shape as the look-through's X-ray findings. */
+  findings: XRayFinding[]
   caveats: string[]
 }
 

@@ -21,6 +21,15 @@ const mixed: IndustryMix = {
     { code: '005827', name: '基金未披露部分', amount: 7000, reason: '基金只披露十大重仓，其余仓位无从归类' },
     { code: '510300', name: '沪深300ETF', amount: 1000, reason: '该代码没有所属行业板块：510300' },
   ],
+  findings: [
+    {
+      rule: 'industry_concentration',
+      severity: 'warning',
+      title: '单一行业占比 38.7%：白酒Ⅱ',
+      detail: '由 600519、000858 两个代码叠出来，超过 25% 阈值。',
+      codes: ['600519', '000858'],
+    },
+  ],
   caveats: ['占比的分母是全部持仓金额（不含现金），所以各行业与「无法归类」加起来是 100%。'],
 }
 
@@ -77,6 +86,7 @@ describe('IndustryMixCard', () => {
       classified_amount: 0,
       slices: [],
       uncategorized: [],
+      findings: [],
       caveats: [],
     })
     renderCard()
@@ -84,6 +94,16 @@ describe('IndustryMixCard', () => {
     await waitFor(() => expect(fetchIndustryMix).toHaveBeenCalled())
     expect(await screen.findByText(/还没有可以归类的持仓/)).toBeInTheDocument()
     expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  // A concentration nobody chose is the reason to compute a mix rather than
+  // just list it, so it leads rather than sitting under the table.
+  it('leads with the concentration it found', async () => {
+    vi.mocked(fetchIndustryMix).mockResolvedValue(mixed)
+    renderCard()
+
+    expect(await screen.findByText(/单一行业占比 38.7%：白酒Ⅱ/)).toBeInTheDocument()
+    expect(screen.getByText(/超过 25% 阈值/)).toBeInTheDocument()
   })
 
   it('offers a retry when the classification could not be fetched', async () => {
