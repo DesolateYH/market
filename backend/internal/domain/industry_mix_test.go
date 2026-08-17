@@ -1,0 +1,162 @@
+package domain
+
+import (
+	"math"
+	"testing"
+	"time"
+)
+
+func industryMixFixture() (LookThroughResult, map[string]StockIndustry, map[string]string) {
+	now := time.Date(2026, 8, 17, 0, 0, 0, 0, time.UTC)
+	holdings := []Holding{
+		{Code: "005827", Name: "易方达蓝筹", Amount: 10000},
+		{Code: "600519", Name: "贵州茅台", Amount: 4000},
+		{Code: "510300", Name: "沪深300ETF", Amount: 1000},
+	}
+	disclosures := map[string]FundPortfolio{
+		"005827": {
+			FundCode:   "005827",
+			ReportDate: "2026-06-30",
+			Holdings: []FundHolding{
+				{StockCode: "600519", StockName: "贵州茅台", WeightPct: 10},
+				{StockCode: "000858", StockName: "五粮液", WeightPct: 8},
+				{StockCode: "300750", StockName: "宁德时代", WeightPct: 12},
+			},
+		},
+	}
+	reasons := map[string]string{
+		"600519": "",
+		"510300": "上游没有 510300 的持仓披露",
+	}
+	look := LookThrough(holdings, disclosures, reasons, now)
+	industries := map[string]StockIndustry{
+		"600519": {Code: "600519", Name: "贵州茅台", Industry: "白酒Ⅱ"},
+		"000858": {Code: "000858", Name: "五粮液", Industry: "白酒Ⅱ"},
+		"300750": {Code: "300750", Name: "宁德时代", Industry: "电池"},
+	}
+	industryReasons := map[string]string{"510300": "该代码没有所属行业板块：510300"}
+	return look, industries, industryReasons
+}
+
+// The two sources of industry money are different shapes: a directly held stock
+// contributes all of itself, a fund contributes each disclosed line scaled by its
+// weight. Both have to land in the same bucket.
+func TestBuildIndustryMixCombinesDirectHoldingsAndFundDisclosures(t *testing.T) {
+	look, industries, reasons := industryMixFixture()
+	mix := BuildIndustryMix(look, industries, reasons)
+
+	byName := map[string]IndustrySlice{}
+	for _, slice := range mix.Slices {
+		byName[slice.Industry] = slice
+	}
+	// 白酒: the 4000 held outright + 10% and 8% of the fund's 10000.
+	if got := byName["白酒Ⅱ"].Amount; math.Abs(got-5800) > 0.01 {
+		t.Fatalf("白酒Ⅱ = %v, want 5800", got)
+	}
+	// 电池: 12% of the fund only.
+	if got := byName["电池"].Amount; math.Abs(got-1200) > 0.01 {
+		t.Fatalf("电池 = %v, want 1200", got)
+	}
+	if byName["白酒Ⅱ"].WeightPct < 38.6 || byName["白酒Ⅱ"].WeightPct > 38.7 {
+		t.Fatalf("白酒Ⅱ weight = %v, want 5800/15000", byName["白酒Ⅱ"].WeightPct)
+	}
+}
+
+// Nothing may be invented or quietly dropped: every yuan of the holdings is
+// either in an industry or named as uncategorised. A mix whose parts do not add
+// up reads as complete while hiding whichever slice went missing.
+func TestBuildIndustryMixAccountsForEveryYuan(t *testing.T) {
+	look, industries, reasons := industryMixFixture()
+	mix := BuildIndustryMix(look, industries, reasons)
+
+	total := 0.0
+	for _, slice := range mix.Slices {
+		total += slice.Amount
+	}
+	for _, item := range mix.Uncategorized {
+		total += item.Amount
+	}
+	if math.Abs(total-mix.TotalAmount) > 0.01 {
+		t.Fatalf("slices + uncategorised = %v, holdings total = %v", total, mix.TotalAmount)
+	}
+	if math.Abs(mix.TotalAmount-15000) > 0.01 {
+		t.Fatalf("total = %v, want 15000", mix.TotalAmount)
+	}
+}
+
+// A fund discloses its top ten and nothing else. That undisclosed remainder is
+// the biggest single unknown in the mix, so it is a named line rather than money
+// that silently fails to appear.
+func TestBuildIndustryMixNamesTheUndisclosedPartOfAFund(t *testing.T) {
+	look, industries, reasons := industryMixFixture()
+	mix := BuildIndustryMix(look, industries, reasons)
+
+	var undisclosed *UncategorizedAmount
+	for i, item := range mix.Uncategorized {
+		if item.Code == "005827" {
+			undisclosed = &mix.Uncategorized[i]
+		}
+	}
+	if undisclosed == nil {
+		t.Fatalf("the fund's undisclosed remainder is missing: %+v", mix.Uncategorized)
+	}
+	// 10000 in the fund, 30% of it disclosed.
+	if math.Abs(undisclosed.Amount-7000) > 0.01 {
+		t.Fatalf("undisclosed = %v, want 7000", undisclosed.Amount)
+	}
+	if undisclosed.Reason == "" {
+		t.Fatal("an uncategorised line without a reason is indistinguishable from a bug")
+	}
+}
+
+// An index ETF has no industry, and the reason the classifier gave is what tells
+// the user it is not a failure to retry.
+func TestBuildIndustryMixCarriesTheReasonACodeHasNoIndustry(t *testing.T) {
+	look, industries, reasons := industryMixFixture()
+	mix := BuildIndustryMix(look, industries, reasons)
+
+	for _, item := range mix.Uncategorized {
+		if item.Code == "510300" {
+			if item.Reason == "" {
+				t.Fatal("the ETF line has no reason")
+			}
+			if math.Abs(item.Amount-1000) > 0.01 {
+				t.Fatalf("ETF amount = %v, want 1000", item.Amount)
+			}
+			return
+		}
+	}
+	t.Fatalf("the ETF is missing from the uncategorised list: %+v", mix.Uncategorized)
+}
+
+// Biggest first: the question the mix answers is "what am I actually concentrated
+// in", and an alphabetical list buries it.
+func TestBuildIndustryMixPutsTheBiggestSliceFirst(t *testing.T) {
+	look, industries, reasons := industryMixFixture()
+	mix := BuildIndustryMix(look, industries, reasons)
+
+	if len(mix.Slices) < 2 {
+		t.Fatalf("expected at least two slices, got %+v", mix.Slices)
+	}
+	for i := 1; i < len(mix.Slices); i++ {
+		if mix.Slices[i-1].Amount < mix.Slices[i].Amount {
+			t.Fatalf("slices are not ordered by amount: %+v", mix.Slices)
+		}
+	}
+	if mix.Slices[0].Industry != "白酒Ⅱ" {
+		t.Fatalf("first slice = %s, want 白酒Ⅱ", mix.Slices[0].Industry)
+	}
+	// The codes behind a slice are what make it checkable.
+	if len(mix.Slices[0].ViaCodes) != 2 {
+		t.Fatalf("白酒Ⅱ came from %v, want 600519 and 000858", mix.Slices[0].ViaCodes)
+	}
+}
+
+// An empty portfolio has no mix. Answering with zero slices and a 0% denominator
+// would render as "0% in everything" rather than "nothing to show".
+func TestBuildIndustryMixOnAnEmptyPortfolio(t *testing.T) {
+	mix := BuildIndustryMix(LookThroughResult{}, map[string]StockIndustry{}, map[string]string{})
+	if len(mix.Slices) != 0 || len(mix.Uncategorized) != 0 || mix.TotalAmount != 0 {
+		t.Fatalf("expected an empty mix, got %+v", mix)
+	}
+}
