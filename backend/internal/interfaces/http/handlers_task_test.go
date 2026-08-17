@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -235,12 +236,24 @@ func TestEnqueuePortfolioAnalysisRejectsAnUnknownMode(t *testing.T) {
 }
 
 func TestEnqueuePortfolioAnalysisDefaultsToStandardWithoutABody(t *testing.T) {
+	// The executor runs on a worker goroutine and this test polls from its own,
+	// so the recorded mode needs a lock: without one -race reports the write
+	// against the read in the wait loop below. The double has to follow the
+	// concurrency the production code actually has.
+	var mu sync.Mutex
 	var gotMode domain.AnalysisMode
+	observed := func() domain.AnalysisMode {
+		mu.Lock()
+		defer mu.Unlock()
+		return gotMode
+	}
 	registry := task.New(task.Config{
 		Workers: 1,
 		Executors: task.Executors{
 			PortfolioAnalysis: func(_ context.Context, _, _ string, mode domain.AnalysisMode, _ func(domain.AnalysisProgress)) (string, error) {
+				mu.Lock()
 				gotMode = mode
+				mu.Unlock()
 				return "run-1", nil
 			},
 		},
@@ -255,10 +268,10 @@ func TestEnqueuePortfolioAnalysisDefaultsToStandardWithoutABody(t *testing.T) {
 		t.Fatalf("期望 202，得到 %d: %s", rec.Code, rec.Body.String())
 	}
 	deadline := time.Now().Add(2 * time.Second)
-	for gotMode == "" && time.Now().Before(deadline) {
+	for observed() == "" && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if gotMode != domain.AnalysisModeStandard {
-		t.Fatalf("默认应为 standard，得到 %q", gotMode)
+	if observed() != domain.AnalysisModeStandard {
+		t.Fatalf("默认应为 standard，得到 %q", observed())
 	}
 }
