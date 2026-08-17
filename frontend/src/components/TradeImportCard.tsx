@@ -4,7 +4,18 @@ import { Download, Loader2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { getApiErrorMessage } from '@/lib/api'
-import { importTrades, tradesExportUrl, type TradeImportResult } from '@/lib/trade-api'
+import {
+  TRADE_IMPORT_MAX_BYTES,
+  importTrades,
+  tradeImportBodyBytes,
+  tradesExportUrl,
+  type TradeImportResult,
+} from '@/lib/trade-api'
+
+const asMB = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+const oversizeMessage = (bytes: number) =>
+  `这份文件要传 ${asMB(bytes)}，超过 ${asMB(TRADE_IMPORT_MAX_BYTES)} 上限，服务器会直接拒收。请按年份或标的拆成几份分批导入。`
 
 /**
  * The 400 body of a failed import is the same shape as a successful one, because
@@ -45,14 +56,32 @@ export function TradeImportCard({ portfolioId, onImported }: { portfolioId: stri
     if (inputRef.current) inputRef.current.value = ''
   }
 
+  /**
+   * Rejecting here rather than letting the server 413: the cap is on the request
+   * body, so an over-large file comes back as a bare "请求失败（413）" that reads like
+   * a broken server instead of a file to split up.
+   */
+  const refuse = (bytes: number) => {
+    setError(oversizeMessage(bytes))
+    setBusy(false)
+    // Same reason as reset(): without this, re-picking the same path after
+    // splitting the file never fires a change event.
+    if (inputRef.current) inputRef.current.value = ''
+  }
+
   const pick = async (file?: File) => {
     if (!file) return
     setBusy(true)
     setError('')
     setPreview(null)
     setFileName(file.name)
+    // The file on disk is a lower bound on the body, so this bails out before
+    // reading a huge file into memory just to measure it.
+    if (file.size > TRADE_IMPORT_MAX_BYTES) return refuse(file.size)
     try {
       const text = await file.text()
+      const bytes = tradeImportBodyBytes(text)
+      if (bytes > TRADE_IMPORT_MAX_BYTES) return refuse(bytes)
       setCsv(text)
       setPreview(await importTrades(portfolioId, text, true))
     } catch (err) {

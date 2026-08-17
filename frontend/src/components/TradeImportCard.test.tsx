@@ -89,6 +89,32 @@ describe('TradeImportCard', () => {
     expect(screen.getByRole('button', { name: '确认导入 2 条' })).toBeTruthy()
   })
 
+  // The server caps the request body at 2 MB and answers a bare 413, which reaches
+  // the user as "请求失败" with no hint that the file is simply too big to send.
+  it('refuses an oversized file before uploading it', async () => {
+    render(<TradeImportCard portfolioId="p1" onImported={vi.fn()} />)
+    const input = screen.getByLabelText('选择流水 CSV') as HTMLInputElement
+
+    await userEvent.upload(input, csvFile('x'.repeat(2 * 1024 * 1024 + 1)))
+
+    expect(await screen.findByText(/超过 2\.0 MB 上限/)).toBeTruthy()
+    expect(mockedImport).not.toHaveBeenCalled()
+    // Cleared so re-picking the same path after splitting the file still fires.
+    expect(input.value).toBe('')
+  })
+
+  // JSON escaping only ever grows the body, so a file just under the cap can still
+  // be over it once sent. Measuring the file alone would promise an import that 413s.
+  it('measures the escaped request body, not just the file size', async () => {
+    render(<TradeImportCard portfolioId="p1" onImported={vi.fn()} />)
+
+    // Every newline costs two bytes once escaped: under the cap on disk, over it on the wire.
+    await userEvent.upload(screen.getByLabelText('选择流水 CSV'), csvFile('\n'.repeat(2 * 1024 * 1024 - 100)))
+
+    expect(await screen.findByText(/超过 2\.0 MB 上限/)).toBeTruthy()
+    expect(mockedImport).not.toHaveBeenCalled()
+  })
+
   // A file the parser cannot read at all comes back as a plain error, not a result
   // body; it still has to reach the user in Chinese rather than as a bare status.
   it('shows a file-level failure as the server worded it', async () => {

@@ -120,6 +120,23 @@ export type TradeImportResult = {
 }
 
 /**
+ * What the server will accept as a request body — mirrors `requestSizeLimit(2<<20)`
+ * on the import route. Past it the body is cut off mid-stream and the answer is a
+ * bare 413 with no line numbers and nothing to act on.
+ */
+export const TRADE_IMPORT_MAX_BYTES = 2 << 20
+
+/**
+ * What the import will actually weigh on the wire. JSON escaping only ever grows
+ * the CSV — every newline in a ledger costs two bytes once escaped — so a file
+ * measured on disk alone can pass a check and still be refused.
+ */
+export function tradeImportBodyBytes(csv: string): number {
+  // dry_run false is the longer of the two spellings; the preview is the smaller request.
+  return new TextEncoder().encode(JSON.stringify({ csv, dry_run: false })).length
+}
+
+/**
  * Replays a CSV into the ledger. With dryRun the server parses and checks but
  * writes nothing, which is what the preview shows.
  *
