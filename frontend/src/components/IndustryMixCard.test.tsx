@@ -1,0 +1,95 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+
+vi.mock('@/lib/look-through-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/look-through-api')>()),
+  fetchIndustryMix: vi.fn(),
+}))
+
+import { IndustryMixCard } from './IndustryMixCard'
+import { fetchIndustryMix, type IndustryMix } from '@/lib/look-through-api'
+
+const mixed: IndustryMix = {
+  total_amount: 15000,
+  classified_amount: 7000,
+  slices: [
+    { industry: '白酒Ⅱ', amount: 5800, weight_pct: 38.67, via_codes: ['600519', '000858'] },
+    { industry: '电池', amount: 1200, weight_pct: 8, via_codes: ['300750'] },
+  ],
+  uncategorized: [
+    { code: '005827', name: '基金未披露部分', amount: 7000, reason: '基金只披露十大重仓，其余仓位无从归类' },
+    { code: '510300', name: '沪深300ETF', amount: 1000, reason: '该代码没有所属行业板块：510300' },
+  ],
+  caveats: ['占比的分母是全部持仓金额（不含现金），所以各行业与「无法归类」加起来是 100%。'],
+}
+
+function renderCard() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <IndustryMixCard portfolioId="p1" />
+    </QueryClientProvider>,
+  )
+}
+
+describe('IndustryMixCard', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('lists the industries biggest first, with the codes behind each one', async () => {
+    vi.mocked(fetchIndustryMix).mockResolvedValue(mixed)
+    renderCard()
+
+    const rows = await screen.findAllByRole('row')
+    // Header + two slices + the uncategorised total.
+    expect(rows.length).toBeGreaterThanOrEqual(3)
+    expect(rows[1]).toHaveTextContent('白酒Ⅱ')
+    expect(rows[1]).toHaveTextContent('38.7%')
+    expect(rows[1]).toHaveTextContent('600519')
+  })
+
+  // The money with no industry is most of this portfolio. A chart of the slices
+  // alone would be read as the whole book.
+  it('shows the money that could not be classified, and why', async () => {
+    vi.mocked(fetchIndustryMix).mockResolvedValue(mixed)
+    renderCard()
+
+    expect((await screen.findAllByText(/无法归类/)).length).toBeGreaterThan(0)
+    expect(screen.getByText(/基金只披露十大重仓/)).toBeInTheDocument()
+    expect(screen.getByText(/该代码没有所属行业板块/)).toBeInTheDocument()
+  })
+
+  // The denominator is what makes 38.7% mean anything.
+  it('states the denominator next to the numbers', async () => {
+    vi.mocked(fetchIndustryMix).mockResolvedValue(mixed)
+    renderCard()
+
+    expect(await screen.findByText(/分母是全部持仓金额/)).toBeInTheDocument()
+  })
+
+  // Nothing classified is not "0% in everything".
+  it('says there is nothing to show rather than drawing an empty chart', async () => {
+    vi.mocked(fetchIndustryMix).mockResolvedValue({
+      total_amount: 0,
+      classified_amount: 0,
+      slices: [],
+      uncategorized: [],
+      caveats: [],
+    })
+    renderCard()
+
+    await waitFor(() => expect(fetchIndustryMix).toHaveBeenCalled())
+    expect(await screen.findByText(/还没有可以归类的持仓/)).toBeInTheDocument()
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('offers a retry when the classification could not be fetched', async () => {
+    vi.mocked(fetchIndustryMix).mockRejectedValue(new Error('boom'))
+    renderCard()
+
+    expect(await screen.findByRole('button', { name: /重试/ })).toBeInTheDocument()
+  })
+})

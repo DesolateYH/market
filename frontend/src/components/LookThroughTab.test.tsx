@@ -7,7 +7,9 @@ import { fetchLookThrough, type LookThroughResult } from '@/lib/look-through-api
 
 vi.mock('@/lib/look-through-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/look-through-api')>('@/lib/look-through-api')
-  return { ...actual, fetchLookThrough: vi.fn() }
+  // The industry card the tab now renders fetches on its own; left real it would
+  // make a request from jsdom and turn this file's results into network luck.
+  return { ...actual, fetchLookThrough: vi.fn(), fetchIndustryMix: vi.fn() }
 })
 
 const resolved: LookThroughResult = {

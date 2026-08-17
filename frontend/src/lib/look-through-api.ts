@@ -51,6 +51,44 @@ export type LookThroughResult = {
   findings: XRayFinding[]
 }
 
+export type IndustrySlice = {
+  industry: string
+  amount: number
+  /** Share of the whole holdings total, cash excluded, 0-100. */
+  weight_pct: number
+  /** The biggest contributors, so the figure can be checked against the book. */
+  via_codes: string[]
+}
+
+export type UncategorizedAmount = {
+  code?: string
+  name?: string
+  amount: number
+  reason: string
+}
+
+/**
+ * Where the money sits by industry, seen through the funds.
+ *
+ * The slices and the uncategorised lines share one denominator and add to the
+ * holdings total. Rendering the slices alone would present a book that is mostly
+ * undisclosed fund positions as if its visible tenth were the whole of it.
+ */
+export type IndustryMix = {
+  total_amount: number
+  classified_amount: number
+  slices: IndustrySlice[]
+  uncategorized: UncategorizedAmount[]
+  caveats: string[]
+}
+
+export async function fetchIndustryMix(portfolioId: string): Promise<IndustryMix> {
+  const { data } = await client.get<IndustryMix>(
+    `/portfolios/${encodeURIComponent(portfolioId)}/industry-mix`,
+  )
+  return data
+}
+
 export async function fetchLookThrough(portfolioId: string): Promise<LookThroughResult> {
   const { data } = await client.get<LookThroughResult>(
     `/portfolios/${encodeURIComponent(portfolioId)}/look-through`,

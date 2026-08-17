@@ -1,0 +1,135 @@
+import { useQuery } from '@tanstack/react-query'
+
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ErrorState, InlineEmpty } from '@/components/states'
+import { fetchIndustryMix, type IndustryMix } from '@/lib/look-through-api'
+import { formatMoney } from '@/lib/format-number'
+
+/** How many uncategorised lines to spell out before collapsing the tail. */
+const TOP_UNCATEGORIZED = 5
+
+const pct = (value: number) => `${value.toFixed(1)}%`
+
+/**
+ * The bar is the whole point of the layout: an industry's share is only legible
+ * against the same width every other row is measured on.
+ */
+function WeightBar({ weightPct }: { weightPct: number }) {
+  return (
+    <div className="h-1.5 w-full rounded-full bg-muted" aria-hidden>
+      <div
+        className="h-1.5 rounded-full bg-primary"
+        style={{ width: `${Math.min(100, Math.max(0, weightPct))}%` }}
+      />
+    </div>
+  )
+}
+
+function MixTable({ mix }: { mix: IndustryMix }) {
+  const uncategorizedTotal = mix.uncategorized.reduce((sum, item) => sum + item.amount, 0)
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[480px] text-sm">
+        <thead>
+          <tr className="text-left text-muted-foreground">
+            <th className="py-1.5 font-medium">行业</th>
+            <th className="py-1.5 text-right font-medium">占组合</th>
+            <th className="py-1.5 text-right font-medium">金额</th>
+            <th className="py-1.5 font-medium">主要来自</th>
+          </tr>
+        </thead>
+        <tbody>
+          {mix.slices.map((slice) => (
+            <tr key={slice.industry} className="border-t border-border">
+              <td className="py-1.5 font-medium">
+                {slice.industry}
+                <WeightBar weightPct={slice.weight_pct} />
+              </td>
+              <td className="py-1.5 text-right tabular-nums align-top">{pct(slice.weight_pct)}</td>
+              <td className="py-1.5 text-right tabular-nums align-top text-muted-foreground">{formatMoney(slice.amount)}</td>
+              <td className="py-1.5 align-top text-xs text-muted-foreground">{slice.via_codes.join('、')}</td>
+            </tr>
+          ))}
+          {/* Same table, same denominator: money with no industry is a row here
+              rather than a footnote, because for most books it is the biggest row. */}
+          {uncategorizedTotal > 0 ? (
+            <tr className="border-t border-border text-muted-foreground">
+              <td className="py-1.5 font-medium">无法归类</td>
+              <td className="py-1.5 text-right tabular-nums align-top">
+                {mix.total_amount > 0 ? pct((uncategorizedTotal / mix.total_amount) * 100) : '—'}
+              </td>
+              <td className="py-1.5 text-right tabular-nums align-top">{formatMoney(uncategorizedTotal)}</td>
+              <td className="py-1.5 align-top text-xs">见下方原因</td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/**
+ * A portfolio's industry exposure, funds included.
+ *
+ * It is fetched separately from the look-through it is built on: the
+ * classification adds an upstream round trip per distinct code, and holding the
+ * whole 穿透 tab open for it would make the part that already worked feel broken.
+ */
+export function IndustryMixCard({ portfolioId }: { portfolioId: string }) {
+  const query = useQuery({
+    queryKey: ['industry-mix', portfolioId],
+    queryFn: () => fetchIndustryMix(portfolioId),
+    // Industry boards do not move, and the server caches classifications for a
+    // week; refetching on focus buys nothing.
+    staleTime: 30 * 60 * 1000,
+  })
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>行业分布</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {query.isLoading ? (
+          <div role="status" aria-busy="true" aria-label="正在归类行业">
+            <span className="sr-only">加载中</span>
+            <Skeleton className="h-40 w-full" />
+          </div>
+        ) : query.isError ? (
+          <ErrorState hint="未能取到行业归类结果" onRetry={() => query.refetch()} />
+        ) : query.data && (query.data.slices.length > 0 || query.data.uncategorized.length > 0) ? (
+          <>
+            <MixTable mix={query.data} />
+            {query.data.uncategorized.length > 0 ? (
+              <div className="rounded-md border border-border bg-muted/40 p-3">
+                <p className="text-sm font-medium">无法归类的部分</p>
+                <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                  {query.data.uncategorized.slice(0, TOP_UNCATEGORIZED).map((item, index) => (
+                    <li key={`${item.code ?? 'x'}-${index}`}>
+                      {item.name || item.code || '未知'}（{formatMoney(item.amount)}）：{item.reason}
+                    </li>
+                  ))}
+                </ul>
+                {query.data.uncategorized.length > TOP_UNCATEGORIZED ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    另有 {query.data.uncategorized.length - TOP_UNCATEGORIZED} 项金额更小的未列出。
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {query.data.caveats.length > 0 ? (
+              <ul className="space-y-1 text-xs text-muted-foreground">
+                {query.data.caveats.map((caveat) => (
+                  <li key={caveat}>{caveat}</li>
+                ))}
+              </ul>
+            ) : null}
+          </>
+        ) : (
+          <InlineEmpty hint="还没有可以归类的持仓：这个组合没有持仓金额，或者持有的都不是 A 股标的。" />
+        )}
+      </CardContent>
+    </Card>
+  )
+}

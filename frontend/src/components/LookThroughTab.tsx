@@ -6,6 +6,7 @@ import { AlertTriangle, Info } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, InlineEmpty } from '@/components/states'
+import { IndustryMixCard } from '@/components/IndustryMixCard'
 import { chartTooltipProps } from '@/lib/chart-theme'
 import { fetchLookThrough, type LookThroughResult, type XRayFinding } from '@/lib/look-through-api'
 import { formatMoney } from '@/lib/format-number'
@@ -98,6 +99,9 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
           title="本次没有可用的穿透数据"
           hint="组合里的基金都没有返回可用的十大重仓披露。下方列出了每只基金的具体原因。"
         />
+        {/* Still worth rendering: a book of directly held shares has no fund
+            disclosure to see through, but its industries are known outright. */}
+        <IndustryMixCard portfolioId={portfolioId} />
         <UncoveredCard result={result} />
       </div>
     )
@@ -113,6 +117,8 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
   return (
     <div className="space-y-4">
       <CoverageBanner result={result} />
+
+      <IndustryMixCard portfolioId={portfolioId} />
 
       <Card>
         <CardHeader>
