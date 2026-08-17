@@ -225,3 +225,33 @@ func TestIndustryMixWarnsFirstWhenBarelyAnythingCouldBeClassified(t *testing.T) 
 		t.Fatalf("first finding is %q; the coverage caveat qualifies the rest and must lead", mix.Findings[0].Rule)
 	}
 }
+
+// The finding may name what the exposure is made of, but not how it got there.
+// A smoke run produced "几只基金各自略微超配同一个行业" for a book whose 白酒 was
+// four fifths one directly held share — a story about a mechanism that was not
+// operating. The codes are evidence; the narration was not.
+func TestIndustryConcentrationDoesNotNarrateAMechanismItCannotSee(t *testing.T) {
+	look := LookThroughResult{
+		TotalAmount: 1000,
+		UncoveredFunds: []UncoveredFund{
+			{Code: "600519", Amount: 900, Reason: "直接持股"},
+		},
+	}
+	mix := BuildIndustryMix(look, map[string]StockIndustry{
+		"600519": {Code: "600519", Industry: "白酒Ⅱ"},
+	}, map[string]string{})
+
+	for _, finding := range mix.Findings {
+		if finding.Rule != "industry_concentration" {
+			continue
+		}
+		if strings.Contains(finding.Detail, "几只基金") {
+			t.Fatalf("a single directly held share is not several funds: %q", finding.Detail)
+		}
+		if !strings.Contains(finding.Detail, "600519") {
+			t.Fatalf("the finding should still name what it is made of: %q", finding.Detail)
+		}
+		return
+	}
+	t.Fatalf("expected a concentration finding: %+v", mix.Findings)
+}

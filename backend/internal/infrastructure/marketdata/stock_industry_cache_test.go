@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -109,5 +110,31 @@ func TestStockIndustriesReportsAReasonPerCode(t *testing.T) {
 	}
 	if reasons["510300"] == "" {
 		t.Fatalf("expected a reason for the unclassified code, got %+v", reasons)
+	}
+}
+
+// The cache must repeat the reason it was given, not a generic one. The provider
+// distinguishes "listed but files under no industry" (an index ETF) from "this
+// board does not carry the code at all" (a HK or US name), and that distinction
+// is the difference between 「该代码没有所属行业板块」 and 「港股/海外标的暂不归类」
+// on the user's screen. Rebuilding the message on a cache hit erased it — a
+// smoke run showed 腾讯控股 reported as having no industry board.
+func TestCachingStockIndustryRepeatsTheReasonItWasGiven(t *testing.T) {
+	src := newCountingIndustrySource()
+	src.err["00700"] = fmt.Errorf("%w：00700 不在 A 股行业板块里（港股/海外标的暂不归类）", domain.ErrUnclassifiedCode)
+	cache := NewCachingStockIndustry(src, 0)
+
+	first, second := "", ""
+	if _, err := cache.StockIndustry(context.Background(), "00700"); err != nil {
+		first = err.Error()
+	}
+	if _, err := cache.StockIndustry(context.Background(), "00700"); err != nil {
+		second = err.Error()
+	}
+	if first != second {
+		t.Fatalf("cache hit changed the reason:\n  first:  %s\n  second: %s", first, second)
+	}
+	if !strings.Contains(second, "港股") {
+		t.Fatalf("the specific reason was lost on the cache hit: %s", second)
 	}
 }

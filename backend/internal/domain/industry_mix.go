@@ -195,11 +195,8 @@ func industryFindings(mix IndustryMix) []XRayFinding {
 			Rule:     "industry_concentration",
 			Severity: XRaySeverityWarning,
 			Title:    fmt.Sprintf("单一行业占比 %.1f%%：%s", slice.WeightPct, slice.Industry),
-			Detail: fmt.Sprintf(
-				"由 %s 等 %d 个代码叠出来，超过 %.0f%% 阈值。几只基金各自略微超配同一个行业，"+
-					"合起来就是一笔没人专门下过的注。",
-				strings.Join(slice.ViaCodes, "、"), len(slice.ViaCodes), XRayIndustryConcentrationPct),
-			Codes: append([]string{}, slice.ViaCodes...),
+			Detail:   concentrationDetail(slice),
+			Codes:    append([]string{}, slice.ViaCodes...),
 		})
 	}
 	return findings
@@ -227,6 +224,21 @@ func topCodes(codes []codeAmount) []string {
 		order = order[:industryViaCodeLimit]
 	}
 	return order
+}
+
+// concentrationDetail describes what the exposure is made of without asserting
+// how it got there. An earlier version narrated "several funds each modestly
+// overweight the same sector", which is the interesting case but not always the
+// case: a book whose 白酒 is four fifths one directly held share is a deliberate
+// position, and telling its owner it accumulated behind their back is wrong.
+func concentrationDetail(slice IndustrySlice) string {
+	codes := strings.Join(slice.ViaCodes, "、")
+	if len(slice.ViaCodes) <= 1 {
+		return fmt.Sprintf("全部来自 %s，超过 %.0f%% 阈值。",
+			codes, XRayIndustryConcentrationPct)
+	}
+	return fmt.Sprintf("由 %s 等 %d 个代码合计而成，超过 %.0f%% 阈值。单看其中任何一只都不显眼，叠起来才是这个数。",
+		codes, len(slice.ViaCodes), XRayIndustryConcentrationPct)
 }
 
 // classificationReason prefers what the classifier said over a generic line: an

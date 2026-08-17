@@ -38,9 +38,13 @@ type CachingStockIndustry struct {
 
 type stockIndustryEntry struct {
 	value domain.StockIndustry
-	// unclassified records "the board carries this code but files it under no
-	// industry" — a fact, not a failure, and so worth remembering.
+	// unclassified records "there is no industry for this code" — a fact, not a
+	// failure, and so worth remembering. reason is the provider's own wording:
+	// "listed but files under no industry" (an index ETF) and "this board does
+	// not carry the code" (a HK or US name) are different things to tell the
+	// user, and rebuilding a generic message here erased that difference.
 	unclassified bool
+	reason       string
 	fetchedAt    time.Time
 }
 
@@ -63,7 +67,7 @@ func (c *CachingStockIndustry) StockIndustry(ctx context.Context, code string) (
 	if ok && c.now().Sub(entry.fetchedAt) <= c.ttl {
 		c.mu.Unlock()
 		if entry.unclassified {
-			return domain.StockIndustry{}, unclassified(normalized)
+			return domain.StockIndustry{}, unclassified(entry.reason)
 		}
 		return entry.value, nil
 	}
@@ -75,7 +79,7 @@ func (c *CachingStockIndustry) StockIndustry(ctx context.Context, code string) (
 		// blip must not leave a real holding uncategorised for a week.
 		if errors.Is(err, domain.ErrUnclassifiedCode) {
 			c.mu.Lock()
-			c.entries[normalized] = stockIndustryEntry{unclassified: true, fetchedAt: c.now()}
+			c.entries[normalized] = stockIndustryEntry{unclassified: true, reason: err.Error(), fetchedAt: c.now()}
 			c.mu.Unlock()
 		}
 		return domain.StockIndustry{}, err
@@ -86,15 +90,15 @@ func (c *CachingStockIndustry) StockIndustry(ctx context.Context, code string) (
 	return fetched, nil
 }
 
-func unclassified(code string) error {
-	return &unclassifiedError{code: code}
+// unclassified replays a remembered answer with its original wording, still
+// unwrapping to ErrUnclassifiedCode so callers can tell it from a failure.
+func unclassified(reason string) error {
+	return &unclassifiedError{reason: reason}
 }
 
-type unclassifiedError struct{ code string }
+type unclassifiedError struct{ reason string }
 
-func (e *unclassifiedError) Error() string {
-	return domain.ErrUnclassifiedCode.Error() + "：" + e.code
-}
+func (e *unclassifiedError) Error() string { return e.reason }
 func (e *unclassifiedError) Unwrap() error { return domain.ErrUnclassifiedCode }
 
 // StockIndustries classifies many codes at once, answering with an industry or a
