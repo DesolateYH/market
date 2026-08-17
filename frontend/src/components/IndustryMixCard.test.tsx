@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('@/lib/look-through-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/look-through-api')>()),
@@ -38,7 +39,9 @@ function renderCard() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <IndustryMixCard portfolioId="p1" />
+      <MemoryRouter>
+        <IndustryMixCard portfolioId="p1" />
+      </MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -127,12 +130,40 @@ describe('IndustryMixCard 全账号', () => {
     vi.mocked(fetchAccountIndustryMix).mockResolvedValue(mixed)
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <IndustryMixCard />
+        <MemoryRouter>
+          <IndustryMixCard />
+        </MemoryRouter>
       </QueryClientProvider>,
     )
 
     expect(await screen.findByText(/行业分布（全部组合）/)).toBeInTheDocument()
     expect(fetchAccountIndustryMix).toHaveBeenCalled()
     expect(fetchIndustryMix).not.toHaveBeenCalled()
+  })
+})
+
+describe('IndustryMixCard 代码可点', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // "白酒 47%" invites exactly one follow-up question — which holdings — and the
+  // codes that answer it already have a page each.
+  it('links the contributing codes to their asset pages', async () => {
+    vi.mocked(fetchIndustryMix).mockResolvedValue(mixed)
+    renderCard()
+
+    const link = await screen.findByRole('link', { name: '600519' })
+    expect(link).toHaveAttribute('href', '/assets/600519')
+  })
+
+  // Including the ones that could not be classified: those are the codes a user
+  // is most likely to want to look at.
+  it('links the uncategorised codes too', async () => {
+    vi.mocked(fetchIndustryMix).mockResolvedValue(mixed)
+    renderCard()
+
+    expect(await screen.findByRole('link', { name: /沪深300ETF/ })).toHaveAttribute('href', '/assets/510300')
   })
 })

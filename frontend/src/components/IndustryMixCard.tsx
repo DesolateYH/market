@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { AlertTriangle, Info } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,6 +12,24 @@ import { formatMoney } from '@/lib/format-number'
 const TOP_UNCATEGORIZED = 5
 
 const pct = (value: number) => `${value.toFixed(1)}%`
+
+/**
+ * "白酒 47%" invites exactly one follow-up — which holdings — and every code
+ * already has a page. Rendered as a list rather than a joined string so each
+ * code is its own link.
+ */
+function CodeLinks({ codes }: { codes: string[] }) {
+  return (
+    <>
+      {codes.map((code, index) => (
+        <span key={code}>
+          {index > 0 ? '、' : null}
+          <Link to={`/assets/${encodeURIComponent(code)}`} className="hover:underline">{code}</Link>
+        </span>
+      ))}
+    </>
+  )
+}
 
 /**
  * The bar is the whole point of the layout: an industry's share is only legible
@@ -49,7 +68,7 @@ function MixTable({ mix }: { mix: IndustryMix }) {
               </td>
               <td className="py-1.5 text-right tabular-nums align-top">{pct(slice.weight_pct)}</td>
               <td className="py-1.5 text-right tabular-nums align-top text-muted-foreground">{formatMoney(slice.amount)}</td>
-              <td className="py-1.5 align-top text-xs text-muted-foreground">{slice.via_codes.join('、')}</td>
+              <td className="py-1.5 align-top text-xs text-muted-foreground"><CodeLinks codes={slice.via_codes} /></td>
             </tr>
           ))}
           {/* Same table, same denominator: money with no industry is a row here
@@ -129,7 +148,14 @@ export function IndustryMixCard({ portfolioId }: { portfolioId?: string }) {
                 <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
                   {query.data.uncategorized.slice(0, TOP_UNCATEGORIZED).map((item, index) => (
                     <li key={`${item.code ?? 'x'}-${index}`}>
-                      {item.name || item.code || '未知'}（{formatMoney(item.amount)}）：{item.reason}
+                      {item.code ? (
+                        <Link to={`/assets/${encodeURIComponent(item.code)}`} className="hover:underline">
+                          {item.name || item.code}
+                        </Link>
+                      ) : (
+                        item.name || '未知'
+                      )}
+                      （{formatMoney(item.amount)}）：{item.reason}
                     </li>
                   ))}
                 </ul>
