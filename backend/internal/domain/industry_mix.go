@@ -135,6 +135,15 @@ func BuildIndustryMix(look LookThroughResult, industries map[string]StockIndustr
 	// here too, and is classified on its own code rather than treated as a fund
 	// with no disclosure.
 	for _, uncovered := range look.UncoveredFunds {
+		if clash := nameClash(uncovered.Name, industries[NormalizeCode(uncovered.Code)]); clash != "" {
+			mix.Uncategorized = append(mix.Uncategorized, UncategorizedAmount{
+				Code:   uncovered.Code,
+				Name:   uncovered.Name,
+				Amount: uncovered.Amount,
+				Reason: clash,
+			})
+			continue
+		}
 		if add(uncovered.Code, uncovered.Amount) {
 			continue
 		}
@@ -266,6 +275,44 @@ func concentrationDetail(slice IndustrySlice) string {
 	}
 	return fmt.Sprintf("由 %s 等 %d 个代码合计而成，超过 %.0f%% 阈值。单看其中任何一只都不显眼，叠起来才是这个数。",
 		codes, len(slice.ViaCodes), XRayIndustryConcentrationPct)
+}
+
+// nameClash reports why a holding must not be filed under the industry the
+// exchange returned for its code, or "" when there is no reason to doubt it.
+//
+// Fund codes and A-share codes share the six-digit space: 000001 is 华夏成长混合
+// on the OTC side and 平安银行 on the Shenzhen board. A fund whose disclosure
+// could not be fetched arrives among the uncovered holdings looking exactly like
+// a directly held share, and classifying it on the code alone files it under
+// 银行Ⅱ — wrong, and stated as confidently as a right answer.
+//
+// The names are the available evidence. Agreement is checked loosely in both
+// directions because people write 茅台 for 贵州茅台; with no name recorded there
+// is nothing to compare and the classification stands, which is the best that
+// can be done for a code imported without one.
+func nameClash(holdingName string, classified StockIndustry) string {
+	holding := strings.TrimSpace(holdingName)
+	exchange := strings.TrimSpace(classified.Name)
+	if holding == "" || exchange == "" || classified.Industry == "" {
+		return ""
+	}
+	if NamesAgree(holding, exchange) {
+		return ""
+	}
+	return fmt.Sprintf("代码 %s 在交易所是「%s」，与记录的「%s」对不上（场外基金和 A 股共用 6 位代码），未归类以免归错行业",
+		classified.Code, exchange, holding)
+}
+
+// NamesAgree reports whether two names for the same code plausibly describe the
+// same instrument. Containment in either direction, because people write 茅台
+// for 贵州茅台; an unknown name on either side agrees with anything, since there
+// is then nothing to contradict.
+func NamesAgree(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return true
+	}
+	return strings.Contains(a, b) || strings.Contains(b, a)
 }
 
 // classificationReason prefers what the classifier said over a generic line: an

@@ -146,9 +146,13 @@ func (s *AssetDetailService) Detail(ctx context.Context, userID, code string) (A
 
 	// Best-effort like everything else here: a code with no industry board (a
 	// fund, an index ETF, an offshore name) simply has no industry to show.
+	//
+	// The name check is the six-digit collision guard: 000001 is 华夏成长混合 to
+	// the fund API and 平安银行 to the exchange, and this page knows both names.
+	// 「所属行业 银行Ⅱ」 printed under the title 华夏成长混合 is worse than nothing.
 	if s.industries != nil {
 		industries, _ := s.industries.StockIndustries(ctx, []string{normalized}, 10*time.Second)
-		if industry, ok := industries[normalized]; ok {
+		if industry, ok := industries[normalized]; ok && domain.NamesAgree(detail.Name, industry.Name) {
 			detail.Industry = industry.Industry
 			if detail.Name == "" {
 				detail.Name = industry.Name

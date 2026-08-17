@@ -283,3 +283,75 @@ func TestLowCoverageFindingDoesNotGuessWhyTheMoneyIsUnclassified(t *testing.T) {
 	}
 	t.Fatalf("expected a low-coverage finding: %+v", mix.Findings)
 }
+
+// Fund codes and A-share codes share the six-digit space. 000001 is 华夏成长混合
+// on the OTC side and 平安银行 on the Shenzhen board, and a fund whose disclosure
+// could not be fetched arrives here looking exactly like a directly held share.
+// Classified on the code alone it becomes 银行Ⅱ — a wrong industry, stated with
+// the same confidence as a right one.
+func TestIndustryMixWillNotFileAFundUnderAStockThatSharesItsCode(t *testing.T) {
+	look := LookThroughResult{
+		TotalAmount: 1000,
+		UncoveredFunds: []UncoveredFund{
+			{Code: "000001", Name: "华夏成长混合", Amount: 1000, Reason: "未取到该基金的持仓披露"},
+		},
+	}
+	mix := BuildIndustryMix(look, map[string]StockIndustry{
+		"000001": {Code: "000001", Name: "平安银行", Industry: "银行Ⅱ"},
+	}, map[string]string{})
+
+	if len(mix.Slices) != 0 {
+		t.Fatalf("a fund was filed under a stock's industry: %+v", mix.Slices)
+	}
+	if len(mix.Uncategorized) != 1 || !strings.Contains(mix.Uncategorized[0].Reason, "平安银行") {
+		t.Fatalf("the clash should be explained, got %+v", mix.Uncategorized)
+	}
+}
+
+// The check is on disagreement, not on presence: a holding the user named the
+// same thing the exchange does is the ordinary case and must still classify.
+func TestIndustryMixClassifiesAHoldingWhoseNameAgrees(t *testing.T) {
+	look := LookThroughResult{
+		TotalAmount:    1000,
+		UncoveredFunds: []UncoveredFund{{Code: "600519", Name: "贵州茅台", Amount: 1000, Reason: "直接持股"}},
+	}
+	mix := BuildIndustryMix(look, map[string]StockIndustry{
+		"600519": {Code: "600519", Name: "贵州茅台", Industry: "白酒Ⅱ"},
+	}, map[string]string{})
+
+	if len(mix.Slices) != 1 || mix.Slices[0].Industry != "白酒Ⅱ" {
+		t.Fatalf("slices = %+v", mix.Slices)
+	}
+}
+
+// A partial name is agreement enough: people write 茅台 for 贵州茅台, and
+// refusing those would leave most hand-typed books unclassified.
+func TestIndustryMixAcceptsAShortenedName(t *testing.T) {
+	look := LookThroughResult{
+		TotalAmount:    1000,
+		UncoveredFunds: []UncoveredFund{{Code: "600519", Name: "茅台", Amount: 1000, Reason: "直接持股"}},
+	}
+	mix := BuildIndustryMix(look, map[string]StockIndustry{
+		"600519": {Code: "600519", Name: "贵州茅台", Industry: "白酒Ⅱ"},
+	}, map[string]string{})
+
+	if len(mix.Slices) != 1 {
+		t.Fatalf("slices = %+v", mix.Slices)
+	}
+}
+
+// With no name recorded there is nothing to compare, and refusing to classify
+// would drop every code imported without one. It still classifies.
+func TestIndustryMixClassifiesAnUnnamedHolding(t *testing.T) {
+	look := LookThroughResult{
+		TotalAmount:    1000,
+		UncoveredFunds: []UncoveredFund{{Code: "600519", Amount: 1000, Reason: "直接持股"}},
+	}
+	mix := BuildIndustryMix(look, map[string]StockIndustry{
+		"600519": {Code: "600519", Name: "贵州茅台", Industry: "白酒Ⅱ"},
+	}, map[string]string{})
+
+	if len(mix.Slices) != 1 {
+		t.Fatalf("slices = %+v", mix.Slices)
+	}
+}

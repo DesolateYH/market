@@ -265,3 +265,30 @@ func TestAssetDetailLeavesTheIndustryEmptyForAFund(t *testing.T) {
 		t.Fatalf("industry = %q, want empty", detail.Industry)
 	}
 }
+
+// Same six-digit collision as the industry mix: 000001 is 华夏成长混合 to the fund
+// API and 平安银行 to the exchange. The page has both names in hand, so it can
+// tell they disagree — and 「所属行业 银行Ⅱ」 under the title 华夏成长混合 is worse
+// than no industry at all.
+func TestAssetDetailRefusesAnIndustryForACodeWhoseNamesDisagree(t *testing.T) {
+	industries := &stubAssetIndustry{industries: map[string]domain.StockIndustry{
+		"000001": {Code: "000001", Name: "平安银行", Industry: "银行Ⅱ"},
+	}}
+	svc := NewAssetDetailService(AssetDetailServiceArgs{
+		Industries: industries,
+		Portfolios: stubAssetPortfolios{portfolios: []domain.Portfolio{
+			{ID: "p1", Name: "组合", Holdings: []domain.Holding{{Code: "000001", Name: "华夏成长混合", Amount: 1000}}},
+		}},
+	})
+
+	detail, err := svc.Detail(context.Background(), "u1", "000001")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.Industry != "" {
+		t.Fatalf("industry = %q for a fund that shares a stock's code", detail.Industry)
+	}
+	if detail.Name != "华夏成长混合" {
+		t.Fatalf("name = %q; the exchange's name must not overwrite the holding's", detail.Name)
+	}
+}
