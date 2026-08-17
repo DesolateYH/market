@@ -243,3 +243,48 @@ func TestEvaluatePortfolioPctUsesTheReportedMovePerHolding(t *testing.T) {
 		t.Fatalf("expected the weighted -1%% from both holdings, got %+v", res)
 	}
 }
+
+// The weighted move is over the holdings that had a quote, and nothing said so.
+// One tradable name out of ten could report "组合加权涨跌幅 -8%" as if it
+// described the whole book — and this message is what lands in an email, where
+// there is nothing else to check it against. The gain-based rule already says
+// how many it left out; this one has the same denominator problem.
+func TestEvaluate_PortfolioPricePct_SaysHowManyHoldingsHadNoQuote(t *testing.T) {
+	rule := domain.AlertRule{Metric: domain.MetricPortfolioPricePct, Comparator: domain.ComparatorLT, Threshold: -0.5}
+	in := Inputs{
+		Rule: rule,
+		Holdings: []domain.Holding{
+			{Code: "AAPL", Amount: 100},
+			{Code: "MSFT", Amount: 900},
+			{Code: "005827", Amount: 9000},
+		},
+		Recent: map[string][]float64{"AAPL": {90.0, 100.0}, "MSFT": {90.0, 100.0}},
+	}
+
+	res := Evaluate(in)
+	if !res.Triggered {
+		t.Fatalf("expected a trigger, got %+v", res)
+	}
+	if !strings.Contains(res.Message, "2 个持仓") && !strings.Contains(res.Message, "1 个持仓") {
+		t.Fatalf("message does not state what it left out: %q", res.Message)
+	}
+	// The one that was skipped is 90% of the book; the reader has to be able to
+	// tell that the figure covers a tenth of it.
+	if !strings.Contains(res.Message, "未计入") {
+		t.Fatalf("message does not say the missing holdings were excluded: %q", res.Message)
+	}
+}
+
+// Nothing missing, nothing to apologise for: the common case stays a clean line.
+func TestEvaluate_PortfolioPricePct_SaysNothingWhenEveryHoldingHadAQuote(t *testing.T) {
+	rule := domain.AlertRule{Metric: domain.MetricPortfolioPricePct, Comparator: domain.ComparatorLT, Threshold: -0.5}
+	in := Inputs{
+		Rule:     rule,
+		Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}},
+		Recent:   map[string][]float64{"AAPL": {90.0, 100.0}},
+	}
+
+	if strings.Contains(Evaluate(in).Message, "未计入") {
+		t.Fatalf("nothing was left out: %q", Evaluate(in).Message)
+	}
+}

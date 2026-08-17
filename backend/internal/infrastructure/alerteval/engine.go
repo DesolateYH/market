@@ -89,11 +89,21 @@ func evalHoldingPct(in Inputs) Result {
 	}
 }
 
+// evalPortfolioPct is the book's move today, weighted by position size.
+//
+// Holdings with no usable quote are left out of both sides — averaging them in
+// at zero would dilute a real move — and the message says how many, the same way
+// the gain-based rule does. Without that, one tradable name out of ten reports
+// "组合加权涨跌幅 -8%" as if it described the whole book, and this message is
+// what lands in an email, where there is nothing else to check it against.
 func evalPortfolioPct(in Inputs) Result {
-	var weightedSum, totalWeight float64
+	var weightedSum, totalWeight, missingAmount float64
+	missing := 0
 	for _, h := range in.Holdings {
 		pct, ok, _ := in.changePct(h.Code)
 		if !ok {
+			missing++
+			missingAmount += h.Amount
 			continue
 		}
 		weightedSum += h.Amount * pct
@@ -103,11 +113,17 @@ func evalPortfolioPct(in Inputs) Result {
 		return Result{Message: "组合内暂无可比较的两次行情观测"}
 	}
 	observed := weightedSum / totalWeight
-	triggered := in.Rule.Comparator.Compare(observed, in.Rule.Threshold)
+	message := fmt.Sprintf("组合加权涨跌幅 %.2f%% %s 阈值 %.2f%%", observed, comparatorWord(in.Rule.Comparator), in.Rule.Threshold)
+	if missing > 0 {
+		// The share of money left out, not just the count: two skipped holdings
+		// are a footnote at 3% of the book and the whole story at 90%.
+		message += fmt.Sprintf("（%d 个持仓暂无行情，未计入，占持仓金额 %.0f%%）",
+			missing, missingAmount/(totalWeight+missingAmount)*100)
+	}
 	return Result{
-		Triggered: triggered,
+		Triggered: in.Rule.Comparator.Compare(observed, in.Rule.Threshold),
 		Observed:  observed,
-		Message:   fmt.Sprintf("组合加权涨跌幅 %.2f%% %s 阈值 %.2f%%", observed, comparatorWord(in.Rule.Comparator), in.Rule.Threshold),
+		Message:   message,
 	}
 }
 
