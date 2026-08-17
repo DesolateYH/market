@@ -48,6 +48,19 @@ type LedgerSummary struct {
 	// SkippedCodes are left out of RealizedPnL because their cost could not be
 	// amortized. Naming them is what keeps the total from reading as complete.
 	SkippedCodes []string
+	// ByYear decomposes RealizedPnL by the year the money was banked in, newest
+	// first. Empty when nothing has been sold — a single row reading 0.00 would
+	// answer "did this book bank anything" with a number rather than "nothing
+	// was sold".
+	ByYear []YearlyLine
+}
+
+// YearlyLine is one calendar year's share of the banked P&L.
+type YearlyLine struct {
+	Year           string
+	RealizedPnL    float64
+	RealizingCount int
+	SkippedCodes   []string
 }
 
 type ValuePoint struct {

@@ -44,6 +44,16 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 					fmt.Fprintf(&b, "- 已实现盈亏不含 %d 个无法摊销成本的标的: %s\n",
 						len(p.Ledger.SkippedCodes), strings.Join(p.Ledger.SkippedCodes, "、"))
 				}
+				if len(p.Ledger.ByYear) > 0 {
+					b.WriteString("\n#### 已实现盈亏按年份\n\n| 年份 | 已实现盈亏 | 卖出/分红笔数 | 备注 |\n|---|---|---|---|\n")
+					for _, y := range p.Ledger.ByYear {
+						note := "—"
+						if len(y.SkippedCodes) > 0 {
+							note = "不含 " + strings.Join(y.SkippedCodes, "、")
+						}
+						fmt.Fprintf(&b, "| %s | %.2f | %d | %s |\n", y.Year, y.RealizedPnL, y.RealizingCount, note)
+					}
+				}
 			}
 			b.WriteString("\n")
 			// One month only restates the cumulative figure above.

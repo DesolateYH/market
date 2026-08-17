@@ -273,6 +273,14 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 					TradeCount:   len(trades),
 					SkippedCodes: basis.SkippedCodes,
 				}
+				for _, year := range basis.ByYear {
+					sec.Ledger.ByYear = append(sec.Ledger.ByYear, reportgen.YearlyLine{
+						Year:           year.Year,
+						RealizedPnL:    year.RealizedPnL,
+						RealizingCount: year.RealizingCount,
+						SkippedCodes:   year.SkippedCodes,
+					})
+				}
 			}
 		}
 		data.Portfolios = append(data.Portfolios, sec)

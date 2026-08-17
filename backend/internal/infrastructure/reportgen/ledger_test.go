@@ -81,3 +81,46 @@ func TestReportNamesTheCodesLeftOutOfRealizedPnL(t *testing.T) {
 		t.Fatalf("expected the skipped code named:\n%s", htmlOut)
 	}
 }
+
+// A yearly line is what turns "已实现 1234.50" into something a reader can place
+// in time. The report is archived and mailed, so this is the only place the
+// breakdown is available at all once the reader is away from the app.
+func TestReportBreaksTheBankedTotalDownByYear(t *testing.T) {
+	data := ledgerReportData(&LedgerSummary{
+		RealizedPnL: 1234.5, NetInvested: 20000, TradeCount: 12,
+		ByYear: []YearlyLine{
+			{Year: "2026", RealizedPnL: 1500, RealizingCount: 3},
+			{Year: "2025", RealizedPnL: -265.5, RealizingCount: 2, SkippedCodes: []string{"005827"}},
+		},
+	})
+
+	for _, tc := range []struct {
+		name     string
+		renderer Renderer
+		ext      string
+	}{
+		{"markdown", MarkdownRenderer{}, "md"},
+		{"html", HTMLRenderer{}, "html"},
+	} {
+		body := renderToString(t, tc.renderer, data, tc.ext)
+		for _, want := range []string{"2026", "1500", "2025", "-265.5"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s report is missing %q:\n%s", tc.name, want, body)
+			}
+		}
+		// The year that left a code out has to say so, exactly as the total does.
+		if !strings.Contains(body, "005827") {
+			t.Fatalf("%s report does not name the code 2025 could not amortize:\n%s", tc.name, body)
+		}
+	}
+}
+
+// No sales, no year table — not a table of one row reading 0.00, which answers
+// "did I bank anything" with a number instead of "nothing was sold".
+func TestReportOmitsTheYearlyBreakdownWhenNothingWasSold(t *testing.T) {
+	data := ledgerReportData(&LedgerSummary{RealizedPnL: 0, NetInvested: 20000, TradeCount: 3})
+	body := renderToString(t, MarkdownRenderer{}, data, "md")
+	if strings.Contains(body, "按年份") {
+		t.Fatalf("expected no yearly section:\n%s", body)
+	}
+}

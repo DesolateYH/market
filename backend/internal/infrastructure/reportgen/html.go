@@ -68,6 +68,18 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 				}
 			}
 			b.WriteString("</ul>")
+			if p.Ledger != nil && len(p.Ledger.ByYear) > 0 {
+				b.WriteString("<h4>已实现盈亏按年份</h4><table><thead><tr><th>年份</th><th>已实现盈亏</th><th>卖出/分红笔数</th><th>备注</th></tr></thead><tbody>")
+				for _, y := range p.Ledger.ByYear {
+					note := "—"
+					if len(y.SkippedCodes) > 0 {
+						note = "不含 " + html.EscapeString(strings.Join(y.SkippedCodes, "、"))
+					}
+					fmt.Fprintf(&b, "<tr><td>%s</td><td>%.2f</td><td>%d</td><td>%s</td></tr>",
+						html.EscapeString(y.Year), y.RealizedPnL, y.RealizingCount, note)
+				}
+				b.WriteString("</tbody></table>")
+			}
 			// One month only restates the cumulative figure above.
 			if len(p.MonthlyReturns) > 1 {
 				b.WriteString("<h4>月度收益率</h4><table><tr><th>月份</th><th>收益率</th></tr>")
