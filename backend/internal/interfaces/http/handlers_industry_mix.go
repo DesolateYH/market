@@ -38,7 +38,7 @@ func (h IndustryMixHandler) Get(c *gin.Context) {
 		writeInternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, mix)
+	c.JSON(http.StatusOK, mix.WithEmptyLists())
 }
 
 // Account answers the same question across every book the account owns. It is a
@@ -51,5 +51,5 @@ func (h IndustryMixHandler) Account(c *gin.Context) {
 		writeInternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, mix)
+	c.JSON(http.StatusOK, mix.WithEmptyLists())
 }

@@ -54,6 +54,29 @@ type IndustryMix struct {
 	Caveats  []string      `json:"caveats"`
 }
 
+// WithEmptyLists replaces nil slices with empty ones.
+//
+// The three lists are mapped over by the client without a guard, so a mix that
+// never went through BuildIndustryMix — an error path, an unconfigured
+// dependency — would serialize as null and crash the card instead of rendering
+// an empty one. Normalising at the boundary covers every producer, present and
+// future, rather than each of them remembering.
+func (m IndustryMix) WithEmptyLists() IndustryMix {
+	if m.Slices == nil {
+		m.Slices = []IndustrySlice{}
+	}
+	if m.Uncategorized == nil {
+		m.Uncategorized = []UncategorizedAmount{}
+	}
+	if m.Findings == nil {
+		m.Findings = []XRayFinding{}
+	}
+	if m.Caveats == nil {
+		m.Caveats = []string{}
+	}
+	return m
+}
+
 // BuildIndustryMix folds a look-through and a set of classifications into one
 // industry breakdown.
 //

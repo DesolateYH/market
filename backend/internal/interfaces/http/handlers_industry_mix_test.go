@@ -121,3 +121,28 @@ func TestIndustryMixHandlerServesTheWholeAccount(t *testing.T) {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
 }
+
+// null is not an empty list. The client maps over these three arrays without
+// guarding, so a mix serialized from a zero-valued struct crashes the card
+// rather than rendering an empty one.
+func TestIndustryMixHandlerNeverSerializesNullArrays(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"portfolio", "/api/portfolios/p1/industry-mix"},
+		{"account", "/api/industry-mix"},
+	} {
+		rec := httptest.NewRecorder()
+		industryMixRouter(&fakeIndustryMixUseCase{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status=%d", tc.name, rec.Code)
+		}
+		for _, field := range []string{`"slices":null`, `"uncategorized":null`, `"findings":null`} {
+			if strings.Contains(rec.Body.String(), field) {
+				t.Fatalf("%s: %s in %s", tc.name, field, rec.Body.String())
+			}
+		}
+	}
+}
