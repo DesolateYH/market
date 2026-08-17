@@ -170,6 +170,9 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		// ever catches a wrong file rather than a long history.
 		api.POST("/portfolios/:id/trades/import", requestSizeLimit(2<<20), requireJSONContentType(), args.TradeHandler.ImportCSV)
 		api.POST("/portfolios/:id/trades/apply-cost", args.TradeHandler.ApplyCostBasis)
+		// Account-wide, so it hangs off /trades rather than a portfolio: the point
+		// is to fill in every card on the list without one request per book.
+		api.GET("/trades/realized", args.TradeHandler.Realized)
 		api.PUT("/trades/:tradeId", requireJSONContentType(), args.TradeHandler.Update)
 		api.DELETE("/trades/:tradeId", args.TradeHandler.Delete)
 		api.GET("/backup", args.BackupHandler.Export)

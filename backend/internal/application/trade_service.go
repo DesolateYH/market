@@ -13,6 +13,8 @@ type TradeStore interface {
 	Create(ctx context.Context, userID string, trade domain.Trade) (string, error)
 	Get(ctx context.Context, userID, id string) (domain.Trade, error)
 	ListByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.Trade, error)
+	// ListByUser answers oldest first, across every portfolio the account owns.
+	ListByUser(ctx context.Context, userID string) ([]domain.Trade, error)
 	CountByPortfolio(ctx context.Context, userID, portfolioID string) (int, error)
 	Update(ctx context.Context, userID string, trade domain.Trade) error
 	Delete(ctx context.Context, userID, id string) error

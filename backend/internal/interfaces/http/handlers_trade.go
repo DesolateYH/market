@@ -20,6 +20,7 @@ type TradeUseCase interface {
 	Delete(ctx context.Context, userID, id string) error
 	ApplyCostBasis(ctx context.Context, userID, portfolioID string) (application.CostBasisApplyResult, error)
 	ImportCSV(ctx context.Context, userID, portfolioID, raw string, dryRun bool) (application.TradeImportResult, error)
+	RealizedByPortfolio(ctx context.Context, userID string) ([]application.PortfolioRealized, error)
 }
 
 type TradeHandler struct {
@@ -64,6 +65,20 @@ func (h TradeHandler) List(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, view)
+}
+
+// Realized answers every book's banked P&L in one request. Per-portfolio it would
+// be one request per card, which is why the list showed no P&L at all.
+func (h TradeHandler) Realized(c *gin.Context) {
+	items, err := h.trades.RealizedByPortfolio(c.Request.Context(), currentUserID(c))
+	if err != nil {
+		writeInternalError(c, err)
+		return
+	}
+	if items == nil {
+		items = []application.PortfolioRealized{}
+	}
+	c.JSON(http.StatusOK, items)
 }
 
 func (h TradeHandler) Create(c *gin.Context) {

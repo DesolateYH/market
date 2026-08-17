@@ -120,6 +120,27 @@ export type TradeImportResult = {
 }
 
 /**
+ * One book's banked P&L. Books with no ledger are absent from the list rather
+ * than present with a zero — "已实现 0" on a book nobody recorded a trade for
+ * would read as "you broke even".
+ */
+export type PortfolioRealized = {
+  portfolio_id: string
+  realized_pnl: number
+  trade_count: number
+  /** Codes left out of the total because their cost could not be amortized. */
+  skipped_codes?: string[]
+}
+
+/**
+ * Every book's realized P&L in one request. Per portfolio it would be one
+ * request per card, which is why the list showed no P&L at all.
+ */
+export async function listRealizedByPortfolio(): Promise<PortfolioRealized[]> {
+  return (await client.get<PortfolioRealized[]>('/trades/realized')).data
+}
+
+/**
  * What the server will accept as a request body — mirrors `requestSizeLimit(2<<20)`
  * on the import route. Past it the body is cut off mid-stream and the answer is a
  * bare 413 with no line numbers and nothing to act on.

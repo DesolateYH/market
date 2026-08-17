@@ -11,6 +11,7 @@ import { Delta } from '@/components/Delta'
 import { backupUrl, listPortfolios, restoreBackup, RISK_LABELS, type RiskProfile } from '@/lib/portfolio-api'
 import { compareRow, sharedCodes } from '@/lib/portfolio-compare'
 import { bookDayPnL } from '@/lib/day-pnl'
+import { listRealizedByPortfolio } from '@/lib/trade-api'
 import { useQuotesByCode } from '@/lib/use-quotes'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
@@ -74,6 +75,15 @@ export function PortfoliosPage() {
     [data],
   )
   const quoteByCode = useQuotesByCode(codes)
+
+  // One request for every book's banked P&L. It is the only figure on a card that
+  // cannot be re-derived from the rest of it, and it renders as it arrives so a
+  // slow ledger scan never holds up the list itself.
+  const { data: realized } = useQuery({ queryKey: ['trades', 'realized'], queryFn: listRealizedByPortfolio })
+  const realizedById = useMemo(
+    () => new Map((realized ?? []).map((item) => [item.portfolio_id, item])),
+    [realized],
+  )
 
   const toggleCompare = (id: string) =>
     setComparing((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))
@@ -182,6 +192,7 @@ export function PortfoliosPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {data?.map((p) => {
           const dayPnL = bookDayPnL(p.holdings, quoteByCode)
+          const banked = realizedById.get(p.id)
           return (
           <div key={p.id} className="relative">
             {/* Outside the Link: ticking a box must not navigate away. */}
@@ -212,6 +223,16 @@ export function PortfoliosPage() {
                 {dayPnL != null ? (
                   <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
                     今日 <Delta value={dayPnL} digits={0} />
+                  </p>
+                ) : null}
+                {/* Absent, not zero, for a book with no ledger — see listRealizedByPortfolio. */}
+                {banked ? (
+                  <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                    已实现 <Delta value={banked.realized_pnl} digits={0} />
+                    <span>· {banked.trade_count} 条流水</span>
+                    {banked.skipped_codes?.length ? (
+                      <span title="这些代码卖出时没记份额，成本无法摊销">不含 {banked.skipped_codes.join('、')}</span>
+                    ) : null}
                   </p>
                 ) : null}
               </CardContent>

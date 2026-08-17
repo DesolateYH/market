@@ -31,6 +31,12 @@ type fakeTradeUseCase struct {
 	importErr    error
 	lastCSV      string
 	lastDryRun   bool
+	realized     []application.PortfolioRealized
+	realizedErr  error
+}
+
+func (f *fakeTradeUseCase) RealizedByPortfolio(_ context.Context, _ string) ([]application.PortfolioRealized, error) {
+	return f.realized, f.realizedErr
 }
 
 func (f *fakeTradeUseCase) Create(_ context.Context, _, portfolioID string, cmd application.TradeCommand) (string, error) {
@@ -393,5 +399,47 @@ func TestTradeHandlerApplyCostBasisIs404ForAnUnknownPortfolio(t *testing.T) {
 	rec := sendTradeJSON(t, tradeRouter(uc), http.MethodPost, "/api/portfolios/missing/trades/apply-cost", "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status=%d, want 404", rec.Code)
+	}
+}
+
+// One request for every book's banked P&L. The portfolio list needs it for each
+// card, and asking per portfolio meant N requests just to fill in a footnote.
+func TestTradeHandlerRealizedAnswersEveryBookAtOnce(t *testing.T) {
+	uc := &fakeTradeUseCase{realized: []application.PortfolioRealized{
+		{PortfolioID: "p1", RealizedPnL: 1234.5, TradeCount: 8, SkippedCodes: []string{"110022"}},
+		{PortfolioID: "p2", RealizedPnL: -20, TradeCount: 2},
+	}}
+	req := httptest.NewRequest(http.MethodGet, "/api/trades/realized", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(uc).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body []struct {
+		PortfolioID  string   `json:"portfolio_id"`
+		RealizedPnL  float64  `json:"realized_pnl"`
+		TradeCount   int      `json:"trade_count"`
+		SkippedCodes []string `json:"skipped_codes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+	if len(body) != 2 || body[0].PortfolioID != "p1" || body[0].RealizedPnL != 1234.5 || body[0].TradeCount != 8 {
+		t.Fatalf("unexpected body: %+v", body)
+	}
+	if len(body[0].SkippedCodes) != 1 || body[0].SkippedCodes[0] != "110022" {
+		t.Fatalf("the codes left out of the total have to travel with it: %+v", body[0])
+	}
+}
+
+// An empty ledger answers an empty array, not null: the client maps over it.
+func TestTradeHandlerRealizedAnswersAnArrayWhenThereIsNoLedger(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/trades/realized", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(&fakeTradeUseCase{}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("status=%d body=%q, want 200 []", rec.Code, rec.Body.String())
 	}
 }

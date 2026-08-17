@@ -137,11 +137,14 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
 
   useResolvedName(form.code, (resolve) => setForm((current) => ({ ...current, name: resolve(current) })))
 
-  // The detail page's summary bar reads this same key, so one invalidation
-  // covers both. The dashboard's 已实现盈亏 card is handled globally — see the
+  // The prefix, not ['trades', portfolioId]: the detail page's summary bar reads
+  // this book's key, but the portfolio list reads an account-wide roll-up under
+  // ['trades','realized'] that is derived from this same ledger. Invalidating
+  // only this book left that list showing the total from before the edit for the
+  // next 30 seconds. The dashboard's 已实现盈亏 card is handled globally — see the
   // mutation cache in lib/query-client.
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['trades', portfolioId] })
+    queryClient.invalidateQueries({ queryKey: ['trades'] })
   }
 
   const formPayload = (): TradeInput => ({

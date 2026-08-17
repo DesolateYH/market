@@ -13,8 +13,13 @@ vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
   restoreBackup: vi.fn(),
 }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn() }))
+vi.mock('@/lib/trade-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/trade-api')>()),
+  listRealizedByPortfolio: vi.fn(),
+}))
 import { listPortfolios, restoreBackup } from '@/lib/portfolio-api'
 import { getQuotes } from '@/lib/quote-api'
+import { listRealizedByPortfolio } from '@/lib/trade-api'
 import { acceptConfirm } from '@/test/confirm'
 
 const TODAY = (() => {
@@ -52,10 +57,45 @@ describe('PortfoliosPage', () => {
       },
     ] as never)
     vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([])
   })
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  // Banked P&L is the one number the card cannot be derived from what it already
+  // shows, and it arrives for every book in one request rather than N.
+  it('shows realized P&L on the card once the ledger totals arrive', async () => {
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([
+      { portfolio_id: 'p1', realized_pnl: 1234.5, trade_count: 8 },
+    ])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+
+    expect(await screen.findByText(/已实现/)).toBeInTheDocument()
+    expect(screen.getByText('+1,235')).toBeInTheDocument()
+  })
+
+  // A book with no ledger says nothing. "已实现 0" would tell someone who has
+  // never recorded a trade that they broke even.
+  it('says nothing about realized P&L for a book with no ledger', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+    await waitFor(() => expect(listRealizedByPortfolio).toHaveBeenCalled())
+
+    expect(screen.queryByText(/已实现/)).not.toBeInTheDocument()
+  })
+
+  // The total is only over the codes that could be amortized. Showing it next to
+  // codes it silently dropped is how a partial sum gets read as the whole story.
+  it('flags the codes the realized total leaves out', async () => {
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([
+      { portfolio_id: 'p1', realized_pnl: 100, trade_count: 4, skipped_codes: ['110022'] },
+    ])
+    renderPage()
+
+    expect(await screen.findByText(/不含 110022/)).toBeInTheDocument()
   })
 
   it('renders portfolio cards', async () => {
@@ -118,6 +158,7 @@ describe('PortfoliosPage comparison', () => {
       },
     ] as never)
     vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([])
   })
   afterEach(() => {
     cleanup()
@@ -157,6 +198,7 @@ describe('PortfoliosPage backup', () => {
   beforeEach(() => {
     vi.mocked(listPortfolios).mockResolvedValue([] as never)
     vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([])
   })
   afterEach(() => {
     cleanup()
@@ -175,6 +217,7 @@ describe('PortfoliosPage restore', () => {
   beforeEach(() => {
     vi.mocked(listPortfolios).mockResolvedValue([] as never)
     vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([])
     vi.mocked(restoreBackup).mockResolvedValue({ portfolios: 2, watchlists: 1, alerts: 3, trades: 7, skipped: [] })
   })
   afterEach(() => {
@@ -217,6 +260,7 @@ describe('PortfoliosPage long names', () => {
       },
     ] as never)
     vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([])
   })
   afterEach(() => {
     cleanup()

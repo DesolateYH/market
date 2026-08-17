@@ -119,6 +119,29 @@ describe('TradesTab', () => {
     expect(screen.getByText('不含 1 个无法摊销成本的标的（005827）')).toBeTruthy()
   })
 
+  // The account-wide 已实现 on the portfolio list reads the same ledger under
+  // ['trades','realized']. Invalidating only this book's key left that list
+  // showing the total from before the trade for the next 30 seconds.
+  it('invalidates every ledger-derived query, not only this book', async () => {
+    vi.mocked(listTrades).mockResolvedValue(emptyLedger)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const spy = vi.spyOn(qc, 'invalidateQueries')
+    render(
+      <QueryClientProvider client={qc}>
+        <TradesTab portfolioId="p1" />
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('代码')
+    fireEvent.change(screen.getByLabelText('代码'), { target: { value: '005827' } })
+    fireEvent.change(screen.getByLabelText('成交金额'), { target: { value: '1000' } })
+    fireEvent.click(screen.getByRole('button', { name: '记一笔' }))
+
+    await waitFor(() => expect(createTrade).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(spy.mock.calls.some(([arg]) => JSON.stringify(arg?.queryKey) === '["trades"]')).toBe(true),
+    )
+  })
+
   it('sends an empty share box as null so the backend keeps it unrecorded', async () => {
     vi.mocked(listTrades).mockResolvedValue(emptyLedger)
     renderTab()

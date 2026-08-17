@@ -65,6 +65,29 @@ func (f *fakeTradeStore) ListByPortfolio(_ context.Context, _ string, portfolioI
 	return out, nil
 }
 
+// seed installs a ledger directly, in the order given, for the cases that care
+// about what a whole account's book looks like rather than how it was built.
+func (f *fakeTradeStore) seed(trades []domain.Trade) {
+	for _, trade := range trades {
+		f.trades[trade.ID] = trade
+		f.order = append(f.order, trade.ID)
+	}
+}
+
+// ListByUser answers oldest first, like the repository does.
+func (f *fakeTradeStore) ListByUser(_ context.Context, _ string) ([]domain.Trade, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := []domain.Trade{}
+	for _, id := range f.order {
+		if trade, ok := f.trades[id]; ok {
+			out = append(out, trade)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeTradeStore) CountByPortfolio(_ context.Context, _ string, _ string) (int, error) {
 	return f.count, nil
 }
