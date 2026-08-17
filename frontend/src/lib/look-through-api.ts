@@ -91,6 +91,18 @@ export async function fetchIndustryMix(portfolioId: string): Promise<IndustryMix
   return data
 }
 
+/**
+ * The same breakdown across every book the account owns.
+ *
+ * A separate call rather than a sum of the per-portfolio ones: the server merges
+ * the books before resolving them, so a fund held in two portfolios is one
+ * exposure and its disclosure is fetched once.
+ */
+export async function fetchAccountIndustryMix(): Promise<IndustryMix> {
+  const { data } = await client.get<IndustryMix>('/industry-mix')
+  return data
+}
+
 export async function fetchLookThrough(portfolioId: string): Promise<LookThroughResult> {
   const { data } = await client.get<LookThroughResult>(
     `/portfolios/${encodeURIComponent(portfolioId)}/look-through`,

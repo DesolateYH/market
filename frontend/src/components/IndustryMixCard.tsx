@@ -4,7 +4,7 @@ import { AlertTriangle, Info } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState, InlineEmpty } from '@/components/states'
-import { fetchIndustryMix, type IndustryMix } from '@/lib/look-through-api'
+import { fetchAccountIndustryMix, fetchIndustryMix, type IndustryMix } from '@/lib/look-through-api'
 import { formatMoney } from '@/lib/format-number'
 
 /** How many uncategorised lines to spell out before collapsing the tail. */
@@ -77,10 +77,12 @@ function MixTable({ mix }: { mix: IndustryMix }) {
  * classification adds an upstream round trip per distinct code, and holding the
  * whole 穿透 tab open for it would make the part that already worked feel broken.
  */
-export function IndustryMixCard({ portfolioId }: { portfolioId: string }) {
+export function IndustryMixCard({ portfolioId }: { portfolioId?: string }) {
   const query = useQuery({
-    queryKey: ['industry-mix', portfolioId],
-    queryFn: () => fetchIndustryMix(portfolioId),
+    // No portfolio id means the whole account, which is a different question and
+    // so a different cache entry.
+    queryKey: ['industry-mix', portfolioId ?? 'account'],
+    queryFn: () => (portfolioId ? fetchIndustryMix(portfolioId) : fetchAccountIndustryMix()),
     // Industry boards do not move, and the server caches classifications for a
     // week; refetching on focus buys nothing.
     staleTime: 30 * 60 * 1000,
@@ -89,7 +91,7 @@ export function IndustryMixCard({ portfolioId }: { portfolioId: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>行业分布</CardTitle>
+        <CardTitle>{portfolioId ? '行业分布' : '行业分布（全部组合）'}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         {query.isLoading ? (
@@ -147,7 +149,11 @@ export function IndustryMixCard({ portfolioId }: { portfolioId: string }) {
             ) : null}
           </>
         ) : (
-          <InlineEmpty hint="还没有可以归类的持仓：这个组合没有持仓金额，或者持有的都不是 A 股标的。" />
+          <InlineEmpty
+            hint={portfolioId
+              ? '还没有可以归类的持仓：这个组合没有持仓金额，或者持有的都不是 A 股标的。'
+              : '还没有可以归类的持仓：账号里没有持仓金额，或者持有的都不是 A 股标的。'}
+          />
         )}
       </CardContent>
     </Card>

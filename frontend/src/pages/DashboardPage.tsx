@@ -22,6 +22,9 @@ import { formatAmount, formatMoney } from '@/lib/format-number'
 // and it sits below the fold and renders nothing until there are two days of
 // snapshots. Loading it eagerly nearly doubled the entry chunk (119 kB -> 220 kB
 // gzip), which every visitor paid on first load.
+const IndustryMixCard = lazy(async () => ({
+  default: (await import('@/components/IndustryMixCard')).IndustryMixCard,
+}))
 const AssetTrendCard = lazy(async () => ({
   default: (await import('@/components/AssetTrendCard')).AssetTrendCard,
 }))
@@ -301,6 +304,14 @@ export function DashboardPage() {
       {(data.asset_trend?.length ?? 0) >= 2 && (
         <Suspense fallback={<Skeleton className="h-56 w-full" />}>
           <AssetTrendCard points={data.asset_trend} />
+        </Suspense>
+      )}
+
+      {/* Only once there is something to classify, and lazily: the mix resolves
+          fund disclosures upstream, and the overview above it must not wait. */}
+      {data.portfolio_count > 0 && holdings.length > 0 && (
+        <Suspense fallback={<Skeleton className="h-56 w-full" />}>
+          <IndustryMixCard />
         </Suspense>
       )}
 

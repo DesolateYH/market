@@ -21,6 +21,10 @@ func (f *fakeLookThrough) LookThrough(_ context.Context, _, portfolioID string) 
 	return f.result, f.err
 }
 
+func (f *fakeLookThrough) LookThroughHoldings(context.Context, []domain.Holding) domain.LookThroughResult {
+	return f.result
+}
+
 type fakeClassifier struct {
 	industries map[string]domain.StockIndustry
 	reasons    map[string]string
@@ -147,5 +151,89 @@ func TestMixFromReusesALookThroughAlreadyInHand(t *testing.T) {
 	}
 	if len(mix.Slices) != 2 {
 		t.Fatalf("slices = %+v", mix.Slices)
+	}
+}
+
+type stubMixPortfolios struct {
+	portfolios []domain.Portfolio
+	err        error
+}
+
+func (s stubMixPortfolios) List(context.Context, string) ([]domain.Portfolio, error) {
+	return s.portfolios, s.err
+}
+
+type recordingHoldingsLookThrough struct {
+	result domain.LookThroughResult
+	saw    []domain.Holding
+	calls  int
+}
+
+func (r *recordingHoldingsLookThrough) LookThrough(_ context.Context, _, _ string) (domain.LookThroughResult, error) {
+	return r.result, nil
+}
+
+func (r *recordingHoldingsLookThrough) LookThroughHoldings(_ context.Context, holdings []domain.Holding) domain.LookThroughResult {
+	r.calls++
+	r.saw = holdings
+	return r.result
+}
+
+// The same fund held in two books is one exposure, not two. Looking each book
+// through separately and adding the mixes would also mean N disclosure fetches
+// where one does, on the page a user opens first.
+func TestAccountMixMergesTheBooksIntoOneAggregateBeforeLookingThrough(t *testing.T) {
+	look := &recordingHoldingsLookThrough{result: domain.LookThroughResult{TotalAmount: 9000}}
+	svc := NewIndustryMixService(look, &fakeClassifier{})
+	svc = svc.WithPortfolios(stubMixPortfolios{portfolios: []domain.Portfolio{
+		{ID: "p1", Holdings: []domain.Holding{{Code: "005827", Amount: 5000}, {Code: "600519", Amount: 1000}}},
+		{ID: "p2", Holdings: []domain.Holding{{Code: "005827", Amount: 3000}}},
+	}})
+
+	if _, err := svc.AccountMix(context.Background(), "u1"); err != nil {
+		t.Fatalf("AccountMix: %v", err)
+	}
+	if look.calls != 1 {
+		t.Fatalf("looked through %d times, want one pass over the merged book", look.calls)
+	}
+	byCode := map[string]float64{}
+	for _, holding := range look.saw {
+		byCode[holding.Code] += holding.Amount
+	}
+	if len(look.saw) != 2 || byCode["005827"] != 8000 || byCode["600519"] != 1000 {
+		t.Fatalf("merged book = %+v", look.saw)
+	}
+}
+
+// No portfolios means no mix, and no upstream call to find that out.
+func TestAccountMixSkipsTheUpstreamForAnEmptyAccount(t *testing.T) {
+	look := &recordingHoldingsLookThrough{}
+	svc := NewIndustryMixService(look, &fakeClassifier{}).WithPortfolios(stubMixPortfolios{})
+
+	mix, err := svc.AccountMix(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("AccountMix: %v", err)
+	}
+	if look.calls != 0 || len(mix.Slices) != 0 {
+		t.Fatalf("calls=%d mix=%+v", look.calls, mix)
+	}
+}
+
+// Cash is not a holding, and a book of pure cash must not look like a book with
+// no holdings that failed to load.
+func TestAccountMixIgnoresHoldingsWithNoMoneyInThem(t *testing.T) {
+	look := &recordingHoldingsLookThrough{result: domain.LookThroughResult{TotalAmount: 100}}
+	svc := NewIndustryMixService(look, &fakeClassifier{}).WithPortfolios(stubMixPortfolios{
+		portfolios: []domain.Portfolio{{ID: "p1", CashAmount: 5000, Holdings: []domain.Holding{
+			{Code: "005827", Amount: 100},
+			{Code: "110022", Amount: 0},
+		}}},
+	})
+
+	if _, err := svc.AccountMix(context.Background(), "u1"); err != nil {
+		t.Fatalf("AccountMix: %v", err)
+	}
+	if len(look.saw) != 1 || look.saw[0].Code != "005827" {
+		t.Fatalf("merged book = %+v", look.saw)
 	}
 }

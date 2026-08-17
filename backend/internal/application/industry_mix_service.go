@@ -18,6 +18,14 @@ const industryClassifyBudget = 15 * time.Second
 // (application.LookThroughService).
 type IndustryLookThrough interface {
 	LookThrough(ctx context.Context, userID, portfolioID string) (domain.LookThroughResult, error)
+	// LookThroughHoldings resolves an arbitrary book. The account-wide mix uses
+	// it on the merged holdings of every portfolio.
+	LookThroughHoldings(ctx context.Context, holdings []domain.Holding) domain.LookThroughResult
+}
+
+// IndustryPortfolios lists the account's books (repository.PortfolioRepository).
+type IndustryPortfolios interface {
+	List(ctx context.Context, userID string) ([]domain.Portfolio, error)
 }
 
 // StockIndustryClassifier files many codes at once, answering with an industry
@@ -33,10 +41,76 @@ type StockIndustryClassifier interface {
 type IndustryMixService struct {
 	look       IndustryLookThrough
 	classifier StockIndustryClassifier
+	portfolios IndustryPortfolios
 }
 
 func NewIndustryMixService(look IndustryLookThrough, classifier StockIndustryClassifier) *IndustryMixService {
 	return &IndustryMixService{look: look, classifier: classifier}
+}
+
+// WithPortfolios enables the account-wide mix. It is separate from the
+// constructor because the per-portfolio mix — the older and more used of the
+// two — needs no portfolio list of its own.
+func (s *IndustryMixService) WithPortfolios(portfolios IndustryPortfolios) *IndustryMixService {
+	s.portfolios = portfolios
+	return s
+}
+
+// AccountMix is where the whole account's money sits by industry.
+//
+// The books are merged by code before anything is resolved, not looked through
+// one at a time and added up. The same fund held in two books is one exposure,
+// and merging first also means one pass over the disclosures instead of N — this
+// runs on the page a user opens first.
+func (s *IndustryMixService) AccountMix(ctx context.Context, userID string) (domain.IndustryMix, error) {
+	if s.portfolios == nil {
+		return domain.IndustryMix{}, nil
+	}
+	portfolios, err := s.portfolios.List(ctx, userID)
+	if err != nil {
+		return domain.IndustryMix{}, err
+	}
+	merged := mergeHoldings(portfolios)
+	if len(merged) == 0 {
+		return domain.BuildIndustryMix(domain.LookThroughResult{}, nil, nil), nil
+	}
+	return s.MixFrom(ctx, s.look.LookThroughHoldings(ctx, merged)), nil
+}
+
+// mergeHoldings sums every book's positions by code, keeping the first name seen.
+// Cash is excluded: it has no industry, and including it would make the
+// denominator disagree with the per-portfolio mix.
+func mergeHoldings(portfolios []domain.Portfolio) []domain.Holding {
+	byCode := map[string]*domain.Holding{}
+	order := []string{}
+	for _, portfolio := range portfolios {
+		for _, holding := range portfolio.Holdings {
+			if holding.Amount <= 0 {
+				continue
+			}
+			code := domain.NormalizeCode(holding.Code)
+			if code == "" {
+				continue
+			}
+			existing, seen := byCode[code]
+			if !seen {
+				copied := holding
+				copied.Code = code
+				byCode[code] = &copied
+				order = append(order, code)
+				continue
+			}
+			existing.Amount += holding.Amount
+			if existing.Name == "" {
+				existing.Name = holding.Name
+			}
+		}
+	}
+	out := make([]domain.Holding, 0, len(order))
+	for _, code := range order {
+		out = append(out, *byCode[code])
+	}
+	return out
 }
 
 // IndustryMix looks the portfolio through, classifies everything it surfaced,

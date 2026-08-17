@@ -5,10 +5,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 vi.mock('@/lib/look-through-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/look-through-api')>()),
   fetchIndustryMix: vi.fn(),
+  fetchAccountIndustryMix: vi.fn(),
 }))
 
 import { IndustryMixCard } from './IndustryMixCard'
-import { fetchIndustryMix, type IndustryMix } from '@/lib/look-through-api'
+import { fetchAccountIndustryMix, fetchIndustryMix, type IndustryMix } from '@/lib/look-through-api'
 
 const mixed: IndustryMix = {
   total_amount: 15000,
@@ -111,5 +112,27 @@ describe('IndustryMixCard', () => {
     renderCard()
 
     expect(await screen.findByRole('button', { name: /重试/ })).toBeInTheDocument()
+  })
+})
+
+describe('IndustryMixCard 全账号', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Without a portfolio it asks the account-wide route. Summing the per-book
+  // mixes on the client would count a fund held twice, twice.
+  it('asks for the whole account when given no portfolio', async () => {
+    vi.mocked(fetchAccountIndustryMix).mockResolvedValue(mixed)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <IndustryMixCard />
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText(/行业分布（全部组合）/)).toBeInTheDocument()
+    expect(fetchAccountIndustryMix).toHaveBeenCalled()
+    expect(fetchIndustryMix).not.toHaveBeenCalled()
   })
 })

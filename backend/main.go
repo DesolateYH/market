@@ -120,7 +120,8 @@ func main() {
 	// through a ten-fund book does not re-ask about the same hundred stocks.
 	stockIndustries := marketdata.NewCachingStockIndustry(
 		marketdata.NewStockIndustryProvider(marketdata.StockIndustryArgs{}), marketdata.StockIndustryTTL)
-	industryMixService := application.NewIndustryMixService(lookThroughService, stockIndustries)
+	industryMixService := application.NewIndustryMixService(lookThroughService, stockIndustries).
+		WithPortfolios(portfolioRepo)
 
 	verdictRepo := repository.NewVerdictRepository(conn)
 

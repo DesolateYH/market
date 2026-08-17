@@ -13,6 +13,7 @@ import (
 
 type IndustryMixUseCase interface {
 	IndustryMix(ctx context.Context, userID, portfolioID string) (domain.IndustryMix, error)
+	AccountMix(ctx context.Context, userID string) (domain.IndustryMix, error)
 }
 
 type IndustryMixHandler struct {
@@ -34,6 +35,19 @@ func (h IndustryMixHandler) Get(c *gin.Context) {
 			writeError(c, http.StatusNotFound, "NOT_FOUND", "组合不存在")
 			return
 		}
+		writeInternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, mix)
+}
+
+// Account answers the same question across every book the account owns. It is a
+// separate route rather than a filter on the portfolio one because the merge
+// happens before the look-through: the same fund in two books is one exposure,
+// and adding two per-book mixes would count its disclosure twice.
+func (h IndustryMixHandler) Account(c *gin.Context) {
+	mix, err := h.useCase.AccountMix(c.Request.Context(), currentUserID(c))
+	if err != nil {
 		writeInternalError(c, err)
 		return
 	}

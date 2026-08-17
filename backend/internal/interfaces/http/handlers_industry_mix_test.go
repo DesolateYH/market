@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"market-backend/internal/domain"
@@ -21,6 +22,12 @@ type fakeIndustryMixUseCase struct {
 func (f *fakeIndustryMixUseCase) IndustryMix(_ context.Context, userID, portfolioID string) (domain.IndustryMix, error) {
 	f.asked = portfolioID
 	f.userID = userID
+	return f.mix, f.err
+}
+
+func (f *fakeIndustryMixUseCase) AccountMix(_ context.Context, userID string) (domain.IndustryMix, error) {
+	f.userID = userID
+	f.asked = "" // account-wide: no portfolio in the path
 	return f.mix, f.err
 }
 
@@ -90,5 +97,27 @@ func TestIndustryMixHandlerIs404ForAnUnknownPortfolio(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status=%d body=%s, want 404", rec.Code, rec.Body.String())
+	}
+}
+
+// The account-wide mix answers the question a single book cannot: the same fund
+// held in two portfolios is one exposure, and only this view adds it up.
+func TestIndustryMixHandlerServesTheWholeAccount(t *testing.T) {
+	uc := &fakeIndustryMixUseCase{mix: domain.IndustryMix{
+		TotalAmount: 20000,
+		Slices:      []domain.IndustrySlice{{Industry: "白酒Ⅱ", Amount: 6000, WeightPct: 30}},
+	}}
+	req := httptest.NewRequest(http.MethodGet, "/api/industry-mix", nil)
+	rec := httptest.NewRecorder()
+	industryMixRouter(uc).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.asked != "" {
+		t.Fatalf("the account view must not be scoped to a portfolio, got %q", uc.asked)
+	}
+	if !strings.Contains(rec.Body.String(), "白酒") {
+		t.Fatalf("body = %s", rec.Body.String())
 	}
 }

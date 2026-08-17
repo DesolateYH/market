@@ -12,10 +12,17 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
   listRelevantNews: vi.fn().mockResolvedValue([]),
 }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn() }))
+// The industry card is lazy-loaded into this page and fetches on its own; left
+// real it would make a request out of jsdom.
+vi.mock('@/lib/look-through-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/look-through-api')>()),
+  fetchAccountIndustryMix: vi.fn(),
+}))
 import { getOverview } from '@/lib/dashboard-api'
 import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getQuotes } from '@/lib/quote-api'
+import { fetchAccountIndustryMix } from '@/lib/look-through-api'
 
 const TODAY = (() => {
   const d = new Date()
@@ -392,5 +399,28 @@ describe('DashboardPage day P&L percentage', () => {
     renderPage()
     const card = await screen.findByTestId('stat-今日盈亏')
     expect(within(card).queryByText(/%/)).toBeNull()
+  })
+})
+
+describe('DashboardPage 行业分布', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The account-level view is the one a per-portfolio card cannot give: the same
+  // fund in two books is one exposure, and this is the page it shows up on.
+  it('shows the account-wide industry mix once there are holdings', async () => {
+    vi.mocked(fetchAccountIndustryMix).mockResolvedValue({
+      total_amount: 10000,
+      classified_amount: 3000,
+      slices: [{ industry: '白酒Ⅱ', amount: 3000, weight_pct: 30, via_codes: ['600519'] }],
+      uncategorized: [],
+      findings: [],
+      caveats: [],
+    })
+    renderPage()
+
+    expect(await screen.findByText(/行业分布（全部组合）/)).toBeInTheDocument()
   })
 })
