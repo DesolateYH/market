@@ -137,6 +137,14 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/assets/quotes", args.QuoteBatchHandler.List)
 		api.GET("/assets/:code/detail", args.AssetDetailHandler.Detail)
 		api.GET("/securities/resolve-name", args.SecurityNameHandler.Resolve)
+		// The three below have no caller left in this app (checked 2026-08-17):
+		// /fund/info duplicates /assets/quote, and both analyze routes are the
+		// synchronous predecessors of /portfolio/analyze/async — the frontend's
+		// lib/api.ts analyzePortfolio is itself referenced only by its own test.
+		// Left in place rather than removed: they are a documented public surface
+		// someone may be scripting against, and a synchronous analysis that holds
+		// a connection for two minutes is a cost, not a hazard. Delete them once
+		// the access log shows nobody is calling them.
 		api.GET("/fund/info", handler.GetQuote)
 		api.POST("/portfolio/analyze", requireJSONContentType(), handler.AnalyzePortfolio)
 		api.POST("/analyze", requireJSONContentType(), handler.AnalyzePortfolio)

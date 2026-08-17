@@ -11,6 +11,13 @@ type ApiErrorBody = {
 
 const apiClient = createClient(120_000)
 
+/**
+ * Unused by the app (checked 2026-08-17): every analysis now goes through
+ * portfolio-api's async path, which returns a task id instead of holding the
+ * request open. Kept because the endpoint behind it is still served — see the
+ * note on those routes in the backend router — and its test is the only thing
+ * pinning that client-side shape.
+ */
 export async function analyzePortfolio(request: AnalyzeRequest): Promise<PortfolioAnalysis> {
   const response = await apiClient.post<PortfolioAnalysis>('/portfolio/analyze', request)
   return response.data

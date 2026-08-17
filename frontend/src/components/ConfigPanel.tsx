@@ -1,3 +1,10 @@
+/**
+ * Unreferenced (checked 2026-08-17): global settings live in SettingsPage and
+ * per-account AI config in AccountsPage; nothing imports this file. Left in
+ * place rather than deleted because it is not mine to remove and it costs
+ * nothing — it is not in any bundle, having no importer. Delete it if the next
+ * settings change would otherwise have to be made here too.
+ */
 import type { AIConfig } from '../types'
 
 type ConfigPanelProps = {
