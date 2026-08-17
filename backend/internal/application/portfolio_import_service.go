@@ -325,15 +325,23 @@ func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []Im
 	// than which one is running: "3/11" is the honest version of that.
 	var doneMu sync.Mutex
 	done := 0
+	// The count and its emission stay inside one lock. Incrementing under the
+	// lock and reporting outside it lets two finishers interleave — 4 and 5 are
+	// assigned in order and published in the other one — so the last event the
+	// client sees is "4/5" on an import that finished. A progress bar stuck one
+	// short of the end is the exact failure this reporting was added to remove.
+	//
+	// It serialises the callback across at most four concurrent slices, which is
+	// what a fan-out to an SSE channel costs anyway; the work being counted is a
+	// multi-second model call.
 	finished := func() {
 		doneMu.Lock()
+		defer doneMu.Unlock()
 		done++
-		current := done
-		doneMu.Unlock()
 		report(onProgress, domain.AnalysisProgress{
 			Stage:   domain.StageRecognize,
-			Message: fmt.Sprintf("正在识别截图 %d/%d 段", current, len(slices)),
-			Current: current,
+			Message: fmt.Sprintf("正在识别截图 %d/%d 段", done, len(slices)),
+			Current: done,
 			Total:   len(slices),
 		})
 	}

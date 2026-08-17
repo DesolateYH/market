@@ -870,6 +870,20 @@ func TestImportScreenshotReportsProgressPerSlice(t *testing.T) {
 	if last.Current != total {
 		t.Fatalf("expected the last recognition event at %d/%d, got %d", total, total, last.Current)
 	}
+	// Counting up, never back. The count and its emission used to be in
+	// different critical sections, so two slices finishing at once could publish
+	// 5 then 4 — leaving a completed import showing 4/5 forever. The race is a
+	// scheduling one, so no assertion makes it deterministic; checking the whole
+	// sequence rather than only its last element caught it in 3 runs out of 8
+	// against 1 in 8 before, and prints the shape of the interleaving when it
+	// does.
+	for i, event := range recognize {
+		if event.Current != i {
+			t.Fatalf("recognition progress went %v; event %d says %d/%d",
+				currents(recognize), i, event.Current, event.Total)
+		}
+	}
+
 	// And the lookups report too: they are the other half of the wait.
 	match := progress.at(domain.StageMatch)
 	if len(match) != len(preview.Items) {
@@ -1123,4 +1137,14 @@ func TestRunImportTaskRefusesAnotherAccountsImport(t *testing.T) {
 	if _, err := svc.RunImportTask(context.Background(), "u2", ImportTaskSpec{ImportID: importID}, nil); err == nil {
 		t.Fatal("expected another account's import to be refused")
 	}
+}
+
+// currents is the progress sequence, for a failure message that shows the shape
+// of the problem rather than one event out of it.
+func currents(events []domain.AnalysisProgress) []int {
+	out := make([]int, 0, len(events))
+	for _, event := range events {
+		out = append(out, event.Current)
+	}
+	return out
 }
