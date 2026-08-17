@@ -114,10 +114,7 @@ export function IndustryMixCard({ portfolioId }: { portfolioId?: string }) {
       </CardHeader>
       <CardContent className="space-y-3">
         {query.isLoading ? (
-          <div role="status" aria-busy="true" aria-label="正在归类行业">
-            <span className="sr-only">加载中</span>
-            <Skeleton className="h-40 w-full" />
-          </div>
+          <Skeleton className="h-40 w-full" label="正在归类行业" />
         ) : query.isError ? (
           <ErrorState hint="未能取到行业归类结果" onRetry={() => query.refetch()} />
         ) : query.data && (query.data.slices.length > 0 || query.data.uncategorized.length > 0) ? (

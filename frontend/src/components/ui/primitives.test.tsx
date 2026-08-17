@@ -17,6 +17,17 @@ describe('ui primitives', () => {
   // A pulsing grey box is a purely visual cue. Without this the page was simply
   // empty to a screen reader and then, seconds later, had content in it, with
   // nothing in between to say it was working.
+  // A group that already carries its own role="status" and label announced that
+  // label and then "加载中" once per box inside it. An empty label makes the box
+  // decorative so the group speaks once.
+  it('Skeleton with an empty label is decorative and silent', () => {
+    render(<Skeleton data-testid="sk" label="" className="h-4 w-10" />)
+    const box = screen.getByTestId('sk')
+    expect(box.getAttribute('role')).toBeNull()
+    expect(box.getAttribute('aria-hidden')).toBe('true')
+    expect(box.textContent).toBe('')
+  })
+
   it('Skeleton announces that something is loading', () => {
     render(<Skeleton data-testid="sk" className="h-4 w-10" />)
     const block = screen.getByTestId('sk')

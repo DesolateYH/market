@@ -66,8 +66,8 @@ export function AssetDetailPage() {
   if (query.isLoading) {
     return (
       <div className="space-y-4" role="status" aria-label="正在加载标的详情">
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-64 w-full" />
+        <Skeleton label="" className="h-24 w-full" />
+        <Skeleton label="" className="h-64 w-full" />
       </div>
     )
   }

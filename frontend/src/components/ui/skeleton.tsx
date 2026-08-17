@@ -11,8 +11,17 @@ import { cn } from '@/lib/utils'
  *
  * `label` overrides the wording where the page has several regions loading
  * independently and "加载中" three times would say nothing useful.
+ *
+ * An empty `label` makes the box decorative: no role, no announcement, hidden
+ * from the accessibility tree. That is the right thing inside a group that
+ * already carries its own `role="status"` — three stacked boxes there announced
+ * the group's label and then "加载中" once per box, which is the noise the label
+ * was added to replace.
  */
 export function Skeleton({ className, label = '加载中', ...props }: React.HTMLAttributes<HTMLDivElement> & { label?: string }) {
+  if (label === '') {
+    return <div aria-hidden className={cn('animate-pulse rounded-md bg-muted', className)} {...props} />
+  }
   return (
     <div
       role="status"

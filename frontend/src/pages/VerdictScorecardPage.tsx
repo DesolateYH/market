@@ -290,8 +290,8 @@ export function VerdictScorecardPage() {
 
       {query.isLoading ? (
         <div className="space-y-4" role="status" aria-label="正在结算判断">
-          <Skeleton className="h-40 w-full" />
-          <Skeleton className="h-48 w-full" />
+          <Skeleton label="" className="h-40 w-full" />
+          <Skeleton label="" className="h-48 w-full" />
         </div>
       ) : query.isError ? (
         <ErrorState hint="未能取到判断记分卡" onRetry={() => query.refetch()} />
