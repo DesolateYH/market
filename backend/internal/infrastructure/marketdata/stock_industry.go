@@ -45,7 +45,12 @@ func (p StockIndustryProvider) StockIndustry(ctx context.Context, code string) (
 	normalized := domain.NormalizeCode(code)
 	secid, ok := domain.ExchangePrefix(normalized)
 	if !ok {
-		return domain.StockIndustry{}, fmt.Errorf("%w：%q 不是 6 位 A 股代码", domain.ErrUnrecognizedCode, normalized)
+		// Unclassified rather than unrecognized: a fund's top ten routinely holds
+		// HK and US names, and they are perfectly valid holdings this particular
+		// board simply does not cover. Calling them 无法识别的代码 reads as "you
+		// typed something wrong", and would also make the cache retry them forever.
+		return domain.StockIndustry{}, fmt.Errorf("%w：%s 不在 A 股行业板块里（港股/海外标的暂不归类）",
+			domain.ErrUnclassifiedCode, normalized)
 	}
 	url := p.baseURL + "/api/qt/stock/get?fields=f57,f58,f127&secid=" + secid
 	resp, err := p.client.R().

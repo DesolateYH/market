@@ -52,6 +52,7 @@ type RouterArgs struct {
 	SnapshotHandler        SnapshotHandler
 	TradeHandler           TradeHandler
 	LookThroughHandler     LookThroughHandler
+	IndustryMixHandler     IndustryMixHandler
 	VerdictHandler         VerdictHandler
 	AskHandler             AskHandler
 	AssetDetailHandler     AssetDetailHandler
@@ -160,6 +161,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/portfolios/:id/recommendations", args.RecommendationHandler.Generate)
 		api.GET("/portfolios/:id/recommendations", args.RecommendationHandler.ListByPortfolio)
 		api.GET("/portfolios/:id/look-through", args.LookThroughHandler.Get)
+		api.GET("/portfolios/:id/industry-mix", args.IndustryMixHandler.Get)
 		api.POST("/portfolios/:id/ask", requireJSONContentType(), args.AskHandler.Ask)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
 		api.GET("/portfolios/:id/export", args.PortfolioHandler.Export)

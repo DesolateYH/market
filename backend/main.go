@@ -115,6 +115,12 @@ func main() {
 	fundPortfolios := marketdata.NewCachingFundPortfolio(
 		marketdata.NewFundPortfolioProvider(marketdata.FundPortfolioArgs{}), marketdata.FundPortfolioTTL)
 	lookThroughService := application.NewLookThroughService(portfolioRepo, fundPortfolios)
+	// A listed company changes industry board about never, so the classification
+	// is cached for as long as a fund disclosure is: the point is that looking
+	// through a ten-fund book does not re-ask about the same hundred stocks.
+	stockIndustries := marketdata.NewCachingStockIndustry(
+		marketdata.NewStockIndustryProvider(marketdata.StockIndustryArgs{}), marketdata.StockIndustryTTL)
+	industryMixService := application.NewIndustryMixService(lookThroughService, stockIndustries)
 
 	verdictRepo := repository.NewVerdictRepository(conn)
 
@@ -654,6 +660,7 @@ func main() {
 		SnapshotHandler:        httpapi.NewSnapshotHandler(snapshotService),
 		TradeHandler:           httpapi.NewTradeHandler(tradeService),
 		LookThroughHandler:     httpapi.NewLookThroughHandler(lookThroughService),
+		IndustryMixHandler:     httpapi.NewIndustryMixHandler(industryMixService),
 		VerdictHandler:         httpapi.NewVerdictHandler(verdictService),
 		AskHandler:             httpapi.NewAskHandler(askService),
 		AssetDetailHandler:     httpapi.NewAssetDetailHandler(assetDetailService),

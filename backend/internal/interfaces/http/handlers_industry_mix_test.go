@@ -1,0 +1,94 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
+)
+
+type fakeIndustryMixUseCase struct {
+	mix    domain.IndustryMix
+	err    error
+	asked  string
+	userID string
+}
+
+func (f *fakeIndustryMixUseCase) IndustryMix(_ context.Context, userID, portfolioID string) (domain.IndustryMix, error) {
+	f.asked = portfolioID
+	f.userID = userID
+	return f.mix, f.err
+}
+
+func industryMixRouter(uc *fakeIndustryMixUseCase) http.Handler {
+	return newTestRouter(RouterArgs{
+		IndustryMixHandler: NewIndustryMixHandler(uc),
+		AllowedOrigins:     []string{"*"},
+	})
+}
+
+func TestIndustryMixHandlerReturnsTheSlicesAndWhatIsLeftOut(t *testing.T) {
+	uc := &fakeIndustryMixUseCase{mix: domain.IndustryMix{
+		TotalAmount:      15000,
+		ClassifiedAmount: 7000,
+		Slices: []domain.IndustrySlice{
+			{Industry: "白酒Ⅱ", Amount: 5800, WeightPct: 38.67, ViaCodes: []string{"600519", "000858"}},
+		},
+		Uncategorized: []domain.UncategorizedAmount{
+			{Code: "005827", Name: "基金未披露部分", Amount: 7000, Reason: "基金只披露十大重仓"},
+		},
+		Caveats: []string{"占比的分母是全部持仓金额（不含现金）"},
+	}}
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/p1/industry-mix", nil)
+	rec := httptest.NewRecorder()
+	industryMixRouter(uc).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.asked != "p1" {
+		t.Fatalf("asked about %q", uc.asked)
+	}
+	var body struct {
+		TotalAmount float64 `json:"total_amount"`
+		Slices      []struct {
+			Industry  string   `json:"industry"`
+			WeightPct float64  `json:"weight_pct"`
+			ViaCodes  []string `json:"via_codes"`
+		} `json:"slices"`
+		Uncategorized []struct {
+			Amount float64 `json:"amount"`
+			Reason string  `json:"reason"`
+		} `json:"uncategorized"`
+		Caveats []string `json:"caveats"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+	if len(body.Slices) != 1 || body.Slices[0].Industry != "白酒Ⅱ" || len(body.Slices[0].ViaCodes) != 2 {
+		t.Fatalf("slices = %+v", body.Slices)
+	}
+	// The money left out travels with the slices; a response carrying only the
+	// slices would be read as the whole portfolio.
+	if len(body.Uncategorized) != 1 || body.Uncategorized[0].Reason == "" {
+		t.Fatalf("uncategorized = %+v", body.Uncategorized)
+	}
+	if len(body.Caveats) == 0 {
+		t.Fatal("the denominator has to travel with the numbers")
+	}
+}
+
+func TestIndustryMixHandlerIs404ForAnUnknownPortfolio(t *testing.T) {
+	uc := &fakeIndustryMixUseCase{err: repository.ErrNotFound}
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios/missing/industry-mix", nil)
+	rec := httptest.NewRecorder()
+	industryMixRouter(uc).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d body=%s, want 404", rec.Code, rec.Body.String())
+	}
+}

@@ -100,8 +100,12 @@ func TestStockIndustryDoesNotAskAboutForeignTickers(t *testing.T) {
 		_, _ = w.Write([]byte(`{"rc":0,"data":{"f57":"x","f127":"银行Ⅱ"}}`))
 	})
 
-	if _, err := p.StockIndustry(context.Background(), "AAPL"); err == nil {
-		t.Fatal("expected an error for a non A-share code")
+	// Unclassified, not unrecognized: a fund's top ten holds HK and US names, and
+	// they are valid holdings this board does not cover. The distinction is what
+	// stops the cache from re-asking about 腾讯控股 on every render.
+	_, err := p.StockIndustry(context.Background(), "AAPL")
+	if !errors.Is(err, domain.ErrUnclassifiedCode) {
+		t.Fatalf("err = %v, want ErrUnclassifiedCode", err)
 	}
 	if asked {
 		t.Fatal("a foreign ticker must not be sent to the A-share board")
