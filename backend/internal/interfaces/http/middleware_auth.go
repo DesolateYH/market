@@ -40,13 +40,13 @@ func RequireAuth(auth AuthUseCase) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := bearerToken(c)
 		if token == "" {
-			writeError(c, http.StatusUnauthorized, "UNAUTHORIZED", "missing bearer token")
+			writeError(c, http.StatusUnauthorized, "UNAUTHORIZED", "请先登录")
 			c.Abort()
 			return
 		}
 		user, err := auth.Authenticate(c.Request.Context(), token)
 		if err != nil {
-			writeError(c, http.StatusUnauthorized, "UNAUTHORIZED", "invalid or expired session")
+			writeError(c, http.StatusUnauthorized, "UNAUTHORIZED", "登录已失效，请重新登录")
 			c.Abort()
 			return
 		}
@@ -61,7 +61,7 @@ func RequireAuth(auth AuthUseCase) gin.HandlerFunc {
 func RequireAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.GetString(ctxUserRole) != string(domain.RoleAdmin) {
-			writeError(c, http.StatusForbidden, "FORBIDDEN", "admin role required")
+			writeError(c, http.StatusForbidden, "FORBIDDEN", "该操作需要管理员权限")
 			c.Abort()
 			return
 		}

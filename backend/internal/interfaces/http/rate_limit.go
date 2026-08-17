@@ -73,7 +73,7 @@ func simpleRateLimit(limit int, window time.Duration) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		if !limiter.allow(c.ClientIP()) {
-			writeError(c, http.StatusTooManyRequests, "RATE_LIMITED", "too many requests")
+			writeError(c, http.StatusTooManyRequests, "RATE_LIMITED", "请求太频繁，请稍后再试")
 			c.Abort()
 			return
 		}

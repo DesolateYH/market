@@ -26,12 +26,12 @@ func NewSecurityNameHandler(resolver SecurityNameResolver) SecurityNameHandler {
 func (h SecurityNameHandler) Resolve(c *gin.Context) {
 	code := strings.TrimSpace(c.Query("code"))
 	if code == "" {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "code is required")
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请提供要查询的代码")
 		return
 	}
 	name, err := h.resolver.ResolveName(c.Request.Context(), code)
 	if err != nil {
-		writeError(c, http.StatusBadGateway, "UPSTREAM_ERROR", "name resolution failed")
+		writeError(c, http.StatusBadGateway, "UPSTREAM_ERROR", "名称查询上游暂时不可用，请稍后重试")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"name": name})

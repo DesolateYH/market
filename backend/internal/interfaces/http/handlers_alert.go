@@ -119,7 +119,7 @@ func (h AlertHandler) ListEvents(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
 	severity := c.Query("severity")
 	if severity != "" && !domain.AlertSeverity(severity).Valid() {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid severity")
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "告警级别只能是 info 或 warning")
 		return
 	}
 	events, err := h.alerts.ListEvents(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"), severity, limit)

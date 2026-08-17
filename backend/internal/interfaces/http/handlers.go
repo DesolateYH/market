@@ -56,7 +56,7 @@ func bindAnalyzeCommand(c *gin.Context, settings SettingsUseCase, userID string)
 		return application.AnalyzePortfolioCommand{}, false
 	}
 	if len(req.Holdings) == 0 {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "holdings are required")
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请至少填写一个持仓")
 		return application.AnalyzePortfolioCommand{}, false
 	}
 

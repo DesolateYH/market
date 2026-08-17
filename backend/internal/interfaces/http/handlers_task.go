@@ -198,7 +198,7 @@ func (h TaskHandler) EnqueueIndustryRecommendation(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 	industry, ok := domain.FindIndustry(req.Industry)
 	if !ok {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "unknown industry: "+req.Industry)
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "没有这个行业："+req.Industry)
 		return
 	}
 	label := req.Label

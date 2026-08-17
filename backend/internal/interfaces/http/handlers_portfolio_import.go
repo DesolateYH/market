@@ -44,7 +44,7 @@ func NewPortfolioImportHandler(importer PortfolioImportUseCase, store *applicati
 func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
 	file, err := c.FormFile("image")
 	if err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "image is required")
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请先选择要识别的截图")
 		return
 	}
 	contentType := file.Header.Get("Content-Type")
@@ -65,14 +65,14 @@ func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
 		return
 	}
 	if len(bytes) > maxImageBytes {
-		writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "image exceeds 8MB limit")
+		writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 8MB 上限，请压缩后重试")
 		return
 	}
 	totalAmount := 0.0
 	if raw := strings.TrimSpace(c.PostForm("total_amount")); raw != "" {
 		parsed, parseErr := strconv.ParseFloat(raw, 64)
 		if parseErr != nil || parsed < 0 {
-			writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "total_amount must be a non-negative number")
+			writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "持仓总额必须是不小于 0 的数字")
 			return
 		}
 		totalAmount = parsed
@@ -143,7 +143,7 @@ func (h PortfolioImportHandler) ImportText(c *gin.Context) {
 		return
 	}
 	if req.TotalAmount < 0 {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "total_amount must be a non-negative number")
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "持仓总额必须是不小于 0 的数字")
 		return
 	}
 	preview, err := h.importer.ImportText(c.Request.Context(), application.ImportPortfolioTextArgs{

@@ -169,14 +169,14 @@ func (h ReportHandler) Download(c *gin.Context) {
 		return
 	}
 	if run.Status != domain.ReportRunCompleted || run.FilePath == "" {
-		writeError(c, http.StatusConflict, "NOT_READY", "report is not ready for download")
+		writeError(c, http.StatusConflict, "NOT_READY", "报表还没生成完，请稍后再下载")
 		return
 	}
 	if !withinReportsDir(h.reportsDir, run.FilePath) {
 		// The path comes from our own generator today, so this can only trip on
 		// a corrupted/attacker-written row — serve nothing rather than whatever
 		// the process can read.
-		writeError(c, http.StatusNotFound, "NOT_FOUND", "report file is not available")
+		writeError(c, http.StatusNotFound, "NOT_FOUND", "报表文件已不存在，请重新生成")
 		return
 	}
 	c.FileAttachment(run.FilePath, h.downloadName(c, run))

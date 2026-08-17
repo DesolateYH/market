@@ -37,7 +37,7 @@ func (h NewsHandler) List(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
 	keyword := strings.TrimSpace(c.Query("q"))
 	if utf8.RuneCountInString(keyword) > maxNewsKeywordLen {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "keyword too long")
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "搜索关键词过长")
 		return
 	}
 	items, err := h.useCase.List(c.Request.Context(), c.Query("source"), c.Query("category"), keyword, limit)

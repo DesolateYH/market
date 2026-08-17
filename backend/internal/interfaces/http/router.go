@@ -278,7 +278,7 @@ func requireJSONContentType() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		contentType := c.GetHeader("Content-Type")
 		if !strings.HasPrefix(contentType, "application/json") {
-			writeError(c, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json")
+			writeError(c, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "请求头 Content-Type 必须是 application/json")
 			c.Abort()
 			return
 		}
