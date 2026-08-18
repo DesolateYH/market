@@ -27,10 +27,13 @@ vi.mock('@/lib/news-api', async (importOriginal) => ({
 vi.mock('@/lib/trade-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
   listTrades: vi.fn().mockResolvedValue({ trades: [], basis: { by_code: [], net_invested: 0, realized_pnl: 0 } }),
+  // The overview tab reads it for this book's P&L card; left real it would make a
+  // request out of jsdom.
+  listRealizedByPortfolio: vi.fn().mockResolvedValue([]),
 }))
 import { getPortfolio, createPortfolio, listRuns, deleteRun } from '@/lib/portfolio-api'
 import { listRelevantNews } from '@/lib/news-api'
-import { listTrades } from '@/lib/trade-api'
+import { listRealizedByPortfolio, listTrades } from '@/lib/trade-api'
 import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 const TODAY = (() => {
@@ -674,3 +677,42 @@ describe('PortfolioDetailPage history tab', () => {
   })
 })
 
+
+describe('PortfolioDetailPage 这本账赚了多少', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The list page shows both halves on every card; the detail page showed neither
+  // — the paper half was a column total, the banked half was one tab over.
+  it('概览里给出已实现、浮盈与合计', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '110022', amount: 12000, cost_amount: 10000, holding_gain: 2000 }],
+      created_at: 0, updated_at: 0,
+    } as never)
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([
+      { portfolio_id: 'p1', realized_pnl: 500, trade_count: 4, unrealized_pnl: 2000, total_pnl: 2500 },
+    ])
+    renderAt('/portfolios/p1')
+
+    expect(await screen.findByText('这本账赚了多少')).toBeInTheDocument()
+    expect(screen.getByText('+500')).toBeInTheDocument()
+    expect(screen.getByText('+2,500')).toBeInTheDocument()
+  })
+
+  // A book with no ledger and no recorded cost has nothing to add up, and a card
+  // of three dashes is worse than no card.
+  it('两个半边都没有时不显示这张卡', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '110022', amount: 12000 }], created_at: 0, updated_at: 0,
+    } as never)
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([{ portfolio_id: 'p1', trade_count: 0 }])
+    renderAt('/portfolios/p1')
+
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    expect(screen.queryByText('这本账赚了多少')).toBeNull()
+  })
+})

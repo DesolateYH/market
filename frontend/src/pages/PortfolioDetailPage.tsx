@@ -16,7 +16,7 @@ import { RecommendationTab } from '@/components/RecommendationTab'
 import { TradesTab } from '@/components/TradesTab'
 import { RebalancePanel } from '@/components/RebalancePanel'
 import { createPortfolio, deletePortfolio, deleteRun, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
-import { listTrades } from '@/lib/trade-api'
+import { listRealizedByPortfolio, listTrades } from '@/lib/trade-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
 import { concentration } from '@/lib/concentration'
@@ -178,6 +178,66 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
   )
 }
 
+/**
+ * BookPnLCard is this book's banked and paper profit, added up.
+ *
+ * The list page shows both on every card and the detail page showed neither: the
+ * paper half was a column total in the table, and the banked half was one tab
+ * over. It shares the query key the list page uses, so arriving here from there
+ * costs no request.
+ *
+ * Each figure is withheld by the server where it is unknown, and an em dash is
+ * kept rather than a 0 — see listRealizedByPortfolio.
+ */
+function BookPnLCard({ portfolioId }: { portfolioId: string }) {
+  const { data } = useQuery({
+    queryKey: ['trades', 'realized'],
+    queryFn: listRealizedByPortfolio,
+    staleTime: 60_000,
+  })
+  const book = data?.find((item) => item.portfolio_id === portfolioId)
+  if (!book || (book.realized_pnl == null && book.unrealized_pnl == null)) return null
+  return (
+    <Card>
+      <CardHeader className="pb-2"><CardTitle className="text-base">这本账赚了多少</CardTitle></CardHeader>
+      <CardContent>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <p className="text-sm text-muted-foreground">已实现</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums">
+              {book.realized_pnl == null
+                ? <span className="text-base font-normal text-muted-foreground">还没有交易流水</span>
+                : <Delta value={book.realized_pnl} digits={0} />}
+            </p>
+            {book.skipped_codes?.length ? (
+              <p className="mt-1 text-xs text-muted-foreground">不含 {book.skipped_codes.join('、')}：卖出时没记份额</p>
+            ) : null}
+          </div>
+          <div>
+            <p className="text-sm text-muted-foreground">持仓浮盈</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums">
+              {book.unrealized_pnl == null
+                ? <span className="text-base font-normal text-muted-foreground">持仓都没记成本</span>
+                : <Delta value={book.unrealized_pnl} digits={0} />}
+            </p>
+            {book.uncosted_amount ? (
+              <p className="mt-1 text-xs text-muted-foreground">未覆盖 {formatMoney(book.uncosted_amount)}（没记成本的持仓）</p>
+            ) : null}
+          </div>
+          <div>
+            <p className="text-sm text-muted-foreground">合计</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums">
+              {book.total_pnl == null
+                ? <span className="text-base font-normal text-muted-foreground">有一半算不出来</span>
+                : <Delta value={book.total_pnl} digits={0} />}
+            </p>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 // OverviewTab fetches a live quote per holding code (best-effort, no retry) and
 // hands the map to HoldingsTab so it can show each holding's estimated day P&L.
 function OverviewTab({ holdings, cash, portfolioId }: { holdings: { code: string; name?: string; amount: number; cost_amount?: number; holding_gain?: number }[]; cash?: number; portfolioId: string }) {
@@ -186,6 +246,7 @@ function OverviewTab({ holdings, cash, portfolioId }: { holdings: { code: string
   return (
     <div className="space-y-4">
       <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} portfolioId={portfolioId} />
+      <BookPnLCard portfolioId={portfolioId} />
       <RebalancePanel holdings={holdings} cash={cash} portfolioId={portfolioId} />
       <HoldingNews portfolioId={portfolioId} />
     </div>
