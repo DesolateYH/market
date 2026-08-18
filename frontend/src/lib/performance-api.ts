@@ -40,6 +40,19 @@ export type Performance = {
   count: number
   /** 'daily' = one point per trading day; 'analysis' = one point per completed analysis. */
   source?: 'daily' | 'analysis'
+  /**
+   * The chained return restated as a yearly rate. Absent over a window too short
+   * to annualize — the note says why. Never 0 in that case.
+   */
+  annualized_return_pct?: number
+  annualized_return_note?: string
+  /**
+   * Standard deviation of the per-period returns, scaled to a year. Only for the
+   * daily curve: analysis runs are spaced by when someone clicked, which carries
+   * no annualization factor.
+   */
+  annualized_volatility_pct?: number
+  volatility_note?: string
   benchmark?: BenchmarkSeries
   benchmark_error?: string
 }

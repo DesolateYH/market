@@ -2,7 +2,9 @@ package application
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"math"
 	"sort"
 	"time"
 
@@ -103,11 +105,42 @@ type Performance struct {
 	// Source is which observations the series was built from, so the UI can say
 	// whether the curve is daily or only moves when an analysis runs.
 	Source string `json:"source"`
+	// AnnualizedReturnPct restates the chained return as a yearly rate. "+8%
+	// 累计" says nothing until the reader knows over how long, and every other
+	// figure on the page is already a rate or a bound.
+	//
+	// Absent, with AnnualizedReturnNote saying why, over a window shorter than
+	// annualizeMinDays: a five-day 2% move annualizes to +330%, which is a number
+	// nobody should act on rather than a small one.
+	AnnualizedReturnPct  *float64 `json:"annualized_return_pct,omitempty"`
+	AnnualizedReturnNote string   `json:"annualized_return_note,omitempty"`
+	// AnnualizedVolatilityPct is the sample standard deviation of the per-period
+	// returns scaled by sqrt(tradingDaysPerYear). It is what makes the yearly rate
+	// comparable: the same return earned smoothly and earned through a 40% swing
+	// are different products.
+	//
+	// Only for PerfSourceDaily, and only past volatilityMinPeriods. Analysis runs
+	// happen whenever someone clicks Analyze — twice in an hour, then not for a
+	// month — and scaling that spacing by sqrt(252) would invent a number.
+	AnnualizedVolatilityPct *float64 `json:"annualized_volatility_pct,omitempty"`
+	VolatilityNote          string   `json:"volatility_note,omitempty"`
 	// Benchmark is absent when none was asked for, the code is unknown, there is
 	// nothing to compare, or the fetch failed — BenchmarkError explains the last.
 	Benchmark      *BenchmarkSeries `json:"benchmark,omitempty"`
 	BenchmarkError string           `json:"benchmark_error,omitempty"`
 }
+
+// annualizeMinDays is the shortest window worth restating as a yearly rate.
+// Below a month the compounding exponent is large enough that a normal week's
+// noise dominates the answer.
+const annualizeMinDays = 30
+
+// volatilityMinPeriods is how many per-period returns the standard deviation
+// needs before it describes the portfolio rather than the sample.
+const volatilityMinPeriods = 20
+
+// tradingDaysPerYear is the conventional scaling for daily observations.
+const tradingDaysPerYear = 252
 
 func rangeToSince(rng string, now time.Time) int64 {
 	switch rng {
@@ -148,6 +181,7 @@ func (s *PerformanceService) series(ctx context.Context, userID, portfolioID str
 			}
 			perf := computePerformance(snaps)
 			perf.Source = PerfSourceDaily
+			annualize(&perf)
 			return perf, nil
 		}
 	}
@@ -157,7 +191,79 @@ func (s *PerformanceService) series(ctx context.Context, userID, portfolioID str
 	}
 	perf := computePerformance(snaps)
 	perf.Source = PerfSourceAnalysis
+	annualize(&perf)
 	return perf, nil
+}
+
+// annualize fills in the yearly rate and, where the observations support it, the
+// volatility. It runs after the source is known because the two figures need
+// different things: the rate needs only the endpoints and the span, while the
+// volatility needs evenly spaced observations to have a scaling factor at all.
+func annualize(perf *Performance) {
+	if len(perf.Points) < 2 {
+		return
+	}
+	first := perf.Points[0].T
+	last := perf.Points[len(perf.Points)-1].T
+	days := last.Sub(first).Hours() / 24
+	switch {
+	case days < annualizeMinDays:
+		perf.AnnualizedReturnNote = fmt.Sprintf("区间只有 %.0f 天，年化会把几天的波动放大成一整年的收益，暂不给出", days)
+	default:
+		growth := 1 + perf.CumulativeReturnPct/100
+		if growth <= 0 {
+			// Nothing left to compound from. Prices alone cannot get here, but a
+			// NaN on the page is worse than an explained blank.
+			perf.AnnualizedReturnNote = "区间内本金已全部亏尽，年化无法计算"
+		} else {
+			rate := (math.Pow(growth, 365/days) - 1) * 100
+			perf.AnnualizedReturnPct = &rate
+		}
+	}
+
+	if perf.Source != PerfSourceDaily {
+		perf.VolatilityNote = "波动率需要间隔一致的观测点；当前曲线来自分析运行，运行时间由人决定，算出来的年化波动没有意义"
+		return
+	}
+	returns := periodReturns(perf.Points)
+	if len(returns) < volatilityMinPeriods {
+		perf.VolatilityNote = fmt.Sprintf("只有 %d 个观测区间，标准差描述的是样本而不是这个组合，暂不给出", len(returns))
+		return
+	}
+	vol := stdDev(returns) * math.Sqrt(tradingDaysPerYear) * 100
+	perf.AnnualizedVolatilityPct = &vol
+}
+
+// periodReturns reads the per-period returns back off the chained index, so they
+// carry the same contribution handling as the curve itself.
+func periodReturns(points []PerfPoint) []float64 {
+	out := make([]float64, 0, len(points)-1)
+	for i := 1; i < len(points); i++ {
+		prev := 1 + points[i-1].CumulativeReturnPct/100
+		if prev <= 0 {
+			continue
+		}
+		out = append(out, (1+points[i].CumulativeReturnPct/100)/prev-1)
+	}
+	return out
+}
+
+// stdDev is the sample standard deviation (n−1): these observations are a sample
+// of the portfolio's behaviour, not the whole population of it.
+func stdDev(values []float64) float64 {
+	if len(values) < 2 {
+		return 0
+	}
+	mean := 0.0
+	for _, v := range values {
+		mean += v
+	}
+	mean /= float64(len(values))
+	sum := 0.0
+	for _, v := range values {
+		sum += (v - mean) * (v - mean)
+	}
+	return math.Sqrt(sum / float64(len(values)-1))
 }
 
 // maxBenchmarkBars caps how much index history one request may pull.

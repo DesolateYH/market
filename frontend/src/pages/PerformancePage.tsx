@@ -163,6 +163,38 @@ export function PerformancePage() {
                 </CardContent>
               </Card>
             )}
+            {/* Both figures are withheld by the server rather than zeroed when the
+                window cannot support them, so the card shows the reason it was
+                given: a blank reads as an outage and a 0 reads as a flat
+                portfolio. */}
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">年化收益</CardTitle></CardHeader>
+              <CardContent>
+                {data.annualized_return_pct == null ? (
+                  <p className="text-sm text-muted-foreground">{data.annualized_return_note || '暂不给出'}</p>
+                ) : (
+                  <>
+                    <Delta className="text-2xl font-bold" value={data.annualized_return_pct} percent digits={2} />
+                    <p className="mt-1 text-xs text-muted-foreground">把区间收益折算成一整年的速度，用来和别的产品比</p>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">年化波动</CardTitle></CardHeader>
+              <CardContent>
+                {data.annualized_volatility_pct == null ? (
+                  <p className="text-sm text-muted-foreground">{data.volatility_note || '暂不给出'}</p>
+                ) : (
+                  <>
+                    <p className="text-2xl font-bold text-foreground tabular-nums">
+                      {data.annualized_volatility_pct.toFixed(2)}%
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">同样的年化收益，波动越大越难拿住</p>
+                  </>
+                )}
+              </CardContent>
+            </Card>
             <Card>
               <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">观测点</CardTitle></CardHeader>
               <CardContent>

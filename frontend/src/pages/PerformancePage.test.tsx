@@ -240,3 +240,45 @@ describe('PerformancePage', () => {
     expect(screen.queryByText(/单日下跌/)).not.toBeInTheDocument()
   })
 })
+
+describe('PerformancePage 年化', () => {
+  beforeEach(() => {
+    vi.mocked(listBenchmarks).mockResolvedValue([])
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // "+8% 累计" says nothing until the reader knows over how long, and the yearly
+  // rate is what makes it comparable to anything else they hold.
+  it('给出年化收益与年化波动', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints, cumulative_return_pct: 10, max_drawdown_pct: 4,
+      start_value: 1000, end_value: 1100, count: 2, source: 'daily',
+      annualized_return_pct: 12.5, annualized_volatility_pct: 16.2,
+    } as never)
+    renderAt('/portfolios/p1/performance')
+
+    expect(await screen.findByText('年化收益')).toBeInTheDocument()
+    expect(screen.getByText('+12.50%')).toBeInTheDocument()
+    expect(screen.getByText('年化波动')).toBeInTheDocument()
+    expect(screen.getByText(/16.20%/)).toBeInTheDocument()
+  })
+
+  // A withheld figure explains itself. A blank card would read as an outage, and
+  // a 0 would read as a portfolio that never moves.
+  it('算不出来时给出服务端的原因，而不是 0', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints, cumulative_return_pct: 2, max_drawdown_pct: 0,
+      start_value: 1000, end_value: 1020, count: 2, source: 'daily',
+      annualized_return_note: '区间只有 3 天，年化会把几天的波动放大成一整年的收益，暂不给出',
+      volatility_note: '只有 2 个观测区间，标准差描述的是样本而不是这个组合，暂不给出',
+    } as never)
+    renderAt('/portfolios/p1/performance')
+
+    expect(await screen.findByText(/区间只有 3 天/)).toBeInTheDocument()
+    expect(screen.getByText(/只有 2 个观测区间/)).toBeInTheDocument()
+    expect(screen.queryByText('+0.00%')).toBeNull()
+  })
+})
