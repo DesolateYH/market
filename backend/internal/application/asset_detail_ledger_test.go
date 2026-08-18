@@ -195,3 +195,61 @@ func TestAssetDetailFallsBackToThePortfolioIDWhenTheBookIsGone(t *testing.T) {
 		t.Fatalf("已删除组合的流水应仍可见: %+v", detail.Ledger.Books)
 	}
 }
+
+// The roll-up says how much was banked and says nothing about when anything
+// happened. "When did I buy this" needs the rows, and they were one filter away.
+func TestAssetDetailCarriesTheRecentTradeRows(t *testing.T) {
+	svc := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{},
+		Trades: stubAssetTrades{trades: []domain.Trade{
+			assetTrade("p1", "110022", "buy", "2025-03-01", 10000, shares(5000)),
+			assetTrade("p1", "005827", "buy", "2025-04-01", 4000, shares(2000)),
+			assetTrade("p2", "110022", "buy", "2026-01-05", 1000, shares(400)),
+			assetTrade("p1", "110022", "sell", "2026-02-01", 6000, shares(2500)),
+		}},
+	})
+
+	detail, err := svc.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	rows := detail.Ledger.Trades
+	if len(rows) != 3 {
+		t.Fatalf("期望 3 行（另一个代码的不算），得到 %+v", rows)
+	}
+	// Newest first: the question is what happened recently.
+	if rows[0].TradeDate != "2026-02-01" || rows[2].TradeDate != "2025-03-01" {
+		t.Fatalf("应按日期从新到旧: %+v", rows)
+	}
+	// Each row says which book it was in, or the roll-up above is unreadable.
+	if rows[0].PortfolioName != "核心组合" || rows[1].PortfolioName != "卫星组合" {
+		t.Fatalf("组合名未带上: %+v", rows)
+	}
+}
+
+// A ten-year ledger would push everything below it off the page. The cap is
+// stated in the payload so the card can say the list is not the whole story.
+func TestAssetDetailBoundsTheTradeRows(t *testing.T) {
+	var trades []domain.Trade
+	for i := 0; i < maxAssetTradeRows+5; i++ {
+		trades = append(trades, assetTrade("p1", "110022", "buy", "2025-01-01", 100, shares(10)))
+	}
+	svc := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{},
+		Trades:     stubAssetTrades{trades: trades},
+	})
+
+	detail, err := svc.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if len(detail.Ledger.Trades) != maxAssetTradeRows {
+		t.Fatalf("rows = %d, want %d", len(detail.Ledger.Trades), maxAssetTradeRows)
+	}
+	// The counts above are over everything, not over the rows shown.
+	if detail.Ledger.TradeCount != maxAssetTradeRows+5 {
+		t.Fatalf("trade_count = %d; the cap must not change the total", detail.Ledger.TradeCount)
+	}
+}

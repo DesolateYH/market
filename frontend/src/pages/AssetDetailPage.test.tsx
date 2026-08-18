@@ -140,6 +140,10 @@ describe('AssetDetailPage 流水', () => {
         realized_pnl: 1000,
         first_date: '2025-03-01',
         last_date: '2026-02-01',
+        trades: [
+          { portfolio_id: 'p1', portfolio_name: '核心组合', side: 'sell', trade_date: '2026-02-01', amount: 6000, shares: 2500 },
+          { portfolio_id: 'p1', portfolio_name: '核心组合', side: 'buy', trade_date: '2025-03-01', amount: 10000 },
+        ],
         books: [
           {
             portfolio_id: 'p1',
@@ -165,7 +169,7 @@ describe('AssetDetailPage 流水', () => {
 
     expect(await screen.findByText('我在它上面赚到了多少')).toBeInTheDocument()
     expect(screen.getByText(/共 3 笔流水/)).toBeInTheDocument()
-    expect(screen.getByText(/2025-03-01/)).toBeInTheDocument()
+    expect(screen.getAllByText(/2025-03-01/).length).toBeGreaterThan(0)
   })
 
   // A total that silently drops the books it could not amortize reads as
@@ -181,6 +185,7 @@ describe('AssetDetailPage 流水', () => {
         fee_amount: 0,
         realized_pnl: 0,
         unamortized_books: ['核心组合'],
+        trades: [],
         books: [
           {
             portfolio_id: 'p1',
@@ -261,5 +266,48 @@ describe('AssetDetailPage 下一步动作', () => {
     renderPage({ ...detail, held_in: [], total_amount: 0 })
     await waitFor(() => expect(fetchAssetDetail).toHaveBeenCalled())
     expect(screen.queryByRole('link', { name: /设置止损/ })).toBeNull()
+  })
+})
+
+describe('AssetDetailPage 流水明细', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The roll-up answers "how much"; only the rows answer "when did I buy this".
+  it('列出最近的流水，并标出哪本账', async () => {
+    renderPage({
+      ...detail,
+      ledger: {
+        trade_count: 2, buy_amount: 10000, sell_amount: 6000, dividend_amount: 0,
+        fee_amount: 0, realized_pnl: 1000, books: [],
+        trades: [
+          { portfolio_id: 'p1', portfolio_name: '核心组合', side: 'sell', trade_date: '2026-02-01', amount: 6000, shares: 2500 },
+          { portfolio_id: 'p2', portfolio_name: '卫星组合', side: 'buy', trade_date: '2025-03-01', amount: 10000 },
+        ],
+      },
+    })
+
+    expect(await screen.findByText('2026-02-01')).toBeInTheDocument()
+    // 卫星组合 appears in the holdings table above as well, so this only asserts
+    // the row exists at all.
+    expect(screen.getAllByText('卫星组合').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('卖出').length).toBeGreaterThan(0)
+  })
+
+  // The list is capped, so it has to say the total rather than let the reader
+  // count the rows and conclude that is everything.
+  it('被截断时说明总共有多少笔', async () => {
+    renderPage({
+      ...detail,
+      ledger: {
+        trade_count: 40, buy_amount: 10000, sell_amount: 0, dividend_amount: 0,
+        fee_amount: 0, realized_pnl: 0, books: [],
+        trades: [{ portfolio_id: 'p1', portfolio_name: '核心组合', side: 'buy', trade_date: '2025-03-01', amount: 100 }],
+      },
+    })
+
+    expect(await screen.findByText(/共 40 笔，这里只列最近 1 笔/)).toBeInTheDocument()
   })
 })

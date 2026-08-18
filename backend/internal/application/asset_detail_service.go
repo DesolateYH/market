@@ -12,6 +12,11 @@ import (
 // maxAssetVerdicts bounds the judgement timeline on the detail page.
 const maxAssetVerdicts = 20
 
+// maxAssetTradeRows bounds the ledger rows shown for the code. A ten-year history
+// would push every section below it off the page, and the roll-up above already
+// answers "how much"; these rows answer "when".
+const maxAssetTradeRows = 20
+
 // AssetPortfolios lists the account's portfolios with their holdings.
 type AssetPortfolios interface {
 	List(ctx context.Context, userID string) ([]domain.Portfolio, error)
@@ -72,6 +77,20 @@ type AssetLedgerBook struct {
 	LastDate       string   `json:"last_date,omitempty"`
 }
 
+// AssetLedgerTrade is one ledger row for this code, labelled with its book.
+type AssetLedgerTrade struct {
+	PortfolioID   string           `json:"portfolio_id"`
+	PortfolioName string           `json:"portfolio_name"`
+	Side          domain.TradeSide `json:"side"`
+	TradeDate     string           `json:"trade_date"`
+	Amount        float64          `json:"amount"`
+	// Shares is nil when it was not recorded — the same distinction the ledger
+	// tab keeps, because a 0 there would drive a cost amortization.
+	Shares *float64 `json:"shares,omitempty"`
+	Fee    float64  `json:"fee,omitempty"`
+	Note   string   `json:"note,omitempty"`
+}
+
 // AssetLedger is what the account did with one code, rolled up across books.
 //
 // It exists because "did I make money on this fund" was answerable only one
@@ -89,9 +108,13 @@ type AssetLedger struct {
 	UnamortizedBooks []string `json:"unamortized_books,omitempty"`
 	// Books is one line per portfolio that has trades for this code, in the
 	// order the account's portfolio list gives them.
-	Books     []AssetLedgerBook `json:"books"`
-	FirstDate string            `json:"first_date,omitempty"`
-	LastDate  string            `json:"last_date,omitempty"`
+	Books []AssetLedgerBook `json:"books"`
+	// Trades are the most recent rows, newest first, capped at maxAssetTradeRows.
+	// TradeCount above is over the whole history, so the two disagree on purpose
+	// once the cap bites — the card says so.
+	Trades    []AssetLedgerTrade `json:"trades"`
+	FirstDate string             `json:"first_date,omitempty"`
+	LastDate  string             `json:"last_date,omitempty"`
 }
 
 type AssetDetailServiceArgs struct {
@@ -272,7 +295,10 @@ func buildAssetLedger(code string, trades []domain.Trade, bookNames map[string]s
 		return nil
 	}
 
-	ledger := &AssetLedger{Books: make([]AssetLedgerBook, 0, len(order))}
+	ledger := &AssetLedger{
+		Books:  make([]AssetLedgerBook, 0, len(order)),
+		Trades: []AssetLedgerTrade{},
+	}
 	for _, portfolioID := range order {
 		rows := byBook[portfolioID]
 		// One code's amortization never depends on another's, so the basis of the
@@ -320,6 +346,33 @@ func buildAssetLedger(code string, trades []domain.Trade, bookNames map[string]s
 	}
 	if len(ledger.Books) == 0 {
 		return nil
+	}
+
+	// Newest first across every book: "what happened recently" does not care which
+	// account it happened in, and the row says which anyway.
+	rows := make([]domain.Trade, 0, ledger.TradeCount)
+	for _, portfolioID := range order {
+		rows = append(rows, byBook[portfolioID]...)
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].TradeDate != rows[j].TradeDate {
+			return rows[i].TradeDate > rows[j].TradeDate
+		}
+		return rows[i].CreatedAt.After(rows[j].CreatedAt)
+	})
+	if len(rows) > maxAssetTradeRows {
+		rows = rows[:maxAssetTradeRows]
+	}
+	for _, trade := range rows {
+		name := bookNames[trade.PortfolioID]
+		if name == "" {
+			name = trade.PortfolioID
+		}
+		ledger.Trades = append(ledger.Trades, AssetLedgerTrade{
+			PortfolioID: trade.PortfolioID, PortfolioName: name, Side: trade.Side,
+			TradeDate: trade.TradeDate, Amount: trade.Amount, Shares: trade.Shares,
+			Fee: trade.Fee, Note: trade.Note,
+		})
 	}
 	ledger.BuyAmount = math.Round(ledger.BuyAmount*100) / 100
 	ledger.SellAmount = math.Round(ledger.SellAmount*100) / 100

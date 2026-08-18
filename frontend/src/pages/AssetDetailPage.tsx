@@ -10,6 +10,7 @@ import { ErrorState, InlineEmpty, PageHeader } from '@/components/states'
 import { VerdictTimeline } from '@/components/VerdictPanel'
 import { Delta } from '@/components/Delta'
 import { fetchAssetDetail, type AssetLedger } from '@/lib/ask-api'
+import { TRADE_SIDE_LABEL } from '@/lib/trade-api'
 import { formatMoney } from '@/lib/format-number'
 import { formatDateTime } from '@/lib/format-date'
 import { chartAxisProps, chartTooltipProps } from '@/lib/chart-theme'
@@ -140,6 +141,44 @@ function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
                   {book.portfolio_name}：{book.unknown}
                 </p>
               ))}
+            {ledger.trades.length > 0 ? (
+              <div className="mt-4">
+                <p className="mb-1 text-sm text-muted-foreground">
+                  最近的流水
+                  {ledger.trades.length < ledger.trade_count
+                    ? `（共 ${ledger.trade_count} 笔，这里只列最近 ${ledger.trades.length} 笔）`
+                    : ''}
+                </p>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[420px] text-sm">
+                    <thead>
+                      <tr className="text-left text-muted-foreground">
+                        <th className="py-1.5 font-medium">日期</th>
+                        <th className="py-1.5 font-medium">类型</th>
+                        <th className="py-1.5 font-medium">组合</th>
+                        <th className="py-1.5 text-right font-medium">金额</th>
+                        <th className="py-1.5 text-right font-medium">份额</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ledger.trades.map((row, index) => (
+                        <tr key={`${row.trade_date}-${row.portfolio_id}-${index}`} className="border-t border-border">
+                          <td className="py-1.5 tabular-nums">{row.trade_date}</td>
+                          <td className="py-1.5">{TRADE_SIDE_LABEL[row.side]}</td>
+                          <td className="py-1.5 text-muted-foreground">{row.portfolio_name}</td>
+                          <td className="py-1.5 text-right tabular-nums">{formatMoney(row.amount)}</td>
+                          {/* An em dash, not 0: a share count of 0 would drive the
+                              cost amortization the numbers above come from. */}
+                          <td className="py-1.5 text-right tabular-nums">
+                            {row.shares == null ? <span className="text-muted-foreground">—</span> : row.shares}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
             <p className="mt-2 text-xs text-muted-foreground">
               每本账各自摊销成本后再相加。把各账的流水按代码合在一起算，会用一本账的买入去冲抵另一本账的卖出，得到的数字和「交易流水」标签里的对不上。
             </p>

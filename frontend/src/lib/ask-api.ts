@@ -85,6 +85,19 @@ export type AssetLedgerBook = {
   last_date?: string
 }
 
+/** One ledger row for the code, labelled with the book it was in. */
+export type AssetLedgerTrade = {
+  portfolio_id: string
+  portfolio_name: string
+  side: 'buy' | 'sell' | 'dividend'
+  trade_date: string
+  amount: number
+  /** Absent when it was not recorded — different from 0, which would drive an amortization. */
+  shares?: number
+  fee?: number
+  note?: string
+}
+
 /** AssetLedger is what the account did with one code, across every book. */
 export type AssetLedger = {
   trade_count: number
@@ -96,6 +109,8 @@ export type AssetLedger = {
   /** Books whose share of the P&L is unknown. The total leaves them out, so it has to name them. */
   unamortized_books?: string[]
   books: AssetLedgerBook[]
+  /** The most recent rows, newest first and capped, so trade_count can exceed this length. */
+  trades: AssetLedgerTrade[]
   first_date?: string
   last_date?: string
 }
