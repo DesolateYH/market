@@ -28,6 +28,7 @@ function renderPalette() {
           <Route path="/" element={<div>HOME</div>} />
           <Route path="/news" element={<div>NEWS PAGE</div>} />
           <Route path="/portfolios/p1" element={<div>PORTFOLIO P1</div>} />
+          <Route path="/assets/:code" element={<div>ASSET PAGE</div>} />
         </Routes>
       </MemoryRouter>
       </AuthContext.Provider>
@@ -78,11 +79,13 @@ describe('CommandPalette', () => {
     expect(screen.getByText('HOME')).toBeInTheDocument()
   })
 
+  // A code-shaped query always keeps the 标的 row (see 标的跳转 below), so the
+  // empty state is about a query that cannot be a code at all.
   it('says so when nothing matches', async () => {
     const user = userEvent.setup()
     renderPalette()
     await user.keyboard('{Control>}k{/Control}')
-    await user.type(await screen.findByPlaceholderText(/跳转/), 'zzzzz')
+    await user.type(await screen.findByPlaceholderText(/跳转/), '不存在的东西')
     expect(await screen.findByText('没有匹配项')).toBeInTheDocument()
   })
 })
@@ -127,5 +130,58 @@ describe('CommandPalette role filtering', () => {
     await user.keyboard('{Control>}k{/Control}')
     await user.type(await screen.findByPlaceholderText(/跳转/), '设置')
     expect(screen.getByRole('button', { name: /全局设置/ })).toBeInTheDocument()
+  })
+})
+
+describe('CommandPalette 标的跳转', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Every other route to the detail page went through finding the code in a
+  // table first, and it is the richest single view in the app.
+  it('输入代码就能跳到标的详情', async () => {
+    const user = userEvent.setup()
+    renderPalette()
+    await user.keyboard('{Control>}k{/Control}')
+    await user.type(await screen.findByPlaceholderText(/跳转/), '600519')
+    await user.keyboard('{Enter}')
+
+    expect(await screen.findByText('ASSET PAGE')).toBeInTheDocument()
+  })
+
+  // Almost any latin word is a plausible ticker, so the row cannot be the default
+  // one: "news" would send Enter to /assets/NEWS and leave the page unreachable.
+  it('页面能匹配时，标的行排在后面而不是抢走回车', async () => {
+    const user = userEvent.setup()
+    renderPalette()
+    await user.keyboard('{Control>}k{/Control}')
+    await user.type(await screen.findByPlaceholderText(/跳转/), 'news')
+    await user.keyboard('{Enter}')
+
+    expect(await screen.findByText('NEWS PAGE')).toBeInTheDocument()
+  })
+
+  // A ticker the app has never seen still gets a row: the detail page answers
+  // "you do not hold this" rather than 404, which is the useful answer.
+  it('没有页面匹配时，代码行就是默认项', async () => {
+    const user = userEvent.setup()
+    renderPalette()
+    await user.keyboard('{Control>}k{/Control}')
+    await user.type(await screen.findByPlaceholderText(/跳转/), 'NVDA')
+    await user.keyboard('{Enter}')
+
+    expect(await screen.findByText('ASSET PAGE')).toBeInTheDocument()
+  })
+
+  // Otherwise every page name typed grows a bogus 「标的详情 组合」 row under it.
+  it('中文搜索词不会多出一个标的行', async () => {
+    const user = userEvent.setup()
+    renderPalette()
+    await user.keyboard('{Control>}k{/Control}')
+    await user.type(await screen.findByPlaceholderText(/跳转/), '组合')
+
+    expect(screen.queryByText(/标的详情/)).toBeNull()
   })
 })

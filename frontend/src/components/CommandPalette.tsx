@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { useAuth } from '@/components/auth-context'
-import { filterCommands, type Command } from '@/lib/command-search'
+import { assetCommand, filterCommands, type Command } from '@/lib/command-search'
 import { OPEN_COMMAND_PALETTE } from '@/lib/command-palette-open'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +22,7 @@ const PAGES: Command[] = [
   { id: 'notifications', label: '通知', to: '/notifications', keywords: 'notifications tongzhi' },
   { id: 'reports', label: '报表', to: '/reports', keywords: 'reports baobiao' },
   { id: 'report-runs', label: '报表运行', to: '/report-runs', keywords: 'report runs baobiao yunxing' },
+  { id: 'scorecard', label: '判断记分卡', to: '/verdict-scorecard', keywords: 'verdict scorecard panduan jifenka' },
 ]
 
 // Wrapped in RequireAdmin, which redirects to "/" — offering these to a normal
@@ -82,6 +83,7 @@ export function CommandPalette() {
     if (open) inputRef.current?.focus()
   }, [open])
 
+  const asset = useMemo(() => assetCommand(query), [query])
   const commands = useMemo<Command[]>(
     () => [
       ...PAGES,
@@ -95,7 +97,12 @@ export function CommandPalette() {
     ],
     [portfolios, user?.role],
   )
-  const results = filterCommands(query, commands)
+  // Appended after the filter, never inside it: almost any latin word is a
+  // plausible ticker, so "news" would otherwise offer /assets/NEWS as the default
+  // and Enter would leave the news page unreachable. Last means a page match
+  // always wins, and the row is only the default when nothing else matched.
+  const matched = filterCommands(query, commands)
+  const results = asset ? [...matched, asset] : matched
 
   if (!open) return null
 

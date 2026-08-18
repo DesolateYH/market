@@ -29,3 +29,23 @@ export function filterCommands(query: string, commands: Command[]): Command[] {
   }
   return scored.sort((a, b) => a.rank - b.rank).map((s) => s.command)
 }
+
+/**
+ * assetCommand turns a query that looks like a security code into a jump to its
+ * detail page.
+ *
+ * That page gathers the quote, every book holding it, the fund's own disclosure,
+ * the ledger, the judgement history and the news — and the palette could not
+ * reach it, because every route there went through finding the code in a table
+ * first.
+ *
+ * The shape test is deliberately narrow: letters, digits, dot, caret and colon,
+ * two characters or more. A Chinese query is a page name, and a query with a
+ * space is a phrase — offering either as a code would put a bogus 「标的详情 组合」
+ * row under half the searches anyone types.
+ */
+export function assetCommand(query: string): Command | null {
+  const code = query.trim().toUpperCase()
+  if (code.length < 2 || !/^[A-Z0-9.^:]+$/.test(code)) return null
+  return { id: `asset-${code}`, label: `标的详情 ${code}`, to: `/assets/${code}`, group: '标的' }
+}
