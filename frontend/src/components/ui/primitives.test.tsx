@@ -5,6 +5,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from './tabs'
 import { Select } from './select'
 import { FilterChip, ToggleButton } from './toggle'
 import { Input } from './input'
+import { Card, CardContent, CardHeader, CardTitle } from './card'
 
 afterEach(() => cleanup())
 
@@ -105,5 +106,34 @@ describe('ui primitives', () => {
     </>)
     expect(screen.getByRole('button', { name: 't' }).getAttribute('type')).toBe('button')
     expect(screen.getByRole('button', { name: 'c' }).getAttribute('type')).toBe('button')
+  })
+})
+
+describe('CardTitle 的标题层级', () => {
+  afterEach(() => cleanup())
+
+  // Every section of every page is a Card, and the title was a plain div. A
+  // screen reader user got one h1 per page and no way to jump between the
+  // sections under it — the whole outline of a 6-card dashboard was invisible.
+  it('卡片标题是二级标题，读屏器能据此跳转', () => {
+    render(
+      <Card>
+        <CardHeader>
+          <CardTitle>持仓行业分布</CardTitle>
+        </CardHeader>
+        <CardContent>内容</CardContent>
+      </Card>,
+    )
+    const heading = screen.getByRole('heading', { name: '持仓行业分布' })
+    expect(heading.tagName).toBe('H2')
+  })
+
+  // The class list is what every page tunes (text-base on dense list cards), so
+  // it has to keep composing rather than being replaced by the heading defaults.
+  it('仍然接受 className 覆盖', () => {
+    render(<CardTitle className="text-base">流水</CardTitle>)
+    const heading = screen.getByRole('heading', { name: '流水' })
+    expect(heading.className).toContain('text-base')
+    expect(heading.className).toContain('font-semibold')
   })
 })
