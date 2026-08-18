@@ -111,6 +111,19 @@ type Overview struct {
 	// LedgerPortfolios is how many portfolios have any trades at all. Zero means
 	// "no ledger yet", which the card shows instead of asserting a confident 0.
 	LedgerPortfolios int `json:"ledger_portfolios"`
+	// TotalPnL is RealizedPnL + TotalGain: what the account has made, banked and
+	// on paper together. Both halves were already on this page and never added.
+	//
+	// It is nil rather than 0 whenever either half is unknown — a ledger read that
+	// failed (RealizedPnL would be a 0 nobody produced), an account holding
+	// positions none of which has a cost recorded, or an account with nothing in
+	// it at all. Zero would read as "you are exactly break-even".
+	TotalPnL *float64 `json:"total_pnl,omitempty"`
+	// UncostedCodes and UncostedAmount are the held positions TotalGain — and so
+	// TotalPnL — could not cover, and how much money that is. A caveat without
+	// its size cannot be judged.
+	UncostedCodes  []string `json:"uncosted_codes,omitempty"`
+	UncostedAmount float64  `json:"uncosted_amount,omitempty"`
 }
 
 // fillRealized derives the account-wide realized P&L one portfolio at a time.
@@ -151,8 +164,12 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		return ov, err
 	}
 	ov.PortfolioCount = len(portfolios)
+	// Gathered so the account-wide P&L can be built from the same rules one book
+	// uses (domain.BuildBookPnL), rather than a second copy of them here.
+	var allHoldings []domain.Holding
 	for _, p := range portfolios {
 		ov.TotalCash += p.CashAmount
+		allHoldings = append(allHoldings, p.Holdings...)
 		for _, h := range p.Holdings {
 			ov.TotalInvested += h.Amount
 			if h.CostAmount > 0 {
@@ -233,13 +250,26 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 
 	// Like the trend, one card: a ledger read that fails logs and leaves the card
 	// empty rather than failing the whole overview.
+	ledgerRead := false
+	tradeCount := 0
 	if s.trades != nil {
 		trades, err := s.trades.ListByUser(ctx, userID)
 		if err != nil {
 			log.Printf("dashboard: realized p&l for %s: %v", userID, err)
 		} else {
 			s.fillRealized(&ov, trades)
+			ledgerRead = true
+			tradeCount = len(trades)
 		}
+	}
+	// Both halves are known only now: the banked one needs the ledger, the paper
+	// one the cost basis. A read that failed leaves RealizedPnL at a 0 nobody
+	// produced, so no total is published at all in that case.
+	if ledgerRead && (len(allHoldings) > 0 || tradeCount > 0) {
+		combined := domain.BuildBookPnL(allHoldings, domain.LedgerBasis{RealizedPnL: ov.RealizedPnL})
+		ov.TotalPnL = combined.Total
+		ov.UncostedCodes = combined.UncostedCodes
+		ov.UncostedAmount = combined.UncostedAmount
 	}
 
 	if ov.LatestNotifications == nil {
