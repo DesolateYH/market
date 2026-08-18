@@ -302,6 +302,7 @@ func main() {
 		CacheWriter:   marketCacheRepo,
 		Config:        settingsService,
 		Performance:   performanceService,
+		Industry:      industryMixService,
 	})
 
 	quoteBatchService := application.NewQuoteBatchService(application.QuoteBatchServiceArgs{

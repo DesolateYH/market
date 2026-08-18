@@ -19,6 +19,9 @@ export function metricIsPercent(metric: AlertMetric): boolean {
 
 // 跌破/涨过 only reads right for signed change metrics. 回撤 is a positive
 // magnitude, so 「涨过 10%」 would describe the opposite of what it means.
+// 最大行业占比 is a share, not a change, so it belongs with 回撤 rather than here:
+// 「涨过 25%」 would describe an industry that grew by a quarter instead of one
+// that is a quarter of the book.
 const DIRECTIONAL_METRICS: AlertMetric[] = [
   'holding_price_pct',
   'portfolio_price_pct',

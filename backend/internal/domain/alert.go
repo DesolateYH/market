@@ -23,12 +23,17 @@ const (
 	MetricHoldingGainPct AlertMetric = "holding_gain_pct"
 	// MetricPortfolioGainPct is the same against the whole book's cost.
 	MetricPortfolioGainPct AlertMetric = "portfolio_gain_pct"
+	// MetricIndustryTopWeightPct is the largest single industry's share of the
+	// book, seen through its funds. It watches the one risk the holdings table
+	// cannot show: a book of five different funds that all bought the same sector.
+	MetricIndustryTopWeightPct AlertMetric = "industry_top_weight_pct"
 )
 
 func (m AlertMetric) Valid() bool {
 	switch m {
 	case MetricHoldingPriceAbs, MetricHoldingPricePct, MetricPortfolioPricePct,
-		MetricPortfolioDrawdownPct, MetricHoldingGainPct, MetricPortfolioGainPct:
+		MetricPortfolioDrawdownPct, MetricHoldingGainPct, MetricPortfolioGainPct,
+		MetricIndustryTopWeightPct:
 		return true
 	}
 	return false

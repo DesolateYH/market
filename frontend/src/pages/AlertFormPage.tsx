@@ -31,6 +31,7 @@ const METRICS: AlertMetric[] = [
   'portfolio_price_pct',
   'portfolio_gain_pct',
   'portfolio_drawdown_pct',
+  'industry_top_weight_pct',
 ]
 
 /** Fields a deep link (e.g. from a holdings row) may seed a new rule with. */

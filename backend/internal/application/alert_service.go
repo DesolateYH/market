@@ -68,6 +68,14 @@ type AlertServiceArgs struct {
 	Config      ConfigSource
 	// Optional: enables portfolio_drawdown_pct metric evaluation.
 	Performance PerformancePort
+	// Optional: enables industry_top_weight_pct metric evaluation.
+	Industry AlertIndustryPort
+}
+
+// AlertIndustryPort classifies where a book's money sits by industry
+// (application.IndustryMixService).
+type AlertIndustryPort interface {
+	IndustryMix(ctx context.Context, userID, portfolioID string) (domain.IndustryMix, error)
 }
 
 type AlertService struct {
@@ -79,6 +87,7 @@ type AlertService struct {
 	cacheWriter   MarketCacheWriter
 	config        ConfigSource
 	performance   PerformancePort
+	industry      AlertIndustryPort
 	allPortfolios OwnedPortfolioLister
 	batchQuotes   BatchQuoteResolver
 }
@@ -155,7 +164,7 @@ func NewAlertService(args AlertServiceArgs) *AlertService {
 	return &AlertService{
 		alerts: args.Alerts, prices: args.Prices, notifications: args.Notifications,
 		portfolios: args.Portfolios, quotes: args.Quotes, cacheWriter: args.CacheWriter,
-		config: args.Config, performance: args.Performance,
+		config: args.Config, performance: args.Performance, industry: args.Industry,
 	}
 }
 
@@ -372,6 +381,10 @@ func (s *AlertService) evaluateRule(ctx context.Context, userID string, rule dom
 		}, nil
 	}
 
+	if rule.Metric == domain.MetricIndustryTopWeightPct {
+		return s.evaluateIndustryConcentration(ctx, userID, rule)
+	}
+
 	holdings, codes, err := s.codesFor(ctx, userID, rule)
 	if err != nil {
 		return alerteval.Result{}, fmt.Errorf("alert eval: codes for rule %s: %w", rule.ID, err)
@@ -459,4 +472,40 @@ func (s *AlertService) fire(ctx context.Context, userID string, rule domain.Aler
 		Kind: domain.NotificationKindAlert, Severity: severity,
 		Title: fmt.Sprintf("告警：%s", rule.Name), BodyMD: body, Payload: payload,
 	}, outboundChannels(rule, now))
+}
+
+// evaluateIndustryConcentration watches the largest industry's share of the book,
+// which needs a look-through and a classification and so cannot live in the pure
+// engine — the same reason drawdown is evaluated here.
+//
+// Coverage below domain.XRayLowIndustryCoveragePct produces an explained
+// non-trigger rather than a comparison. Weights are over the whole holdings total,
+// so an unreachable classifier files everything as unclassified and the largest
+// slice reads 0%: a "warn above 25%" rule would go permanently quiet, and this is
+// a rule people set precisely so they do not have to keep checking.
+func (s *AlertService) evaluateIndustryConcentration(ctx context.Context, userID string, rule domain.AlertRule) (alerteval.Result, error) {
+	if s.industry == nil {
+		return alerteval.Result{Message: "行业集中度评估未启用"}, nil
+	}
+	mix, err := s.industry.IndustryMix(ctx, userID, rule.PortfolioID)
+	if err != nil {
+		return alerteval.Result{}, fmt.Errorf("alert eval: industry mix for %s: %w", rule.PortfolioID, err)
+	}
+	top, ok := domain.TopIndustry(mix)
+	if !ok {
+		coverage := 0.0
+		if mix.TotalAmount > 0 {
+			coverage = mix.ClassifiedAmount / mix.TotalAmount * 100
+		}
+		return alerteval.Result{Message: fmt.Sprintf(
+			"只有 %.0f%% 的持仓能归到行业（低于 %.0f%%），这次不判断行业集中度——占比的分母是全部持仓，归类不足时最大行业会显得很小",
+			coverage, domain.XRayLowIndustryCoveragePct)}, nil
+	}
+	return alerteval.Result{
+		Triggered: rule.Comparator.Compare(top.WeightPct, rule.Threshold),
+		Observed:  top.WeightPct,
+		Message: fmt.Sprintf("最大行业 %s 占 %.2f%% %s 阈值 %.2f%%（分母是全部持仓，已归类 %.0f%%）",
+			top.Industry, top.WeightPct, comparatorWordForRule(rule.Comparator), rule.Threshold,
+			mix.ClassifiedAmount/mix.TotalAmount*100),
+	}, nil
 }

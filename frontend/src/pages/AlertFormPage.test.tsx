@@ -308,3 +308,35 @@ describe('AlertFormPage', () => {
     expect(screen.getByLabelText('阈值')).toHaveValue('')
   })
 })
+
+describe('AlertFormPage 行业集中度', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([{ id: 'p1', name: '主组合' }] as never)
+    vi.mocked(createAlert).mockResolvedValue({ id: 'a1' })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // A book of five funds that all drifted into the same sector is the one risk the
+  // holdings table cannot show, and nothing was watching it.
+  it('可以对最大行业占比设置告警', async () => {
+    renderAt('/alerts/new')
+    const metric = await screen.findByLabelText('指标')
+    fireEvent.change(metric, { target: { value: 'industry_top_weight_pct' } })
+
+    expect(screen.getAllByText(/最大行业/).length).toBeGreaterThan(0)
+    // It is about the whole book, so no code field appears.
+    expect(screen.queryByLabelText('标的代码')).toBeNull()
+  })
+
+  // The hint has to state the denominator: the weight is over the whole holdings
+  // total, so a book that is mostly unclassified shows a small top industry.
+  it('提示里写清分母与归类不足的影响', async () => {
+    renderAt('/alerts/new')
+    fireEvent.change(await screen.findByLabelText('指标'), { target: { value: 'industry_top_weight_pct' } })
+
+    expect(screen.getByText(/分母是全部持仓/)).toBeInTheDocument()
+  })
+})

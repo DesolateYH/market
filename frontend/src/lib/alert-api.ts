@@ -9,6 +9,7 @@ export type AlertMetric =
   | 'portfolio_drawdown_pct'
   | 'holding_gain_pct'
   | 'portfolio_gain_pct'
+  | 'industry_top_weight_pct'
 export type Comparator = 'gt' | 'lt'
 export type AlertSeverity = 'info' | 'warning' | 'critical'
 
@@ -72,6 +73,7 @@ export const METRIC_LABELS: Record<AlertMetric, string> = {
   portfolio_drawdown_pct: '组合最大回撤',
   holding_gain_pct: '持仓持有收益率（止盈止损）',
   portfolio_gain_pct: '组合持有收益率',
+  industry_top_weight_pct: '最大行业占比（穿透后）',
 }
 
 // What each metric actually measures, and how to sign the threshold. The names
@@ -83,6 +85,8 @@ export const METRIC_HINTS: Record<AlertMetric, string> = {
   portfolio_drawdown_pct: '组合当前距历史峰值的回撤（%）。回撤为正数，如「高于 10」表示已回撤超过 10%。',
   holding_gain_pct: '该持仓相对成本的累计盈亏（%），与今日涨跌无关。止损填负数，如「低于 -15」；止盈如「高于 30」。需要该持仓已记录成本。',
   portfolio_gain_pct: '整个组合相对总成本的累计盈亏（%）。未记录成本的持仓不计入。亏损用负数，如「低于 -10」。',
+  industry_top_weight_pct:
+    '穿透基金后最大单一行业占比（%），分母是全部持仓（不含现金）。如「高于 25」表示某个行业已占超过四分之一。能归到行业的持仓不足 60% 时这条规则不判断，也不会误报为 0。',
 }
 
 export function metricRequiresCode(m: AlertMetric): boolean {

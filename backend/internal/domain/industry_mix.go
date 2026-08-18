@@ -351,3 +351,27 @@ func industryMixCaveats() []string {
 		"占比的分母是全部持仓金额（不含现金），所以各行业与「无法归类」加起来是 100%。",
 	}
 }
+
+// TopIndustry is the largest single industry slice, and whether there is an
+// answer at all.
+//
+// It refuses when the classification covers less than XRayLowIndustryCoveragePct
+// of the book. Weights here are over the whole holdings total, so an unreachable
+// classifier puts every yuan into Uncategorized and the largest slice reads 0% —
+// a "warn above 25%" rule would then go permanently quiet rather than fail
+// loudly, and a silent alert is worse than no alert.
+func TopIndustry(mix IndustryMix) (IndustrySlice, bool) {
+	if mix.TotalAmount <= 0 || len(mix.Slices) == 0 {
+		return IndustrySlice{}, false
+	}
+	if mix.ClassifiedAmount/mix.TotalAmount*100 < XRayLowIndustryCoveragePct {
+		return IndustrySlice{}, false
+	}
+	top := mix.Slices[0]
+	for _, slice := range mix.Slices[1:] {
+		if slice.WeightPct > top.WeightPct {
+			top = slice
+		}
+	}
+	return top, true
+}
