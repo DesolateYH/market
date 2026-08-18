@@ -268,6 +268,13 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 			for _, m := range perf.MonthlyReturns {
 				sec.MonthlyReturns = append(sec.MonthlyReturns, reportgen.MonthlyReturn{Month: m.Month, ReturnPct: m.ReturnPct})
 			}
+			// Carried through as pointers: the service withholds either figure when
+			// the window cannot support it, and an archived 0.00% is a claim nobody
+			// can go back and check. The two notes are joined because the report has
+			// one line for the pair.
+			sec.AnnualizedReturnPct = perf.AnnualizedReturnPct
+			sec.AnnualizedVolatilityPct = perf.AnnualizedVolatilityPct
+			sec.AnnualizedNote = joinNotes(perf.AnnualizedReturnNote, perf.VolatilityNote)
 		}
 		if events, err := s.alerts.ListEventsByPortfolio(ctx, userID, pid, 10); err == nil {
 			sec.RecentEvents = events
@@ -377,4 +384,17 @@ func hasReportSection(sections []string, name domain.ReportSection) bool {
 		}
 	}
 	return false
+}
+
+// joinNotes puts the withheld-figure explanations on one line, dropping the
+// empty ones. Two separate bullets for "no yearly rate" and "no volatility" read
+// as two problems when they are usually the same short window.
+func joinNotes(notes ...string) string {
+	kept := make([]string, 0, len(notes))
+	for _, note := range notes {
+		if strings.TrimSpace(note) != "" {
+			kept = append(kept, note)
+		}
+	}
+	return strings.Join(kept, "；")
 }

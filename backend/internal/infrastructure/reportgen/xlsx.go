@@ -45,7 +45,7 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 		sheet := "Performance"
 		_, _ = f.NewSheet(sheet)
 		used = true
-		f.SetSheetRow(sheet, "A1", &[]any{"组合", "累计收益率%", "最大回撤%", "观测点", "对比基准", "基准同期%", "超额收益%"})
+		f.SetSheetRow(sheet, "A1", &[]any{"组合", "累计收益率%", "年化收益%", "年化波动%", "最大回撤%", "观测点", "对比基准", "基准同期%", "超额收益%"})
 		row := 2
 		for _, p := range data.Portfolios {
 			// Blank rather than 0 when there is no benchmark: a 0 in a return
@@ -54,8 +54,17 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 			if p.BenchmarkName != "" {
 				benchReturn, excess = p.BenchmarkReturnPct, p.ExcessReturnPct
 			}
+			// Empty cells, not zeroes, for a window that could not support them —
+			// a spreadsheet will happily average a 0 into a nonsense number.
+			var annualized, volatility any
+			if p.AnnualizedReturnPct != nil {
+				annualized = *p.AnnualizedReturnPct
+			}
+			if p.AnnualizedVolatilityPct != nil {
+				volatility = *p.AnnualizedVolatilityPct
+			}
 			f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
-				p.Name, p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints),
+				p.Name, p.CumulativeReturnPct, annualized, volatility, p.MaxDrawdownPct, len(p.ValuePoints),
 				p.BenchmarkName, benchReturn, excess,
 			})
 			row++

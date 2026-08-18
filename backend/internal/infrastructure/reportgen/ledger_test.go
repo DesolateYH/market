@@ -124,3 +124,60 @@ func TestReportOmitsTheYearlyBreakdownWhenNothingWasSold(t *testing.T) {
 		t.Fatalf("expected no yearly section:\n%s", body)
 	}
 }
+
+// A mailed report is the copy someone keeps. It carried the cumulative return
+// and the drawdown but not the yearly rate, so the archived figure could not be
+// compared against anything — which is the whole point of keeping it.
+func TestReportCarriesTheAnnualizedFigures(t *testing.T) {
+	rate, vol := 12.5, 16.2
+	data := ReportData{
+		GeneratedAt: time.Unix(1700000000, 0).UTC(),
+		Title:       "月报",
+		Portfolios: []PortfolioSection{{
+			Name: "主组合", CumulativeReturnPct: 8.2,
+			AnnualizedReturnPct: &rate, AnnualizedVolatilityPct: &vol,
+		}},
+	}
+
+	for _, tc := range []struct {
+		name     string
+		renderer Renderer
+		ext      string
+	}{
+		{"markdown", MarkdownRenderer{}, "md"},
+		{"html", HTMLRenderer{}, "html"},
+	} {
+		body := renderToString(t, tc.renderer, data, tc.ext)
+		if !strings.Contains(body, "年化收益") || !strings.Contains(body, "12.50") {
+			t.Fatalf("%s report is missing the yearly rate:\n%s", tc.name, body)
+		}
+		if !strings.Contains(body, "年化波动") || !strings.Contains(body, "16.20") {
+			t.Fatalf("%s report is missing the volatility:\n%s", tc.name, body)
+		}
+	}
+}
+
+// The server withholds either figure when the window cannot support it, and the
+// report has to withhold it too. A 0.00% annualized return in an archived file
+// is a claim nobody can go back and check.
+func TestReportOmitsTheAnnualizedFiguresWhenTheyWereWithheld(t *testing.T) {
+	data := ReportData{
+		GeneratedAt: time.Unix(1700000000, 0).UTC(),
+		Title:       "月报",
+		Portfolios: []PortfolioSection{{
+			Name: "主组合", CumulativeReturnPct: 2.0,
+			AnnualizedNote: "区间只有 3 天，年化会把几天的波动放大成一整年的收益，暂不给出",
+		}},
+	}
+
+	for _, renderer := range []Renderer{MarkdownRenderer{}, HTMLRenderer{}} {
+		body := renderToString(t, renderer, data, "out")
+		if strings.Contains(body, "年化收益:") || strings.Contains(body, "年化收益</") {
+			t.Fatalf("a withheld figure was rendered anyway:\n%s", body)
+		}
+		// The reason travels instead, so the gap is not read as an outage.
+		if !strings.Contains(body, "区间只有 3 天") {
+			t.Fatalf("the reason did not travel:\n%s", body)
+		}
+	}
+}

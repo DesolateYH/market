@@ -33,6 +33,12 @@ type PortfolioSection struct {
 	BenchmarkReturnPct float64
 	ExcessReturnPct    float64
 	MonthlyReturns     []MonthlyReturn
+	// AnnualizedReturnPct and AnnualizedVolatilityPct are nil when the observation
+	// window could not support them, with AnnualizedNote carrying the reason. A
+	// 0.00% in an archived file is a claim nobody can go back and check.
+	AnnualizedReturnPct     *float64
+	AnnualizedVolatilityPct *float64
+	AnnualizedNote          string
 	// Ledger is nil when the portfolio has no trades recorded. A zero-valued
 	// struct would render as "已实现盈亏 0.00", telling the reader their selling
 	// made them nothing rather than that nothing was recorded.
