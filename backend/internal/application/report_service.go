@@ -222,6 +222,20 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 			continue // skip portfolios that no longer exist or aren't owned by this user
 		}
 		sec := reportgen.PortfolioSection{Name: portfolio.Name}
+		// Only the positions that recorded a cost. The holdings the report renders
+		// may come from an analysis run, which never carried one — a missing entry
+		// renders as unknown, and an empty map drops the columns entirely.
+		for _, holding := range portfolio.Holdings {
+			if holding.CostAmount <= 0 {
+				continue
+			}
+			if sec.Costs == nil {
+				sec.Costs = map[string]reportgen.HoldingCost{}
+			}
+			sec.Costs[holding.Code] = reportgen.HoldingCost{
+				CostAmount: holding.CostAmount, HoldingGain: holding.HoldingGain,
+			}
+		}
 
 		// holdings: prefer the latest completed run's analyzed holdings (have quotes);
 		// fall back to the portfolio's plain holdings.

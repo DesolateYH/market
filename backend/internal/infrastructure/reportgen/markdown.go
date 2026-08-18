@@ -26,9 +26,31 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 		fmt.Fprintf(&b, "## %s\n\n", p.Name)
 
 		if hasSection(sections, domain.SectionPortfolioOverview) {
-			b.WriteString("### 持仓\n\n| 代码 | 金额 | 占比 | 现价 |\n|---|---|---|---|\n")
+			// The cost columns appear only for a book that records costs: two
+			// columns of dashes are worse than none.
+			costed := len(p.Costs) > 0
+			b.WriteString("### 持仓\n\n| 代码 | 金额 | 占比 | 现价 |")
+			if costed {
+				b.WriteString(" 成本 | 持有收益 |")
+			}
+			b.WriteString("\n|---|---|---|---|")
+			if costed {
+				b.WriteString("---|---|")
+			}
+			b.WriteString("\n")
 			for _, h := range p.Holdings {
-				fmt.Fprintf(&b, "| %s | %.2f | %.1f%% | %s |\n", h.Code, h.Amount, h.Allocation*100, priceCell(h.Quote))
+				fmt.Fprintf(&b, "| %s | %.2f | %.1f%% | %s |", h.Code, h.Amount, h.Allocation*100, priceCell(h.Quote))
+				if costed {
+					cost, ok := p.Costs[h.Code]
+					if !ok {
+						// An em dash, not a 0: a 0 cost turns the whole position
+						// into profit.
+						b.WriteString(" — | — |")
+					} else {
+						fmt.Fprintf(&b, " %.2f | %.2f |", cost.CostAmount, cost.HoldingGain)
+					}
+				}
+				b.WriteString("\n")
 			}
 			b.WriteString("\n")
 		}

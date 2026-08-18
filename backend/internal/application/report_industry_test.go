@@ -127,3 +127,43 @@ func TestReportRendersWithoutAnIndustryReader(t *testing.T) {
 		t.Fatalf("report should still render:\n%s", body)
 	}
 }
+
+// The holdings table showed amount, weight and price — nothing about whether a
+// position is up or down, though the numbers were already in the book.
+func TestReportHoldingsCarryTheRecordedCost(t *testing.T) {
+	svc, repo, _ := reportWithIndustry(t, nil)
+	ctx := context.Background()
+	pid, err := repo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "主组合", Holdings: []domain.Holding{
+			{Code: "110022", Amount: 12000, CostAmount: 10000, HoldingGain: 2000},
+			// No cost recorded: the row has to read as unknown, not as free.
+			{Code: "159915", Amount: 8000},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create portfolio: %v", err)
+	}
+	tid, err := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "月报", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{string(domain.SectionPortfolioOverview)}, PortfolioIDs: []string{pid},
+	})
+	if err != nil {
+		t.Fatalf("create template: %v", err)
+	}
+	runID, err := svc.Render(ctx, testUserID, tid, "manual")
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	run, _ := svc.GetRun(ctx, testUserID, runID)
+	body, err := os.ReadFile(run.FilePath)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	text := string(body)
+	if !strings.Contains(text, "持有收益") || !strings.Contains(text, "10000.00") {
+		t.Fatalf("the recorded cost did not reach the report:\n%s", text)
+	}
+	if !strings.Contains(text, "—") {
+		t.Fatalf("the uncosted holding should read as unknown:\n%s", text)
+	}
+}

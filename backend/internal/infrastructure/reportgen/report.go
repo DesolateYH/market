@@ -19,9 +19,23 @@ type ReportData struct {
 	Notice string
 }
 
+// HoldingCost is one position's recorded cost and the gain against it.
+//
+// It travels beside the holdings rather than inside them: domain.AnalyzedHolding
+// is what an analysis run persists, and it has never carried a cost.
+type HoldingCost struct {
+	CostAmount  float64
+	HoldingGain float64
+}
+
 type PortfolioSection struct {
-	Name                string
-	Holdings            []domain.AnalyzedHolding
+	Name     string
+	Holdings []domain.AnalyzedHolding
+	// Costs is keyed by holding code, and holds only the positions that recorded
+	// one — cost is optional per holding, so a partly-costed book is normal and a
+	// missing entry has to render as unknown rather than as 0. Empty means the
+	// book records no costs at all, and the columns are then left out entirely.
+	Costs               map[string]HoldingCost
 	AISummaryMD         string
 	CumulativeReturnPct float64
 	MaxDrawdownPct      float64

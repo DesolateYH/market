@@ -25,17 +25,21 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 		sheet := "Holdings"
 		_, _ = f.NewSheet(sheet)
 		used = true
-		f.SetSheetRow(sheet, "A1", &[]any{"组合", "代码", "金额", "占比%", "现价"})
+		f.SetSheetRow(sheet, "A1", &[]any{"组合", "代码", "金额", "占比%", "现价", "成本", "持有收益"})
 		row := 2
 		for _, p := range data.Portfolios {
 			for _, h := range p.Holdings {
 				// Leave the cell empty rather than writing 0, which a spreadsheet
-				// will happily average into a nonsense number.
-				var price any
+				// will happily average into a nonsense number. Cost is optional per
+				// holding, so the same rule covers an uncosted position.
+				var price, cost, gain any
 				if v, ok := domain.QuotePrice(h.Quote); ok {
 					price = v
 				}
-				f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{p.Name, h.Code, h.Amount, h.Allocation * 100, price})
+				if recorded, ok := p.Costs[h.Code]; ok {
+					cost, gain = recorded.CostAmount, recorded.HoldingGain
+				}
+				f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{p.Name, h.Code, h.Amount, h.Allocation * 100, price, cost, gain})
 				row++
 			}
 		}

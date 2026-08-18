@@ -47,9 +47,23 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 	for _, p := range data.Portfolios {
 		fmt.Fprintf(&b, "<h2>%s</h2>", html.EscapeString(p.Name))
 		if hasSection(sections, domain.SectionPortfolioOverview) {
-			b.WriteString("<h3>持仓</h3><table><tr><th>代码</th><th>金额</th><th>占比</th><th>现价</th></tr>")
+			// See the Markdown renderer: the cost columns are for costed books only.
+			costed := len(p.Costs) > 0
+			b.WriteString("<h3>持仓</h3><table><tr><th>代码</th><th>金额</th><th>占比</th><th>现价</th>")
+			if costed {
+				b.WriteString("<th>成本</th><th>持有收益</th>")
+			}
+			b.WriteString("</tr>")
 			for _, h := range p.Holdings {
-				fmt.Fprintf(&b, "<tr><td>%s</td><td>%.2f</td><td>%.1f%%</td><td>%s</td></tr>", html.EscapeString(h.Code), h.Amount, h.Allocation*100, priceCell(h.Quote))
+				fmt.Fprintf(&b, "<tr><td>%s</td><td>%.2f</td><td>%.1f%%</td><td>%s</td>", html.EscapeString(h.Code), h.Amount, h.Allocation*100, priceCell(h.Quote))
+				if costed {
+					if cost, ok := p.Costs[h.Code]; ok {
+						fmt.Fprintf(&b, "<td>%.2f</td><td>%.2f</td>", cost.CostAmount, cost.HoldingGain)
+					} else {
+						b.WriteString("<td>—</td><td>—</td>")
+					}
+				}
+				b.WriteString("</tr>")
 			}
 			b.WriteString("</table>")
 		}
