@@ -110,7 +110,7 @@ describe('WatchlistsPage', () => {
     vi.mocked(updateWatchlist).mockResolvedValue()
     renderPage()
     await waitFor(() => screen.getByText('NVIDIA'))
-    fireEvent.change(screen.getByPlaceholderText('添加代码'), { target: { value: 'TSM' } })
+    fireEvent.change(screen.getByLabelText('添加代码到 科技股'), { target: { value: 'TSM' } })
     fireEvent.click(screen.getByRole('button', { name: '添加' }))
     await waitFor(() =>
       expect(updateWatchlist).toHaveBeenCalledWith('w1', {
@@ -234,16 +234,16 @@ describe('WatchlistsPage', () => {
     vi.mocked(updateWatchlist).mockResolvedValue()
     renderPage()
     await waitFor(() => screen.getByText('NVIDIA'))
-    fireEvent.change(screen.getByPlaceholderText('添加代码'), { target: { value: 'NVDA' } })
+    fireEvent.change(screen.getByLabelText('添加代码到 科技股'), { target: { value: 'NVDA' } })
     fireEvent.click(screen.getByRole('button', { name: '添加' }))
-    await waitFor(() => expect(screen.getByPlaceholderText('添加代码')).toHaveValue(''))
+    await waitFor(() => expect(screen.getByLabelText('添加代码到 科技股')).toHaveValue(''))
     expect(updateWatchlist).not.toHaveBeenCalled()
   })
 
   it('says so when the code is already in the list, instead of just clearing the input', async () => {
     renderPage()
     await waitFor(() => screen.getByText('NVIDIA'))
-    fireEvent.change(screen.getByPlaceholderText('添加代码'), { target: { value: 'NVDA' } })
+    fireEvent.change(screen.getByLabelText('添加代码到 科技股'), { target: { value: 'NVDA' } })
     fireEvent.click(screen.getByRole('button', { name: '添加' }))
     await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith(expect.stringContaining('NVDA')))
   })
@@ -450,5 +450,53 @@ describe('WatchlistsPage 今日涨跌口径', () => {
     const items = screen.getAllByRole('listitem')
     expect(items[0]).toHaveTextContent('NVIDIA')
     expect(items[1]).toHaveTextContent('白酒指数')
+  })
+})
+
+describe('WatchlistsPage 批量添加', () => {
+  beforeEach(() => {
+    vi.mocked(listWatchlists).mockResolvedValue([
+      { id: 'w1', name: '科技股', items: [{ code: '600519', note: '' }], created_at: '', updated_at: '' },
+    ])
+    vi.mocked(getQuotes).mockResolvedValue({} as never)
+    vi.mocked(updateWatchlist).mockResolvedValue(undefined as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Pasting a screener's output was twenty separate submits.
+  it('一次粘贴多个代码', async () => {
+    renderPage()
+    const box = await screen.findByLabelText('添加代码到 科技股')
+    fireEvent.change(box, { target: { value: '110022 消费\n005827\n159915' } })
+    fireEvent.submit(box.closest('form')!)
+
+    await waitFor(() => expect(updateWatchlist).toHaveBeenCalled())
+    const items = vi.mocked(updateWatchlist).mock.calls[0][1].items!
+    expect(items.map((i) => i.code)).toEqual(['600519', '110022', '005827', '159915'])
+    expect(items[1].note).toBe('消费')
+  })
+
+  // Clearing the box silently looks exactly like a successful add.
+  it('说出哪些代码没加进去', async () => {
+    renderPage()
+    const box = await screen.findByLabelText('添加代码到 科技股')
+    fireEvent.change(box, { target: { value: '600519\n110022' } })
+    fireEvent.submit(box.closest('form')!)
+
+    await waitFor(() => expect(updateWatchlist).toHaveBeenCalled())
+    expect(vi.mocked(toast).mock.calls.flat().join(' ')).toMatch(/600519 已在该名单中/)
+  })
+
+  it('全部都是重复时不发请求，但要说明原因', async () => {
+    renderPage()
+    const box = await screen.findByLabelText('添加代码到 科技股')
+    fireEvent.change(box, { target: { value: '600519' } })
+    fireEvent.submit(box.closest('form')!)
+
+    await waitFor(() => expect(vi.mocked(toast).mock.calls.length).toBeGreaterThan(0))
+    expect(updateWatchlist).not.toHaveBeenCalled()
   })
 })

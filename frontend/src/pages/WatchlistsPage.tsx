@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { Briefcase, Pencil, Plus, RefreshCw, StickyNote, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { parseWatchlistPaste } from '@/lib/watchlist-paste'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -221,16 +222,26 @@ export function WatchlistsPage() {
     if (!current || current.note === note) return
     updateItems.mutate({ wl, items: wl.items.map((it) => (it.code === code ? { ...it, note } : it)) })
   }
+  // One box, one submit, however many codes: pasting a screener's output used to
+  // be twenty separate adds. A single code is just the one-entry case of this.
   const addCode = (wl: Watchlist) => {
-    const code = (addInputs[wl.id] ?? '').trim()
+    const raw = addInputs[wl.id] ?? ''
     setAddInputs((prev) => ({ ...prev, [wl.id]: '' }))
-    if (!code) return
-    // Clearing the input silently looks the same as a failed add.
-    if (wl.items.some((it) => it.code === code)) {
-      toast(`${code} 已在该名单中`)
+    if (!raw.trim()) return
+    const parsed = parseWatchlistPaste(raw, wl.items.map((it) => it.code))
+    // Clearing the input silently looks the same as a successful add, so every
+    // code that did not land says so.
+    const skipped = [
+      parsed.duplicates.length ? `${parsed.duplicates.join('、')} 已在该名单中` : '',
+      parsed.repeated.length ? `${parsed.repeated.join('、')} 在这次粘贴里重复，只取第一条` : '',
+    ].filter(Boolean)
+    if (parsed.items.length === 0) {
+      toast(skipped.join('；') || '没有解析出可添加的代码')
       return
     }
-    updateItems.mutate({ wl, items: [...wl.items, { code, note: '' }] })
+    if (skipped.length) toast(skipped.join('；'))
+    if (parsed.items.length > 1) toast(`已添加 ${parsed.items.length} 个标的`)
+    updateItems.mutate({ wl, items: [...wl.items, ...parsed.items] })
   }
 
   const goAnalyze = (code: string) => navigate(`/quick-analyze?code=${encodeURIComponent(code)}`)
@@ -520,9 +531,14 @@ export function WatchlistsPage() {
                   addCode(wl)
                 }}
               >
-                <Input
-                  placeholder="添加代码"
-                  className="h-8"
+                {/* A textarea, not an Input: <input type="text"> strips newlines
+                    from a pasted value, so a pasted list would silently collapse
+                    into one code with a very long note. */}
+                <textarea
+                  rows={1}
+                  placeholder="添加代码（可一次粘贴多个，换行或逗号分隔；「代码 备注」也认）"
+                  aria-label={`添加代码到 ${wl.name}`}
+                  className="min-h-8 w-full rounded-md border border-input bg-transparent px-2 py-1 text-sm"
                   value={addInputs[wl.id] ?? ''}
                   onChange={(e) => setAddInputs((prev) => ({ ...prev, [wl.id]: e.target.value }))}
                 />
