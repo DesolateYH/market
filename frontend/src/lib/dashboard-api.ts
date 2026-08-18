@@ -30,6 +30,12 @@ export type Overview = {
   /** Portfolios with any trades recorded. 0 means "no ledger", not "0 profit". */
   ledger_portfolios?: number
   /**
+   * Set when the ledger could not be read. Without it, a failed read looks
+   * exactly like having no trades — every ledger-derived card hides itself and
+   * nothing says why.
+   */
+  ledger_error?: string
+  /**
    * realized_pnl + total_gain — banked and on paper together. Absent, never 0,
    * whenever a half is unknown: a ledger read that failed, positions held with
    * no cost recorded, or an empty account.

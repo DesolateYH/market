@@ -319,6 +319,16 @@ export function DashboardPage() {
         )}
       </div>
 
+      {/* A failed ledger read hides the banked card, the total and the per-code
+          ranking all at once, which otherwise looks identical to an account that
+          has never recorded a trade. */}
+      {data.ledger_error ? (
+        <p className="text-sm text-muted-foreground">
+          {data.ledger_error} ·{' '}
+          <button type="button" className="text-primary hover:underline" onClick={() => refetch()}>重试</button>
+        </p>
+      ) : null}
+
       <CountStrip
         items={[
           { label: '组合', value: data.portfolio_count, to: '/portfolios' },

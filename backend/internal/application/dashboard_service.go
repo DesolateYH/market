@@ -111,6 +111,11 @@ type Overview struct {
 	// LedgerPortfolios is how many portfolios have any trades at all. Zero means
 	// "no ledger yet", which the card shows instead of asserting a confident 0.
 	LedgerPortfolios int `json:"ledger_portfolios"`
+	// LedgerError is set when the ledger could not be read. Without it a failed
+	// read is indistinguishable from having no trades: LedgerPortfolios stays 0,
+	// every ledger-derived card hides itself, and someone whose books are full of
+	// trades watches their banked P&L vanish with nothing saying why.
+	LedgerError string `json:"ledger_error,omitempty"`
 	// TotalPnL is RealizedPnL + TotalGain: what the account has made, banked and
 	// on paper together. Both halves were already on this page and never added.
 	//
@@ -256,6 +261,7 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		trades, err := s.trades.ListByUser(ctx, userID)
 		if err != nil {
 			log.Printf("dashboard: realized p&l for %s: %v", userID, err)
+			ov.LedgerError = "交易流水这次没读出来，已实现盈亏与总盈亏暂不显示"
 		} else {
 			s.fillRealized(&ov, trades)
 			ledgerRead = true

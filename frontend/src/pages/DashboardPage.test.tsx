@@ -491,3 +491,32 @@ describe('DashboardPage 各标的落袋盈亏', () => {
     expect(screen.queryByText('各标的落袋盈亏')).toBeNull()
   })
 })
+
+describe('DashboardPage 流水读取失败', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([])
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Without this the failure is invisible: every ledger-derived card hides itself
+  // exactly as it would for an account that has never recorded a trade.
+  it('说出流水没读到，而不是像「还没有流水」一样安静', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 12000, total_cash: 0,
+      total_cost: 10000, total_gain: 2000,
+      ledger_portfolios: 0, ledger_error: '交易流水这次没读出来，已实现盈亏与总盈亏暂不显示',
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+
+    expect(await screen.findByText(/交易流水这次没读出来/)).toBeInTheDocument()
+    // The paper gain is untouched by the ledger and stays on screen.
+    expect(screen.getByTestId('stat-累计收益')).toBeInTheDocument()
+  })
+})

@@ -145,3 +145,42 @@ func TestDashboardHasNoTotalForAnEmptyAccount(t *testing.T) {
 		t.Fatalf("total = %.2f for an account with nothing in it", *ov.TotalPnL)
 	}
 }
+
+// A ledger read that fails leaves LedgerPortfolios at 0, which the card reads as
+// "no ledger yet" — so someone whose books are full of trades watches their
+// banked P&L, their total, and the per-code ranking all quietly disappear, with
+// nothing on the page saying anything went wrong.
+func TestDashboardSaysTheLedgerCouldNotBeRead(t *testing.T) {
+	svc := dashboardWith(
+		[]domain.Portfolio{costedBook("p1", held("110022", 12000, 10000))},
+		&fakeDashTrades{err: errors.New("db down")},
+	)
+
+	ov, err := svc.GetOverview(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("GetOverview: %v", err)
+	}
+	if ov.LedgerError == "" {
+		t.Fatal("a failed ledger read has to be distinguishable from having no ledger")
+	}
+	if ov.LedgerPortfolios != 0 {
+		t.Fatalf("ledger_portfolios = %d after a failed read", ov.LedgerPortfolios)
+	}
+}
+
+// An account that genuinely has no trades says nothing: the cards are absent
+// because there is nothing to show, which is not an error.
+func TestDashboardStaysQuietWhenThereIsSimplyNoLedger(t *testing.T) {
+	svc := dashboardWith(
+		[]domain.Portfolio{costedBook("p1", held("110022", 12000, 10000))},
+		&fakeDashTrades{},
+	)
+
+	ov, err := svc.GetOverview(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("GetOverview: %v", err)
+	}
+	if ov.LedgerError != "" {
+		t.Fatalf("ledger_error = %q for an account with no trades", ov.LedgerError)
+	}
+}
