@@ -101,6 +101,7 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 			}
 		}
 		writeLedgerSheets(f, data)
+		writeLedgerByCodeSheet(f, data)
 	}
 
 	if hasSection(sections, domain.SectionIndustryMix) && writeIndustrySheets(f, data) {
@@ -252,4 +253,39 @@ func writeIndustrySheets(f *excelize.File, data ReportData) bool {
 		}
 	}
 	return true
+}
+
+// writeLedgerByCodeSheet adds what each code contributed. Books without a
+// breakdown are skipped, and an unamortizable code leaves the figure cell empty
+// with the reason in its own column — a 0 gets averaged into nonsense.
+func writeLedgerByCodeSheet(f *excelize.File, data ReportData) {
+	var withCodes []PortfolioSection
+	for _, p := range data.Portfolios {
+		if p.Ledger != nil && len(p.Ledger.ByCode) > 0 {
+			withCodes = append(withCodes, p)
+		}
+	}
+	if len(withCodes) == 0 {
+		return
+	}
+	sheet := "LedgerByCode"
+	_, _ = f.NewSheet(sheet)
+	f.SetSheetRow(sheet, "A1", &[]any{"组合", "代码", "名称", "买入", "卖出", "已实现", "剩余成本", "笔数", "算不出来的原因"})
+	row := 2
+	for _, p := range withCodes {
+		for _, line := range p.Ledger.ByCode {
+			var realized, remaining any
+			if line.RealizedPnL != nil {
+				realized = *line.RealizedPnL
+			}
+			if line.RemainingCost != nil {
+				remaining = *line.RemainingCost
+			}
+			f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
+				p.Name, line.Code, line.Name, line.BuyAmount, line.SellAmount,
+				realized, remaining, line.TradeCount, line.Unknown,
+			})
+			row++
+		}
+	}
 }

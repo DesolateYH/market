@@ -80,6 +80,16 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 					fmt.Fprintf(&b, "- 已实现盈亏不含 %d 个无法摊销成本的标的: %s\n",
 						len(p.Ledger.SkippedCodes), strings.Join(p.Ledger.SkippedCodes, "、"))
 				}
+				if len(p.Ledger.ByCode) > 0 {
+					b.WriteString("\n#### 已实现盈亏按标的\n\n| 代码 | 名称 | 买入 | 卖出 | 已实现 | 剩余成本 | 笔数 |\n|---|---|---|---|---|---|---|\n")
+					for _, line := range p.Ledger.ByCode {
+						fmt.Fprintf(&b, "| %s | %s | %.2f | %.2f | %s | %s | %d |\n",
+							line.Code, orDash(line.Name), line.BuyAmount, line.SellAmount,
+							moneyOrReason(line.RealizedPnL, line.Unknown), moneyOrReason(line.RemainingCost, ""),
+							line.TradeCount)
+					}
+					b.WriteString("\n")
+				}
 				if len(p.Ledger.ByYear) > 0 {
 					b.WriteString("\n#### 已实现盈亏按年份\n\n| 年份 | 已实现盈亏 | 卖出/分红笔数 | 备注 |\n|---|---|---|---|\n")
 					for _, y := range p.Ledger.ByYear {

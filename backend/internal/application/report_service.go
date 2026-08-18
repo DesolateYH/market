@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -312,6 +313,26 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 						SkippedCodes:   year.SkippedCodes,
 					})
 				}
+				// Which holding made the money — the question the single total
+				// cannot answer, off the same walk that produced it. Biggest banked
+				// first; the pointers stay pointers, because a code whose cost could
+				// not be amortized is unknown rather than break-even.
+				byCode := append([]domain.CodeBasis{}, basis.ByCode...)
+				sort.SliceStable(byCode, func(i, j int) bool {
+					return realizedOrZero(byCode[i]) > realizedOrZero(byCode[j])
+				})
+				for _, code := range byCode {
+					sec.Ledger.ByCode = append(sec.Ledger.ByCode, reportgen.CodeLine{
+						Code:          code.Code,
+						Name:          code.Name,
+						BuyAmount:     code.BuyAmount,
+						SellAmount:    code.SellAmount,
+						RealizedPnL:   code.RealizedPnL,
+						RemainingCost: code.RemainingCost,
+						Unknown:       code.Unknown,
+						TradeCount:    code.TradeCount,
+					})
+				}
 			}
 		}
 		// Only when the template asked for it: classifying a book is a look-through
@@ -411,4 +432,14 @@ func joinNotes(notes ...string) string {
 		}
 	}
 	return strings.Join(kept, "；")
+}
+
+// realizedOrZero orders the per-code table. A code with no figure sorts as 0
+// rather than to one end: it is neither the best nor the worst contributor, and
+// its own row says the number is unknown.
+func realizedOrZero(code domain.CodeBasis) float64 {
+	if code.RealizedPnL == nil {
+		return 0
+	}
+	return *code.RealizedPnL
 }

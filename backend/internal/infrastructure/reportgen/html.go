@@ -96,6 +96,18 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 				}
 			}
 			b.WriteString("</ul>")
+			if p.Ledger != nil && len(p.Ledger.ByCode) > 0 {
+				b.WriteString("<h4>已实现盈亏按标的</h4><table><thead><tr><th>代码</th><th>名称</th><th>买入</th><th>卖出</th><th>已实现</th><th>剩余成本</th><th>笔数</th></tr></thead><tbody>")
+				for _, line := range p.Ledger.ByCode {
+					fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%.2f</td><td>%.2f</td><td>%s</td><td>%s</td><td>%d</td></tr>",
+						html.EscapeString(line.Code), html.EscapeString(orDash(line.Name)),
+						line.BuyAmount, line.SellAmount,
+						html.EscapeString(moneyOrReason(line.RealizedPnL, line.Unknown)),
+						html.EscapeString(moneyOrReason(line.RemainingCost, "")),
+						line.TradeCount)
+				}
+				b.WriteString("</tbody></table>")
+			}
 			if p.Ledger != nil && len(p.Ledger.ByYear) > 0 {
 				b.WriteString("<h4>已实现盈亏按年份</h4><table><thead><tr><th>年份</th><th>已实现盈亏</th><th>卖出/分红笔数</th><th>备注</th></tr></thead><tbody>")
 				for _, y := range p.Ledger.ByYear {

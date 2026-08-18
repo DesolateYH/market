@@ -82,6 +82,26 @@ type LedgerSummary struct {
 	// answer "did this book bank anything" with a number rather than "nothing
 	// was sold".
 	ByYear []YearlyLine
+	// ByCode is what each code contributed, biggest banked figure first. Empty
+	// leaves the table out: the totals above already say what there is to say
+	// about a book with one position.
+	ByCode []CodeLine
+}
+
+// CodeLine is one code's share of the banked P&L.
+//
+// RealizedPnL and RemainingCost are nil — never 0 — when the cost could not be
+// amortized, with Unknown carrying the reason. A 0 there reads as break-even on a
+// position that was actually sold.
+type CodeLine struct {
+	Code          string
+	Name          string
+	BuyAmount     float64
+	SellAmount    float64
+	RealizedPnL   *float64
+	RemainingCost *float64
+	Unknown       string
+	TradeCount    int
 }
 
 // YearlyLine is one calendar year's share of the banked P&L.
@@ -154,3 +174,16 @@ func priceCell(q domain.AssetQuote) string {
 // Disclaimer is appended to every generated report. These files get mailed
 // out and archived away from the app, where nothing else says what they are.
 const Disclaimer = "本报表由 AI 依据公开行情与资讯生成，仅供参考，不构成投资建议；数据可能延迟或有误，请自行核实。"
+
+// moneyOrReason formats a figure that may not exist. The reason takes the cell
+// when there is one, because "—" alone leaves the reader to guess whether the
+// number is zero, missing or broken.
+func moneyOrReason(value *float64, reason string) string {
+	if value != nil {
+		return strconv.FormatFloat(*value, 'f', 2, 64)
+	}
+	if strings.TrimSpace(reason) != "" {
+		return reason
+	}
+	return "—"
+}

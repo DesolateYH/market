@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/reportgen"
@@ -165,5 +166,60 @@ func TestReportHoldingsCarryTheRecordedCost(t *testing.T) {
 	}
 	if !strings.Contains(text, "—") {
 		t.Fatalf("the uncosted holding should read as unknown:\n%s", text)
+	}
+}
+
+// One banked figure for the whole book cannot answer "which holding made the
+// money", and the per-code walk that produced the total was already in hand.
+func TestReportLedgerBreaksDownByCode(t *testing.T) {
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	ctx := context.Background()
+	pid, err := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "主组合", Holdings: []domain.Holding{{Code: "110022", Amount: 6000}},
+	})
+	if err != nil {
+		t.Fatalf("create portfolio: %v", err)
+	}
+	at := time.Unix(1700000000, 0).UTC()
+	svc := NewReportService(ReportServiceArgs{
+		Reports:    repo,
+		Portfolios: pRepo,
+		LatestRun:  fakeLatestRun{ok: false},
+		Perf:       fakePerfReader{},
+		Alerts:     fakeAlertEventReader{},
+		Trades: fakeReportTrades{trades: []domain.Trade{
+			{ID: "t1", PortfolioID: pid, Code: "110022", Name: "易方达消费", Side: domain.TradeSideBuy, TradeDate: "2025-01-01", Amount: 12000, Shares: shares(6000), CreatedAt: at},
+			{ID: "t2", PortfolioID: pid, Code: "110022", Side: domain.TradeSideSell, TradeDate: "2026-01-01", Amount: 9500, Shares: shares(3000), CreatedAt: at.Add(time.Second)},
+			// Sold with no share count: unknown, and the row has to say so.
+			{ID: "t3", PortfolioID: pid, Code: "005827", Side: domain.TradeSideBuy, TradeDate: "2025-02-01", Amount: 8000, CreatedAt: at.Add(2 * time.Second)},
+			{ID: "t4", PortfolioID: pid, Code: "005827", Side: domain.TradeSideSell, TradeDate: "2026-02-01", Amount: 3000, CreatedAt: at.Add(3 * time.Second)},
+		}},
+		Renderers:  []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
+		ReportsDir: t.TempDir(),
+	})
+	tid, err := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "月报", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: []string{string(domain.SectionPerformance)}, PortfolioIDs: []string{pid},
+	})
+	if err != nil {
+		t.Fatalf("create template: %v", err)
+	}
+	runID, err := svc.Render(ctx, testUserID, tid, "manual")
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	run, _ := svc.GetRun(ctx, testUserID, runID)
+	body, err := os.ReadFile(run.FilePath)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	text := string(body)
+	if !strings.Contains(text, "已实现盈亏按标的") || !strings.Contains(text, "易方达消费") {
+		t.Fatalf("per-code table missing:\n%s", text)
+	}
+	// The unamortizable code carries its reason instead of a 0.
+	if !strings.Contains(text, "005827") || !strings.Contains(text, "无法摊销成本") {
+		t.Fatalf("the unamortizable code has no explanation:\n%s", text)
 	}
 }
