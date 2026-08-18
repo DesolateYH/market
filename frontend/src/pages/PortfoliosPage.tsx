@@ -163,6 +163,8 @@ export function PortfoliosPage() {
                     <th className="py-1 text-right tabular-nums">现金占比</th>
                     <th className="py-1 text-right tabular-nums">最大持仓</th>
                     <th className="py-1 text-right tabular-nums">今日</th>
+                    <th className="py-1 text-right tabular-nums">已实现</th>
+                    <th className="py-1 text-right tabular-nums">合计盈亏</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -182,6 +184,23 @@ export function PortfoliosPage() {
                             <Delta value={r.dayPnL} digits={0} />
                             {r.dayPct != null ? <Delta value={r.dayPct} percent digits={1} className="text-xs" /> : null}
                           </span>
+                        )}
+                      </td>
+                      {/* Both come from the request the cards already make, and
+                          both are withheld by the server where a half is unknown —
+                          an em dash, never a 0 that would read as break-even. */}
+                      <td className="py-1.5 text-right tabular-nums">
+                        {realizedById.get(r.id)?.realized_pnl == null ? (
+                          <span className="text-muted-foreground" title="这本账还没有交易流水">—</span>
+                        ) : (
+                          <Delta value={realizedById.get(r.id)!.realized_pnl!} digits={0} />
+                        )}
+                      </td>
+                      <td className="py-1.5 text-right tabular-nums">
+                        {realizedById.get(r.id)?.total_pnl == null ? (
+                          <span className="text-muted-foreground" title="已实现或浮盈有一半算不出来，就没有合计">—</span>
+                        ) : (
+                          <Delta value={realizedById.get(r.id)!.total_pnl!} digits={0} />
                         )}
                       </td>
                     </tr>

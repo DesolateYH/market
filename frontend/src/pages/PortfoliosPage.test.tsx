@@ -333,3 +333,41 @@ describe('PortfoliosPage 全账号流水导出', () => {
     expect(link).toHaveAttribute('download')
   })
 })
+
+describe('PortfoliosPage 对比表盈亏', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'Growth', description: '', cash_amount: 0, risk_profile: 'balanced',
+        holdings_count: 1, invested_amount: 1000, holdings: [{ code: 'AAPL', amount: 1000 }],
+        created_at: 0, updated_at: 0 },
+      { id: 'p2', name: 'Income', description: '', cash_amount: 0, risk_profile: 'balanced',
+        holdings_count: 1, invested_amount: 2000, holdings: [{ code: 'MSFT', amount: 2000 }],
+        created_at: 0, updated_at: 0 },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({})
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Comparing two books without their P&L compares their size, not their result —
+  // and the figures arrive in the request the cards already make.
+  it('对比表带上已实现与合计盈亏', async () => {
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([
+      { portfolio_id: 'p1', realized_pnl: 500, trade_count: 4, unrealized_pnl: 300, total_pnl: 800 },
+      // p2 has no ledger at all: an em dash, not a 0.
+      { portfolio_id: 'p2', trade_count: 0 },
+    ])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+    fireEvent.click(screen.getByLabelText('对比 Growth'))
+    fireEvent.click(screen.getByLabelText('对比 Income'))
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('+500')).toBeInTheDocument()
+    expect(within(table).getByText('+800')).toBeInTheDocument()
+    // p2's two cells are dashes rather than zeroes.
+    expect(within(table).getAllByTitle(/还没有交易流水/).length).toBe(1)
+  })
+})
