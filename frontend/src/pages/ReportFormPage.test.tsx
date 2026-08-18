@@ -145,3 +145,35 @@ describe('ReportFormPage', () => {
     expect(screen.queryByText(/Request failed/)).toBeNull()
   })
 })
+
+describe('ReportFormPage 行业分布区块', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([{ id: 'p1', name: '主组合' }] as never)
+    vi.mocked(createTemplate).mockResolvedValue({ id: 't1' })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Where the money sits by industry is the one fact a report reader cannot
+  // re-derive from the holdings table the report already carries.
+  it('可以勾选行业分布并提交', async () => {
+    renderAt('/reports/new')
+    await waitFor(() => expect(screen.getByLabelText('主组合')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '月报' } })
+    fireEvent.click(screen.getByLabelText('主组合'))
+    fireEvent.click(screen.getByLabelText('持仓行业分布'))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(createTemplate).toHaveBeenCalled())
+    expect(vi.mocked(createTemplate).mock.calls[0][0].sections).toContain('industry_mix')
+  })
+
+  // Classifying a book costs a look-through plus one upstream call per distinct
+  // code, so a new template does not start out paying for it.
+  it('默认不勾选行业分布', async () => {
+    renderAt('/reports/new')
+    expect(await screen.findByLabelText('持仓行业分布')).not.toBeChecked()
+  })
+})

@@ -48,6 +48,14 @@ type ReportTradeReader interface {
 	ListByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.Trade, error)
 }
 
+// ReportIndustryReader classifies where a book's money sits by industry
+// (application.IndustryMixService). Optional: it reaches a live upstream once per
+// distinct code, so a deployment without it — or a template that did not pick the
+// section — pays nothing.
+type ReportIndustryReader interface {
+	IndustryMix(ctx context.Context, userID, portfolioID string) (domain.IndustryMix, error)
+}
+
 // AlertEventReader lists recent alert events.
 type AlertEventReader interface {
 	ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
@@ -64,7 +72,8 @@ type ReportServiceArgs struct {
 	LatestRun  LatestRunReader
 	Perf       PerformanceReader
 	Alerts     AlertEventReader
-	Trades     ReportTradeReader // optional
+	Trades     ReportTradeReader    // optional
+	Industry   ReportIndustryReader // optional
 	Renderers  []reportgen.Renderer
 	ReportsDir string
 	Mailer     ReportMailer // optional
@@ -77,6 +86,7 @@ type ReportService struct {
 	perf       PerformanceReader
 	alerts     AlertEventReader
 	trades     ReportTradeReader
+	industry   ReportIndustryReader
 	renderers  map[string]reportgen.Renderer
 	reportsDir string
 	mailer     ReportMailer
@@ -93,7 +103,7 @@ func NewReportService(args ReportServiceArgs) *ReportService {
 	}
 	return &ReportService{
 		reports: args.Reports, portfolios: args.Portfolios, latestRun: args.LatestRun,
-		perf: args.Perf, alerts: args.Alerts, trades: args.Trades,
+		perf: args.Perf, alerts: args.Alerts, trades: args.Trades, industry: args.Industry,
 		renderers: renderers, reportsDir: dir, mailer: args.Mailer,
 	}
 }
@@ -283,6 +293,17 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 				}
 			}
 		}
+		// Only when the template asked for it: classifying a book is a look-through
+		// plus one upstream call per distinct code, which is the most expensive
+		// thing a report can do. A failure leaves the section out — a table of
+		// zeroes would say the book holds nothing in any industry.
+		if s.industry != nil && hasReportSection(tpl.Sections, domain.SectionIndustryMix) {
+			if mix, err := s.industry.IndustryMix(ctx, userID, pid); err == nil {
+				sec.IndustryMix = &mix
+			} else {
+				log.Printf("report: industry mix for %s: %v", pid, err)
+			}
+		}
 		data.Portfolios = append(data.Portfolios, sec)
 	}
 	if missing > 0 {
@@ -344,4 +365,16 @@ func withinDir(root, path string) bool {
 		return false
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// hasReportSection answers whether a template selected a section. The renderers
+// ask the same question of their own copy of the list; this one gates the work
+// that has to happen before rendering starts.
+func hasReportSection(sections []string, name domain.ReportSection) bool {
+	for _, s := range sections {
+		if s == string(name) {
+			return true
+		}
+	}
+	return false
 }

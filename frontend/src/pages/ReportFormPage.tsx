@@ -22,7 +22,9 @@ import {
 } from '@/lib/report-api'
 
 const FORMATS: ReportFormat[] = ['markdown', 'html', 'xlsx']
-const SECTIONS: ReportSection[] = ['portfolio_overview', 'ai_summary', 'performance', 'alerts']
+// industry_mix is last and off by default: it is the only section whose data has
+// to be fetched from an upstream, one call per distinct code behind the book.
+const SECTIONS: ReportSection[] = ['portfolio_overview', 'ai_summary', 'performance', 'alerts', 'industry_mix']
 
 type FormProps = { isEdit: boolean; initial?: ReportTemplate; onDone: (id: string) => void }
 

@@ -172,6 +172,7 @@ func main() {
 		Perf:       performanceService,
 		Alerts:     alertRepo,
 		Trades:     tradeRepo,
+		Industry:   industryMixService,
 		Renderers: []reportgen.Renderer{
 			reportgen.NewMarkdownRenderer(),
 			reportgen.NewHTMLRenderer(),

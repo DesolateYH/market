@@ -1,0 +1,129 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/reportgen"
+)
+
+type fakeReportIndustry struct {
+	mix    domain.IndustryMix
+	err    error
+	called int
+}
+
+func (f *fakeReportIndustry) IndustryMix(_ context.Context, _, _ string) (domain.IndustryMix, error) {
+	f.called++
+	return f.mix, f.err
+}
+
+func reportWithIndustry(t *testing.T, industry ReportIndustryReader) (*ReportService, PortfolioRepo, string) {
+	t.Helper()
+	repo := newFakeReportRepo()
+	pRepo := newFakePortfolioRepo()
+	dir := t.TempDir()
+	svc := NewReportService(ReportServiceArgs{
+		Reports:    repo,
+		Portfolios: pRepo,
+		LatestRun:  fakeLatestRun{ok: false},
+		Perf:       fakePerfReader{},
+		Alerts:     fakeAlertEventReader{},
+		Industry:   industry,
+		Renderers:  []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
+		ReportsDir: dir,
+	})
+	return svc, pRepo, dir
+}
+
+func renderedBody(t *testing.T, svc *ReportService, repo PortfolioRepo, sections []string) string {
+	t.Helper()
+	ctx := context.Background()
+	pid, err := repo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "主组合", Holdings: []domain.Holding{{Code: "110022", Amount: 10000}},
+	})
+	if err != nil {
+		t.Fatalf("create portfolio: %v", err)
+	}
+	tid, err := svc.CreateTemplate(ctx, testUserID, domain.ReportTemplate{
+		Name: "月报", OutputFormat: domain.ReportFormatMarkdown,
+		Sections: sections, PortfolioIDs: []string{pid},
+	})
+	if err != nil {
+		t.Fatalf("create template: %v", err)
+	}
+	runID, err := svc.Render(ctx, testUserID, tid, "manual")
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	run, err := svc.GetRun(ctx, testUserID, runID)
+	if err != nil {
+		t.Fatalf("get run: %v", err)
+	}
+	body, err := os.ReadFile(run.FilePath)
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	return string(body)
+}
+
+// The section is opt-in, and picking it has to actually reach the classifier.
+func TestReportRendersTheIndustryMixWhenTheSectionIsPicked(t *testing.T) {
+	industry := &fakeReportIndustry{mix: domain.IndustryMix{
+		TotalAmount:      10000,
+		ClassifiedAmount: 6000,
+		Slices:           []domain.IndustrySlice{{Industry: "白酒Ⅱ", Amount: 6000, WeightPct: 60, ViaCodes: []string{"600519"}}},
+		Uncategorized:    []domain.UncategorizedAmount{{Code: "110022", Amount: 4000, Reason: "基金未披露的仓位"}},
+	}}
+	svc, repo, _ := reportWithIndustry(t, industry)
+
+	body := renderedBody(t, svc, repo, []string{string(domain.SectionIndustryMix)})
+	if !strings.Contains(body, "白酒Ⅱ") || !strings.Contains(body, "基金未披露的仓位") {
+		t.Fatalf("industry section missing:\n%s", body)
+	}
+	if industry.called != 1 {
+		t.Fatalf("classifier called %d times, want 1", industry.called)
+	}
+}
+
+// Classifying a book means a look-through plus one upstream call per code. A
+// template that did not ask for the section must not pay for it.
+func TestReportDoesNotClassifyWhenTheSectionIsNotPicked(t *testing.T) {
+	industry := &fakeReportIndustry{}
+	svc, repo, _ := reportWithIndustry(t, industry)
+
+	renderedBody(t, svc, repo, []string{string(domain.SectionPortfolioOverview)})
+	if industry.called != 0 {
+		t.Fatalf("classifier called %d times for a template that did not ask", industry.called)
+	}
+}
+
+// The classifier reaches out to a live upstream. One that is down leaves the
+// section out — a table of zeroes would say the book holds nothing anywhere.
+func TestReportOmitsTheIndustryMixWhenTheClassifierFails(t *testing.T) {
+	svc, repo, _ := reportWithIndustry(t, &fakeReportIndustry{err: errors.New("upstream down")})
+
+	body := renderedBody(t, svc, repo, []string{string(domain.SectionIndustryMix), string(domain.SectionPortfolioOverview)})
+	if strings.Contains(body, "行业分布") {
+		t.Fatalf("expected no industry section after a failed classification:\n%s", body)
+	}
+	// The rest of the report still renders.
+	if !strings.Contains(body, "110022") {
+		t.Fatalf("holdings section should still be there:\n%s", body)
+	}
+}
+
+// A template written before the mix existed has no Industry reader wired at all
+// in some deployments; the report must still render.
+func TestReportRendersWithoutAnIndustryReader(t *testing.T) {
+	svc, repo, _ := reportWithIndustry(t, nil)
+
+	body := renderedBody(t, svc, repo, []string{string(domain.SectionIndustryMix), string(domain.SectionPortfolioOverview)})
+	if !strings.Contains(body, "110022") {
+		t.Fatalf("report should still render:\n%s", body)
+	}
+}
