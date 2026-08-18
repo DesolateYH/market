@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseTradeCSVReadsWhatTheExporterWrote(t *testing.T) {
 	raw := "\ufeff" + `trade_date,side,code,name,amount,shares,fee,note
@@ -153,5 +156,49 @@ func TestParseTradeCSVRefusesAFileLargerThanTheLedgerCap(t *testing.T) {
 	}
 	if _, _, err := ParseTradeCSV(raw); err == nil {
 		t.Fatal("expected an oversized file rejected before it is all parsed")
+	}
+}
+
+// The account-wide export stacks every book into one file with a 组合 column.
+// Unknown columns are ignored, so without this guard that file imports cleanly
+// into a single book — silently merging five ledgers, which then amortize one
+// book's buy against another's sale. That is the one thing this app's realized
+// P&L is built to never do.
+func TestParseTradeCSVRefusesAFileCoveringMoreThanOneBook(t *testing.T) {
+	_, _, err := ParseTradeCSV("组合,交易日期,方向,代码,金额\n" +
+		"核心组合,2026-07-01,买入,005827,1000\n" +
+		"卫星组合,2026-07-02,买入,110022,500\n")
+	if err == nil {
+		t.Fatal("expected a file spanning two books to be refused")
+	}
+	if !strings.Contains(err.Error(), "组合") {
+		t.Fatalf("the error has to say what is wrong: %v", err)
+	}
+}
+
+// One book's worth of the account-wide file is unambiguous: every row belongs to
+// the portfolio being imported into, whatever the column says.
+func TestParseTradeCSVAcceptsAFileWithOneBookNamed(t *testing.T) {
+	rows, bad, err := ParseTradeCSV("组合,交易日期,方向,代码,金额\n" +
+		"核心组合,2026-07-01,买入,005827,1000\n" +
+		"核心组合,2026-07-02,卖出,005827,600\n")
+	if err != nil {
+		t.Fatalf("ParseTradeCSV: %v", err)
+	}
+	if len(bad) != 0 || len(rows) != 2 {
+		t.Fatalf("rows=%d bad=%+v", len(rows), bad)
+	}
+}
+
+// An empty cell in the column is not a second book.
+func TestParseTradeCSVIgnoresBlankBookCells(t *testing.T) {
+	rows, _, err := ParseTradeCSV("组合,交易日期,方向,代码,金额\n" +
+		"核心组合,2026-07-01,买入,005827,1000\n" +
+		",2026-07-02,卖出,005827,600\n")
+	if err != nil {
+		t.Fatalf("ParseTradeCSV: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows=%d", len(rows))
 	}
 }

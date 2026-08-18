@@ -29,6 +29,8 @@ type fakeTradeUseCase struct {
 	applyErr     error
 	importResult application.TradeImportResult
 	importErr    error
+	exportRows   []application.TradeExportRow
+	exportErr    error
 	lastCSV      string
 	lastDryRun   bool
 	realized     []application.PortfolioRealized
@@ -37,6 +39,10 @@ type fakeTradeUseCase struct {
 
 func (f *fakeTradeUseCase) RealizedByPortfolio(_ context.Context, _ string) ([]application.PortfolioRealized, error) {
 	return f.realized, f.realizedErr
+}
+
+func (f *fakeTradeUseCase) ExportAll(_ context.Context, _ string) ([]application.TradeExportRow, error) {
+	return f.exportRows, f.exportErr
 }
 
 func (f *fakeTradeUseCase) Create(_ context.Context, _, portfolioID string, cmd application.TradeCommand) (string, error) {
@@ -448,5 +454,59 @@ func TestTradeHandlerRealizedAnswersAnArrayWhenThereIsNoLedger(t *testing.T) {
 
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("status=%d body=%q, want 200 []", rec.Code, rec.Body.String())
+	}
+}
+
+// One download per portfolio was the only way to answer "what did I trade last
+// year", and there was nothing to hand an accountant.
+func TestTradeHandlerExportsEveryBookInOneFile(t *testing.T) {
+	uc := &fakeTradeUseCase{exportRows: []application.TradeExportRow{
+		{PortfolioName: "核心组合", Trade: domain.Trade{
+			Code: "005827", Name: "易方达蓝筹", Side: domain.TradeSideBuy, TradeDate: "2026-07-01", Amount: 1000,
+		}},
+		{PortfolioName: "卫星组合", Trade: domain.Trade{
+			Code: "110022", Side: domain.TradeSideSell, TradeDate: "2026-07-02", Amount: 600,
+		}},
+	}}
+	req := httptest.NewRequest(http.MethodGet, "/api/trades/export", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(uc).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	// The book column is what separates the stacked ledgers.
+	if !strings.HasPrefix(strings.TrimPrefix(body, "\ufeff"), "portfolio,trade_date") {
+		t.Fatalf("组合列必须在最前: %q", body)
+	}
+	for _, want := range []string{"核心组合", "卫星组合", "005827", "110022"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("export is missing %q:\n%s", want, body)
+		}
+	}
+	// Excel assumes the system codepage without a BOM and garbles the names.
+	if !strings.HasPrefix(body, "\ufeff") {
+		t.Fatal("missing UTF-8 BOM")
+	}
+	if disposition := rec.Header().Get("Content-Disposition"); !strings.Contains(disposition, "trades-all.csv") {
+		t.Fatalf("Content-Disposition = %q", disposition)
+	}
+}
+
+// An unrecorded share count stays an empty cell in both exports: a 0 would
+// round-trip back in as a real share count and drive the cost amortization.
+func TestTradeHandlerAccountExportLeavesAnAbsentShareCountEmpty(t *testing.T) {
+	uc := &fakeTradeUseCase{exportRows: []application.TradeExportRow{
+		{PortfolioName: "核心组合", Trade: domain.Trade{
+			Code: "005827", Side: domain.TradeSideBuy, TradeDate: "2026-07-01", Amount: 1000,
+		}},
+	}}
+	req := httptest.NewRequest(http.MethodGet, "/api/trades/export", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(uc).ServeHTTP(rec, req)
+
+	if strings.Contains(rec.Body.String(), ",0,") {
+		t.Fatalf("an absent share count was written as 0:\n%s", rec.Body.String())
 	}
 }

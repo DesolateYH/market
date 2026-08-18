@@ -309,3 +309,27 @@ describe('PortfoliosPage long names', () => {
     expect(title.className).toMatch(/truncate/)
   })
 })
+
+describe('PortfoliosPage 全账号流水导出', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: 'Growth', description: '', cash_amount: 0, risk_profile: 'balanced',
+        holdings_count: 1, invested_amount: 100, holdings: [], created_at: 0, updated_at: 0 },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([])
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // One download per book was the only way to answer "what did I trade last
+  // year", and there was nothing to hand an accountant.
+  it('提供一个下载所有组合流水的链接', async () => {
+    renderPage()
+    const link = await screen.findByRole('link', { name: /导出全部流水/ })
+    expect(link).toHaveAttribute('href', expect.stringContaining('/trades/export'))
+    expect(link).toHaveAttribute('download')
+  })
+})

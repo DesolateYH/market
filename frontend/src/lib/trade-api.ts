@@ -123,6 +123,17 @@ export function tradesExportUrl(portfolioId: string): string {
   return withAccessToken(`${base}/portfolios/${portfolioId}/trades/export`)
 }
 
+/**
+ * Direct download URL for every book's ledger in one CSV.
+ *
+ * The file carries a 组合 column, and the importer refuses a file naming two
+ * books — so splitting it back up cannot silently merge two ledgers into one.
+ */
+export function allTradesExportUrl(): string {
+  const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+  return withAccessToken(`${base}/trades/export`)
+}
+
 export type TradeImportRowError = { line: number; reason: string }
 
 export type TradeImportResult = {

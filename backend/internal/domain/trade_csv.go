@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,12 @@ var tradeCSVAliases = map[string]string{
 
 	"name": "name", "fund_name": "name",
 	"名称": "name", "基金名称": "name", "证券名称": "name", "标的名称": "name",
+
+	// portfolio is never imported — a row's book comes from the route. It is
+	// recognized only so a file naming two different books can be refused: the
+	// account-wide export carries this column, unknown columns are ignored, and
+	// without the check that file merges five ledgers into one book on import.
+	"portfolio": "portfolio", "组合": "portfolio", "组合名称": "portfolio",
 
 	"amount": "amount", "money": "amount",
 	"金额": "amount", "成交金额": "amount", "确认金额": "amount", "发生金额": "amount",
@@ -116,6 +123,8 @@ func ParseTradeCSV(raw string) ([]TradeCSVRow, []TradeCSVError, error) {
 
 	var rows []TradeCSVRow
 	var bad []TradeCSVError
+	// Distinct non-empty values seen in the portfolio column, if the file has one.
+	books := map[string]bool{}
 	for {
 		record, err := reader.Read()
 		if errors.Is(err, csv.ErrFieldCount) {
@@ -142,6 +151,23 @@ func ParseTradeCSV(raw string) ([]TradeCSVRow, []TradeCSVError, error) {
 			continue
 		}
 		rows = append(rows, TradeCSVRow{Line: line, Trade: trade})
+		if i, ok := columns["portfolio"]; ok && i < len(record) {
+			if book := strings.TrimSpace(record[i]); book != "" {
+				books[book] = true
+			}
+		}
+	}
+	// One book named is unambiguous: every row belongs to the portfolio being
+	// imported into, whatever the column says. Two is the account-wide export,
+	// and importing it here would amortize one book's buy against another's sale.
+	if len(books) > 1 {
+		names := make([]string, 0, len(books))
+		for book := range books {
+			names = append(names, book)
+		}
+		sort.Strings(names)
+		return nil, nil, fmt.Errorf("%w：这个文件里有 %d 个组合（%s）——看起来是整账号导出的流水。请按组合拆分后分别导入，否则一本账的买入会去冲抵另一本账的卖出",
+			ErrInvalidTradeCSV, len(books), strings.Join(names, "、"))
 	}
 	return rows, bad, nil
 }

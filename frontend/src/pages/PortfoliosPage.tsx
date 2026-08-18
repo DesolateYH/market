@@ -11,7 +11,7 @@ import { Delta } from '@/components/Delta'
 import { backupUrl, listPortfolios, restoreBackup, RISK_LABELS, type RiskProfile } from '@/lib/portfolio-api'
 import { compareRow, sharedCodes } from '@/lib/portfolio-compare'
 import { bookDayPnL } from '@/lib/day-pnl'
-import { listRealizedByPortfolio } from '@/lib/trade-api'
+import { allTradesExportUrl, listRealizedByPortfolio } from '@/lib/trade-api'
 import { useQuotesByCode } from '@/lib/use-quotes'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
@@ -103,6 +103,13 @@ export function PortfoliosPage() {
             <Button asChild variant="outline">
               <a href={backupUrl()} download>
                 <Download className="h-4 w-4" /> 导出备份
+              </a>
+            </Button>
+            {/* The backup is JSON for restoring; this is a spreadsheet for
+                reading. Per book it was one download each. */}
+            <Button asChild variant="outline">
+              <a href={allTradesExportUrl()} download>
+                <Download className="h-4 w-4" /> 导出全部流水
               </a>
             </Button>
             <Button asChild variant="outline">

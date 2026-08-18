@@ -21,6 +21,7 @@ type TradeUseCase interface {
 	ApplyCostBasis(ctx context.Context, userID, portfolioID string) (application.CostBasisApplyResult, error)
 	ImportCSV(ctx context.Context, userID, portfolioID, raw string, dryRun bool) (application.TradeImportResult, error)
 	RealizedByPortfolio(ctx context.Context, userID string) ([]application.PortfolioRealized, error)
+	ExportAll(ctx context.Context, userID string) ([]application.TradeExportRow, error)
 }
 
 type TradeHandler struct {
@@ -136,31 +137,61 @@ func (h TradeHandler) ExportCSV(c *gin.Context) {
 	// replays the file in order and a same-day sale must amortize after its buy.
 	trades := view.Trades
 	for i := len(trades) - 1; i >= 0; i-- {
-		t := trades[i]
-		shares := ""
-		// An unrecorded share count stays an empty cell. Writing 0 would round-trip
-		// back in as a real share count and divide the cost amortization by it.
-		if t.Shares != nil {
-			shares = strconv.FormatFloat(*t.Shares, 'f', -1, 64)
-		}
-		fee := ""
-		if t.Fee != 0 {
-			fee = strconv.FormatFloat(t.Fee, 'f', -1, 64)
-		}
-		_ = w.Write([]string{
-			t.TradeDate,
-			string(t.Side),
-			csvSafeCell(t.Code),
-			csvSafeCell(t.Name),
-			strconv.FormatFloat(t.Amount, 'f', -1, 64),
-			shares,
-			fee,
-			csvSafeCell(t.Note),
-		})
+		_ = w.Write(tradeCSVCells(trades[i]))
 	}
 	w.Flush()
 	c.Header("Content-Disposition", attachmentDisposition("trades-"+c.Param("id")+".csv"))
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(b.String()))
+}
+
+// ExportAllCSV downloads every book's ledger as one file.
+//
+// One download per portfolio was the only way to answer "what did I trade last
+// year", and there was nothing to hand an accountant. The 组合 column is what
+// separates the stacked ledgers — and the importer refuses a file naming two
+// books, so splitting it back up cannot silently merge them.
+func (h TradeHandler) ExportAllCSV(c *gin.Context) {
+	rows, err := h.trades.ExportAll(c.Request.Context(), currentUserID(c))
+	if err != nil {
+		writeInternalError(c, err)
+		return
+	}
+	var b strings.Builder
+	b.WriteString("\ufeff")
+	w := csv.NewWriter(&b)
+	_ = w.Write([]string{"portfolio", "trade_date", "side", "code", "name", "amount", "shares", "fee", "note"})
+	for _, row := range rows {
+		cells := tradeCSVCells(row.Trade)
+		_ = w.Write(append([]string{csvSafeCell(row.PortfolioName)}, cells...))
+	}
+	w.Flush()
+	c.Header("Content-Disposition", attachmentDisposition("trades-all.csv"))
+	c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(b.String()))
+}
+
+// tradeCSVCells is one ledger row's cells, shared by both exports so the two
+// files cannot drift into different column meanings.
+func tradeCSVCells(t domain.Trade) []string {
+	shares := ""
+	// An unrecorded share count stays an empty cell. Writing 0 would round-trip
+	// back in as a real share count and divide the cost amortization by it.
+	if t.Shares != nil {
+		shares = strconv.FormatFloat(*t.Shares, 'f', -1, 64)
+	}
+	fee := ""
+	if t.Fee != 0 {
+		fee = strconv.FormatFloat(t.Fee, 'f', -1, 64)
+	}
+	return []string{
+		t.TradeDate,
+		string(t.Side),
+		csvSafeCell(t.Code),
+		csvSafeCell(t.Name),
+		strconv.FormatFloat(t.Amount, 'f', -1, 64),
+		shares,
+		fee,
+		csvSafeCell(t.Note),
+	}
 }
 
 // ImportCSV replays a CSV file into the ledger.
