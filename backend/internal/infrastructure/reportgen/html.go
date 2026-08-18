@@ -68,7 +68,12 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 			b.WriteString("</table>")
 		}
 		if hasSection(sections, domain.SectionPerformance) {
-			fmt.Fprintf(&b, "<h3>绩效</h3><ul><li>累计收益率: %.2f%%</li><li>最大回撤: %.2f%%</li><li>观测点: %d</li>", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
+			b.WriteString("<h3>绩效</h3><ul>")
+			if hasCurve(p) {
+				fmt.Fprintf(&b, "<li>累计收益率: %.2f%%</li><li>最大回撤: %.2f%%</li><li>观测点: %d</li>", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
+			} else {
+				fmt.Fprintf(&b, "<li class=\"muted\">%s</li>", html.EscapeString(noCurveNote))
+			}
 			if p.AnnualizedReturnPct != nil {
 				fmt.Fprintf(&b, "<li>年化收益: %.2f%%</li>", *p.AnnualizedReturnPct)
 			}

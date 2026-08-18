@@ -119,6 +119,17 @@ func hasSection(sections []string, name domain.ReportSection) bool {
 	return false
 }
 
+// hasCurve says whether the return figures describe anything.
+//
+// A book with fewer than two market-value observations has an unknown return, not
+// a zero one: "累计收益率 0.00% / 最大回撤 0.00%" reads as a flat book that never
+// drew down, and the report is the archived copy where nothing else contradicts
+// it. Two points is the minimum for the curve to have moved at all.
+func hasCurve(p PortfolioSection) bool { return len(p.ValuePoints) >= 2 }
+
+// noCurveNote replaces the figures when there is no curve.
+const noCurveNote = "还没有市值观测点（或只有一个），累计收益率与回撤无法计算——每个交易日会自动记录一次市值，攒够两天才有曲线"
+
 // orDash keeps an empty cell from collapsing a table row. An unnamed holding is
 // normal — a code straight off a screenshot often has no name — and an empty cell
 // in the middle of a Markdown table reads as a broken table.

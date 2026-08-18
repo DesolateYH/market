@@ -58,17 +58,22 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 			if p.BenchmarkName != "" {
 				benchReturn, excess = p.BenchmarkReturnPct, p.ExcessReturnPct
 			}
-			// Empty cells, not zeroes, for a window that could not support them —
-			// a spreadsheet will happily average a 0 into a nonsense number.
-			var annualized, volatility any
+			// Empty cells, not zeroes, for anything the observations could not
+			// support — a spreadsheet will happily average a 0 into a nonsense
+			// number. With no curve at all that covers the return and the drawdown
+			// too: a 0 there reads as a flat book that never drew down.
+			var annualized, volatility, cumulative, drawdown any
 			if p.AnnualizedReturnPct != nil {
 				annualized = *p.AnnualizedReturnPct
 			}
 			if p.AnnualizedVolatilityPct != nil {
 				volatility = *p.AnnualizedVolatilityPct
 			}
+			if hasCurve(p) {
+				cumulative, drawdown = p.CumulativeReturnPct, p.MaxDrawdownPct
+			}
 			f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
-				p.Name, p.CumulativeReturnPct, annualized, volatility, p.MaxDrawdownPct, len(p.ValuePoints),
+				p.Name, cumulative, annualized, volatility, drawdown, len(p.ValuePoints),
 				p.BenchmarkName, benchReturn, excess,
 			})
 			row++

@@ -55,7 +55,12 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 			b.WriteString("\n")
 		}
 		if hasSection(sections, domain.SectionPerformance) {
-			fmt.Fprintf(&b, "### 绩效\n\n- 累计收益率: %.2f%%\n- 最大回撤: %.2f%%\n- 观测点: %d\n", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
+			b.WriteString("### 绩效\n\n")
+			if hasCurve(p) {
+				fmt.Fprintf(&b, "- 累计收益率: %.2f%%\n- 最大回撤: %.2f%%\n- 观测点: %d\n", p.CumulativeReturnPct, p.MaxDrawdownPct, len(p.ValuePoints))
+			} else {
+				fmt.Fprintf(&b, "- %s\n", noCurveNote)
+			}
 			if p.AnnualizedReturnPct != nil {
 				fmt.Fprintf(&b, "- 年化收益: %.2f%%\n", *p.AnnualizedReturnPct)
 			}
