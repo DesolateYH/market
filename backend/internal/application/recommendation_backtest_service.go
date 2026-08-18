@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"market-backend/internal/domain"
@@ -82,6 +83,11 @@ type RecommendationBacktestService struct {
 	outcomes BacktestOutcomeStore
 	runList  BacktestRunLister
 	now      func() time.Time
+
+	// The cross-run aggregate only; the single-run endpoint reads one run and is
+	// already cheap. See backtestOverviewKey for what makes an entry stale.
+	overviewMu    sync.Mutex
+	overviewCache map[string]backtestOverviewEntry
 }
 
 func NewRecommendationBacktestService(args RecommendationBacktestServiceArgs) *RecommendationBacktestService {

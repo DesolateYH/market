@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"market-backend/internal/domain"
 	"market-backend/internal/infrastructure/repository"
@@ -78,6 +79,13 @@ func (s *RecommendationBacktestService) BacktestRecent(ctx context.Context, user
 	runs, err := s.runList.ListRecent(ctx, userID, window)
 	if err != nil {
 		return RecommendationBacktestOverview{}, err
+	}
+	// The run list is cheap; everything after it is one Get plus one net value
+	// history per pick, per run. Clicking between horizons re-ran all of it for a
+	// number that had not changed.
+	key := backtestOverviewKey(userID, horizon, window, runs)
+	if hit, ok := s.cachedOverview(key); ok {
+		return hit, nil
 	}
 
 	out := RecommendationBacktestOverview{
@@ -165,7 +173,75 @@ func (s *RecommendationBacktestService) BacktestRecent(ctx context.Context, user
 	sort.SliceStable(out.ByIndustry, func(i, j int) bool {
 		return out.ByIndustry[i].Summary.EvaluatedCount > out.ByIndustry[j].Summary.EvaluatedCount
 	})
+	s.storeOverview(key, out)
 	return out, nil
+}
+
+// backtestOverviewTTL is how long an aggregate stays fresh.
+//
+// It is a clock bound as well as a content one because the answer changes without
+// any input changing: a pick that had not reached its horizon becomes measurable
+// as trading days accumulate. Fifteen minutes is short enough that "today's
+// number" is today's, long enough that clicking between four horizons costs one
+// pass each rather than one per click.
+const backtestOverviewTTL = 15 * time.Minute
+
+// maxBacktestOverviewCache bounds the map. Four horizons times a couple of
+// windows per account is the realistic working set; the cap only matters as a
+// backstop against a caller sweeping every horizon value.
+const maxBacktestOverviewCache = 64
+
+// backtestOverviewKey identifies one aggregate.
+//
+// The newest run's id and the run count are part of it, so a run that finishes
+// while an entry is warm misses immediately instead of waiting out the TTL —
+// which is the case a user notices, because they just pressed the button that
+// created it. Both are needed: an id alone would not notice a deletion.
+func backtestOverviewKey(userID string, horizon, window int, runs []repository.IndustryRunSummary) string {
+	newest := ""
+	if len(runs) > 0 {
+		newest = runs[0].ID
+	}
+	return fmt.Sprintf("%s|%d|%d|%d|%s", userID, horizon, window, len(runs), newest)
+}
+
+type backtestOverviewEntry struct {
+	value    RecommendationBacktestOverview
+	cachedAt time.Time
+}
+
+func (s *RecommendationBacktestService) cachedOverview(key string) (RecommendationBacktestOverview, bool) {
+	s.overviewMu.Lock()
+	defer s.overviewMu.Unlock()
+	entry, ok := s.overviewCache[key]
+	if !ok || s.now().Sub(entry.cachedAt) > backtestOverviewTTL {
+		return RecommendationBacktestOverview{}, false
+	}
+	return cloneOverview(entry.value), true
+}
+
+func (s *RecommendationBacktestService) storeOverview(key string, value RecommendationBacktestOverview) {
+	s.overviewMu.Lock()
+	defer s.overviewMu.Unlock()
+	if s.overviewCache == nil {
+		s.overviewCache = map[string]backtestOverviewEntry{}
+	}
+	// Dropped wholesale rather than by age: the entries are equivalent in cost and
+	// tracking an LRU here would be more machinery than the win is worth.
+	if len(s.overviewCache) >= maxBacktestOverviewCache {
+		s.overviewCache = map[string]backtestOverviewEntry{}
+	}
+	s.overviewCache[key] = backtestOverviewEntry{value: cloneOverview(value), cachedAt: s.now()}
+}
+
+// cloneOverview copies the slices on the way in and out. Handing the caller the
+// cached value itself would let one response's ByIndustry or Caveats be mutated
+// under the next one.
+func cloneOverview(in RecommendationBacktestOverview) RecommendationBacktestOverview {
+	out := in
+	out.ByIndustry = append([]IndustryBacktestSlice{}, in.ByIndustry...)
+	out.Caveats = append([]string{}, in.Caveats...)
+	return out
 }
 
 func normalizeBacktestRunWindow(runWindow int) (int, error) {
