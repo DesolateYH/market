@@ -229,3 +229,37 @@ describe('AssetDetailPage 行业', () => {
     expect(screen.queryByText(/所属行业/)).toBeNull()
   })
 })
+
+describe('AssetDetailPage 下一步动作', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The page gathered everything known about the code and offered nothing to do
+  // with it: every next step meant navigating away and re-finding the code.
+  it('给出快速分析入口', async () => {
+    renderPage()
+    const link = await screen.findByRole('link', { name: /快速分析/ })
+    expect(link).toHaveAttribute('href', '/quick-analyze?code=110022')
+  })
+
+  // An alert rule belongs to a portfolio, so the shortcut targets the book with
+  // the most money in this code rather than whichever came back first.
+  it('止损入口预填持仓最多的那本账', async () => {
+    renderPage()
+    const link = await screen.findByRole('link', { name: /设置止损/ })
+    // p1 holds 6000, p2 holds 1000.
+    expect(link.getAttribute('href')).toContain('portfolio_id=p1')
+    expect(link.getAttribute('href')).toContain('metric=holding_gain_pct')
+    expect(link.getAttribute('href')).toContain('threshold=-10')
+  })
+
+  // A rule with no portfolio cannot be created, and the form would land on an
+  // empty picker with no explanation.
+  it('未持有时不给止损入口', async () => {
+    renderPage({ ...detail, held_in: [], total_amount: 0 })
+    await waitFor(() => expect(fetchAssetDetail).toHaveBeenCalled())
+    expect(screen.queryByRole('link', { name: /设置止损/ })).toBeNull()
+  })
+})

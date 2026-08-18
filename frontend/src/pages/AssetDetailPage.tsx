@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { BellPlus, TrendingUp } from 'lucide-react'
 
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState, InlineEmpty, PageHeader } from '@/components/states'
@@ -179,14 +181,50 @@ export function AssetDetailPage() {
 
   const detail = query.data!
   const trend = detail.quote?.net_value_trend ?? []
+  // An alert rule belongs to a portfolio, so the shortcut targets the book with
+  // the most money in this code — the one a stop-loss on it is really about.
+  const biggestHolding = detail.held_in.reduce<(typeof detail.held_in)[number] | null>(
+    (best, held) => (best === null || held.amount > best.amount ? held : best),
+    null,
+  )
 
   return (
     <div className="space-y-4">
       {/* Only a listed share has a board to name; a fund or an ETF genuinely has
           none, and an empty "所属行业：" would read as a lookup that failed. */}
+      {/* The page gathers everything known about the code and offered nothing to
+          do with it: every next step meant navigating away and re-finding the
+          code. An alert needs a portfolio, so it is offered only for a code that
+          is actually held — the biggest position, which is the book a stop-loss
+          on it would be about. */}
       <PageHeader
         title={detail.name || detail.code}
         subtitle={detail.industry ? `${detail.code} · 所属行业 ${detail.industry}` : detail.code}
+        actions={
+          <>
+            <Button asChild variant="outline">
+              <Link to={`/quick-analyze?code=${encodeURIComponent(detail.code)}`}>
+                <TrendingUp className="h-4 w-4" /> 快速分析
+              </Link>
+            </Button>
+            {biggestHolding ? (
+              <Button asChild variant="outline">
+                <Link
+                  to={`/alerts/new?${new URLSearchParams({
+                    portfolio_id: biggestHolding.portfolio_id,
+                    code: detail.code,
+                    name: detail.name || detail.code,
+                    metric: 'holding_gain_pct',
+                    comparator: 'lt',
+                    threshold: '-10',
+                  })}`}
+                >
+                  <BellPlus className="h-4 w-4" /> 设置止损
+                </Link>
+              </Button>
+            ) : null}
+          </>
+        }
       />
 
       <Card>
