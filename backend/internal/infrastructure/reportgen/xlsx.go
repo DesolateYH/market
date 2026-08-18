@@ -2,6 +2,7 @@ package reportgen
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/xuri/excelize/v2"
 
@@ -81,6 +82,7 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 				mrow++
 			}
 		}
+		writeLedgerSheets(f, data)
 	}
 
 	if hasSection(sections, domain.SectionAlerts) {
@@ -121,4 +123,52 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 		return fmt.Errorf("xlsx save: %w", err)
 	}
 	return nil
+}
+
+// writeLedgerSheets adds what was actually banked, alongside the return figures
+// that only describe what is still held. The sheets appear only for books that
+// have a ledger: a header row over no data reads as "nothing was banked", which
+// is the same wrong claim a 0.00 would make.
+func writeLedgerSheets(f *excelize.File, data ReportData) {
+	var withLedger, withYears []PortfolioSection
+	for _, p := range data.Portfolios {
+		if p.Ledger == nil {
+			continue
+		}
+		withLedger = append(withLedger, p)
+		if len(p.Ledger.ByYear) > 0 {
+			withYears = append(withYears, p)
+		}
+	}
+	if len(withLedger) == 0 {
+		return
+	}
+
+	sheet := "Ledger"
+	_, _ = f.NewSheet(sheet)
+	f.SetSheetRow(sheet, "A1", &[]any{"组合", "已实现盈亏", "净投入", "流水笔数", "未摊销成本的标的"})
+	row := 2
+	for _, p := range withLedger {
+		f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
+			p.Name, p.Ledger.RealizedPnL, p.Ledger.NetInvested, p.Ledger.TradeCount,
+			strings.Join(p.Ledger.SkippedCodes, "、"),
+		})
+		row++
+	}
+
+	if len(withYears) == 0 {
+		return
+	}
+	ysheet := "LedgerByYear"
+	_, _ = f.NewSheet(ysheet)
+	f.SetSheetRow(ysheet, "A1", &[]any{"组合", "年份", "已实现盈亏", "卖出/分红笔数", "未摊销成本的标的"})
+	yrow := 2
+	for _, p := range withYears {
+		for _, y := range p.Ledger.ByYear {
+			f.SetSheetRow(ysheet, fmt.Sprintf("A%d", yrow), &[]any{
+				p.Name, y.Year, y.RealizedPnL, y.RealizingCount, strings.Join(y.SkippedCodes, "、"),
+			})
+			yrow++
+		}
+	}
 }
