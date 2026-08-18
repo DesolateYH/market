@@ -29,6 +29,15 @@ export type Overview = {
   realized_skipped_codes?: string[]
   /** Portfolios with any trades recorded. 0 means "no ledger", not "0 profit". */
   ledger_portfolios?: number
+  /**
+   * realized_pnl + total_gain — banked and on paper together. Absent, never 0,
+   * whenever a half is unknown: a ledger read that failed, positions held with
+   * no cost recorded, or an empty account.
+   */
+  total_pnl?: number
+  /** Held positions total_pnl could not cover (no cost recorded), and how much money that is. */
+  uncosted_codes?: string[]
+  uncosted_amount?: number
 }
 
 export type DashAssetPoint = {

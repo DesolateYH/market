@@ -113,6 +113,22 @@ function realizedHint(skipped?: string[]): string {
   return `不含 ${skipped.length} 个无法摊销成本的标的（${skipped.join('、')}）`
 }
 
+// The total is a sum of two figures the reader can see elsewhere, so it shows its
+// own decomposition — otherwise it is a third number that appears to disagree
+// with both. The money it does not cover is stated in yuan: a caveat naming three
+// codes says nothing about whether they matter.
+function totalPnLHint(data: {
+  realized_pnl?: number
+  total_gain?: number
+  uncosted_amount?: number
+}): string {
+  const parts = [`已实现 ${signed(data.realized_pnl ?? 0)}`, `浮盈 ${signed(data.total_gain ?? 0)}`]
+  if (data.uncosted_amount) parts.push(`未覆盖 ${formatAmount(data.uncosted_amount)}（未记成本的持仓）`)
+  return parts.join(' · ')
+}
+
+const signed = (value: number) => `${value >= 0 ? '+' : '−'}${formatAmount(Math.abs(value))}`
+
 // A bare 「—」 meant "still loading", "the quote source is down" and "nothing
 // could be priced" all at once — so an outage read as a flat market, with no
 // hint that only 6 of 20 holdings had a price.
@@ -288,6 +304,14 @@ export function DashboardPage() {
         {(data.ledger_portfolios ?? 0) > 0 && (
           <StatCard title="已实现盈亏" hint={realizedHint(data.realized_skipped_codes)}>
             <Delta value={data.realized_pnl ?? 0} digits={0} />
+          </StatCard>
+        )}
+        {/* The server withholds total_pnl whenever either half is unknown, so the
+            card disappears with it rather than falling back to a 0 that would
+            read as break-even. */}
+        {data.total_pnl != null && (
+          <StatCard title="累计总盈亏" hint={totalPnLHint(data)}>
+            <Delta value={data.total_pnl} digits={0} />
           </StatCard>
         )}
       </div>

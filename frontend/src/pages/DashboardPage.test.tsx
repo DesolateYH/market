@@ -238,6 +238,47 @@ describe('DashboardPage', () => {
     expect(screen.queryByTestId('stat-已实现盈亏')).toBeNull()
   })
 
+  // The two halves were both on this page and never added. This is the question
+  // the app exists to answer.
+  it('adds banked and paper profit into one total', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 12000, total_cash: 0,
+      total_cost: 10000, total_gain: 2000,
+      realized_pnl: 500, ledger_portfolios: 1, total_pnl: 2500,
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+    const card = await screen.findByTestId('stat-累计总盈亏')
+    expect(within(card).getByText('+2,500')).toBeInTheDocument()
+    expect(within(card).getByText(/已实现 \+500/)).toBeInTheDocument()
+    expect(within(card).getByText(/浮盈 \+2,000/)).toBeInTheDocument()
+  })
+
+  // The server withholds the total whenever a half is unknown. The card has to
+  // disappear with it rather than fall back to 0, which would read as break-even.
+  it('hides the total when the server could not compute one', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('仪表盘')).toBeInTheDocument())
+    expect(screen.queryByTestId('stat-累计总盈亏')).toBeNull()
+  })
+
+  // A caveat without its size cannot be judged: 30,000 uncovered against a
+  // 2,000 total means something very different from 300 uncovered.
+  it('names the money the total does not cover', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 42000, total_cash: 0,
+      total_cost: 10000, total_gain: 2000,
+      realized_pnl: 0, ledger_portfolios: 1, total_pnl: 2000,
+      uncosted_amount: 30000, uncosted_codes: ['159915'],
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+    const card = await screen.findByTestId('stat-累计总盈亏')
+    expect(within(card).getByText(/未覆盖 30,000/)).toBeInTheDocument()
+  })
+
   it('sums today\'s P&L across every portfolio', async () => {
     vi.mocked(listPortfolios).mockResolvedValue([
       { id: 'p1', name: 'A', holdings: [{ code: 'AAPL', amount: 1000 }] },
