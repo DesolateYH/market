@@ -217,9 +217,9 @@ function SettledTable({ result }: { result: VerdictScorecardResult }) {
                     {outcome.correct == null ? (
                       <span className="text-muted-foreground">持平</span>
                     ) : outcome.correct ? (
-                      <span className="text-[var(--up)]">判对</span>
+                      <span className="text-(--up)">判对</span>
                     ) : (
-                      <span className="text-[var(--down)]">判错</span>
+                      <span className="text-(--down)">判错</span>
                     )}
                   </td>
                 </tr>

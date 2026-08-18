@@ -126,7 +126,7 @@ export function IndustryMixCard({ portfolioId }: { portfolioId?: string }) {
                 {query.data.findings.map((finding) => (
                   <li key={`${finding.rule}-${finding.title}`} className="flex gap-2">
                     {finding.severity === 'warning' ? (
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--down)]" aria-hidden />
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-(--down)" aria-hidden />
                     ) : (
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                     )}

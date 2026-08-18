@@ -61,7 +61,7 @@ describe('ui primitives', () => {
   // The whole reason Select exists: 15 of the app's hand-styled selects had copied
   // Input's base classes and dropped the focus-visible ring, leaving keyboard users
   // with no visible focus. Comparing against Input pins that they stay in step.
-  it('Select carries the same focus ring as Input', () => {
+  it('Select carries the same focus ring-3 as Input', () => {
     render(
       <>
         <Select data-testid="sel"><option>a</option></Select>

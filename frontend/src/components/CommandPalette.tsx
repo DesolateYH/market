@@ -128,7 +128,7 @@ export function CommandPalette() {
             value={query}
             placeholder="跳转到页面或组合…"
             aria-label="跳转到页面或组合"
-            className="h-11 w-full bg-transparent text-sm outline-none"
+            className="h-11 w-full bg-transparent text-sm outline-hidden"
             onChange={(e) => {
               setQuery(e.target.value)
               setActive(0)

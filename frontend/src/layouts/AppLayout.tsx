@@ -106,7 +106,7 @@ function UserMenu({ compact }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-1.5">
       {!compact && user ? (
-        <span className="max-w-[8rem] truncate text-sm text-muted-foreground" title={user.name}>
+        <span className="max-w-32 truncate text-sm text-muted-foreground" title={user.name}>
           {user.name}
         </span>
       ) : null}
@@ -186,14 +186,14 @@ export function AppLayout() {
 
         {/* Desktop utility bar. The bell lives here rather than in the sidebar,
             so it is in the same corner on both breakpoints. */}
-        <div className="sticky top-0 z-30 hidden items-center gap-2 border-b border-border bg-background/95 px-8 py-3 backdrop-blur md:flex">
+        <div className="sticky top-0 z-30 hidden items-center gap-2 border-b border-border bg-background/95 px-8 py-3 backdrop-blur-sm md:flex">
           <SearchTrigger />
           <ThemeToggle />
           <NotificationBell />
           <UserMenu />
         </div>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 focus:outline-none md:px-8 md:pt-4">
+        <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 focus:outline-hidden md:px-8 md:pt-4">
           <div className="mx-auto max-w-6xl">
             {/* Pages are code-split; show a placeholder while a chunk loads. */}
             <Suspense fallback={<Skeleton className="h-64 w-full" />}>

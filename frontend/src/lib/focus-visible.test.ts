@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 describe('sr-only file inputs', () => {
-  it('let their visible label show the focus ring', () => {
+  it('let their visible label show the focus ring-3', () => {
     const offenders: string[] = []
     for (const [path, source] of Object.entries(SOURCES)) {
       if (path.endsWith('.test.tsx')) continue

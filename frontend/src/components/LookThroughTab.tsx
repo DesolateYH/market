@@ -57,7 +57,7 @@ function FindingRow({ finding }: { finding: XRayFinding }) {
   return (
     <li className="flex gap-3 border-t border-border py-3 first:border-t-0 first:pt-0">
       <Icon
-        className={warning ? 'mt-0.5 h-4 w-4 shrink-0 text-[var(--down)]' : 'mt-0.5 h-4 w-4 shrink-0 text-muted-foreground'}
+        className={warning ? 'mt-0.5 h-4 w-4 shrink-0 text-(--down)' : 'mt-0.5 h-4 w-4 shrink-0 text-muted-foreground'}
         aria-hidden
       />
       <div>

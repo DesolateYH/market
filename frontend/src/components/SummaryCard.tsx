@@ -17,7 +17,7 @@ export function SummaryCard({ analysis }: SummaryCardProps) {
   }))
 
   return (
-    <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+    <section className="rounded-lg border border-border bg-card p-5 shadow-xs">
       <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
         <div>
           <p className="text-sm text-muted-foreground">总持仓金额</p>

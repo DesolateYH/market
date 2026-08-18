@@ -51,7 +51,7 @@ describe('HoldingsEditor accessibility', () => {
       const input = screen.getByLabelText(label)
       expect(input.className).toContain('bg-background')
       expect(input.className).toContain('focus-visible:ring-2')
-      expect(input.className).not.toContain('outline-none focus:border-ring')
+      expect(input.className).not.toContain('outline-hidden focus:border-ring')
     }
   })
 

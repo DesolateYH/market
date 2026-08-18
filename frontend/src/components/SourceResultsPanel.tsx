@@ -16,7 +16,7 @@ export function SourceResultsPanel({ sourceResults }: SourceResultsPanelProps) {
   }
 
   return (
-    <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+    <section className="rounded-lg border border-border bg-card p-5 shadow-xs">
       <h2 className="text-lg font-semibold text-foreground">本次信息源</h2>
       <div className="mt-3 space-y-3">
         {sourceResults.map((sourceResult) => (

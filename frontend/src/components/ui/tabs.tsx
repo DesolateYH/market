@@ -26,7 +26,7 @@ export const TabsTrigger = React.forwardRef<
     className={cn(
       'inline-flex items-center whitespace-nowrap rounded-t-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
       'border-b-2 border-transparent -mb-px data-[state=active]:border-primary data-[state=active]:text-foreground',
-      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
       className,
     )}
     {...props}
@@ -38,6 +38,6 @@ export const TabsContent = React.forwardRef<
   React.ComponentRef<typeof TabsPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>
 >(({ className, ...props }, ref) => (
-  <TabsPrimitive.Content ref={ref} className={cn('mt-4 focus-visible:outline-none', className)} {...props} />
+  <TabsPrimitive.Content ref={ref} className={cn('mt-4 focus-visible:outline-hidden', className)} {...props} />
 ))
 TabsContent.displayName = 'TabsContent'

@@ -392,7 +392,7 @@ export function WatchlistsPage() {
                 <Input
                   aria-label="重命名观察名单"
                   autoFocus
-                  className="h-8 max-w-[12rem]"
+                  className="h-8 max-w-48"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                   onKeyDown={(e) => {
@@ -444,7 +444,7 @@ export function WatchlistsPage() {
                         <Input
                           aria-label={`备注 ${it.code}`}
                           autoFocus
-                          className="h-8 max-w-[10rem] shrink-0"
+                          className="h-8 max-w-40 shrink-0"
                           value={noteDraft}
                           onChange={(e) => setNoteDraft(e.target.value)}
                           onBlur={() => saveNote(wl, it.code)}
@@ -501,14 +501,14 @@ export function WatchlistsPage() {
                             aria-label={`买入金额 ${it.code}`}
                             placeholder="买入金额"
                             autoFocus
-                            className="h-8 max-w-[8rem]"
+                            className="h-8 max-w-32"
                             value={addAmount}
                             onChange={(e) => setAddAmount(e.target.value)}
                           />
                           <Input
                             aria-label={`成本 ${it.code}`}
                             placeholder="成本（选填）"
-                            className="h-8 max-w-[8rem]"
+                            className="h-8 max-w-32"
                             value={addCost}
                             onChange={(e) => setAddCost(e.target.value)}
                           />

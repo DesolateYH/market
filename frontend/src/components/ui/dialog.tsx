@@ -22,14 +22,14 @@ export const DialogContent = React.forwardRef<
         // max-h + scroll: a long confirmation body (the cost write-back explains
         // four outcomes) is taller than a phone in landscape, and a dialog that
         // overflows puts its own buttons off-screen.
-        'max-h-[calc(100vh-2rem)] overflow-y-auto rounded-lg border border-border bg-background p-5 shadow-lg focus:outline-none',
+        'max-h-[calc(100vh-2rem)] overflow-y-auto rounded-lg border border-border bg-background p-5 shadow-lg focus:outline-hidden',
         className,
       )}
       {...props}
     >
       {children}
       <DialogPrimitive.Close
-        className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="关闭"
       >
         <X className="h-4 w-4" />
@@ -204,7 +204,7 @@ export function usePrompt() {
             value={value}
             placeholder={options?.placeholder}
             onChange={(event) => { setValue(event.target.value); setError('') }}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           />
           {/* Inline, and while the value is still there to fix — the native
               prompt could only reject after it had thrown the input away. */}

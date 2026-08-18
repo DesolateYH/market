@@ -24,7 +24,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
   }
 
   return (
-    <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+    <section className="rounded-lg border border-border bg-card p-5 shadow-xs">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold text-foreground">我的持仓</h2>
         <button

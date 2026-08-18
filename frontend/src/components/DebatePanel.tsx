@@ -38,7 +38,7 @@ export function DebatePanel({ debate, fellBack }: { debate: DebateTranscript; fe
           </summary>
           <div className="mt-3 grid gap-4 lg:grid-cols-2">
             <section>
-              <h3 className="mb-2 text-sm font-medium text-[var(--up)]">看多方</h3>
+              <h3 className="mb-2 text-sm font-medium text-(--up)">看多方</h3>
               {hasBull ? (
                 <div className="prose prose-sm max-w-none dark:prose-invert">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{debate.bull}</ReactMarkdown>
@@ -48,7 +48,7 @@ export function DebatePanel({ debate, fellBack }: { debate: DebateTranscript; fe
               )}
             </section>
             <section>
-              <h3 className="mb-2 text-sm font-medium text-[var(--down)]">看空方</h3>
+              <h3 className="mb-2 text-sm font-medium text-(--down)">看空方</h3>
               {hasBear ? (
                 <div className="prose prose-sm max-w-none dark:prose-invert">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{debate.bear}</ReactMarkdown>

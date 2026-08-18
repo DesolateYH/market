@@ -42,7 +42,7 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-sm shadow-sm">
+      <Card className="w-full max-w-sm shadow-xs">
         <CardHeader className="items-center text-center">
           <div className="mb-1 flex items-center gap-2 text-base font-semibold text-foreground">
             <TrendingUp className="h-5 w-5 text-primary" />

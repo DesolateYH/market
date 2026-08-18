@@ -16,9 +16,9 @@ import {
 // neutral: they are not weaker versions of a direction, they are the absence of
 // one, and colouring them would imply a lean the verdict does not have.
 const ACTION_CLASS: Record<VerdictAction, string> = {
-  add: 'bg-[color-mix(in_srgb,var(--up)_15%,transparent)] text-[var(--up)]',
-  exit: 'bg-[color-mix(in_srgb,var(--down)_15%,transparent)] text-[var(--down)]',
-  trim: 'bg-[color-mix(in_srgb,var(--down)_15%,transparent)] text-[var(--down)]',
+  add: 'bg-[color-mix(in_srgb,var(--up)_15%,transparent)] text-(--up)',
+  exit: 'bg-[color-mix(in_srgb,var(--down)_15%,transparent)] text-(--down)',
+  trim: 'bg-[color-mix(in_srgb,var(--down)_15%,transparent)] text-(--down)',
   hold: 'bg-muted text-muted-foreground',
   watch: 'bg-muted text-muted-foreground',
 }

@@ -1,6 +1,130 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+
+  --color-up: hsl(var(--up));
+  --color-down: hsl(var(--down));
+
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
+@utility markdown {
+  /* Markdown report typography (used by every AI-written surface). Preflight
+     strips heading sizes, list markers and hr/p margins, so anything an LLM can
+     emit has to be restyled here — there is no typography plugin. */
+  @apply text-sm leading-relaxed text-foreground;
+  & h1 {
+    @apply mb-3 mt-4 text-xl font-bold;
+  }
+  & h2 {
+    @apply mb-2 mt-4 text-lg font-semibold;
+  }
+  & h3 {
+    @apply mb-2 mt-3 text-base font-semibold;
+  }
+  & h4 {
+    @apply mb-1 mt-3 text-sm font-semibold;
+  }
+  & p {
+    @apply my-2;
+  }
+  & strong {
+    @apply font-semibold;
+  }
+  & hr {
+    @apply my-4 border-border;
+  }
+  & ul {
+    @apply my-2 list-disc pl-5;
+  }
+  & ol {
+    @apply my-2 list-decimal pl-5;
+  }
+  & li {
+    @apply my-1;
+  }
+  & li > ul {
+    @apply my-1;
+  }
+  & li > ol {
+    @apply my-1;
+  }
+  /* A 5-6 column report table is wider than a phone; scroll it inside its own
+     box instead of letting it push the whole document sideways. Needs
+     display:block for overflow to apply to a table at all. */
+  & table {
+    @apply my-3 block w-max max-w-full overflow-x-auto border-collapse text-sm;
+  }
+  & th {
+    @apply border border-border px-2 py-1 text-left;
+  }
+  & td {
+    @apply border border-border px-2 py-1 text-left;
+  }
+  & code {
+    @apply rounded bg-muted px-1 py-0.5 text-xs;
+  }
+  & pre {
+    @apply my-3 overflow-x-auto rounded bg-muted p-3 text-xs;
+  }
+  & pre code {
+    @apply bg-transparent p-0;
+  }
+  & a {
+    @apply text-primary underline-offset-4 hover:underline;
+  }
+  & blockquote {
+    @apply border-l-2 border-border pl-3 text-muted-foreground;
+  }
+}
 
 @layer base {
   /* Tells the UA which palette to use for controls we don't style ourselves
@@ -61,32 +185,4 @@
 @layer base {
   * { @apply border-border; }
   body { @apply bg-background text-foreground; }
-}
-
-@layer components {
-  /* Markdown report typography (used by every AI-written surface). Preflight
-     strips heading sizes, list markers and hr/p margins, so anything an LLM can
-     emit has to be restyled here — there is no typography plugin. */
-  .markdown { @apply text-sm leading-relaxed text-foreground; }
-  .markdown h1 { @apply mb-3 mt-4 text-xl font-bold; }
-  .markdown h2 { @apply mb-2 mt-4 text-lg font-semibold; }
-  .markdown h3 { @apply mb-2 mt-3 text-base font-semibold; }
-  .markdown h4 { @apply mb-1 mt-3 text-sm font-semibold; }
-  .markdown p { @apply my-2; }
-  .markdown strong { @apply font-semibold; }
-  .markdown hr { @apply my-4 border-border; }
-  .markdown ul { @apply my-2 list-disc pl-5; }
-  .markdown ol { @apply my-2 list-decimal pl-5; }
-  .markdown li { @apply my-1; }
-  .markdown li > ul, .markdown li > ol { @apply my-1; }
-  /* A 5-6 column report table is wider than a phone; scroll it inside its own
-     box instead of letting it push the whole document sideways. Needs
-     display:block for overflow to apply to a table at all. */
-  .markdown table { @apply my-3 block w-max max-w-full overflow-x-auto border-collapse text-sm; }
-  .markdown th, .markdown td { @apply border border-border px-2 py-1 text-left; }
-  .markdown code { @apply rounded bg-muted px-1 py-0.5 text-xs; }
-  .markdown pre { @apply my-3 overflow-x-auto rounded bg-muted p-3 text-xs; }
-  .markdown pre code { @apply bg-transparent p-0; }
-  .markdown a { @apply text-primary underline-offset-4 hover:underline; }
-  .markdown blockquote { @apply border-l-2 border-border pl-3 text-muted-foreground; }
 }

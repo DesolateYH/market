@@ -52,7 +52,7 @@ export const FilterChip = React.forwardRef<HTMLButtonElement, FilterChipProps>(
         aria-pressed={active}
         className={cn(
           'rounded-full border px-3 py-1 text-sm transition-colors',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+          'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
           active
             ? 'border-primary bg-primary/10 text-primary'
             : 'border-border text-foreground/70 hover:bg-accent',

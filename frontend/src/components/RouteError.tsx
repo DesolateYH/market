@@ -24,7 +24,7 @@ export function RouteError() {
       <AlertCircle className={cn('h-10 w-10', missing ? 'text-muted-foreground' : 'text-destructive')} />
       <div>
         <p className="text-base font-medium text-foreground">{missing ? '页面不存在' : '页面出错了'}</p>
-        <p className="mt-1 max-w-md break-words text-sm text-muted-foreground">
+        <p className="mt-1 max-w-md wrap-break-word text-sm text-muted-foreground">
           {missing ? '这个地址没有对应的页面，可能是链接过期或拼错了。' : describe(error)}
         </p>
       </div>

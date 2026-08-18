@@ -88,7 +88,7 @@ export function ReportPanel({ report, isAnalyzing, progress }: ReportPanelProps)
     <section
       aria-labelledby={titleId}
       aria-busy={isAnalyzing}
-      className="min-h-[420px] rounded-lg border border-border bg-card p-5 shadow-sm"
+      className="min-h-[420px] rounded-lg border border-border bg-card p-5 shadow-xs"
     >
       <div className="flex items-center justify-between border-b border-border pb-3">
         <h2 id={titleId} className="text-lg font-semibold text-foreground">AI 分析报告</h2>

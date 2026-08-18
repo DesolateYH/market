@@ -50,8 +50,8 @@ function todayLocal(): string {
 }
 
 const sideClass: Record<TradeSide, string> = {
-  buy: 'text-[--up]',
-  sell: 'text-[--down]',
+  buy: 'text-(--up)',
+  sell: 'text-(--down)',
   dividend: 'text-muted-foreground',
 }
 
