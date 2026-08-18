@@ -45,11 +45,15 @@ const (
 	SectionAISummary         ReportSection = "ai_summary"
 	SectionPerformance       ReportSection = "performance"
 	SectionAlerts            ReportSection = "alerts"
+	// SectionIndustryMix is where the money sits by industry, seen through the
+	// funds. It is the one thing about a book that cannot be read off the
+	// holdings table, and so the one a report away from the app most needs.
+	SectionIndustryMix ReportSection = "industry_mix"
 )
 
 func (s ReportSection) Valid() bool {
 	switch s {
-	case SectionPortfolioOverview, SectionAISummary, SectionPerformance, SectionAlerts:
+	case SectionPortfolioOverview, SectionAISummary, SectionPerformance, SectionAlerts, SectionIndustryMix:
 		return true
 	}
 	return false

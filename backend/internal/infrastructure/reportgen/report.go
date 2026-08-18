@@ -2,6 +2,7 @@ package reportgen
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"market-backend/internal/domain"
@@ -36,6 +37,14 @@ type PortfolioSection struct {
 	// struct would render as "已实现盈亏 0.00", telling the reader their selling
 	// made them nothing rather than that nothing was recorded.
 	Ledger *LedgerSummary
+	// IndustryMix is nil when the mix could not be computed — the classifier was
+	// unreachable, or the book holds nothing. An empty table would read as "0% in
+	// every industry" rather than "not known".
+	//
+	// The domain type is carried through as-is: it already states its own
+	// denominator and lists the money it could not classify, and a report-local
+	// copy would be a second place for those rules to drift.
+	IndustryMix *domain.IndustryMix
 }
 
 // LedgerSummary is what the 交易流水 adds to a report: money actually banked,
@@ -88,6 +97,16 @@ func hasSection(sections []string, name domain.ReportSection) bool {
 		}
 	}
 	return false
+}
+
+// orDash keeps an empty cell from collapsing a table row. An unnamed holding is
+// normal — a code straight off a screenshot often has no name — and an empty cell
+// in the middle of a Markdown table reads as a broken table.
+func orDash(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "—"
+	}
+	return value
 }
 
 // priceCell formats a holding's price for a text/HTML table. An unpriced

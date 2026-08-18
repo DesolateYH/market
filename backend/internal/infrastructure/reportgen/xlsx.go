@@ -85,6 +85,10 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 		writeLedgerSheets(f, data)
 	}
 
+	if hasSection(sections, domain.SectionIndustryMix) && writeIndustrySheets(f, data) {
+		used = true
+	}
+
 	if hasSection(sections, domain.SectionAlerts) {
 		sheet := "Alerts"
 		_, _ = f.NewSheet(sheet)
@@ -171,4 +175,63 @@ func writeLedgerSheets(f *excelize.File, data ReportData) {
 			yrow++
 		}
 	}
+}
+
+// writeIndustrySheets adds where the money sits by industry, and the money that
+// could not be placed. Reports true when it wrote anything.
+//
+// The sheets appear only for books whose mix was computed. An empty table would
+// read as "0% in every industry" rather than "not known", and a spreadsheet
+// invites exactly that kind of arithmetic on an empty column.
+func writeIndustrySheets(f *excelize.File, data ReportData) bool {
+	var withMix []PortfolioSection
+	for _, p := range data.Portfolios {
+		if p.IndustryMix != nil {
+			withMix = append(withMix, p)
+		}
+	}
+	if len(withMix) == 0 {
+		return false
+	}
+
+	sheet := "IndustryMix"
+	_, _ = f.NewSheet(sheet)
+	// 持仓合计 travels on every row: the weight's denominator is the whole holdings
+	// total, and a spreadsheet column of percentages with no denominator beside it
+	// is the easiest thing in this file to misread.
+	f.SetSheetRow(sheet, "A1", &[]any{"组合", "行业", "金额", "占比%", "主要来自", "持仓合计", "已归类"})
+	row := 2
+	for _, p := range withMix {
+		for _, slice := range p.IndustryMix.Slices {
+			f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
+				p.Name, slice.Industry, slice.Amount, slice.WeightPct,
+				strings.Join(slice.ViaCodes, "、"),
+				p.IndustryMix.TotalAmount, p.IndustryMix.ClassifiedAmount,
+			})
+			row++
+		}
+	}
+
+	var withUnclassified []PortfolioSection
+	for _, p := range withMix {
+		if len(p.IndustryMix.Uncategorized) > 0 {
+			withUnclassified = append(withUnclassified, p)
+		}
+	}
+	if len(withUnclassified) == 0 {
+		return true
+	}
+	usheet := "IndustryUncategorized"
+	_, _ = f.NewSheet(usheet)
+	f.SetSheetRow(usheet, "A1", &[]any{"组合", "代码", "名称", "金额", "原因"})
+	urow := 2
+	for _, p := range withUnclassified {
+		for _, line := range p.IndustryMix.Uncategorized {
+			f.SetSheetRow(usheet, fmt.Sprintf("A%d", urow), &[]any{
+				p.Name, line.Code, line.Name, line.Amount, line.Reason,
+			})
+			urow++
+		}
+	}
+	return true
 }

@@ -65,6 +65,36 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 				b.WriteString("\n")
 			}
 		}
+		if hasSection(sections, domain.SectionIndustryMix) && p.IndustryMix != nil {
+			mix := p.IndustryMix
+			b.WriteString("### 持仓行业分布\n\n")
+			// The denominator first: 40% of what. Every percentage below is over the
+			// whole holdings total, so the slices and the unclassified lines add to
+			// 100% instead of renormalising over what happened to be classified.
+			fmt.Fprintf(&b, "_口径：占比的分母是全部持仓 %.2f（不含现金），其中已归类 %.2f_\n\n",
+				mix.TotalAmount, mix.ClassifiedAmount)
+			b.WriteString("| 行业 | 金额 | 占比 | 主要来自 |\n|---|---|---|---|\n")
+			for _, slice := range mix.Slices {
+				fmt.Fprintf(&b, "| %s | %.2f | %.1f%% | %s |\n",
+					slice.Industry, slice.Amount, slice.WeightPct, strings.Join(slice.ViaCodes, "、"))
+			}
+			b.WriteString("\n")
+			if len(mix.Uncategorized) > 0 {
+				b.WriteString("#### 无法归类的部分\n\n| 代码 | 名称 | 金额 | 原因 |\n|---|---|---|---|\n")
+				for _, line := range mix.Uncategorized {
+					fmt.Fprintf(&b, "| %s | %s | %.2f | %s |\n",
+						line.Code, orDash(line.Name), line.Amount, line.Reason)
+				}
+				b.WriteString("\n")
+			}
+			for _, finding := range mix.Findings {
+				fmt.Fprintf(&b, "- **%s** %s\n", finding.Title, finding.Detail)
+			}
+			for _, caveat := range mix.Caveats {
+				fmt.Fprintf(&b, "- %s\n", caveat)
+			}
+			b.WriteString("\n")
+		}
 		if hasSection(sections, domain.SectionAISummary) && p.AISummaryMD != "" {
 			b.WriteString("### AI 分析摘要\n\n")
 			b.WriteString(p.AISummaryMD)

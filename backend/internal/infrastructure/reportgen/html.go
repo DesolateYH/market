@@ -89,6 +89,40 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 				b.WriteString("</table>")
 			}
 		}
+		if hasSection(sections, domain.SectionIndustryMix) && p.IndustryMix != nil {
+			mix := p.IndustryMix
+			b.WriteString("<h3>持仓行业分布</h3>")
+			// The denominator first: 40% of what. See the Markdown renderer.
+			fmt.Fprintf(&b, "<p class=\"muted\">口径：占比的分母是全部持仓 %.2f（不含现金），其中已归类 %.2f</p>",
+				mix.TotalAmount, mix.ClassifiedAmount)
+			b.WriteString("<table><thead><tr><th>行业</th><th>金额</th><th>占比</th><th>主要来自</th></tr></thead><tbody>")
+			for _, slice := range mix.Slices {
+				fmt.Fprintf(&b, "<tr><td>%s</td><td>%.2f</td><td>%.1f%%</td><td>%s</td></tr>",
+					html.EscapeString(slice.Industry), slice.Amount, slice.WeightPct,
+					html.EscapeString(strings.Join(slice.ViaCodes, "、")))
+			}
+			b.WriteString("</tbody></table>")
+			if len(mix.Uncategorized) > 0 {
+				b.WriteString("<h4>无法归类的部分</h4><table><thead><tr><th>代码</th><th>名称</th><th>金额</th><th>原因</th></tr></thead><tbody>")
+				for _, line := range mix.Uncategorized {
+					fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%.2f</td><td>%s</td></tr>",
+						html.EscapeString(line.Code), html.EscapeString(orDash(line.Name)),
+						line.Amount, html.EscapeString(line.Reason))
+				}
+				b.WriteString("</tbody></table>")
+			}
+			if len(mix.Findings) > 0 || len(mix.Caveats) > 0 {
+				b.WriteString("<ul>")
+				for _, finding := range mix.Findings {
+					fmt.Fprintf(&b, "<li class=\"sev\"><strong>%s</strong> %s</li>",
+						html.EscapeString(finding.Title), html.EscapeString(finding.Detail))
+				}
+				for _, caveat := range mix.Caveats {
+					fmt.Fprintf(&b, "<li class=\"muted\">%s</li>", html.EscapeString(caveat))
+				}
+				b.WriteString("</ul>")
+			}
+		}
 		if hasSection(sections, domain.SectionAISummary) && p.AISummaryMD != "" {
 			// AI summary is Markdown (may include GFM tables). Convert to safe HTML;
 			// goldmark strips raw HTML/unsafe URLs by default, preventing injection.
