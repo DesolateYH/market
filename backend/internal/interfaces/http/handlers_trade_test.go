@@ -405,9 +405,10 @@ func TestTradeHandlerApplyCostBasisIs404ForAnUnknownPortfolio(t *testing.T) {
 // One request for every book's banked P&L. The portfolio list needs it for each
 // card, and asking per portfolio meant N requests just to fill in a footnote.
 func TestTradeHandlerRealizedAnswersEveryBookAtOnce(t *testing.T) {
+	banked, lost, total := 1234.5, -20.0, 1500.0
 	uc := &fakeTradeUseCase{realized: []application.PortfolioRealized{
-		{PortfolioID: "p1", RealizedPnL: 1234.5, TradeCount: 8, SkippedCodes: []string{"110022"}},
-		{PortfolioID: "p2", RealizedPnL: -20, TradeCount: 2},
+		{PortfolioID: "p1", RealizedPnL: &banked, TradeCount: 8, SkippedCodes: []string{"110022"}, TotalPnL: &total},
+		{PortfolioID: "p2", RealizedPnL: &lost, TradeCount: 2},
 	}}
 	req := httptest.NewRequest(http.MethodGet, "/api/trades/realized", nil)
 	rec := httptest.NewRecorder()
@@ -418,15 +419,21 @@ func TestTradeHandlerRealizedAnswersEveryBookAtOnce(t *testing.T) {
 	}
 	var body []struct {
 		PortfolioID  string   `json:"portfolio_id"`
-		RealizedPnL  float64  `json:"realized_pnl"`
+		RealizedPnL  *float64 `json:"realized_pnl"`
+		TotalPnL     *float64 `json:"total_pnl"`
 		TradeCount   int      `json:"trade_count"`
 		SkippedCodes []string `json:"skipped_codes"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
 	}
-	if len(body) != 2 || body[0].PortfolioID != "p1" || body[0].RealizedPnL != 1234.5 || body[0].TradeCount != 8 {
+	if len(body) != 2 || body[0].PortfolioID != "p1" || body[0].RealizedPnL == nil || *body[0].RealizedPnL != 1234.5 || body[0].TradeCount != 8 {
 		t.Fatalf("unexpected body: %+v", body)
+	}
+	// The combined figure travels with the banked one, so a card can show both
+	// without a second request.
+	if body[0].TotalPnL == nil || *body[0].TotalPnL != 1500 {
+		t.Fatalf("total p&l did not survive the boundary: %+v", body[0])
 	}
 	if len(body[0].SkippedCodes) != 1 || body[0].SkippedCodes[0] != "110022" {
 		t.Fatalf("the codes left out of the total have to travel with it: %+v", body[0])

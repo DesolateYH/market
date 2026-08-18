@@ -87,6 +87,42 @@ describe('PortfoliosPage', () => {
     expect(screen.queryByText(/已实现/)).not.toBeInTheDocument()
   })
 
+  // The server now answers for every book, with realized_pnl absent where there
+  // is no ledger. The card has to key off the field rather than the entry.
+  it('stays quiet about realized P&L when the entry exists but the figure does not', async () => {
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([
+      { portfolio_id: 'p1', trade_count: 0, unrealized_pnl: 200 },
+    ])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+
+    expect(await screen.findByText(/浮盈/)).toBeInTheDocument()
+    expect(screen.queryByText(/已实现/)).not.toBeInTheDocument()
+  })
+
+  // Banked plus paper is what "how is this book doing" means. Both halves arrive
+  // in the same request the card already makes.
+  it('shows the combined total for a book once both halves are known', async () => {
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([
+      { portfolio_id: 'p1', realized_pnl: 100, trade_count: 4, unrealized_pnl: 900, total_pnl: 1000 },
+    ])
+    renderPage()
+
+    expect(await screen.findByText(/合计/)).toBeInTheDocument()
+    expect(screen.getByText('+1,000')).toBeInTheDocument()
+  })
+
+  // The paper half covers only the positions that carry a cost, so the money it
+  // skipped is stated rather than folded in as zero.
+  it('names the money the paper half could not cover', async () => {
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([
+      { portfolio_id: 'p1', realized_pnl: 0, trade_count: 4, unrealized_pnl: 100, total_pnl: 100, uncosted_amount: 400 },
+    ])
+    renderPage()
+
+    expect(await screen.findByText(/未覆盖 ¥400/)).toBeInTheDocument()
+  })
+
   // The total is only over the codes that could be amortized. Showing it next to
   // codes it silently dropped is how a partial sum gets read as the whole story.
   it('flags the codes the realized total leaves out', async () => {

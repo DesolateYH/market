@@ -21,9 +21,11 @@ type TradeStore interface {
 }
 
 // TradePortfolios resolves and rewrites the owning portfolio
-// (repository.PortfolioRepository).
+// (repository.PortfolioRepository). List is what lets a book's paper gain be
+// answered alongside its banked one, from the holdings of that book only.
 type TradePortfolios interface {
 	Get(ctx context.Context, userID, id string) (domain.Portfolio, error)
+	List(ctx context.Context, userID string) ([]domain.Portfolio, error)
 	Update(ctx context.Context, userID string, p domain.Portfolio) error
 }
 

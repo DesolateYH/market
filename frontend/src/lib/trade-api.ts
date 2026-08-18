@@ -143,15 +143,25 @@ export type TradeImportResult = {
  */
 export type PortfolioRealized = {
   portfolio_id: string
-  realized_pnl: number
+  /** Absent for a book with no trades — "已实现 0" there would claim it broke even. */
+  realized_pnl?: number
   trade_count: number
   /** Codes left out of the total because their cost could not be amortized. */
   skipped_codes?: string[]
+  /** Paper gain on what the book still holds; absent when it holds positions but none carries a cost. */
+  unrealized_pnl?: number
+  /** Held positions the paper gain could not cover, and how much money that is. */
+  uncosted_codes?: string[]
+  uncosted_amount?: number
+  /** The two halves added. Absent whenever either is unknown. */
+  total_pnl?: number
 }
 
 /**
- * Every book's realized P&L in one request. Per portfolio it would be one
- * request per card, which is why the list showed no P&L at all.
+ * Every book's P&L, both halves, in one request. Per portfolio it would be one
+ * request per card, which is why the list showed no P&L at all. Every book the
+ * account owns is answered for, so callers must key off the individual fields
+ * rather than the presence of an entry.
  */
 export async function listRealizedByPortfolio(): Promise<PortfolioRealized[]> {
   return (await client.get<PortfolioRealized[]>('/trades/realized')).data

@@ -225,13 +225,31 @@ export function PortfoliosPage() {
                     今日 <Delta value={dayPnL} digits={0} />
                   </p>
                 ) : null}
-                {/* Absent, not zero, for a book with no ledger — see listRealizedByPortfolio. */}
-                {banked ? (
+                {/* Every book gets an entry now, with each figure absent where it
+                    is unknown — so each line keys off its own field rather than
+                    the entry, or a book with no ledger would read "已实现 0". */}
+                {banked?.realized_pnl != null ? (
                   <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                     已实现 <Delta value={banked.realized_pnl} digits={0} />
                     <span>· {banked.trade_count} 条流水</span>
                     {banked.skipped_codes?.length ? (
                       <span title="这些代码卖出时没记份额，成本无法摊销">不含 {banked.skipped_codes.join('、')}</span>
+                    ) : null}
+                  </p>
+                ) : null}
+                {banked?.unrealized_pnl != null ? (
+                  <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                    浮盈 <Delta value={banked.unrealized_pnl} digits={0} />
+                    {banked.total_pnl != null ? (
+                      <>
+                        <span>· 合计</span>
+                        <Delta value={banked.total_pnl} digits={0} />
+                      </>
+                    ) : null}
+                    {banked.uncosted_amount ? (
+                      <span title="这些持仓没记成本，浮盈算不进去">
+                        未覆盖 {formatMoney(banked.uncosted_amount)}
+                      </span>
                     ) : null}
                   </p>
                 ) : null}

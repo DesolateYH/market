@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"sort"
 	"testing"
 	"time"
 
@@ -122,6 +123,15 @@ func (f *fakeTradePortfolios) Get(_ context.Context, _ string, id string) (domai
 		return domain.Portfolio{}, repository.ErrNotFound
 	}
 	return p, nil
+}
+
+func (f *fakeTradePortfolios) List(_ context.Context, _ string) ([]domain.Portfolio, error) {
+	out := make([]domain.Portfolio, 0, len(f.owned))
+	for _, p := range f.owned {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }
 
 func tradeServiceFixture() (*TradeService, *fakeTradeStore) {
