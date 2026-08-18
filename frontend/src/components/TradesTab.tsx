@@ -122,6 +122,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
   // different number wearing the same label.
   const [codeFilter, setCodeFilter] = useState('')
   const [sideFilter, setSideFilter] = useState('')
+  const [yearFilter, setYearFilter] = useState('')
   const [visibleRows, setVisibleRows] = useState(TRADE_PAGE_SIZE)
   const [error, setError] = useState('')
   const { data, isLoading, isError, refetch } = useQuery({
@@ -246,11 +247,18 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
   const { trades, basis } = data
   const skipped = basis.skipped_codes ?? []
   const reconciliation = reconcile(basis.by_code, portfolio.data?.holdings)
+  // Years present in the ledger, newest first. Taken from the rows rather than
+  // from basis.by_year, which only lists years that realized something — a year
+  // of nothing but buys has trades to show and would be missing from the list.
+  const years = Array.from(new Set(trades.map((t) => t.trade_date.slice(0, 4)).filter(Boolean))).sort().reverse()
   const filtered = trades.filter(
-    (trade) => (!codeFilter || trade.code === codeFilter) && (!sideFilter || trade.side === sideFilter),
+    (trade) =>
+      (!codeFilter || trade.code === codeFilter) &&
+      (!sideFilter || trade.side === sideFilter) &&
+      (!yearFilter || trade.trade_date.startsWith(yearFilter)),
   )
   const shown = filtered.slice(0, visibleRows)
-  const filtering = codeFilter !== '' || sideFilter !== ''
+  const filtering = codeFilter !== '' || sideFilter !== '' || yearFilter !== ''
 
   return (
     <div className="space-y-4">
@@ -483,6 +491,23 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                     <option key={side} value={side}>{TRADE_SIDE_LABEL[side]}</option>
                   ))}
                 </Select>
+                {/* A single-year ledger gets no picker: it would offer one option
+                    and crowd the two filters that do something. */}
+                {years.length > 1 && (
+                  <>
+                    <Label htmlFor="trade-filter-year" className="sr-only">按年份筛选</Label>
+                    <Select
+                      id="trade-filter-year"
+                      value={yearFilter}
+                      onChange={(e) => { setYearFilter(e.target.value); setVisibleRows(TRADE_PAGE_SIZE) }}
+                    >
+                      <option value="">全部年份</option>
+                      {years.map((year) => (
+                        <option key={year} value={year}>{year} 年</option>
+                      ))}
+                    </Select>
+                  </>
+                )}
               </div>
             </CardHeader>
             <CardContent>

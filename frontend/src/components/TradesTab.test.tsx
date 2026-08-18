@@ -432,3 +432,44 @@ describe('TradesTab 按年份', () => {
     expect(screen.queryByText(/按年份/)).toBeNull()
   })
 })
+
+describe('TradesTab 年份筛选', () => {
+  afterEach(() => {
+    cleanup()
+    vi.mocked(listTrades).mockReset()
+    vi.clearAllMocks()
+  })
+
+  // The banked P&L is already broken down by year, so "show me 2025" is the
+  // obvious next question and a multi-year ledger had no way to ask it.
+  it('可以只看某一年的流水', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', holdings: [] } as never)
+    vi.mocked(listTrades).mockResolvedValue({
+      trades: [
+        { id: 't2', portfolio_id: 'p1', code: '005827', side: 'sell', trade_date: '2026-02-01', amount: 1200, created_at: '' },
+        { id: 't1', portfolio_id: 'p1', code: '005827', side: 'buy', trade_date: '2025-03-01', amount: 1000, created_at: '' },
+      ],
+      basis: { by_code: [], net_invested: 0, realized_pnl: 0 },
+    })
+    renderTab()
+
+    const picker = await screen.findByLabelText('按年份筛选')
+    fireEvent.change(picker, { target: { value: '2025' } })
+
+    expect(screen.getByText('2025-03-01')).toBeInTheDocument()
+    expect(screen.queryByText('2026-02-01')).toBeNull()
+    // The header counts what is shown against the whole ledger.
+    expect(screen.getByText(/流水（1 \/ 2）/)).toBeInTheDocument()
+  })
+
+  // A single-year ledger would get a picker with one option, crowding out the two
+  // filters that can actually narrow anything.
+  it('只有一年时不显示年份选择器', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', holdings: [] } as never)
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    renderTab()
+
+    await waitFor(() => expect(screen.getByText('2026-07-20')).toBeInTheDocument())
+    expect(screen.queryByLabelText('按年份筛选')).toBeNull()
+  })
+})
