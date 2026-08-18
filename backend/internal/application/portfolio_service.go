@@ -79,6 +79,10 @@ type AnalyzePortfolioCommand struct {
 	// Mode selects a standard single call or a three-round debate. An empty
 	// value is standard.
 	Mode domain.AnalysisMode `json:"mode,omitempty"`
+	// Ledger is the book's own trade history, derived by the caller — the command
+	// carries holdings rather than a portfolio id, so the service cannot fetch it.
+	// Nil for a quick analysis, which has no book and therefore no ledger.
+	Ledger *domain.LedgerBasis `json:"ledger,omitempty"`
 	// OnProgress, when non-nil, is invoked synchronously as the analysis
 	// enters each stage. It must not block for long.
 	OnProgress func(domain.AnalysisProgress) `json:"-"`
@@ -120,6 +124,7 @@ func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzeP
 			HoldingsCount: len(command.Holdings),
 		},
 		Holdings:    make([]domain.AnalyzedHolding, 0, len(command.Holdings)),
+		Ledger:      command.Ledger,
 		Warnings:    []string{},
 		DataSources: []string{},
 		GeneratedAt: time.Now().UTC(),

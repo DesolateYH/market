@@ -63,6 +63,31 @@ const industryMixAbsentNote = "\n\n注意：本次未取到行业归类结果（
 	"请不要给出任何行业/板块层面的集中度结论，也不要按基金名称推断其行业方向；" +
 	"在报告中明确说明本次缺少行业归类证据。"
 
+// ledgerGuidance explains what the user has already done in this book. The model
+// was previously told what they hold and nothing about how they got there, so it
+// could not see that a position had been round-tripped at a loss twice, or that a
+// "new" idea was something they had already sold.
+//
+// Two things are easy to get wrong. A nil realized_pnl is unknown, not zero — read
+// as zero it turns a loss into break-even. And the ledger is history: it explains
+// what happened, it does not predict what will.
+const ledgerGuidance = "\n\nledger 是这个组合已经发生的交易，按代码汇总：\n" +
+	"- by_code[].buy_amount / sell_amount / dividend_amount 是累计买入、卖出与分红金额；\n" +
+	"- by_code[].realized_pnl 是已经落袋的盈亏（卖出与分红扣掉摊销走的成本）。" +
+	"**字段缺失表示无法摊销成本、结果未知，绝不等于 0**，这种代码不得当作不赚不亏；\n" +
+	"- by_code[].remaining_cost 是还持有部分的成本，缺失同理；closed 为真表示已清仓；\n" +
+	"- net_invested 是净投入（买入 + 费用 − 卖出 − 分红），只看现金，永远算得出来；\n" +
+	"- skipped_codes 是被 realized_pnl 合计漏掉的代码。\n" +
+	"请用它来判断成本位置、是否已经反复交易同一标的、以及某个「新想法」其实是不是刚卖掉的东西。" +
+	"但这是历史：不要据此推断未来涨跌，也不要因为某标的过去亏过就断言它现在更差。"
+
+// ledgerAbsentNote is the same guard as lookThroughAbsentNote and
+// industryMixAbsentNote: a model handed holdings and no ledger will discuss "your
+// recent trading" from nothing, and it reads like evidence.
+const ledgerAbsentNote = "\n\n注意：本次未提供交易流水（ledger 缺失或为空），" +
+	"因此无法知道任何买卖时点、成本来源或已实现盈亏。" +
+	"请不要描述用户的交易历史、加减仓行为或落袋盈亏，也不要根据持仓金额推测何时买入。"
+
 func BuildPortfolioAnalysisMessages(analysis domain.PortfolioAnalysis) (string, string, error) {
 	portfolioJSON, err := json.MarshalIndent(analysis, "", "  ")
 	if err != nil {
@@ -76,6 +101,11 @@ func BuildPortfolioAnalysisMessages(analysis domain.PortfolioAnalysis) (string, 
 		systemPrompt += industryMixAbsentNote
 	} else {
 		systemPrompt += industryMixGuidance
+	}
+	if analysis.Ledger == nil || len(analysis.Ledger.ByCode) == 0 {
+		systemPrompt += ledgerAbsentNote
+	} else {
+		systemPrompt += ledgerGuidance
 	}
 	return systemPrompt, fmt.Sprintf("请分析以下投资组合数据：\n%s", string(portfolioJSON)), nil
 }

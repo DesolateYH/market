@@ -334,6 +334,7 @@ func main() {
 		Config:         settingsService,
 		AlertEvaluator: alertService,
 		Verdicts:       verdictService,
+		Trades:         tradeRepo,
 	})
 
 	taskRegistry := task.New(task.Config{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"market-backend/internal/domain"
@@ -47,6 +48,13 @@ type AlertEvaluator interface {
 	EvaluatePortfolio(ctx context.Context, userID, portfolioID string) (EvaluationSummary, error)
 }
 
+// OrchestratorTrades reads one book's ledger (repository.TradeRepository).
+// Optional: a deployment without it analyses exactly as before, and the prompt
+// says the ledger is missing rather than letting the model invent one.
+type OrchestratorTrades interface {
+	ListByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.Trade, error)
+}
+
 type AnalysisOrchestratorArgs struct {
 	Portfolios     PortfolioRepo
 	Runs           AnalysisRunRepo
@@ -55,6 +63,7 @@ type AnalysisOrchestratorArgs struct {
 	Config         ConfigSource
 	AlertEvaluator AlertEvaluator
 	Verdicts       VerdictRecorder
+	Trades         OrchestratorTrades
 }
 
 type AnalysisOrchestrator struct {
@@ -65,6 +74,7 @@ type AnalysisOrchestrator struct {
 	config         ConfigSource
 	alertEvaluator AlertEvaluator
 	verdicts       VerdictRecorder
+	trades         OrchestratorTrades
 }
 
 func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrator {
@@ -76,6 +86,7 @@ func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrato
 		config:         args.Config,
 		alertEvaluator: args.AlertEvaluator,
 		verdicts:       args.Verdicts,
+		trades:         args.Trades,
 	}
 }
 
@@ -117,12 +128,26 @@ func (o *AnalysisOrchestrator) RunModeAndPersist(ctx context.Context, userID, po
 	if len(onProgress) > 0 {
 		progress = onProgress[0]
 	}
+	// Best-effort like every other evidence source: a ledger that cannot be read
+	// leaves the prompt saying so, which is what stops the model narrating a
+	// trading history it never saw.
+	var ledger *domain.LedgerBasis
+	if o.trades != nil {
+		if trades, err := o.trades.ListByPortfolio(ctx, userID, portfolioID); err != nil {
+			log.Printf("orchestrator: ledger for %s: %v", portfolioID, err)
+		} else if len(trades) > 0 {
+			basis := domain.BuildLedgerBasis(chronological(trades))
+			ledger = &basis
+		}
+	}
+
 	analysis, err := o.analyzer.AnalyzePortfolio(ctx, AnalyzePortfolioCommand{
 		Holdings:     portfolio.Holdings,
 		AIConfig:     aiConfig,
 		SourceConfig: sourceConfig,
 		Mode:         mode,
 		OnProgress:   progress,
+		Ledger:       ledger,
 	})
 	if err != nil {
 		cleanupCtx, cancelCleanup := cleanupContext(ctx)

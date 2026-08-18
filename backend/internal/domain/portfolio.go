@@ -393,6 +393,11 @@ type PortfolioAnalysis struct {
 	// the model infer sectors from fund names, which is exactly what it does
 	// when left to itself.
 	IndustryMix *IndustryMix `json:"industry_mix,omitempty"`
+	// Ledger is what the account already did in this book: cost history and money
+	// already banked, per code. Nil for a quick analysis, which has no portfolio
+	// and therefore no ledger — the prompt says so rather than letting the model
+	// narrate a trading history it cannot see.
+	Ledger *LedgerBasis `json:"ledger,omitempty"`
 	// Mode is how the report was produced; Debate carries the two sides when it
 	// was an argument. Nil Debate with Mode=debate means the debate was attempted
 	// and fell back — the warnings say why.

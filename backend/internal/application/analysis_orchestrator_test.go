@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 )
@@ -274,5 +275,76 @@ func TestOrchestrator_RunAndPersist_EmptyPortfolio(t *testing.T) {
 	orch, _, _, _, pid := orchestratorWithPortfolio(t, nil)
 	if _, err := orch.RunAndPersist(context.Background(), testUserID, pid, domain.TriggeredByManual); err == nil {
 		t.Fatal("expected error for portfolio with no holdings")
+	}
+}
+
+type fakeOrchTrades struct {
+	trades []domain.Trade
+	err    error
+}
+
+func (f *fakeOrchTrades) ListByPortfolio(_ context.Context, _, _ string) ([]domain.Trade, error) {
+	return f.trades, f.err
+}
+
+func orchestratorWithLedger(t *testing.T, trades *fakeOrchTrades) (*AnalysisOrchestrator, *fakeAnalyzer, string) {
+	t.Helper()
+	pRepo := newFakePortfolioRepo()
+	pid, _ := pRepo.Create(context.Background(), testUserID,
+		domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "005827", Amount: 1000}}})
+	analyzer := &fakeAnalyzer{result: domain.PortfolioAnalysis{Report: "# r"}}
+	orch := NewAnalysisOrchestrator(AnalysisOrchestratorArgs{
+		Portfolios:  pRepo,
+		Runs:        newFakeRunRepo(),
+		MarketCache: &fakeMarketCache{},
+		Analyzer:    analyzer,
+		Config:      &fakeConfigSource{ai: domain.AIConfig{BaseURL: "https://x", APIKey: "k", ModelName: "m"}},
+		Trades:      trades,
+	})
+	return orch, analyzer, pid
+}
+
+// The model was told what the user holds and nothing about how they got there, so
+// it could not see that a position had already been round-tripped at a loss.
+func TestOrchestratorSendsTheBooksLedgerToTheAnalysis(t *testing.T) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	orch, analyzer, pid := orchestratorWithLedger(t, &fakeOrchTrades{trades: []domain.Trade{
+		{ID: "t1", Code: "005827", Side: domain.TradeSideBuy, TradeDate: "2026-01-01", Amount: 2000, Shares: shares(1000), CreatedAt: at},
+		{ID: "t2", Code: "005827", Side: domain.TradeSideSell, TradeDate: "2026-06-01", Amount: 800, Shares: shares(500), CreatedAt: at.Add(time.Second)},
+	}})
+
+	if _, err := orch.RunAndPersist(context.Background(), testUserID, pid, domain.TriggeredByManual); err != nil {
+		t.Fatalf("RunAndPersist: %v", err)
+	}
+	if analyzer.gotCmd.Ledger == nil {
+		t.Fatal("ledger did not reach the analysis")
+	}
+	if analyzer.gotCmd.Ledger.RealizedPnL != -200 {
+		t.Fatalf("realized = %.2f, want -200", analyzer.gotCmd.Ledger.RealizedPnL)
+	}
+}
+
+// A book with no trades sends no ledger, which is what makes the prompt say so
+// instead of shipping an all-zero object the model would read as "broke even".
+func TestOrchestratorSendsNoLedgerWhenTheBookHasNoTrades(t *testing.T) {
+	orch, analyzer, pid := orchestratorWithLedger(t, &fakeOrchTrades{})
+
+	if _, err := orch.RunAndPersist(context.Background(), testUserID, pid, domain.TriggeredByManual); err != nil {
+		t.Fatalf("RunAndPersist: %v", err)
+	}
+	if analyzer.gotCmd.Ledger != nil {
+		t.Fatalf("ledger = %+v for a book with no trades", analyzer.gotCmd.Ledger)
+	}
+}
+
+// Every other evidence source degrades to "missing" rather than failing the run.
+func TestOrchestratorStillAnalysesWhenTheLedgerCannotBeRead(t *testing.T) {
+	orch, analyzer, pid := orchestratorWithLedger(t, &fakeOrchTrades{err: errors.New("db down")})
+
+	if _, err := orch.RunAndPersist(context.Background(), testUserID, pid, domain.TriggeredByManual); err != nil {
+		t.Fatalf("a failed ledger read must not fail the run: %v", err)
+	}
+	if analyzer.gotCmd.Ledger != nil {
+		t.Fatalf("ledger = %+v after a failed read", analyzer.gotCmd.Ledger)
 	}
 }
