@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState, InlineEmpty, PageHeader } from '@/components/states'
 import { VerdictTimeline } from '@/components/VerdictPanel'
 import { Delta } from '@/components/Delta'
-import { fetchAssetDetail } from '@/lib/ask-api'
+import { fetchAssetDetail, type AssetLedger } from '@/lib/ask-api'
 import { formatMoney } from '@/lib/format-number'
 import { formatDateTime } from '@/lib/format-date'
 import { chartAxisProps, chartTooltipProps } from '@/lib/chart-theme'
@@ -41,6 +41,108 @@ function NavTrendCard({ points }: { points: { date: string; net_value: number }[
         <p className="mt-2 text-xs text-muted-foreground">
           这是单位净值：分红当日会下跌，用它算区间收益会把一次分红读成一次亏损。收益口径请看上面的累计净值。
         </p>
+      </CardContent>
+    </Card>
+  )
+}
+
+/**
+ * LedgerCard answers "did I make money on this" — previously reachable only one
+ * portfolio at a time, inside a tab.
+ *
+ * A book that could not be amortized is named rather than folded into the total
+ * as a zero, the same rule the ledger tab and the mailed report follow.
+ */
+function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>我在它上面赚到了多少</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {!ledger ? (
+          <InlineEmpty hint="还没有这个代码的交易流水。在组合详情的「交易流水」标签里录入买入/卖出，成本和已实现盈亏就会自己算出来。" />
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <p className="text-sm text-muted-foreground">已实现盈亏</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums">
+                  <Delta value={ledger.realized_pnl} />
+                </p>
+                {ledger.unamortized_books?.length ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    不含 {ledger.unamortized_books.join('、')}：这些账的成本摊销不出来
+                  </p>
+                ) : null}
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">买入 / 卖出</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">
+                  {formatMoney(ledger.buy_amount)} / {formatMoney(ledger.sell_amount)}
+                </p>
+                {ledger.dividend_amount > 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">另有分红 {formatMoney(ledger.dividend_amount)}</p>
+                ) : null}
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">流水区间</p>
+                <p className="mt-1 text-sm tabular-nums">
+                  共 {ledger.trade_count} 笔流水
+                  {ledger.first_date ? `，${ledger.first_date} 起` : ''}
+                  {ledger.last_date ? ` 至 ${ledger.last_date}` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[420px] text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1.5 font-medium">组合</th>
+                    <th className="py-1.5 text-right font-medium">笔数</th>
+                    <th className="py-1.5 text-right font-medium">买入</th>
+                    <th className="py-1.5 text-right font-medium">卖出</th>
+                    <th className="py-1.5 text-right font-medium">已实现</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ledger.books.map((book) => (
+                    <tr key={book.portfolio_id} className="border-t border-border">
+                      <td className="py-1.5">
+                        <Link className="underline underline-offset-2" to={`/portfolios/${book.portfolio_id}`}>
+                          {book.portfolio_name}
+                        </Link>
+                      </td>
+                      <td className="py-1.5 text-right tabular-nums">{book.trade_count}</td>
+                      <td className="py-1.5 text-right tabular-nums">{formatMoney(book.buy_amount)}</td>
+                      <td className="py-1.5 text-right tabular-nums">{formatMoney(book.sell_amount)}</td>
+                      <td className="py-1.5 text-right tabular-nums">
+                        {book.realized_pnl == null ? (
+                          <span className="text-muted-foreground" title={book.unknown}>
+                            —
+                          </span>
+                        ) : (
+                          <Delta value={book.realized_pnl} />
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {ledger.books
+              .filter((book) => book.unknown)
+              .map((book) => (
+                <p key={book.portfolio_id} className="mt-2 text-xs text-muted-foreground">
+                  {book.portfolio_name}：{book.unknown}
+                </p>
+              ))}
+            <p className="mt-2 text-xs text-muted-foreground">
+              每本账各自摊销成本后再相加。把各账的流水按代码合在一起算，会用一本账的买入去冲抵另一本账的卖出，得到的数字和「交易流水」标签里的对不上。
+            </p>
+          </>
+        )}
       </CardContent>
     </Card>
   )
@@ -174,6 +276,8 @@ export function AssetDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      <LedgerCard ledger={detail.ledger} />
 
       <Card>
         <CardHeader>

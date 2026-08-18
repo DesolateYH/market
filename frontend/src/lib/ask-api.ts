@@ -63,8 +63,41 @@ export type AssetDetail = {
     report_date: string
     holdings: FundDisclosureLine[]
   }
+  /** Absent for a code never traded, and for a ledger read that failed. Zeroes would claim nothing was banked. */
+  ledger?: AssetLedger
   verdicts: import('./verdict-api').Verdict[]
   news: { id: string; title: string; url: string; source: string; published_at: string }[]
+}
+
+/** AssetLedgerBook is one portfolio's ledger for this code. */
+export type AssetLedgerBook = {
+  portfolio_id: string
+  portfolio_name: string
+  trade_count: number
+  /** Absent when this book's cost could not be amortized; `unknown` says why. Never 0 in that case. */
+  realized_pnl?: number
+  unknown?: string
+  buy_amount: number
+  sell_amount: number
+  dividend_amount: number
+  remaining_cost?: number
+  first_date?: string
+  last_date?: string
+}
+
+/** AssetLedger is what the account did with one code, across every book. */
+export type AssetLedger = {
+  trade_count: number
+  buy_amount: number
+  sell_amount: number
+  dividend_amount: number
+  fee_amount: number
+  realized_pnl: number
+  /** Books whose share of the P&L is unknown. The total leaves them out, so it has to name them. */
+  unamortized_books?: string[]
+  books: AssetLedgerBook[]
+  first_date?: string
+  last_date?: string
 }
 
 export async function fetchAssetDetail(code: string): Promise<AssetDetail> {

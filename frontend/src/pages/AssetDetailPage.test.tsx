@@ -122,6 +122,93 @@ describe('AssetDetailPage', () => {
   })
 })
 
+describe('AssetDetailPage 流水', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('给出这个代码上买了多少、卖了多少、落袋多少', async () => {
+    renderPage({
+      ...detail,
+      ledger: {
+        trade_count: 3,
+        buy_amount: 11000,
+        sell_amount: 6000,
+        dividend_amount: 0,
+        fee_amount: 0,
+        realized_pnl: 1000,
+        first_date: '2025-03-01',
+        last_date: '2026-02-01',
+        books: [
+          {
+            portfolio_id: 'p1',
+            portfolio_name: '核心组合',
+            trade_count: 2,
+            realized_pnl: 1000,
+            buy_amount: 10000,
+            sell_amount: 6000,
+            dividend_amount: 0,
+          },
+          {
+            portfolio_id: 'p2',
+            portfolio_name: '卫星组合',
+            trade_count: 1,
+            realized_pnl: 0,
+            buy_amount: 1000,
+            sell_amount: 0,
+            dividend_amount: 0,
+          },
+        ],
+      },
+    })
+
+    expect(await screen.findByText('我在它上面赚到了多少')).toBeInTheDocument()
+    expect(screen.getByText(/共 3 笔流水/)).toBeInTheDocument()
+    expect(screen.getByText(/2025-03-01/)).toBeInTheDocument()
+  })
+
+  // A total that silently drops the books it could not amortize reads as
+  // complete — the same rule the ledger tab and the mailed report follow.
+  it('点名无法摊销成本的账，而不是把它算成 0', async () => {
+    renderPage({
+      ...detail,
+      ledger: {
+        trade_count: 2,
+        buy_amount: 1000,
+        sell_amount: 1500,
+        dividend_amount: 0,
+        fee_amount: 0,
+        realized_pnl: 0,
+        unamortized_books: ['核心组合'],
+        books: [
+          {
+            portfolio_id: 'p1',
+            portfolio_name: '核心组合',
+            trade_count: 2,
+            unknown: '有卖出记录但缺少份额，无法摊销成本',
+            buy_amount: 1000,
+            sell_amount: 1500,
+            dividend_amount: 0,
+          },
+        ],
+      },
+    })
+
+    expect(await screen.findByText(/不含 核心组合/)).toBeInTheDocument()
+    expect(screen.getByText(/有卖出记录但缺少份额/)).toBeInTheDocument()
+  })
+
+  // No ledger is not a realized P&L of 0. The block explains where trades come
+  // from rather than printing a zero the data does not support.
+  it('从没交易过时不显示 0，而是说去哪里录', async () => {
+    renderPage({ ...detail, ledger: undefined })
+
+    expect(await screen.findByText(/还没有这个代码的交易流水/)).toBeInTheDocument()
+    expect(screen.queryByText(/共 0 笔流水/)).toBeNull()
+  })
+})
+
 describe('AssetDetailPage 行业', () => {
   afterEach(() => {
     cleanup()
