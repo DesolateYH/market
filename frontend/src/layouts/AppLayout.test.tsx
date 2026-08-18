@@ -3,7 +3,7 @@ import { lazy, type ReactNode } from 'react'
 import { render, screen, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from '@/components/theme-provider'
 import { TaskCenterContext, type TaskCenterValue } from '@/components/task-center-context'
 import { AuthContext, type AuthContextValue } from '@/components/auth-context'
@@ -25,6 +25,12 @@ const taskCenterStub: TaskCenterValue = {
   clearFinished: vi.fn(),
 } as unknown as TaskCenterValue
 
+/**
+ * A data router, not MemoryRouter: the app runs on createBrowserRouter, and the
+ * header reads the page name off `handle.title` through useMatches, which only
+ * exists on a data router. The old plain-router harness could not have caught a
+ * regression in it.
+ */
 function renderLayout(role: 'user' | 'admin', child: ReactNode = <div>home-content</div>) {
   const authStub: AuthContextValue = {
     user: { id: 'u1', name: 'tester', role },
@@ -33,23 +39,38 @@ function renderLayout(role: 'user' | 'admin', child: ReactNode = <div>home-conte
     logout: vi.fn(),
   }
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/',
+        element: <AppLayout />,
+        children: [{ index: true, element: child, handle: { title: '仪表盘' } }],
+      },
+    ],
+    { initialEntries: ['/'] },
+  )
   return render(
     <ThemeProvider>
       <QueryClientProvider client={qc}>
         <AuthContext.Provider value={authStub}>
           <TaskCenterContext.Provider value={taskCenterStub}>
-            <MemoryRouter initialEntries={['/']}>
-              <Routes>
-                <Route path="/" element={<AppLayout />}>
-                  <Route index element={child} />
-                </Route>
-              </Routes>
-            </MemoryRouter>
+            <RouterProvider router={router} />
           </TaskCenterContext.Provider>
         </AuthContext.Provider>
       </QueryClientProvider>
     </ThemeProvider>,
   )
+}
+
+/**
+ * The shell now picks the phone layout at runtime from the viewport width, rather
+ * than rendering both and hiding one with CSS. A test that wants the drawer has to
+ * say it is on a phone — jsdom defaults to 1024px.
+ */
+function useMobileViewport() {
+  const original = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 500 })
+  return () => Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: original })
 }
 
 afterEach(() => cleanup())
@@ -84,27 +105,53 @@ describe('AppLayout', () => {
     expect(screen.getAllByText('访问记录').length).toBeGreaterThan(0)
   })
 
-  it('opens the mobile drawer from the menu button', async () => {
-    const user = userEvent.setup()
-    renderLayout('user')
-    await user.click(screen.getByRole('button', { name: '打开菜单' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('仪表盘')).toBeInTheDocument()
+  // Thirteen flat items is a list you read top to bottom every time.
+  it('groups the nav instead of listing thirteen items flat', () => {
+    renderLayout('admin')
+    expect(screen.getByText('投资')).toBeInTheDocument()
+    expect(screen.getByText('监控与产出')).toBeInTheDocument()
+    expect(screen.getByText('管理')).toBeInTheDocument()
   })
 
-  // An admin has 12 nav items plus the brand and the build line — about 590px
-  // of drawer inside a 560px viewport on an iPhone SE, and taller than any
-  // phone in landscape. The last items were simply unreachable.
+  it('opens the mobile drawer from the menu button', async () => {
+    const restore = useMobileViewport()
+    try {
+      const user = userEvent.setup()
+      renderLayout('user')
+      await user.click(screen.getByRole('button', { name: '打开菜单' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByText('仪表盘')).toBeInTheDocument()
+    } finally {
+      restore()
+    }
+  })
+
+  // An admin has 13 nav items plus the brand and the build line — about 590px of
+  // drawer inside a 560px viewport on an iPhone SE, and taller than any phone in
+  // landscape. The last items were simply unreachable.
   it('lets the mobile drawer scroll when the nav is taller than the screen', async () => {
-    const user = userEvent.setup()
-    renderLayout('admin')
-    await user.click(screen.getByRole('button', { name: '打开菜单' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(dialog.className).toContain('overflow-y-auto')
+    const restore = useMobileViewport()
+    try {
+      const user = userEvent.setup()
+      renderLayout('admin')
+      await user.click(screen.getByRole('button', { name: '打开菜单' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog.className).toContain('overflow-y-auto')
+    } finally {
+      restore()
+    }
+  })
+
+  // The same control collapses the rail on a desktop, so it cannot claim to open
+  // a menu there.
+  it('names the trigger for what it does on a desktop', () => {
+    renderLayout('user')
+    expect(screen.getByRole('button', { name: '收起或展开侧栏' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '打开菜单' })).toBeNull()
   })
 
   // 16 tabs from a fresh page load to the first control in the content —
-  // the whole sidebar, then the utility bar — repeated on every refresh.
+  // the whole sidebar, then the header — repeated on every refresh.
   it('offers a skip link to the content as the first stop', () => {
     const { container } = renderLayout('admin')
     const skip = screen.getByRole('link', { name: '跳到主要内容' })
@@ -115,14 +162,16 @@ describe('AppLayout', () => {
     expect(container.querySelector('#main-content')?.tagName).toBe('MAIN')
   })
 
-  // The sidebar sat in a stretched flex row with no sticky, so it scrolled
-  // away on any long page — taking the model and version lines with it, which
-  // mt-auto then parked at the bottom of the document instead.
+  // The rail used to sit in a stretched flex row with no sticky, so it scrolled
+  // away on any long page — taking the model and version lines with it. The
+  // mechanism is now a fixed, viewport-height container.
   it('keeps the sidebar in view on a long page', () => {
     const { container } = renderLayout('user')
-    const aside = container.querySelector('aside')
-    expect(aside?.className).toContain('sticky')
-    expect(aside?.className).toContain('h-screen')
+    const rail = container.querySelector('[data-sidebar="sidebar"]')
+    expect(rail).not.toBeNull()
+    const fixedParent = rail!.closest('.fixed')
+    expect(fixedParent, 'the rail must sit in a fixed container').not.toBeNull()
+    expect(fixedParent!.className).toContain('inset-y-0')
   })
 
   // ⌘K was the only way in: invisible to anyone who never tried it, and
@@ -134,10 +183,28 @@ describe('AppLayout', () => {
     expect(await screen.findByLabelText('跳转到页面或组合')).toBeInTheDocument()
   })
 
-  it('offers the same search on the mobile bar', async () => {
+  it('offers the same search as an icon where there is no room for the field', async () => {
     const user = userEvent.setup()
     renderLayout('user')
     await user.click(screen.getByRole('button', { name: '搜索' }))
     expect(await screen.findByLabelText('跳转到页面或组合')).toBeInTheDocument()
+  })
+
+  // The header names the page from the same handle.title the browser tab uses, so
+  // the two cannot disagree about where you are.
+  it('names the current page in the header', () => {
+    renderLayout('user')
+    // Once in the nav, once in the header.
+    expect(screen.getAllByText('仪表盘').length).toBeGreaterThan(1)
+  })
+
+  // 修改口令 and 退出登录 were two unlabelled icon buttons sitting next to the bell
+  // and the theme toggle — four adjacent glyphs, one of which logs you out.
+  it('puts the account actions behind a labelled menu', async () => {
+    const user = userEvent.setup()
+    renderLayout('user')
+    await user.click(screen.getByRole('button', { name: '账号菜单' }))
+    expect(await screen.findByRole('menuitem', { name: /修改口令/ })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /退出登录/ })).toBeInTheDocument()
   })
 })

@@ -1,144 +1,261 @@
 import { Suspense, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
-import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Newspaper, Search, Settings as SettingsIcon, Target, TrendingUp, Users } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { NavLink, Outlet, useMatches } from 'react-router-dom'
+import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Newspaper, Search, Settings as SettingsIcon, Target, TrendingUp, User, Users } from 'lucide-react'
 import { useAuth } from '@/components/auth-context'
 import { BuildInfo } from '@/components/BuildInfo'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
 import { CommandPalette } from '@/components/CommandPalette'
 import { openCommandPalette } from '@/lib/command-palette-open'
+import { pageTitleFrom } from '@/lib/page-title'
 import { ModelBadge } from '@/components/ModelBadge'
 import { NotificationBell } from '@/components/NotificationBell'
 import { TaskCenter } from '@/components/TaskCenter'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { Sheet, SheetContent, SheetClose, SheetTrigger } from '@/components/ui/sheet'
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+} from '@/components/ui/breadcrumb'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Separator } from '@/components/ui/separator'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 
-const navItems = [
-  { to: '/', label: '仪表盘', icon: LayoutDashboard },
-  { to: '/quick-analyze', label: '快速分析', icon: TrendingUp },
-  { to: '/portfolios', label: '组合', icon: Briefcase },
-  { to: '/fund-discovery', label: '基金发现', icon: Compass },
-  { to: '/news', label: '财经资讯', icon: Newspaper },
-  { to: '/watchlists', label: '观察名单', icon: Eye },
-  { to: '/verdict-scorecard', label: '判断记分卡', icon: Target },
-  { to: '/schedules', label: '调度', icon: CalendarClock },
-  { to: '/alerts', label: '告警', icon: BellRing },
-  { to: '/reports', label: '报表', icon: FileText },
+/**
+ * Nav in two groups. Thirteen flat items is a list you read top to bottom every
+ * time; the split is by what the item is about — the money, or the machinery
+ * watching it — so the eye can skip half of it.
+ */
+const navGroups = [
+  {
+    label: '投资',
+    items: [
+      { to: '/', label: '仪表盘', icon: LayoutDashboard },
+      { to: '/quick-analyze', label: '快速分析', icon: TrendingUp },
+      { to: '/portfolios', label: '组合', icon: Briefcase },
+      { to: '/fund-discovery', label: '基金发现', icon: Compass },
+      { to: '/watchlists', label: '观察名单', icon: Eye },
+      { to: '/news', label: '财经资讯', icon: Newspaper },
+    ],
+  },
+  {
+    label: '监控与产出',
+    items: [
+      { to: '/verdict-scorecard', label: '判断记分卡', icon: Target },
+      { to: '/alerts', label: '告警', icon: BellRing },
+      { to: '/schedules', label: '调度', icon: CalendarClock },
+      { to: '/reports', label: '报表', icon: FileText },
+    ],
+  },
 ]
 
-function NavList({ onNavigate }: { onNavigate?: () => void }) {
-  const { user } = useAuth()
-  const items = [
-    ...navItems,
-    ...(user?.role === 'admin'
-      ? [
-          { to: '/settings', label: '全局设置', icon: SettingsIcon },
-          { to: '/accounts', label: '账号管理', icon: Users },
-          { to: '/login-events', label: '访问记录', icon: Activity },
-        ]
-      : []),
-  ]
-  return (
-    <nav className="flex flex-col gap-1">
-      {items.map((item) => (
-        <NavLink
-          key={item.to}
-          to={item.to}
-          end={item.to === '/'}
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
-              'flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors',
-              isActive ? 'bg-primary text-primary-foreground' : 'text-foreground/70 hover:bg-accent hover:text-accent-foreground',
-            )
-          }
-        >
-          <item.icon className="h-4 w-4" />
-          {item.label}
-        </NavLink>
-      ))}
-    </nav>
-  )
+const adminGroup = {
+  label: '管理',
+  items: [
+    { to: '/settings', label: '全局设置', icon: SettingsIcon },
+    { to: '/accounts', label: '账号管理', icon: Users },
+    { to: '/login-events', label: '访问记录', icon: Activity },
+  ],
 }
 
 function Brand() {
   return (
-    <div className="flex items-center gap-2 text-base font-semibold text-foreground">
-      <TrendingUp className="h-5 w-5 text-primary" />
-      AI 基金分析
+    <div className="flex items-center gap-2 overflow-hidden px-2 py-1.5">
+      <div className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+        <TrendingUp className="size-4" />
+      </div>
+      {/* Goes away with the labels when the rail collapses to icons. */}
+      <div className="grid flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+        <span className="truncate font-semibold">AI 基金分析</span>
+        <span className="truncate text-xs text-muted-foreground">投资组合工作台</span>
+      </div>
     </div>
   )
 }
 
-// The palette was reachable only by ⌘K, which no part of the UI mentioned and
-// no phone can produce. On the desktop bar it reads as a search field; on the
-// mobile bar there is only room for the icon.
-function SearchTrigger({ compact }: { compact?: boolean }) {
-  if (compact) {
-    return (
+function AppSidebar() {
+  const { user } = useAuth()
+  const { isMobile, setOpenMobile } = useSidebar()
+  const groups = user?.role === 'admin' ? [...navGroups, adminGroup] : navGroups
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <Brand />
+      </SidebarHeader>
+      <SidebarContent>
+        {groups.map((group) => (
+          <SidebarGroup key={group.label}>
+            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {group.items.map((item) => (
+                  <SidebarMenuItem key={item.to}>
+                    {/* NavLink owns the active state; asChild keeps the button's
+                        tooltip, which is the only label once collapsed. */}
+                    <SidebarMenuButton asChild tooltip={item.label}>
+                      <NavLink
+                        to={item.to}
+                        end={item.to === '/'}
+                        // A tap inside the mobile drawer has to close it, or the
+                        // route changes underneath a sheet that stays open.
+                        onClick={() => { if (isMobile) setOpenMobile(false) }}
+                      >
+                        {({ isActive }) => (
+                          <>
+                            <item.icon className={isActive ? 'text-primary' : undefined} />
+                            <span className={isActive ? 'font-medium text-foreground' : undefined}>{item.label}</span>
+                          </>
+                        )}
+                      </NavLink>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
+      </SidebarContent>
+      {/* Hidden when collapsed: both lines are prose, and neither survives a
+          48px rail in any readable form. */}
+      <SidebarFooter className="group-data-[collapsible=icon]:hidden">
+        <ModelBadge />
+        <BuildInfo />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}
+
+/**
+ * The palette was reachable only by ⌘K, which no part of the UI mentioned and no
+ * phone can produce. On the header it reads as a search field; below `sm` there
+ * is only room for the icon.
+ */
+function SearchTrigger() {
+  return (
+    <>
+      <button
+        type="button"
+        onClick={openCommandPalette}
+        className="hidden h-9 w-56 items-center gap-2 rounded-md border border-input bg-background px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground sm:inline-flex lg:w-72"
+      >
+        <Search className="h-4 w-4 shrink-0" />
+        搜索页面或组合
+        <kbd className="ml-auto rounded border border-border px-1.5 font-mono text-xs">⌘K</kbd>
+      </button>
       <button
         type="button"
         onClick={openCommandPalette}
         aria-label="搜索"
-        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground sm:hidden"
       >
         <Search className="h-5 w-5" />
       </button>
-    )
-  }
-  return (
-    <button
-      type="button"
-      onClick={openCommandPalette}
-      className="mr-auto inline-flex h-9 w-64 items-center gap-2 rounded-md border border-input bg-background px-3 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-    >
-      <Search className="h-4 w-4 shrink-0" />
-      搜索页面或组合
-      <kbd className="ml-auto rounded border border-border px-1.5 text-xs">⌘K</kbd>
-    </button>
+    </>
   )
 }
 
-function UserMenu({ compact }: { compact?: boolean }) {
+/**
+ * UserMenu folds the account controls into one menu.
+ *
+ * They were two unlabelled icon buttons beside the bell and the theme toggle —
+ * four adjacent glyphs, one of which logs you out.
+ */
+function UserMenu() {
   const { user, logout } = useAuth()
   const [pwOpen, setPwOpen] = useState(false)
   return (
-    <div className="flex items-center gap-1.5">
-      {!compact && user ? (
-        <span className="max-w-32 truncate text-sm text-muted-foreground" title={user.name}>
-          {user.name}
-        </span>
-      ) : null}
-      <button
-        type="button"
-        onClick={() => setPwOpen(true)}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-        aria-label="修改口令"
-        title="修改口令"
-      >
-        <KeyRound className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        onClick={() => void logout()}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-        aria-label="退出登录"
-        title="退出登录"
-      >
-        <LogOut className="h-4 w-4" />
-      </button>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="账号菜单"
+            className="inline-flex h-9 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <span className="flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <User className="size-3.5" />
+            </span>
+            <span className="hidden max-w-32 truncate md:inline">{user?.name}</span>
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuLabel className="font-normal">
+            <span className="block truncate text-sm">{user?.name}</span>
+            <span className="block text-xs text-muted-foreground">
+              {user?.role === 'admin' ? '管理员' : '普通用户'}
+            </span>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setPwOpen(true)}>
+            <KeyRound className="size-4" /> 修改口令
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void logout()}>
+            <LogOut className="size-4" /> 退出登录
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
-    </div>
+    </>
   )
 }
 
-export function AppLayout() {
-  const [open, setOpen] = useState(false)
+/**
+ * CurrentPage names the route in the header, off the same `handle.title` the
+ * document title is built from — so the two can never disagree.
+ */
+function CurrentPage() {
+  const title = pageTitleFrom(useMatches())
+  if (!title) return null
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
-      {/* First focusable element in the document: the sidebar plus the utility
-          bar is 16 tabs to cross before reaching any control on the page. */}
+    <Breadcrumb className="hidden md:block">
+      <BreadcrumbList>
+        <BreadcrumbItem>
+          <BreadcrumbPage>{title}</BreadcrumbPage>
+        </BreadcrumbItem>
+      </BreadcrumbList>
+    </Breadcrumb>
+  )
+}
+
+/**
+ * The trigger does two different things, so it cannot carry one label: on a phone
+ * it opens the drawer, on a desktop it collapses the rail.
+ */
+function NavTrigger() {
+  const { isMobile } = useSidebar()
+  return <SidebarTrigger aria-label={isMobile ? '打开菜单' : '收起或展开侧栏'} />
+}
+
+export function AppLayout() {
+  return (
+    <SidebarProvider>
+      {/* First focusable element in the document: the sidebar plus the header is
+          16 tabs to cross before reaching any control on the page. */}
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
@@ -146,54 +263,22 @@ export function AppLayout() {
         跳到主要内容
       </a>
 
-      {/* Desktop sidebar. sticky + h-screen keeps the nav reachable on a long
-          page, and gives mt-auto below a viewport to work against — without it
-          the model and version lines drift to the end of the document. */}
-      <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col overflow-y-auto border-r border-border bg-card p-4 md:flex">
-        <div className="mb-6">
-          <Brand />
-        </div>
-        <NavList />
-        <div className="mt-auto pt-4">
-          <ModelBadge />
-          <BuildInfo />
-        </div>
-      </aside>
+      <AppSidebar />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile top bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-3 md:hidden">
-          <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger asChild>
-              <button className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" aria-label="打开菜单">
-                <Menu className="h-5 w-5" />
-              </button>
-            </SheetTrigger>
-            <SheetContent title="导航菜单">
-              <div className="mb-6 mt-1"><Brand /></div>
-              <SheetClose asChild><div><NavList onNavigate={() => setOpen(false)} /></div></SheetClose>
-              <div className="mt-4"><BuildInfo /></div>
-            </SheetContent>
-          </Sheet>
-          <Brand />
-          <div className="flex items-center gap-1">
-            <SearchTrigger compact />
+      <SidebarInset>
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur">
+          <NavTrigger />
+          <Separator orientation="vertical" className="mr-1 h-4" />
+          <CurrentPage />
+          <div className="ml-auto flex items-center gap-1.5">
+            <SearchTrigger />
             <ThemeToggle />
             <NotificationBell />
-            <UserMenu compact />
+            <UserMenu />
           </div>
         </header>
 
-        {/* Desktop utility bar. The bell lives here rather than in the sidebar,
-            so it is in the same corner on both breakpoints. */}
-        <div className="sticky top-0 z-30 hidden items-center gap-2 border-b border-border bg-background/95 px-8 py-3 backdrop-blur-sm md:flex">
-          <SearchTrigger />
-          <ThemeToggle />
-          <NotificationBell />
-          <UserMenu />
-        </div>
-
-        <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 focus:outline-hidden md:px-8 md:pt-4">
+        <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 focus:outline-none md:px-8 md:pt-6">
           <div className="mx-auto max-w-6xl">
             {/* Pages are code-split; show a placeholder while a chunk loads. */}
             <Suspense fallback={<Skeleton className="h-64 w-full" />}>
@@ -201,9 +286,10 @@ export function AppLayout() {
             </Suspense>
           </div>
         </main>
-      </div>
+      </SidebarInset>
+
       <TaskCenter />
       <CommandPalette />
-    </div>
+    </SidebarProvider>
   )
 }
