@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"market-backend/internal/domain"
@@ -94,8 +95,29 @@ func trimForPrompt(input domain.RecommendationInput) domain.RecommendationInput 
 		}
 		input.IndustryMix = &mix
 	}
+	// The ledger travels as the per-code cost position only. by_year answers a tax
+	// question, not a target-weight one, and a book that has traded a hundred codes
+	// over five years would ship a hundred lines the prompt cannot act on. Biggest
+	// money first is the defensible cut: those are the positions a target weight is
+	// about.
+	if input.Ledger != nil {
+		ledger := *input.Ledger
+		ledger.ByYear = nil
+		if len(ledger.ByCode) > maxPromptLedgerCodes {
+			byCode := make([]domain.CodeBasis, len(ledger.ByCode))
+			copy(byCode, ledger.ByCode)
+			sort.SliceStable(byCode, func(i, j int) bool { return byCode[i].BuyAmount > byCode[j].BuyAmount })
+			ledger.ByCode = byCode[:maxPromptLedgerCodes]
+		}
+		input.Ledger = &ledger
+	}
 	return input
 }
+
+// maxPromptLedgerCodes bounds the per-code ledger lines. Twenty covers a book
+// bigger than any this app's holdings cap allows to be open at once, so the cut
+// only ever drops positions that were closed long ago.
+const maxPromptLedgerCodes = 20
 
 // maxPromptIndustrySlices bounds the industry list. Slices are ordered biggest
 // first, and a tail of sub-percent industries cannot change a rebalance.
@@ -134,6 +156,7 @@ func buildRecommendationTargetsPrompt(input domain.RecommendationInput) string {
 12. new_sector_candidates 缺失或为空时，不得提出输入中不存在的代码；此时只在现有持仓之间调整；
 13. 当日涨幅已达到或超过 rules.chase_block_pct 的标的，不得给出高于其当前权重的目标仓位；达到 rules.chase_trim_pct 的标的即使加仓也要在 risk_note 里写明为什么今天买而不是等回落；
 14. industry_mix 是穿透基金后组合**已经**落在各行业上的钱（slices[].weight_pct 的分母是全部持仓金额，不是已归类的部分；findings 里已经标出超阈值的行业）。对 findings 里已被标为集中的行业，不得再加仓，除非在 risk_note 里写明为什么这次要加；挑新增标的时优先避开这些行业。classified_amount / total_amount 之外的钱是**看不见**而不是没有暴露，不得据此断言"该行业没有暴露"。industry_mix 缺失时不要对行业集中度下任何结论，也不要按基金名称推断其行业方向。
+15. ledger 是这个组合已经发生的交易按代码汇总：by_code[].buy_amount / sell_amount 是累计买卖金额，by_code[].realized_pnl 是已经落袋的盈亏，by_code[].remaining_cost 是还持有部分的成本，net_invested 是净投入（只看现金，永远算得出来）。**realized_pnl 或 remaining_cost 缺失表示无法摊销成本、结果未知，绝不等于 0**。可以用它判断成本位置、是否已经反复交易同一标的、以及某个新增候选是不是刚被卖掉的东西；给出与历史相反的动作时请在 risk_note 里说明。这是历史，不得据此预测涨跌，也不得因为某标的过去亏过就把它排除在外。ledger 缺失即本次未提供交易流水，此时不要描述任何交易历史、成本来源或已实现盈亏，也不要用"你之前买在高位"这类说法支撑目标仓位。
 
 输入:
 ` + string(payload)
@@ -149,6 +172,7 @@ func buildRecommendationReportPrompt(input domain.RecommendationInput, targets [
 报告依次包含：一句话结论、资金面与大盘（引用 market_context 时注明数据截止时间 as_of；缺失时明确写"未获取到当日资金面数据"，不得编造）、调仓逻辑、风险提示。
 结尾固定免责声明：本建议由 AI 生成，仅供研究参考，不构成投资建议，市场数据可能延迟或不完整。
 不得承诺收益，必须保留风险提示。系统会按 rules.chase_block_pct / chase_trim_pct 缩减或拦截买入，报告要与之一致，不要描述一笔会被拦下的买入。
+引用 ledger 里的成本或已实现盈亏时，字段缺失表示无法摊销、结果未知，不得当作 0；ledger 缺失即本次未提供交易流水，此时不要提到任何交易历史。
 
 已定目标仓位:
 ` + string(decided) + `

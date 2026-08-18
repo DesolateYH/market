@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"time"
 
@@ -46,6 +47,15 @@ type RecommendationServiceArgs struct {
 	Now         func() time.Time
 	Names       HoldingNameResolver
 	IndustryMix RecommendationIndustryMix // optional
+	// Trades is the book's own ledger, so the rebalance knows the cost position
+	// and what has already been taken off the table. Optional: without it the
+	// prompt forbids reasoning about trading history.
+	Trades RecommendationTrades // optional
+}
+
+// RecommendationTrades reads one book's ledger (repository.TradeRepository).
+type RecommendationTrades interface {
+	ListByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.Trade, error)
 }
 
 type RecommendationService struct {
@@ -60,6 +70,7 @@ type RecommendationService struct {
 	now         func() time.Time
 	names       HoldingNameResolver
 	industryMix RecommendationIndustryMix
+	trades      RecommendationTrades
 }
 
 // RecommendationIndustryMix files a book's holdings into industries. Optional:
@@ -86,6 +97,7 @@ func NewRecommendationService(args RecommendationServiceArgs) *RecommendationSer
 		now:         now,
 		names:       args.Names,
 		industryMix: args.IndustryMix,
+		trades:      args.Trades,
 	}
 }
 
@@ -119,7 +131,7 @@ func (s *RecommendationService) Generate(ctx context.Context, userID string, arg
 	if err != nil {
 		return "", err
 	}
-	result, err := s.buildRecommendation(ctx, portfolio, args.TriggeredBy, aiConfig)
+	result, err := s.buildRecommendation(ctx, userID, portfolio, args.TriggeredBy, aiConfig)
 	if err != nil {
 		cleanupCtx, cancelCleanup := cleanupContext(ctx)
 		failErr := s.runs.Fail(cleanupCtx, runID, err.Error())
@@ -177,7 +189,7 @@ func (s *RecommendationService) Execute(ctx context.Context, userID, id string) 
 	return nil
 }
 
-func (s *RecommendationService) buildRecommendation(ctx context.Context, portfolio domain.Portfolio, trigger domain.TriggeredBy, aiConfig domain.AIConfig) (domain.RecommendationRun, error) {
+func (s *RecommendationService) buildRecommendation(ctx context.Context, userID string, portfolio domain.Portfolio, trigger domain.TriggeredBy, aiConfig domain.AIConfig) (domain.RecommendationRun, error) {
 	rules := domain.RulesForRiskProfile(portfolio.RiskProfile)
 	quotes := make([]domain.AnalyzedHolding, 0, len(portfolio.Holdings))
 	positions := make([]domain.CurrentPosition, 0, len(portfolio.Holdings))
@@ -221,6 +233,17 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, portfol
 	if s.industryMix != nil {
 		if mix := s.industryMix.MixForHoldings(ctx, portfolio.Holdings); len(mix.Slices) > 0 {
 			input.IndustryMix = &mix
+		}
+	}
+	// What the book already did: the cost position per code, and what has already
+	// been taken off the table. Best-effort — a read that fails leaves the prompt
+	// forbidding any claim about trading history, which is the safe state.
+	if s.trades != nil {
+		if trades, err := s.trades.ListByPortfolio(ctx, userID, portfolio.ID); err != nil {
+			log.Printf("recommendation: ledger for %s: %v", portfolio.ID, err)
+		} else if len(trades) > 0 {
+			basis := domain.BuildLedgerBasis(chronological(trades))
+			input.Ledger = &basis
 		}
 	}
 	draft, err := s.ai.RecommendTargets(ctx, input, aiConfig)

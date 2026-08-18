@@ -211,6 +211,7 @@ func main() {
 		Explorer:    sectorExplorer,
 		Names:       nameResolver,
 		IndustryMix: industryMixService,
+		Trades:      tradeRepo,
 	})
 
 	industryRunRepo := repository.NewIndustryRunRepository(conn)

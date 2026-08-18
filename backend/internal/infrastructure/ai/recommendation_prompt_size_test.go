@@ -197,3 +197,67 @@ func TestRecommendationPromptDropsTheUncategorizedDetail(t *testing.T) {
 		t.Fatalf("trimForPrompt mutated its input: %d/%d", len(input.IndustryMix.Uncategorized), len(input.IndustryMix.Slices))
 	}
 }
+
+// codeBases builds n per-code ledger lines, the shape a long-running book has.
+func codeBases(n int) []domain.CodeBasis {
+	out := make([]domain.CodeBasis, 0, n)
+	for i := 0; i < n; i++ {
+		banked := float64(i * 10)
+		out = append(out, domain.CodeBasis{
+			Code: "11002" + string(rune('0'+i%10)), BuyAmount: float64(10000 + i),
+			SellAmount: float64(i * 100), RealizedPnL: &banked, TradeCount: 4,
+		})
+	}
+	return out
+}
+
+// The rebalance was told what the book holds and never what it cost or what was
+// already taken off the table. "You sold this in March" and "you are 30% down on
+// this one" are both decisions inputs, and both were invisible.
+func TestRebalancePromptCarriesTheLedger(t *testing.T) {
+	input := inputWithTrends(3, 5)
+	banked := -1200.0
+	input.Ledger = &domain.LedgerBasis{
+		RealizedPnL: -1200, NetInvested: 20000,
+		ByCode: []domain.CodeBasis{{Code: "110022", BuyAmount: 30000, RealizedPnL: &banked, TradeCount: 6}},
+		ByYear: []domain.YearlyRealized{{Year: "2026", RealizedPnL: -1200, RealizingCount: 3}},
+	}
+
+	prompt := buildRecommendationTargetsPrompt(input)
+	if !strings.Contains(prompt, "net_invested") {
+		t.Fatalf("ledger did not reach the prompt:\n%s", prompt)
+	}
+	// The year breakdown answers a question nobody is asking here: the rebalance
+	// needs the cost position, not a tax table.
+	if strings.Contains(prompt, "by_year") {
+		t.Fatal("by_year is freight in this prompt — it changes no target weight")
+	}
+}
+
+// A book that has traded a hundred codes over five years would otherwise ship a
+// hundred lines the prompt cannot act on. Biggest money first is the defensible
+// cut: those are the positions a target weight is actually about.
+func TestRebalancePromptBoundsTheLedgerByMoney(t *testing.T) {
+	input := inputWithTrends(3, 5)
+	input.Ledger = &domain.LedgerBasis{ByCode: codeBases(80)}
+
+	prompt := buildRecommendationTargetsPrompt(input)
+	// The largest buy_amount is the last one generated; it has to survive the cut.
+	if !strings.Contains(prompt, "10079") {
+		t.Fatalf("the biggest position was cut:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "\"buy_amount\": 10000,") {
+		t.Fatal("the smallest position should have been cut")
+	}
+}
+
+// Same guard as the industry mix: a model given holdings and no ledger will
+// narrate trading history from nothing, and here it would justify a target weight
+// with it.
+func TestRebalancePromptSaysThereIsNoLedger(t *testing.T) {
+	prompt := buildRecommendationTargetsPrompt(inputWithTrends(3, 5))
+
+	if !strings.Contains(prompt, "未提供交易流水") {
+		t.Fatalf("prompt does not say the ledger is missing:\n%s", prompt)
+	}
+}

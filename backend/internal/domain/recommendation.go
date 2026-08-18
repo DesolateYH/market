@@ -147,6 +147,11 @@ type RecommendationInput struct {
 	// reasoning about sector concentration rather than letting the model infer it
 	// from fund names.
 	IndustryMix *IndustryMix `json:"industry_mix,omitempty"`
+	// Ledger is what the book already did: cost position per code and money
+	// already taken off the table. Nil means no trades were recorded, and the
+	// prompt then forbids reasoning about trading history rather than letting the
+	// model narrate one to justify a target weight.
+	Ledger *LedgerBasis `json:"ledger,omitempty"`
 }
 
 // SectorCandidateGroup is one uncovered industry the system pre-screened for
