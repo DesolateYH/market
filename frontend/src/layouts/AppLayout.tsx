@@ -265,6 +265,11 @@ export function AppLayout() {
 
       <AppSidebar />
 
+      {/* SidebarInset is itself the <main> landmark, so the content wrapper below
+          is a plain div: two <main> elements — one nested in the other — is invalid
+          HTML and leaves "jump to main" ambiguous. The skip target stays on the
+          wrapper rather than on the landmark, so it skips the header too; landing
+          on the landmark would still leave five header controls to tab through. */}
       <SidebarInset>
         <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur">
           <NavTrigger />
@@ -278,14 +283,14 @@ export function AppLayout() {
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 focus:outline-none md:px-8 md:pt-6">
+        <div id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 focus:outline-none md:px-8 md:pt-6">
           <div className="mx-auto max-w-6xl">
             {/* Pages are code-split; show a placeholder while a chunk loads. */}
             <Suspense fallback={<Skeleton className="h-64 w-full" />}>
               <Outlet />
             </Suspense>
           </div>
-        </main>
+        </div>
       </SidebarInset>
 
       <TaskCenter />

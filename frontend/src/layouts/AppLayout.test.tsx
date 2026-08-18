@@ -159,7 +159,14 @@ describe('AppLayout', () => {
     // First focusable thing in the document, or it does not save any tabs.
     const focusable = container.querySelectorAll('a[href], button, input, [tabindex="0"]')
     expect(focusable[0]).toBe(skip)
-    expect(container.querySelector('#main-content')?.tagName).toBe('MAIN')
+    // Exactly one <main>: the shell's inset is the landmark, and the skip target
+    // is a focusable wrapper inside it — nesting a second <main> would be invalid
+    // HTML and leave "jump to main" ambiguous.
+    expect(container.querySelectorAll('main')).toHaveLength(1)
+    const target = container.querySelector('#main-content')
+    expect(target).not.toBeNull()
+    expect(target!.closest('main')).not.toBeNull()
+    expect(target!.getAttribute('tabindex')).toBe('-1')
   })
 
   // The rail used to sit in a stretched flex row with no sticky, so it scrolled
