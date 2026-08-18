@@ -282,3 +282,39 @@ describe('PerformancePage 年化', () => {
     expect(screen.queryByText('+0.00%')).toBeNull()
   })
 })
+
+describe('PerformancePage 观测点不足', () => {
+  beforeEach(() => {
+    vi.mocked(listBenchmarks).mockResolvedValue([])
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // One observation is a starting point, not a return. Printing +0.00% and a 0%
+  // drawdown claims a flat book that never drew down, off a single data point.
+  it('只有一个观测点时不显示 0% 收益', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: [{ t: '2026-01-01T00:00:00Z', value: 1000, cumulative_return_pct: 0, drawdown_pct: 0 }],
+      cumulative_return_pct: 0, max_drawdown_pct: 0, start_value: 1000, end_value: 1000,
+      count: 1, source: 'daily',
+    } as never)
+    renderAt('/portfolios/p1/performance')
+
+    expect(await screen.findByText(/只有 1 个观测点/)).toBeInTheDocument()
+    expect(screen.queryByTestId('stat-累计收益')).toBeNull()
+    expect(screen.queryByText('+0.00%')).toBeNull()
+  })
+
+  // Two is enough for the curve to have moved, and everything renders as before.
+  it('两个观测点起照常显示', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints, cumulative_return_pct: 10, max_drawdown_pct: 4,
+      start_value: 1000, end_value: 1100, count: 2, source: 'daily',
+    } as never)
+    renderAt('/portfolios/p1/performance')
+
+    expect(await screen.findByText('+10.00%')).toBeInTheDocument()
+  })
+})

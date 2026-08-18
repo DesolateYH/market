@@ -141,8 +141,16 @@ export function PerformancePage() {
           还没有观测点。市值每个交易日会自动记录一次，攒够两天就有曲线；也可以点「记录今日市值」立刻记下第一个点。
         </p>
       )}
+      {/* One observation is a starting point, not a return: rendering the cards
+          off it prints +0.00% 累计收益 and a 0% 最大回撤, which claims a flat book
+          that never drew down from a single data point. */}
+      {data && data.count === 1 && (
+        <p className="text-sm text-muted-foreground">
+          只有 1 个观测点，还算不出收益率和回撤——曲线要两天才动得起来。明天的市值会自动记下来。
+        </p>
+      )}
 
-      {data && data.count > 0 && (
+      {data && data.count > 1 && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">累计收益</CardTitle></CardHeader><CardContent><Delta className="text-2xl font-bold" value={data.cumulative_return_pct} percent /></CardContent></Card>
