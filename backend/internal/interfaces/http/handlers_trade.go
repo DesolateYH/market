@@ -22,6 +22,7 @@ type TradeUseCase interface {
 	ImportCSV(ctx context.Context, userID, portfolioID, raw string, dryRun bool) (application.TradeImportResult, error)
 	RealizedByPortfolio(ctx context.Context, userID string) ([]application.PortfolioRealized, error)
 	ExportAll(ctx context.Context, userID string) ([]application.TradeExportRow, error)
+	RealizedByCode(ctx context.Context, userID string) ([]application.CodeRealized, error)
 }
 
 type TradeHandler struct {
@@ -142,6 +143,22 @@ func (h TradeHandler) ExportCSV(c *gin.Context) {
 	w.Flush()
 	c.Header("Content-Disposition", attachmentDisposition("trades-"+c.Param("id")+".csv"))
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(b.String()))
+}
+
+// RealizedByCodeList answers what each code has done across the whole account.
+//
+// Account-wide rather than per portfolio: a code held in three books had three
+// separate rows in three tabs and no total anywhere.
+func (h TradeHandler) RealizedByCodeList(c *gin.Context) {
+	rows, err := h.trades.RealizedByCode(c.Request.Context(), currentUserID(c))
+	if err != nil {
+		writeInternalError(c, err)
+		return
+	}
+	if rows == nil {
+		rows = []application.CodeRealized{}
+	}
+	c.JSON(http.StatusOK, rows)
 }
 
 // ExportAllCSV downloads every book's ledger as one file.

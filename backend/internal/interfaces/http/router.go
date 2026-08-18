@@ -186,6 +186,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/trades/realized", args.TradeHandler.Realized)
 		// Account-wide, for the same reason: one download instead of one per book.
 		api.GET("/trades/export", args.TradeHandler.ExportAllCSV)
+		api.GET("/trades/by-code", args.TradeHandler.RealizedByCodeList)
 		api.PUT("/trades/:tradeId", requireJSONContentType(), args.TradeHandler.Update)
 		api.DELETE("/trades/:tradeId", args.TradeHandler.Delete)
 		api.GET("/backup", args.BackupHandler.Export)

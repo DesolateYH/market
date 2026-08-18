@@ -25,6 +25,9 @@ import { formatAmount, formatMoney } from '@/lib/format-number'
 const IndustryMixCard = lazy(async () => ({
   default: (await import('@/components/IndustryMixCard')).IndustryMixCard,
 }))
+const CodePnLCard = lazy(async () => ({
+  default: (await import('@/components/CodePnLCard')).CodePnLCard,
+}))
 const AssetTrendCard = lazy(async () => ({
   default: (await import('@/components/AssetTrendCard')).AssetTrendCard,
 }))
@@ -336,6 +339,15 @@ export function DashboardPage() {
       {data.portfolio_count > 0 && holdings.length > 0 && (
         <Suspense fallback={<Skeleton className="h-56 w-full" />}>
           <IndustryMixCard />
+        </Suspense>
+      )}
+
+      {/* Only once some book has a ledger, and lazily below the overview: the
+          ranking is a whole-account amortization walk, and nothing above it
+          should wait for one. */}
+      {(data.ledger_portfolios ?? 0) > 0 && (
+        <Suspense fallback={<Skeleton className="h-56 w-full" />}>
+          <CodePnLCard />
         </Suspense>
       )}
 

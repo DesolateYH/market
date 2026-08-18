@@ -465,3 +465,29 @@ describe('DashboardPage 行业分布', () => {
     expect(await screen.findByText(/行业分布（全部组合）/)).toBeInTheDocument()
   })
 })
+
+describe('DashboardPage 各标的落袋盈亏', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([])
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // No ledger anywhere means the ranking has nothing to rank, and its request is
+  // a whole-account amortization walk not worth making.
+  it('没有任何流水时不挂载排行卡片', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 100, total_cash: 0, ledger_portfolios: 0,
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('仪表盘')).toBeInTheDocument())
+
+    expect(screen.queryByText('各标的落袋盈亏')).toBeNull()
+  })
+})

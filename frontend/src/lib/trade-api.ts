@@ -179,6 +179,33 @@ export async function listRealizedByPortfolio(): Promise<PortfolioRealized[]> {
 }
 
 /**
+ * What one code has done across the whole account.
+ *
+ * realized_pnl is a plain number: a code with a ledger has at least a 0 to
+ * report, and buy_amount beside it is what says whether that 0 means "never
+ * sold". unamortized_books is how many books were left out of it.
+ */
+export type CodeRealized = {
+  code: string
+  name?: string
+  realized_pnl: number
+  unamortized_books?: number
+  buy_amount: number
+  sell_amount: number
+  dividend_amount: number
+  trade_count: number
+  /** How many portfolios traded it — one position vs the same code in three books. */
+  book_count: number
+  first_date?: string
+  last_date?: string
+}
+
+/** Every code's banked P&L across the account, biggest first. */
+export async function listRealizedByCode(): Promise<CodeRealized[]> {
+  return (await client.get<CodeRealized[]>('/trades/by-code')).data
+}
+
+/**
  * What the server will accept as a request body — mirrors `requestSizeLimit(2<<20)`
  * on the import route. Past it the body is cut off mid-stream and the answer is a
  * bare 413 with no line numbers and nothing to act on.

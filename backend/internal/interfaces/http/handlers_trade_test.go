@@ -31,6 +31,8 @@ type fakeTradeUseCase struct {
 	importErr    error
 	exportRows   []application.TradeExportRow
 	exportErr    error
+	byCode       []application.CodeRealized
+	byCodeErr    error
 	lastCSV      string
 	lastDryRun   bool
 	realized     []application.PortfolioRealized
@@ -43,6 +45,10 @@ func (f *fakeTradeUseCase) RealizedByPortfolio(_ context.Context, _ string) ([]a
 
 func (f *fakeTradeUseCase) ExportAll(_ context.Context, _ string) ([]application.TradeExportRow, error) {
 	return f.exportRows, f.exportErr
+}
+
+func (f *fakeTradeUseCase) RealizedByCode(_ context.Context, _ string) ([]application.CodeRealized, error) {
+	return f.byCode, f.byCodeErr
 }
 
 func (f *fakeTradeUseCase) Create(_ context.Context, _, portfolioID string, cmd application.TradeCommand) (string, error) {
@@ -508,5 +514,19 @@ func TestTradeHandlerAccountExportLeavesAnAbsentShareCountEmpty(t *testing.T) {
 
 	if strings.Contains(rec.Body.String(), ",0,") {
 		t.Fatalf("an absent share count was written as 0:\n%s", rec.Body.String())
+	}
+}
+
+// An empty ledger answers an empty array, not null: the client maps over it.
+func TestTradeHandlerByCodeAnswersAnArrayWhenThereIsNoLedger(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/trades/by-code", nil)
+	rec := httptest.NewRecorder()
+	tradeRouter(&fakeTradeUseCase{}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
+		t.Fatalf("body = %q, want []", body)
 	}
 }
