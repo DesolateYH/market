@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	"math"
+	"sort"
 	"time"
 
 	"market-backend/internal/domain"
@@ -45,8 +47,51 @@ type AssetDetail struct {
 	HeldIn      []AssetHolding        `json:"held_in"`
 	TotalAmount float64               `json:"total_amount"`
 	Disclosure  *domain.FundPortfolio `json:"disclosure,omitempty"`
-	Verdicts    []domain.Verdict      `json:"verdicts"`
-	News        []domain.NewsItem     `json:"news"`
+	// Ledger is nil for a code that was never traded, and for a ledger read that
+	// failed. Zeroes would say "you banked nothing on this", which is a claim
+	// about data that does not exist.
+	Ledger   *AssetLedger      `json:"ledger,omitempty"`
+	Verdicts []domain.Verdict  `json:"verdicts"`
+	News     []domain.NewsItem `json:"news"`
+}
+
+// AssetLedgerBook is what one portfolio's ledger says about this code.
+type AssetLedgerBook struct {
+	PortfolioID   string `json:"portfolio_id"`
+	PortfolioName string `json:"portfolio_name"`
+	TradeCount    int    `json:"trade_count"`
+	// RealizedPnL is nil when this book's cost could not be amortized, with
+	// Unknown carrying the reason. Never 0 in that case.
+	RealizedPnL    *float64 `json:"realized_pnl,omitempty"`
+	Unknown        string   `json:"unknown,omitempty"`
+	BuyAmount      float64  `json:"buy_amount"`
+	SellAmount     float64  `json:"sell_amount"`
+	DividendAmount float64  `json:"dividend_amount"`
+	RemainingCost  *float64 `json:"remaining_cost,omitempty"`
+	FirstDate      string   `json:"first_date,omitempty"`
+	LastDate       string   `json:"last_date,omitempty"`
+}
+
+// AssetLedger is what the account did with one code, rolled up across books.
+//
+// It exists because "did I make money on this fund" was answerable only one
+// portfolio at a time, in a tab, while every other fact about the code is
+// gathered on this page.
+type AssetLedger struct {
+	TradeCount     int     `json:"trade_count"`
+	BuyAmount      float64 `json:"buy_amount"`
+	SellAmount     float64 `json:"sell_amount"`
+	DividendAmount float64 `json:"dividend_amount"`
+	FeeAmount      float64 `json:"fee_amount"`
+	// RealizedPnL sums only the books that could be amortized; UnamortizedBooks
+	// names the rest. A total that silently drops them reads as complete.
+	RealizedPnL      float64  `json:"realized_pnl"`
+	UnamortizedBooks []string `json:"unamortized_books,omitempty"`
+	// Books is one line per portfolio that has trades for this code, in the
+	// order the account's portfolio list gives them.
+	Books     []AssetLedgerBook `json:"books"`
+	FirstDate string            `json:"first_date,omitempty"`
+	LastDate  string            `json:"last_date,omitempty"`
 }
 
 type AssetDetailServiceArgs struct {
@@ -56,6 +101,13 @@ type AssetDetailServiceArgs struct {
 	Verdicts   AskVerdicts
 	News       AssetNews
 	Industries StockIndustryClassifier
+	Trades     AssetTrades
+}
+
+// AssetTrades yields the whole account's ledger, oldest first. The service needs
+// every book's rows because amortization is per book.
+type AssetTrades interface {
+	ListByUser(ctx context.Context, userID string) ([]domain.Trade, error)
 }
 
 // AssetNews yields recent headlines mentioning a name.
@@ -70,6 +122,7 @@ type AssetDetailService struct {
 	verdicts   AskVerdicts
 	news       AssetNews
 	industries StockIndustryClassifier
+	trades     AssetTrades
 }
 
 func NewAssetDetailService(args AssetDetailServiceArgs) *AssetDetailService {
@@ -80,6 +133,7 @@ func NewAssetDetailService(args AssetDetailServiceArgs) *AssetDetailService {
 		verdicts:   args.Verdicts,
 		news:       args.News,
 		industries: args.Industries,
+		trades:     args.Trades,
 	}
 }
 
@@ -107,10 +161,14 @@ func (s *AssetDetailService) Detail(ctx context.Context, userID, code string) (A
 		}
 	}
 
+	// bookNames labels the ledger lines below. A book deleted after its trades
+	// were recorded is absent here, and the id stands in for its name.
+	bookNames := map[string]string{}
 	if s.portfolios != nil {
 		portfolios, err := s.portfolios.List(ctx, userID)
 		if err == nil {
 			for _, portfolio := range portfolios {
+				bookNames[portfolio.ID] = portfolio.Name
 				total := 0.0
 				for _, holding := range portfolio.Holdings {
 					total += holding.Amount
@@ -160,6 +218,13 @@ func (s *AssetDetailService) Detail(ctx context.Context, userID, code string) (A
 		}
 	}
 
+	if s.trades != nil {
+		trades, err := s.trades.ListByUser(ctx, userID)
+		if err == nil {
+			detail.Ledger = buildAssetLedger(normalized, trades, bookNames)
+		}
+	}
+
 	if s.verdicts != nil {
 		verdicts, err := s.verdicts.ListByCode(ctx, userID, normalized, maxAssetVerdicts)
 		if err == nil {
@@ -180,4 +245,87 @@ func (s *AssetDetailService) Detail(ctx context.Context, userID, code string) (A
 		detail.Name = normalized
 	}
 	return detail, nil
+}
+
+// buildAssetLedger rolls one code's trades up across the account.
+//
+// Each book is amortized against its own rows only, then the computable ones are
+// summed. Pooling by code across books would net a buy in one against a sale in
+// another, and this page would contradict the ledger tab meant to explain it —
+// the same invariant the portfolio cards and the dashboard total are built on.
+//
+// Returns nil when the code was never traded: an all-zero block would answer
+// "what did I bank on this" with a number instead of "you never traded it".
+func buildAssetLedger(code string, trades []domain.Trade, bookNames map[string]string) *AssetLedger {
+	byBook := map[string][]domain.Trade{}
+	order := []string{}
+	for _, trade := range trades {
+		if domain.NormalizeCode(trade.Code) != code {
+			continue
+		}
+		if _, seen := byBook[trade.PortfolioID]; !seen {
+			order = append(order, trade.PortfolioID)
+		}
+		byBook[trade.PortfolioID] = append(byBook[trade.PortfolioID], trade)
+	}
+	if len(order) == 0 {
+		return nil
+	}
+
+	ledger := &AssetLedger{Books: make([]AssetLedgerBook, 0, len(order))}
+	for _, portfolioID := range order {
+		rows := byBook[portfolioID]
+		// One code's amortization never depends on another's, so the basis of the
+		// filtered rows equals the basis this code has in the full book.
+		basis := domain.BuildLedgerBasis(rows)
+		if len(basis.ByCode) == 0 {
+			continue
+		}
+		perCode := basis.ByCode[0]
+		name := bookNames[portfolioID]
+		if name == "" {
+			name = portfolioID
+		}
+		book := AssetLedgerBook{
+			PortfolioID:    portfolioID,
+			PortfolioName:  name,
+			TradeCount:     perCode.TradeCount,
+			RealizedPnL:    perCode.RealizedPnL,
+			Unknown:        perCode.Unknown,
+			BuyAmount:      perCode.BuyAmount,
+			SellAmount:     perCode.SellAmount,
+			DividendAmount: perCode.DividendAmount,
+			RemainingCost:  perCode.RemainingCost,
+			FirstDate:      perCode.FirstDate,
+			LastDate:       perCode.LastDate,
+		}
+		ledger.Books = append(ledger.Books, book)
+
+		ledger.TradeCount += book.TradeCount
+		ledger.BuyAmount += book.BuyAmount
+		ledger.SellAmount += book.SellAmount
+		ledger.DividendAmount += book.DividendAmount
+		ledger.FeeAmount += perCode.FeeAmount
+		if book.RealizedPnL != nil {
+			ledger.RealizedPnL += *book.RealizedPnL
+		} else {
+			ledger.UnamortizedBooks = append(ledger.UnamortizedBooks, name)
+		}
+		if ledger.FirstDate == "" || (book.FirstDate != "" && book.FirstDate < ledger.FirstDate) {
+			ledger.FirstDate = book.FirstDate
+		}
+		if book.LastDate > ledger.LastDate {
+			ledger.LastDate = book.LastDate
+		}
+	}
+	if len(ledger.Books) == 0 {
+		return nil
+	}
+	ledger.BuyAmount = math.Round(ledger.BuyAmount*100) / 100
+	ledger.SellAmount = math.Round(ledger.SellAmount*100) / 100
+	ledger.DividendAmount = math.Round(ledger.DividendAmount*100) / 100
+	ledger.FeeAmount = math.Round(ledger.FeeAmount*100) / 100
+	ledger.RealizedPnL = math.Round(ledger.RealizedPnL*100) / 100
+	sort.Strings(ledger.UnamortizedBooks)
+	return ledger
 }
