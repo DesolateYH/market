@@ -1,4 +1,10 @@
 @import 'tailwindcss';
+/* The animation utilities every Radix-backed primitive already asks for
+   (data-[state=open]:animate-in, fade-in-0, zoom-in-95, slide-in-from-*). None of
+   them existed before this: the classes were in the markup and compiled to
+   nothing, so every menu, tooltip and sheet popped in. v4's successor to the old
+   tailwindcss-animate plugin, CSS only. */
+@import 'tw-animate-css';
 
 @custom-variant dark (&:is(.dark *));
 
