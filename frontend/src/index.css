@@ -33,6 +33,16 @@
   --color-up: hsl(var(--up));
   --color-down: hsl(var(--down));
 
+  /* The shell's own scale. shadcn's sidebar ships a neutral grey set; these are
+     tuned to this app's slate/indigo palette instead, so the rail reads as part
+     of one system rather than a grey slab bolted to the side. */
+  --color-sidebar: hsl(var(--sidebar));
+  --color-sidebar-foreground: hsl(var(--sidebar-foreground));
+  --color-sidebar-accent: hsl(var(--sidebar-accent));
+  --color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
+  --color-sidebar-border: hsl(var(--sidebar-border));
+  --color-sidebar-ring: hsl(var(--sidebar-ring));
+
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
@@ -154,6 +164,14 @@
     --up: 0 72.2% 50.6%;                 /* red-600 — 涨 */
     --down: 142.1 70.6% 35.3%;           /* green-700 — 跌 */
     --radius: 0.5rem;
+    /* Barely off the page background: a hard grey slab makes a 13-item nav the
+       loudest thing on a screen whose subject is the numbers to its right. */
+    --sidebar: 210 40% 98%;
+    --sidebar-foreground: 222.2 84% 4.9%;
+    --sidebar-accent: 210 40% 94%;
+    --sidebar-accent-foreground: 222.2 47.4% 11.2%;
+    --sidebar-border: 214.3 31.8% 91.4%;
+    --sidebar-ring: 243.4 75.4% 58.6%;
   }
 
   .dark {
@@ -179,6 +197,14 @@
     --ring: 224.3 76.3% 60%;
     --up: 0 84% 62%;                     /* brighter red for dark bg */
     --down: 142 64% 52%;                 /* brighter green for dark bg */
+    /* One step darker than the page, not lighter: on dark the rail should recede.
+       Matching --card exactly would erase the boundary between rail and content. */
+    --sidebar: 222.2 47% 7%;
+    --sidebar-foreground: 210 40% 98%;
+    --sidebar-accent: 217.2 32.6% 17.5%;
+    --sidebar-accent-foreground: 210 40% 98%;
+    --sidebar-border: 217.2 32.6% 15%;
+    --sidebar-ring: 224.3 76.3% 60%;
   }
 }
 
