@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { listAlertEvents, listAlerts } from '@/lib/alert-api'
 import { listPortfolios } from '@/lib/portfolio-api'
@@ -81,48 +82,46 @@ export function AlertEventsPage() {
           </CardHeader>
           <CardContent>
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th className="py-1 font-normal">时间</th>
-                    <th className="py-1 font-normal">级别</th>
-                    <th className="py-1 font-normal">组合</th>
-                    <th className="py-1 font-normal">规则</th>
-                    <th className="py-1 font-normal">消息</th>
-                    <th className="py-1 font-normal">观测值</th>
-                    <th className="py-1 font-normal">阈值</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((ev) => (
-                    <tr key={ev.id} className="border-t border-border">
-                      <td className="py-1.5 whitespace-nowrap">{formatDateTime(ev.fired_at)}</td>
-                      <td className="py-1.5">{severityLabels[ev.severity] ?? ev.severity}</td>
-                      {/* A row on its own says nothing about which portfolio it
-                          concerns; deleted targets stay plain text, not dead links. */}
-                      <td className="py-1.5 whitespace-nowrap">
-                        {portfolioName(ev.portfolio_id) ? (
-                          <Link to={`/portfolios/${ev.portfolio_id}?tab=overview`} className="hover:underline">
-                            {portfolioName(ev.portfolio_id)}
-                          </Link>
-                        ) : '—'}
-                      </td>
-                      <td className="py-1.5">
-                        {ruleName(ev.rule_id) ? (
-                          <Link to={`/alerts/${ev.rule_id}/edit`} className="hover:underline">
-                            {ruleName(ev.rule_id)}
-                          </Link>
-                        ) : '—'}
-                      </td>
-                      <td className="py-1.5 text-muted-foreground">{ev.message}</td>
-                      <td className="py-1.5 tabular-nums">{ev.observed_value}</td>
-                      <td className="py-1.5 tabular-nums text-muted-foreground">{ev.threshold}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable minWidth={760}>
+              <TableHeader>
+                <TableRow className="text-left text-muted-foreground">
+                  <TableHead className="font-normal">时间</TableHead>
+                  <TableHead className="font-normal">级别</TableHead>
+                  <TableHead className="font-normal">组合</TableHead>
+                  <TableHead className="font-normal">规则</TableHead>
+                  <TableHead className="font-normal">消息</TableHead>
+                  <TableHead className="font-normal">观测值</TableHead>
+                  <TableHead className="font-normal">阈值</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((ev) => (
+                  <TableRow key={ev.id}>
+                    <TableCell className="whitespace-nowrap">{formatDateTime(ev.fired_at)}</TableCell>
+                    <TableCell>{severityLabels[ev.severity] ?? ev.severity}</TableCell>
+                    {/* A row on its own says nothing about which portfolio it
+                        concerns; deleted targets stay plain text, not dead links. */}
+                    <TableCell className="whitespace-nowrap">
+                      {portfolioName(ev.portfolio_id) ? (
+                        <Link to={`/portfolios/${ev.portfolio_id}?tab=overview`} className="hover:underline">
+                          {portfolioName(ev.portfolio_id)}
+                        </Link>
+                      ) : '—'}
+                    </TableCell>
+                    <TableCell>
+                      {ruleName(ev.rule_id) ? (
+                        <Link to={`/alerts/${ev.rule_id}/edit`} className="hover:underline">
+                          {ruleName(ev.rule_id)}
+                        </Link>
+                      ) : '—'}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{ev.message}</TableCell>
+                    <TableCell className="tabular-nums">{ev.observed_value}</TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">{ev.threshold}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </DataTable>
             {hasMore && (
               <div className="mt-3 flex justify-center">
                 <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>

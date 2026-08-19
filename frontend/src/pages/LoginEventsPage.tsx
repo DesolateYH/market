@@ -5,6 +5,7 @@ import { listAccounts } from '@/lib/accounts-api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select } from '@/components/ui/select'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, PageHeader } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 
@@ -92,50 +93,50 @@ export function LoginEventsPage() {
           {isError ? (
             <ErrorState hint="无法读取访问记录" onRetry={() => void refetch()} className="m-4" />
           ) : (
-          <table className="w-full min-w-[720px] text-sm">
-            <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="px-4 py-2">时间</th>
-                <th className="px-4 py-2">用户</th>
-                <th className="px-4 py-2">事件</th>
-                <th className="px-4 py-2">IP</th>
-                <th className="px-4 py-2">设备</th>
-              </tr>
-            </thead>
-            <tbody>
+          <DataTable minWidth={720}>
+            <TableHeader>
+              <TableRow className="text-left text-muted-foreground">
+                <TableHead>时间</TableHead>
+                <TableHead>用户</TableHead>
+                <TableHead>事件</TableHead>
+                <TableHead>IP</TableHead>
+                <TableHead>设备</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {items.map((e) => (
-                <tr key={e.id} className="border-b">
-                  <td className="px-4 py-2 whitespace-nowrap">
+                <TableRow key={e.id}>
+                  <TableCell className="whitespace-nowrap">
                     {formatDateTime(e.createdAt)}
-                  </td>
-                  <td className="px-4 py-2">
+                  </TableCell>
+                  <TableCell>
                     {e.userName ?? <span className="text-muted-foreground">匿名</span>}
-                  </td>
-                  <td className={`px-4 py-2 ${TYPE_CLASS[e.eventType]}`}>
+                  </TableCell>
+                  <TableCell className={`px-4 py-2 ${TYPE_CLASS[e.eventType]}`}>
                     {TYPE_LABEL[e.eventType]}
-                  </td>
-                  <td className="px-4 py-2">{e.ip}</td>
-                  <td className="max-w-xs truncate px-4 py-2" title={e.userAgent}>
+                  </TableCell>
+                  <TableCell>{e.ip}</TableCell>
+                  <TableCell className="max-w-xs truncate" title={e.userAgent}>
                     {e.userAgent}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
               {isLoading && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center text-muted-foreground">
                     加载中…
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )}
               {!isLoading && items.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center text-muted-foreground">
                     暂无记录
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </DataTable>
           )}
         </CardContent>
       </Card>

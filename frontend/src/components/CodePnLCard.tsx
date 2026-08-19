@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, InlineEmpty } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { listRealizedByCode } from '@/lib/trade-api'
@@ -47,53 +48,51 @@ export function CodePnLCard() {
           <InlineEmpty hint="还没有交易流水。在组合详情的「交易流水」标签里录入买入/卖出，这里就会按标的排出赚了多少。" />
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[480px] text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th className="py-1.5 font-medium">标的</th>
-                    <th className="py-1.5 text-right font-medium">已实现</th>
-                    <th className="py-1.5 text-right font-medium">买入</th>
-                    <th className="py-1.5 text-right font-medium">卖出</th>
-                    <th className="py-1.5 text-right font-medium">笔数</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((row, index) => (
-                    <Fragment key={row.code}>
-                      {folded && index === EDGE_ROWS ? (
-                        <tr className="border-t border-border">
-                          <td className="py-1.5 text-xs text-muted-foreground" colSpan={5}>
-                            省略中间 {rows.length - EDGE_ROWS * 2} 个标的
-                          </td>
-                        </tr>
-                      ) : null}
-                      <tr className="border-t border-border">
-                        <td className="py-1.5">
-                          <Link className="underline underline-offset-2" to={`/assets/${row.code}`}>
-                            {row.name?.trim() || row.code}
-                          </Link>
-                          {row.book_count > 1 ? (
-                            <span className="ml-1 text-xs text-muted-foreground">{row.book_count} 本账</span>
-                          ) : null}
-                          {row.unamortized_books ? (
-                            <span className="ml-1 text-xs text-muted-foreground" title="这些账里该标的卖出时没记份额，成本摊销不出来">
-                              不含 {row.unamortized_books} 本账
-                            </span>
-                          ) : null}
-                        </td>
-                        <td className="py-1.5 text-right tabular-nums">
-                          <Delta value={row.realized_pnl} digits={0} />
-                        </td>
-                        <td className="py-1.5 text-right tabular-nums">{formatMoney(row.buy_amount)}</td>
-                        <td className="py-1.5 text-right tabular-nums">{formatMoney(row.sell_amount)}</td>
-                        <td className="py-1.5 text-right tabular-nums">{row.trade_count}</td>
-                      </tr>
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable minWidth={480}>
+              <TableHeader>
+                <TableRow className="text-left text-muted-foreground">
+                  <TableHead className="font-medium">标的</TableHead>
+                  <TableHead className="text-right font-medium">已实现</TableHead>
+                  <TableHead className="text-right font-medium">买入</TableHead>
+                  <TableHead className="text-right font-medium">卖出</TableHead>
+                  <TableHead className="text-right font-medium">笔数</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shown.map((row, index) => (
+                  <Fragment key={row.code}>
+                    {folded && index === EDGE_ROWS ? (
+                      <TableRow>
+                        <TableCell className="text-xs text-muted-foreground" colSpan={5}>
+                          省略中间 {rows.length - EDGE_ROWS * 2} 个标的
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                    <TableRow>
+                      <TableCell>
+                        <Link className="underline underline-offset-2" to={`/assets/${row.code}`}>
+                          {row.name?.trim() || row.code}
+                        </Link>
+                        {row.book_count > 1 ? (
+                          <span className="ml-1 text-xs text-muted-foreground">{row.book_count} 本账</span>
+                        ) : null}
+                        {row.unamortized_books ? (
+                          <span className="ml-1 text-xs text-muted-foreground" title="这些账里该标的卖出时没记份额，成本摊销不出来">
+                            不含 {row.unamortized_books} 本账
+                          </span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        <Delta value={row.realized_pnl} digits={0} />
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{formatMoney(row.buy_amount)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatMoney(row.sell_amount)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.trade_count}</TableCell>
+                    </TableRow>
+                  </Fragment>
+                ))}
+              </TableBody>
+            </DataTable>
             <p className="mt-2 text-xs text-muted-foreground">
               已实现只算卖出和分红落袋的部分，不含还持有的浮盈。同一个代码在每本账里各自摊销成本后相加——把各账的流水合起来算，会用一本账的买入去冲抵另一本账的卖出。
             </p>

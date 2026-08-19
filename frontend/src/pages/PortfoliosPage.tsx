@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ui/dialog'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { backupUrl, listPortfolios, restoreBackup, RISK_LABELS, type RiskProfile } from '@/lib/portfolio-api'
@@ -153,61 +154,59 @@ export function PortfoliosPage() {
             <Button variant="outline" size="sm" onClick={() => setComparing([])}>清除对比</Button>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th className="py-1">组合</th>
-                    <th className="py-1 text-right tabular-nums">总资产</th>
-                    <th className="py-1 text-right tabular-nums">持仓</th>
-                    <th className="py-1 text-right tabular-nums">现金占比</th>
-                    <th className="py-1 text-right tabular-nums">最大持仓</th>
-                    <th className="py-1 text-right tabular-nums">今日</th>
-                    <th className="py-1 text-right tabular-nums">已实现</th>
-                    <th className="py-1 text-right tabular-nums">合计盈亏</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.id} className="border-t border-border">
-                      <td className="py-1.5 font-medium">
-                        <Link to={`/portfolios/${r.id}`} className="hover:underline">{r.name}</Link>
-                        <span className="ml-2 text-xs text-muted-foreground">{RISK_LABELS[r.riskProfile as RiskProfile]}</span>
-                      </td>
-                      <td className="py-1.5 text-right tabular-nums">{formatAmount(r.totalAssets)}</td>
-                      <td className="py-1.5 text-right tabular-nums text-muted-foreground">{r.holdingsCount}</td>
-                      <td className="py-1.5 text-right tabular-nums text-muted-foreground">{r.cashPct == null ? '—' : `${r.cashPct.toFixed(1)}%`}</td>
-                      <td className="py-1.5 text-right tabular-nums text-muted-foreground">{r.topWeight == null ? '—' : `${r.topCode} ${r.topWeight.toFixed(1)}%`}</td>
-                      <td className="py-1.5 text-right tabular-nums">
-                        {r.dayPnL == null ? <span className="text-muted-foreground">—</span> : (
-                          <span className="flex items-center justify-end gap-2">
-                            <Delta value={r.dayPnL} digits={0} />
-                            {r.dayPct != null ? <Delta value={r.dayPct} percent digits={1} className="text-xs" /> : null}
-                          </span>
-                        )}
-                      </td>
-                      {/* Both come from the request the cards already make, and
-                          both are withheld by the server where a half is unknown —
-                          an em dash, never a 0 that would read as break-even. */}
-                      <td className="py-1.5 text-right tabular-nums">
-                        {realizedById.get(r.id)?.realized_pnl == null ? (
-                          <span className="text-muted-foreground" title="这本账还没有交易流水">—</span>
-                        ) : (
-                          <Delta value={realizedById.get(r.id)!.realized_pnl!} digits={0} />
-                        )}
-                      </td>
-                      <td className="py-1.5 text-right tabular-nums">
-                        {realizedById.get(r.id)?.total_pnl == null ? (
-                          <span className="text-muted-foreground" title="已实现或浮盈有一半算不出来，就没有合计">—</span>
-                        ) : (
-                          <Delta value={realizedById.get(r.id)!.total_pnl!} digits={0} />
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable minWidth={640}>
+              <TableHeader>
+                <TableRow className="text-left text-muted-foreground">
+                  <TableHead>组合</TableHead>
+                  <TableHead className="text-right tabular-nums">总资产</TableHead>
+                  <TableHead className="text-right tabular-nums">持仓</TableHead>
+                  <TableHead className="text-right tabular-nums">现金占比</TableHead>
+                  <TableHead className="text-right tabular-nums">最大持仓</TableHead>
+                  <TableHead className="text-right tabular-nums">今日</TableHead>
+                  <TableHead className="text-right tabular-nums">已实现</TableHead>
+                  <TableHead className="text-right tabular-nums">合计盈亏</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-medium">
+                      <Link to={`/portfolios/${r.id}`} className="hover:underline">{r.name}</Link>
+                      <span className="ml-2 text-xs text-muted-foreground">{RISK_LABELS[r.riskProfile as RiskProfile]}</span>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{formatAmount(r.totalAssets)}</TableCell>
+                    <TableCell className="text-right tabular-nums text-muted-foreground">{r.holdingsCount}</TableCell>
+                    <TableCell className="text-right tabular-nums text-muted-foreground">{r.cashPct == null ? '—' : `${r.cashPct.toFixed(1)}%`}</TableCell>
+                    <TableCell className="text-right tabular-nums text-muted-foreground">{r.topWeight == null ? '—' : `${r.topCode} ${r.topWeight.toFixed(1)}%`}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {r.dayPnL == null ? <span className="text-muted-foreground">—</span> : (
+                        <span className="flex items-center justify-end gap-2">
+                          <Delta value={r.dayPnL} digits={0} />
+                          {r.dayPct != null ? <Delta value={r.dayPct} percent digits={1} className="text-xs" /> : null}
+                        </span>
+                      )}
+                    </TableCell>
+                    {/* Both come from the request the cards already make, and
+                        both are withheld by the server where a half is unknown —
+                        an em dash, never a 0 that would read as break-even. */}
+                    <TableCell className="text-right tabular-nums">
+                      {realizedById.get(r.id)?.realized_pnl == null ? (
+                        <span className="text-muted-foreground" title="这本账还没有交易流水">—</span>
+                      ) : (
+                        <Delta value={realizedById.get(r.id)!.realized_pnl!} digits={0} />
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {realizedById.get(r.id)?.total_pnl == null ? (
+                        <span className="text-muted-foreground" title="已实现或浮盈有一半算不出来，就没有合计">—</span>
+                      ) : (
+                        <Delta value={realizedById.get(r.id)!.total_pnl!} digits={0} />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </DataTable>
             <p className="mt-3 text-xs text-muted-foreground">
               共同持仓：{overlap.length ? overlap.join('、') : '无'}
             </p>

@@ -10,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { LookThroughTab } from '@/components/LookThroughTab'
 import { AskPanel } from '@/components/AskPanel'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { RecommendationTab } from '@/components/RecommendationTab'
@@ -141,23 +142,21 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
         )}
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead><tr className="text-left text-muted-foreground"><th className="py-1">代码</th><th className="py-1">名称</th><th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('amount')} className="inline-flex items-center hover:text-foreground">金额{sortArrow('amount')}</button></th><th className="py-1 text-right tabular-nums">占比</th>{hasCost && <th className="py-1 text-right tabular-nums"><button type="button" onClick={() => cycleSort('gain')} className="inline-flex items-center hover:text-foreground">持有收益{sortArrow('gain')}</button></th>}{hasCost && <th className="py-1 text-right tabular-nums">收益率</th>}{showDay && <th className="py-1 text-right tabular-nums">今日</th>}{portfolioId && <th className="py-1 w-8"><span className="sr-only">操作</span></th>}</tr></thead>
-            <tbody>
-              {rows.map((h) => {
-                const pnl = dayPnL(h)
-                const pct = dayPct(h)
-                return (
-                  <tr key={h.code} className="border-t border-border"><td className="py-1.5 font-medium"><Link to={`/assets/${h.code}`} className="underline underline-offset-2">{h.code}</Link></td><td className="py-1.5">{h.name?.trim() ? h.name : '—'}</td><td className="py-1.5 text-right tabular-nums">{formatAmount(h.amount)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{weight(h.amount)}</td>{hasCost && <td className="py-1.5 text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</td>}{portfolioId && <td className="py-1.5 text-right"><span className="inline-flex items-center justify-end gap-2"><Link to={stopLossLink(h)} aria-label={`为 ${h.code} 设置止损`} title="设置止损（持有收益率跌破阈值）" className="inline-flex text-muted-foreground hover:text-foreground"><TrendingDown className="h-4 w-4" /></Link><Link to={alertLink(h)} aria-label={`为 ${h.code} 设置告警`} title="设置告警" className="inline-flex text-muted-foreground hover:text-foreground"><BellPlus className="h-4 w-4" /></Link></span></td>}</tr>
-                )
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-border font-medium"><td className="py-1.5" colSpan={2}>总额</td><td className="py-1.5 text-right tabular-nums">{formatAmount(total)}</td><td className="py-1.5 text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</td>{hasCost && <td className="py-1.5 text-right tabular-nums"><Delta value={totalGain} digits={0} /></td>}{hasCost && <td className="py-1.5 text-right tabular-nums">{totalCost > 0 ? <Delta value={(costedGain / totalCost) * 100} percent digits={1} /> : <span className="text-muted-foreground">—</span>}</td>}{showDay && <td className="py-1.5 text-right tabular-nums">{hasDayPnL ? <Delta value={totalDay} digits={0} /> : <span className="text-muted-foreground">—</span>}</td>}{portfolioId && <td className="py-1.5" />}</tr>
-            </tfoot>
-          </table>
-        </div>
+        <DataTable minWidth={720}>
+          <TableHeader><TableRow className="text-left text-muted-foreground"><TableHead>代码</TableHead><TableHead>名称</TableHead><TableHead className="text-right tabular-nums"><button type="button" onClick={() => cycleSort('amount')} className="inline-flex items-center hover:text-foreground">金额{sortArrow('amount')}</button></TableHead><TableHead className="text-right tabular-nums">占比</TableHead>{hasCost && <TableHead className="text-right tabular-nums"><button type="button" onClick={() => cycleSort('gain')} className="inline-flex items-center hover:text-foreground">持有收益{sortArrow('gain')}</button></TableHead>}{hasCost && <TableHead className="text-right tabular-nums">收益率</TableHead>}{showDay && <TableHead className="text-right tabular-nums">今日</TableHead>}{portfolioId && <TableHead className="w-8"><span className="sr-only">操作</span></TableHead>}</TableRow></TableHeader>
+          <TableBody>
+            {rows.map((h) => {
+              const pnl = dayPnL(h)
+              const pct = dayPct(h)
+              return (
+                <TableRow key={h.code}><TableCell className="font-medium"><Link to={`/assets/${h.code}`} className="underline underline-offset-2">{h.code}</Link></TableCell><TableCell>{h.name?.trim() ? h.name : '—'}</TableCell><TableCell className="text-right tabular-nums">{formatAmount(h.amount)}</TableCell><TableCell className="text-right tabular-nums text-muted-foreground">{weight(h.amount)}</TableCell>{hasCost && <TableCell className="text-right tabular-nums">{h.holding_gain == null ? <span className="text-muted-foreground">—</span> : <Delta value={h.holding_gain} digits={0} />}</TableCell>}{hasCost && <TableCell className="text-right tabular-nums">{gainPct(h) == null ? <span className="text-muted-foreground">—</span> : <Delta value={gainPct(h)!} percent digits={1} />}</TableCell>}{showDay && <TableCell className="text-right tabular-nums">{pnl == null ? <span className="text-muted-foreground">—</span> : <span className="flex items-center justify-end gap-2"><Delta value={pnl} digits={0} />{pct != null ? <Delta value={pct} percent className="text-xs" /> : null}</span>}</TableCell>}{portfolioId && <TableCell className="text-right"><span className="inline-flex items-center justify-end gap-2"><Link to={stopLossLink(h)} aria-label={`为 ${h.code} 设置止损`} title="设置止损（持有收益率跌破阈值）" className="inline-flex text-muted-foreground hover:text-foreground"><TrendingDown className="h-4 w-4" /></Link><Link to={alertLink(h)} aria-label={`为 ${h.code} 设置告警`} title="设置告警" className="inline-flex text-muted-foreground hover:text-foreground"><BellPlus className="h-4 w-4" /></Link></span></TableCell>}</TableRow>
+              )
+            })}
+          </TableBody>
+          <TableFooter>
+            <TableRow className="font-medium"><TableCell colSpan={2}>总额</TableCell><TableCell className="text-right tabular-nums">{formatAmount(total)}</TableCell><TableCell className="text-right tabular-nums text-muted-foreground">{total > 0 ? '100.0%' : '—'}</TableCell>{hasCost && <TableCell className="text-right tabular-nums"><Delta value={totalGain} digits={0} /></TableCell>}{hasCost && <TableCell className="text-right tabular-nums">{totalCost > 0 ? <Delta value={(costedGain / totalCost) * 100} percent digits={1} /> : <span className="text-muted-foreground">—</span>}</TableCell>}{showDay && <TableCell className="text-right tabular-nums">{hasDayPnL ? <Delta value={totalDay} digits={0} /> : <span className="text-muted-foreground">—</span>}</TableCell>}{portfolioId && <TableCell />}</TableRow>
+          </TableFooter>
+        </DataTable>
         {needle && rows.length === 0 && (
           <p className="py-3 text-center text-sm text-muted-foreground">没有匹配的持仓。</p>
         )}
@@ -487,44 +486,42 @@ function HistoryTab({ id }: { id: string }) {
       {confirmDialog}
       <CardHeader><CardTitle className="text-base">分析历史 ({data.length})</CardTitle></CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[600px] text-sm">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th className="py-1">时间</th>
-                <th className="py-1">触发</th>
-                <th className="py-1">状态</th>
-                <th className="py-1 text-right tabular-nums">持仓</th>
-                <th className="py-1 text-right tabular-nums">警告</th>
-                <th className="py-1 w-8"><span className="sr-only">操作</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((r) => (
-                <tr key={r.id} className="border-t border-border">
-                  <td className="py-1.5">
-                    <Link to={`/portfolios/${id}/runs/${r.id}`} className="hover:text-primary">{formatDateTime(r.started_at)}</Link>
-                  </td>
-                  <td className="py-1.5 text-muted-foreground">{triggerLabel(r.triggered_by)}</td>
-                  <td className={`py-1.5 ${runStatusClass(r.status)}`}>{runStatusLabel(r.status)}</td>
-                  <td className="py-1.5 text-right tabular-nums">{r.holdings_count}</td>
-                  <td className="py-1.5 text-right tabular-nums">{r.warnings_count}</td>
-                  <td className="py-1.5 text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`删除 ${formatDateTime(r.started_at)} 的分析记录`}
-                      disabled={del.isPending}
-                      onClick={() => void confirm({ title: '删除该次分析记录？', description: '删除后无法恢复。', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(r.id) })}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable minWidth={600}>
+          <TableHeader>
+            <TableRow className="text-left text-muted-foreground">
+              <TableHead>时间</TableHead>
+              <TableHead>触发</TableHead>
+              <TableHead>状态</TableHead>
+              <TableHead className="text-right tabular-nums">持仓</TableHead>
+              <TableHead className="text-right tabular-nums">警告</TableHead>
+              <TableHead className="w-8"><span className="sr-only">操作</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.map((r) => (
+              <TableRow key={r.id}>
+                <TableCell>
+                  <Link to={`/portfolios/${id}/runs/${r.id}`} className="hover:text-primary">{formatDateTime(r.started_at)}</Link>
+                </TableCell>
+                <TableCell className="text-muted-foreground">{triggerLabel(r.triggered_by)}</TableCell>
+                <TableCell className={`py-1.5 ${runStatusClass(r.status)}`}>{runStatusLabel(r.status)}</TableCell>
+                <TableCell className="text-right tabular-nums">{r.holdings_count}</TableCell>
+                <TableCell className="text-right tabular-nums">{r.warnings_count}</TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`删除 ${formatDateTime(r.started_at)} 的分析记录`}
+                    disabled={del.isPending}
+                    onClick={() => void confirm({ title: '删除该次分析记录？', description: '删除后无法恢复。', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(r.id) })}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </DataTable>
       </CardContent>
     </Card>
   )

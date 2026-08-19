@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { TradeImportCard } from '@/components/TradeImportCard'
@@ -392,30 +393,28 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                 <CardTitle className="text-base">按年份（{basis.by_year.length}）</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[420px] text-sm">
-                    <thead>
-                      <tr className="text-left text-muted-foreground">
-                        <th className="py-1 font-medium">年份</th>
-                        <th className="py-1 text-right font-medium">已实现盈亏</th>
-                        <th className="py-1 text-right font-medium">卖出/分红笔数</th>
-                        <th className="py-1 font-medium">备注</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {basis.by_year.map((year) => (
-                        <tr key={year.year} className="border-t border-border">
-                          <td className="py-1.5 font-medium tabular-nums">{year.year}</td>
-                          <td className="py-1.5 text-right tabular-nums"><Delta value={year.realized_pnl} digits={2} /></td>
-                          <td className="py-1.5 text-right tabular-nums text-muted-foreground">{year.realizing_count}</td>
-                          <td className="py-1.5 text-xs text-muted-foreground">
-                            {year.skipped_codes?.length ? `不含 ${year.skipped_codes.join('、')}（无法摊销成本）` : '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable minWidth={420}>
+                  <TableHeader>
+                    <TableRow className="text-left text-muted-foreground">
+                      <TableHead className="font-medium">年份</TableHead>
+                      <TableHead className="text-right font-medium">已实现盈亏</TableHead>
+                      <TableHead className="text-right font-medium">卖出/分红笔数</TableHead>
+                      <TableHead className="font-medium">备注</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {basis.by_year.map((year) => (
+                      <TableRow key={year.year}>
+                        <TableCell className="font-medium tabular-nums">{year.year}</TableCell>
+                        <TableCell className="text-right tabular-nums"><Delta value={year.realized_pnl} digits={2} /></TableCell>
+                        <TableCell className="text-right tabular-nums text-muted-foreground">{year.realizing_count}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {year.skipped_codes?.length ? `不含 ${year.skipped_codes.join('、')}（无法摊销成本）` : '—'}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </DataTable>
                 <p className="mt-2 text-xs text-muted-foreground">
                   按卖出/分红发生的年份归属，不是按买入年份摊派——成本是哪一年付的不影响钱是哪一年落袋的。各年相加等于上面的已实现盈亏。
                 </p>
@@ -442,24 +441,22 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
               </Button>
             </CardHeader>
             <CardContent>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] text-sm">
-                  <thead>
-                    <tr className="text-left text-muted-foreground">
-                      <th className="py-1">标的</th>
-                      <th className="py-1 text-right tabular-nums">买入</th>
-                      <th className="py-1 text-right tabular-nums">卖出</th>
-                      <th className="py-1 text-right tabular-nums">分红</th>
-                      <th className="py-1 text-right tabular-nums">剩余成本</th>
-                      <th className="py-1 text-right tabular-nums">剩余份额</th>
-                      <th className="py-1 text-right tabular-nums">已实现</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {basis.by_code.map((row) => <CodeRow key={row.code} row={row} />)}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable minWidth={720}>
+                <TableHeader>
+                  <TableRow className="text-left text-muted-foreground">
+                    <TableHead>标的</TableHead>
+                    <TableHead className="text-right tabular-nums">买入</TableHead>
+                    <TableHead className="text-right tabular-nums">卖出</TableHead>
+                    <TableHead className="text-right tabular-nums">分红</TableHead>
+                    <TableHead className="text-right tabular-nums">剩余成本</TableHead>
+                    <TableHead className="text-right tabular-nums">剩余份额</TableHead>
+                    <TableHead className="text-right tabular-nums">已实现</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {basis.by_code.map((row) => <CodeRow key={row.code} row={row} />)}
+                </TableBody>
+              </DataTable>
             </CardContent>
           </Card>
 
@@ -511,62 +508,60 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
               </div>
             </CardHeader>
             <CardContent>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] text-sm">
-                  <thead>
-                    <tr className="text-left text-muted-foreground">
-                      <th className="py-1">日期</th>
-                      <th className="py-1">类型</th>
-                      <th className="py-1">标的</th>
-                      <th className="py-1 text-right tabular-nums">金额</th>
-                      <th className="py-1 text-right tabular-nums">份额</th>
-                      <th className="py-1 text-right tabular-nums">费用</th>
-                      <th className="py-1">备注</th>
-                      <th className="py-1 w-20"><span className="sr-only">操作</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((trade) => (
-                      <tr key={trade.id} className="border-t border-border">
-                        <td className="py-1.5 tabular-nums">{trade.trade_date}</td>
-                        <td className={`py-1.5 ${sideClass[trade.side]}`}>{TRADE_SIDE_LABEL[trade.side] ?? trade.side}</td>
-                        <td className="py-1.5">
-                          {trade.name || trade.code}
-                          {trade.name && <span className="ml-1 text-xs text-muted-foreground">{trade.code}</span>}
-                        </td>
-                        <td className="py-1.5 text-right tabular-nums">{formatMoney(trade.amount, 2)}</td>
-                        <td className="py-1.5 text-right tabular-nums">{trade.shares == null ? '—' : formatAmount(trade.shares, 2)}</td>
-                        <td className="py-1.5 text-right tabular-nums">{trade.fee ? formatMoney(trade.fee, 2) : '—'}</td>
-                        <td className="py-1.5 text-muted-foreground">{trade.note || '—'}</td>
-                        <td className="py-1.5 text-right whitespace-nowrap">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`编辑 ${trade.trade_date} ${TRADE_SIDE_LABEL[trade.side]} ${trade.code}`}
-                            onClick={() => startEdit(trade)}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`删除 ${trade.trade_date} ${TRADE_SIDE_LABEL[trade.side]} ${trade.code}`}
-                            disabled={del.isPending}
-                            onClick={() => void confirm({
-                              title: '删除这条流水？',
-                              description: '成本和已实现盈亏会随之重算。',
-                              confirmLabel: '删除',
-                              destructive: true,
-                            }).then((ok) => { if (ok) del.mutate(trade.id) })}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable minWidth={720}>
+                <TableHeader>
+                  <TableRow className="text-left text-muted-foreground">
+                    <TableHead>日期</TableHead>
+                    <TableHead>类型</TableHead>
+                    <TableHead>标的</TableHead>
+                    <TableHead className="text-right tabular-nums">金额</TableHead>
+                    <TableHead className="text-right tabular-nums">份额</TableHead>
+                    <TableHead className="text-right tabular-nums">费用</TableHead>
+                    <TableHead>备注</TableHead>
+                    <TableHead className="w-20"><span className="sr-only">操作</span></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {shown.map((trade) => (
+                    <TableRow key={trade.id}>
+                      <TableCell className="tabular-nums">{trade.trade_date}</TableCell>
+                      <TableCell className={`py-1.5 ${sideClass[trade.side]}`}>{TRADE_SIDE_LABEL[trade.side] ?? trade.side}</TableCell>
+                      <TableCell>
+                        {trade.name || trade.code}
+                        {trade.name && <span className="ml-1 text-xs text-muted-foreground">{trade.code}</span>}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{formatMoney(trade.amount, 2)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{trade.shares == null ? '—' : formatAmount(trade.shares, 2)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{trade.fee ? formatMoney(trade.fee, 2) : '—'}</TableCell>
+                      <TableCell className="text-muted-foreground">{trade.note || '—'}</TableCell>
+                      <TableCell className="text-right whitespace-nowrap">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`编辑 ${trade.trade_date} ${TRADE_SIDE_LABEL[trade.side]} ${trade.code}`}
+                          onClick={() => startEdit(trade)}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`删除 ${trade.trade_date} ${TRADE_SIDE_LABEL[trade.side]} ${trade.code}`}
+                          disabled={del.isPending}
+                          onClick={() => void confirm({
+                            title: '删除这条流水？',
+                            description: '成本和已实现盈亏会随之重算。',
+                            confirmLabel: '删除',
+                            destructive: true,
+                          }).then((ok) => { if (ok) del.mutate(trade.id) })}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </DataTable>
               {filtered.length === 0 && (
                 <p className="py-6 text-center text-sm text-muted-foreground">
                   没有符合筛选条件的流水。上面的合计仍是全部流水的结果。
@@ -610,30 +605,30 @@ function reconcile(
 
 function CodeRow({ row }: { row: CodeBasis }) {
   return (
-    <tr className="border-t border-border">
-      <td className="py-1.5">
+    <TableRow>
+      <TableCell>
         {row.name || row.code}
         {row.name && <span className="ml-1 text-xs text-muted-foreground">{row.code}</span>}
         {row.closed && <span className="ml-1 text-xs text-muted-foreground">已清仓</span>}
-      </td>
-      <td className="py-1.5 text-right tabular-nums">{formatMoney(row.buy_amount, 2)}</td>
-      <td className="py-1.5 text-right tabular-nums">{row.sell_amount ? formatMoney(row.sell_amount, 2) : '—'}</td>
-      <td className="py-1.5 text-right tabular-nums">{row.dividend_amount ? formatMoney(row.dividend_amount, 2) : '—'}</td>
+      </TableCell>
+      <TableCell className="text-right tabular-nums">{formatMoney(row.buy_amount, 2)}</TableCell>
+      <TableCell className="text-right tabular-nums">{row.sell_amount ? formatMoney(row.sell_amount, 2) : '—'}</TableCell>
+      <TableCell className="text-right tabular-nums">{row.dividend_amount ? formatMoney(row.dividend_amount, 2) : '—'}</TableCell>
       {row.unknown ? (
         // One cell spanning the three derived columns, carrying the reason. A dash
         // in each would read as "zero cost, zero shares, no gain".
-        <td className="py-1.5 text-right text-xs text-muted-foreground" colSpan={3} title={row.unknown}>
+        <TableCell className="text-right text-xs text-muted-foreground" colSpan={3} title={row.unknown}>
           {row.unknown}
-        </td>
+        </TableCell>
       ) : (
         <>
-          <td className="py-1.5 text-right tabular-nums">{formatMoney(row.remaining_cost ?? 0, 2)}</td>
-          <td className="py-1.5 text-right tabular-nums">{row.remaining_shares == null ? '—' : formatAmount(row.remaining_shares, 2)}</td>
-          <td className="py-1.5 text-right tabular-nums">
+          <TableCell className="text-right tabular-nums">{formatMoney(row.remaining_cost ?? 0, 2)}</TableCell>
+          <TableCell className="text-right tabular-nums">{row.remaining_shares == null ? '—' : formatAmount(row.remaining_shares, 2)}</TableCell>
+          <TableCell className="text-right tabular-nums">
             {row.realized_pnl == null ? '—' : <Delta value={row.realized_pnl} digits={2} />}
-          </td>
+          </TableCell>
         </>
       )}
-    </tr>
+    </TableRow>
   )
 }

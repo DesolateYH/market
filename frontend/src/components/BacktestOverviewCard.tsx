@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { getBacktestOverview, type RecommendationBacktestOverview } from '@/lib/industry-api'
@@ -94,38 +95,36 @@ function Overview({ data }: { data: RecommendationBacktestOverview }) {
       )}
 
       {byIndustry.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th className="py-1">行业</th>
-                <th className="py-1 text-right tabular-nums">推荐轮次</th>
-                <th className="py-1 text-right tabular-nums">已评估/推荐</th>
-                <th className="py-1 text-right tabular-nums">平均收益</th>
-                <th className="py-1 text-right tabular-nums">上涨比例</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byIndustry.map((slice) => (
-                <tr key={slice.industry_key} className="border-t border-border">
-                  <td className="py-1.5">{slice.industry_label || slice.industry_key}</td>
-                  <td className="py-1.5 text-right tabular-nums">{slice.run_count}</td>
-                  {/* Each row carries its own base: an industry with two measured
-                      picks and one with thirty look identical without it. */}
-                  <td className="py-1.5 text-right tabular-nums">
-                    {slice.summary.evaluated_count}/{slice.summary.picks_total}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {slice.summary.avg_return_pct == null ? '—' : <Delta value={slice.summary.avg_return_pct} percent />}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {slice.summary.rising_rate_pct == null ? '—' : `${slice.summary.rising_rate_pct}%`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable minWidth={560}>
+          <TableHeader>
+            <TableRow className="text-left text-muted-foreground">
+              <TableHead>行业</TableHead>
+              <TableHead className="text-right tabular-nums">推荐轮次</TableHead>
+              <TableHead className="text-right tabular-nums">已评估/推荐</TableHead>
+              <TableHead className="text-right tabular-nums">平均收益</TableHead>
+              <TableHead className="text-right tabular-nums">上涨比例</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {byIndustry.map((slice) => (
+              <TableRow key={slice.industry_key}>
+                <TableCell>{slice.industry_label || slice.industry_key}</TableCell>
+                <TableCell className="text-right tabular-nums">{slice.run_count}</TableCell>
+                {/* Each row carries its own base: an industry with two measured
+                    picks and one with thirty look identical without it. */}
+                <TableCell className="text-right tabular-nums">
+                  {slice.summary.evaluated_count}/{slice.summary.picks_total}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {slice.summary.avg_return_pct == null ? '—' : <Delta value={slice.summary.avg_return_pct} percent />}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {slice.summary.rising_rate_pct == null ? '—' : `${slice.summary.rising_rate_pct}%`}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </DataTable>
       )}
 
       <p className="text-xs text-muted-foreground">{summary.metric_note}</p>

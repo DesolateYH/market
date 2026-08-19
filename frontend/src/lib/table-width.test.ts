@@ -10,22 +10,29 @@ import { describe, expect, it } from 'vitest'
  * a 180px-tall row; on the alert events page the horizontal scrollbar never
  * appeared at all, because the crushed table still "fit".
  *
- * Asserted by scanning the source rather than page by page: nine tables all had
- * the same omission, so what is worth pinning is the rule, not nine instances.
+ * The rule used to be enforced by scanning every `<table>` tag for a `min-w-[…]`
+ * class. It is now structural instead: DataTable takes the minimum as a required
+ * prop, so TypeScript refuses a table that omits it, and the scan below only has
+ * to stop a hand-written `<table>` from reopening the hole. That is a stronger
+ * guarantee than the class check — a caller could always have written
+ * `min-w-[1px]` and satisfied the old scan.
+ *
  * import.meta.glob rather than node:fs — the app tsconfig has no @types/node,
  * and one test is not a reason to add it.
  */
 const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 const isTestFile = (path: string) => path.endsWith('.test.tsx')
+/** The primitive is the thing enforcing the rule, not a caller subject to it. */
+const isTablePrimitive = (path: string) => path.endsWith('components/ui/table.tsx')
 
 describe('data tables', () => {
-  it('give every table a minimum width so a narrow screen scrolls it', () => {
+  it('go through the primitive that requires a minimum width', () => {
     const offenders: string[] = []
     for (const [path, source] of Object.entries(SOURCES)) {
-      if (isTestFile(path)) continue
+      if (isTestFile(path) || isTablePrimitive(path)) continue
       for (const tag of source.match(/<table[^>]*>/g) ?? []) {
-        if (!tag.includes('min-w-[')) offenders.push(`${path}: ${tag}`)
+        offenders.push(`${path}: ${tag} — use <DataTable minWidth={…}> instead`)
       }
     }
     expect(offenders).toEqual([])
@@ -33,8 +40,8 @@ describe('data tables', () => {
 
   it('is actually looking at the tables, not passing on an empty scan', () => {
     const tables = Object.entries(SOURCES)
-      .filter(([path]) => !isTestFile(path))
-      .flatMap(([, source]) => source.match(/<table[^>]*>/g) ?? [])
-    expect(tables.length).toBeGreaterThan(5)
+      .filter(([path]) => !isTestFile(path) && !isTablePrimitive(path))
+      .flatMap(([, source]) => source.match(/<DataTable[\s>]/g) ?? [])
+    expect(tables.length).toBeGreaterThan(15)
   })
 })

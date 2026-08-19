@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { deleteReportRun, downloadUrl, listRuns, listTemplates } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
@@ -57,50 +58,48 @@ export function ReportRunsPage() {
           </CardHeader>
           <CardContent>
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground"><th className="py-1">时间</th><th>模板</th><th>格式</th><th>状态</th><th>触发</th><th></th></tr>
-                </thead>
-                <tbody>
-                  {filtered.map((run) => (
-                    <tr key={run.id} className="border-t border-border">
-                      <td className="py-1.5">{formatDateTime(run.generated_at)}</td>
-                      <td className="py-1.5">{templateName.get(run.template_id) ?? '—'}</td>
-                      <td className="py-1.5 uppercase">{run.output_format}</td>
-                      <td className={`py-1.5 ${runStatusClass(run.status)}`}>{runStatusLabel(run.status)}{run.error_message ? `: ${run.error_message}` : ''}</td>
-                      <td className="py-1.5">{triggerLabel(run.triggered_by)}</td>
-                      <td className="py-1.5">
-                        <span className="flex items-center gap-3">
-                          {run.status === 'completed' && (
-                            <a href={downloadUrl(run.id)} className="inline-flex items-center gap-1 text-primary hover:underline">
-                              <Download className="h-4 w-4" /> 下载
-                            </a>
-                          )}
-                          {/* Generated files accumulate on disk forever; only
-                              the person reading this list knows which are
-                              still worth keeping. */}
-                          <button
-                            type="button"
-                            aria-label={`删除本次报表（${formatDateTime(run.generated_at)}）`}
-                            title="删除本次报表"
-                            className="inline-flex text-muted-foreground hover:text-destructive"
-                            onClick={() => void confirm({
-                              title: '删除这次报表？',
-                              description: '服务器上的文件也会一并删除，无法恢复。',
-                              confirmLabel: '删除',
-                              destructive: true,
-                            }).then((ok) => { if (ok) del.mutate(run.id) })}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable minWidth={640}>
+              <TableHeader>
+                <TableRow className="text-left text-muted-foreground"><TableHead>时间</TableHead><TableHead>模板</TableHead><TableHead>格式</TableHead><TableHead>状态</TableHead><TableHead>触发</TableHead><TableHead></TableHead></TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((run) => (
+                  <TableRow key={run.id}>
+                    <TableCell>{formatDateTime(run.generated_at)}</TableCell>
+                    <TableCell>{templateName.get(run.template_id) ?? '—'}</TableCell>
+                    <TableCell className="uppercase">{run.output_format}</TableCell>
+                    <TableCell className={`py-1.5 ${runStatusClass(run.status)}`}>{runStatusLabel(run.status)}{run.error_message ? `: ${run.error_message}` : ''}</TableCell>
+                    <TableCell>{triggerLabel(run.triggered_by)}</TableCell>
+                    <TableCell>
+                      <span className="flex items-center gap-3">
+                        {run.status === 'completed' && (
+                          <a href={downloadUrl(run.id)} className="inline-flex items-center gap-1 text-primary hover:underline">
+                            <Download className="h-4 w-4" /> 下载
+                          </a>
+                        )}
+                        {/* Generated files accumulate on disk forever; only
+                            the person reading this list knows which are
+                            still worth keeping. */}
+                        <button
+                          type="button"
+                          aria-label={`删除本次报表（${formatDateTime(run.generated_at)}）`}
+                          title="删除本次报表"
+                          className="inline-flex text-muted-foreground hover:text-destructive"
+                          onClick={() => void confirm({
+                            title: '删除这次报表？',
+                            description: '服务器上的文件也会一并删除，无法恢复。',
+                            confirmLabel: '删除',
+                            destructive: true,
+                          }).then((ok) => { if (ok) del.mutate(run.id) })}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </DataTable>
           </CardContent>
         </Card>
       )}

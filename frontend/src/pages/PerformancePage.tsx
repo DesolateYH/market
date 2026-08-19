@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
 import { ToggleButton } from '@/components/ui/toggle'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { chartAxisProps, chartGridStroke, chartTooltipProps } from '@/lib/chart-theme'
@@ -243,24 +244,22 @@ export function PerformancePage() {
             <Card>
               <CardHeader><CardTitle className="text-base">月度收益率</CardTitle></CardHeader>
               <CardContent>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[320px] text-sm">
-                    <thead>
-                      <tr className="text-left text-muted-foreground">
-                        <th className="py-1 font-normal">月份</th>
-                        <th className="py-1 text-right font-normal">收益率</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {monthly.map((m) => (
-                        <tr key={m.month} className="border-t border-border">
-                          <td className="py-1.5 whitespace-nowrap">{formatMonth(m.month)}</td>
-                          <td className="py-1.5 text-right"><Delta value={m.return_pct} percent /></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable minWidth={320}>
+                  <TableHeader>
+                    <TableRow className="text-left text-muted-foreground">
+                      <TableHead className="font-normal">月份</TableHead>
+                      <TableHead className="text-right font-normal">收益率</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {monthly.map((m) => (
+                      <TableRow key={m.month}>
+                        <TableCell className="whitespace-nowrap">{formatMonth(m.month)}</TableCell>
+                        <TableCell className="text-right"><Delta value={m.return_pct} percent /></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </DataTable>
               </CardContent>
             </Card>
           )}

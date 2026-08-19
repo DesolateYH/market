@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, PageHeader } from '@/components/states'
 import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns, runScheduleNow, type ScheduledJob } from '@/lib/schedule-api'
 import { formatDateTime } from '@/lib/format-date'
@@ -110,36 +111,34 @@ export function ScheduleDetailPage() {
         <CardContent>
           {runs && runs.length === 0 && <p className="text-sm text-muted-foreground">尚无运行记录。</p>}
           {runs && runs.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[480px] text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th className="py-1 font-normal">时间</th>
-                    <th className="py-1 font-normal">状态</th>
-                    <th className="py-1 font-normal">日志</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {runs.map((run) => {
-                    const link = runResultLink(job, run.log)
-                    return (
-                      <tr key={run.id} className="border-t border-border">
-                        <td className="py-1.5">{formatDateTime(run.started_at)}</td>
-                        <td className="py-1.5">{runStatusLabel(run.status)}</td>
-                        <td className="py-1.5 text-muted-foreground">
-                          {run.log}
-                          {link && (
-                            <Link to={link.to} className="ml-2 whitespace-nowrap text-primary hover:underline">
-                              {link.label}
-                            </Link>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <DataTable minWidth={480}>
+              <TableHeader>
+                <TableRow className="text-left text-muted-foreground">
+                  <TableHead className="font-normal">时间</TableHead>
+                  <TableHead className="font-normal">状态</TableHead>
+                  <TableHead className="font-normal">日志</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {runs.map((run) => {
+                  const link = runResultLink(job, run.log)
+                  return (
+                    <TableRow key={run.id}>
+                      <TableCell>{formatDateTime(run.started_at)}</TableCell>
+                      <TableCell>{runStatusLabel(run.status)}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {run.log}
+                        {link && (
+                          <Link to={link.to} className="ml-2 whitespace-nowrap text-primary hover:underline">
+                            {link.label}
+                          </Link>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </DataTable>
           )}
         </CardContent>
       </Card>

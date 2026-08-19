@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Delta } from '@/components/Delta'
 import { alignTargets, currentWeights, equalWeights, rebalance } from '@/lib/rebalance'
 import { formatAmount, formatMoney } from '@/lib/format-number'
@@ -98,47 +99,45 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                 </label>
               ) : null}
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[480px] text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th className="py-1">代码</th>
-                    <th className="py-1 text-right tabular-nums">当前</th>
-                    <th className="py-1 text-right">目标 %</th>
-                    <th className="py-1 text-right tabular-nums">目标金额</th>
-                    <th className="py-1 text-right tabular-nums">调整</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.code} className="border-t border-border">
-                      <td className="py-1.5 font-medium">
-                        {row.code}
-                        {unset.includes(row.code) ? (
-                          <span className="ml-1 text-xs font-normal text-amber-600">新持仓尚未设定目标</span>
-                        ) : null}
-                      </td>
-                      <td className="py-1.5 text-right tabular-nums">{formatAmount(row.current)}</td>
-                      <td className="py-1.5 text-right">
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={targets[row.code] ?? ''}
-                          aria-label={`${row.code} 目标权重 %`}
-                          // Save the whole aligned map, so one edit also adopts the
-                          // seeded rows and forgets codes that are no longer held.
-                          onChange={(e) => setPlan({ ...targets, [row.code]: e.target.value })}
-                          className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
-                        />
-                      </td>
-                      <td className="py-1.5 text-right tabular-nums">{formatAmount(row.targetAmount)}</td>
-                      <td className="py-1.5 text-right tabular-nums"><Delta value={row.delta} digits={0} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable minWidth={480}>
+              <TableHeader>
+                <TableRow className="text-left text-muted-foreground">
+                  <TableHead>代码</TableHead>
+                  <TableHead className="text-right tabular-nums">当前</TableHead>
+                  <TableHead className="text-right">目标 %</TableHead>
+                  <TableHead className="text-right tabular-nums">目标金额</TableHead>
+                  <TableHead className="text-right tabular-nums">调整</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.code}>
+                    <TableCell className="font-medium">
+                      {row.code}
+                      {unset.includes(row.code) ? (
+                        <span className="ml-1 text-xs font-normal text-amber-600">新持仓尚未设定目标</span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{formatAmount(row.current)}</TableCell>
+                    <TableCell className="text-right">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={targets[row.code] ?? ''}
+                        aria-label={`${row.code} 目标权重 %`}
+                        // Save the whole aligned map, so one edit also adopts the
+                        // seeded rows and forgets codes that are no longer held.
+                        onChange={(e) => setPlan({ ...targets, [row.code]: e.target.value })}
+                        className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
+                      />
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{formatAmount(row.targetAmount)}</TableCell>
+                    <TableCell className="text-right tabular-nums"><Delta value={row.delta} digits={0} /></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </DataTable>
             <p className={balanced ? 'text-sm text-muted-foreground' : 'text-sm text-destructive'}>
               {`合计 ${totalTargetWeight.toFixed(1)}%${balanced ? '' : '（需为 100%）'} · 可配置金额 ${formatMoney(investable)}`}
             </p>

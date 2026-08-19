@@ -5,6 +5,7 @@ import { AlertTriangle, Info } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, InlineEmpty } from '@/components/states'
 import { IndustryMixCard } from '@/components/IndustryMixCard'
 import { chartTooltipProps } from '@/lib/chart-theme'
@@ -156,28 +157,28 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
               </ResponsiveContainer>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[420px] text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th className="py-1.5 font-medium">代码</th>
-                    <th className="py-1.5 font-medium">名称</th>
-                    <th className="py-1.5 text-right font-medium">占组合</th>
-                    <th className="py-1.5 text-right font-medium">金额</th>
-                    <th className="py-1.5 font-medium">经由</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <DataTable minWidth={420}>
+                <TableHeader>
+                  <TableRow className="text-left text-muted-foreground">
+                    <TableHead className="font-medium">代码</TableHead>
+                    <TableHead className="font-medium">名称</TableHead>
+                    <TableHead className="text-right font-medium">占组合</TableHead>
+                    <TableHead className="text-right font-medium">金额</TableHead>
+                    <TableHead className="font-medium">经由</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {topStocks.map((stock) => (
-                    <tr key={stock.stock_code} className="border-t border-border">
-                      <td className="py-1.5 font-medium tabular-nums">{stock.stock_code}</td>
-                      <td className="py-1.5">{stock.stock_name || '—'}</td>
-                      <td className="py-1.5 text-right tabular-nums">{pct(stock.weight_pct, 2)}</td>
-                      <td className="py-1.5 text-right tabular-nums text-muted-foreground">{formatMoney(stock.amount)}</td>
-                      <td className="py-1.5 text-xs text-muted-foreground">{stock.via_funds.join('、')}</td>
-                    </tr>
+                    <TableRow key={stock.stock_code}>
+                      <TableCell className="font-medium tabular-nums">{stock.stock_code}</TableCell>
+                      <TableCell>{stock.stock_name || '—'}</TableCell>
+                      <TableCell className="text-right tabular-nums">{pct(stock.weight_pct, 2)}</TableCell>
+                      <TableCell className="text-right tabular-nums text-muted-foreground">{formatMoney(stock.amount)}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{stock.via_funds.join('、')}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </DataTable>
               {tailCount > 0 ? (
                 <p className="mt-2 text-xs text-muted-foreground">另有 {tailCount} 只权重更小的个股未列出。</p>
               ) : null}
@@ -195,30 +196,30 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
             <InlineEmpty hint="已穿透的基金之间没有共同的重仓股，至少在各自披露的十大里没有。" />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th className="py-1.5 font-medium">基金 A</th>
-                    <th className="py-1.5 font-medium">基金 B</th>
-                    <th className="py-1.5 text-right font-medium">重叠</th>
-                    <th className="py-1.5 font-medium">共同重仓</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <DataTable minWidth={520}>
+                <TableHeader>
+                  <TableRow className="text-left text-muted-foreground">
+                    <TableHead className="font-medium">基金 A</TableHead>
+                    <TableHead className="font-medium">基金 B</TableHead>
+                    <TableHead className="text-right font-medium">重叠</TableHead>
+                    <TableHead className="font-medium">共同重仓</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {result.overlaps.map((overlap) => (
-                    <tr key={`${overlap.fund_a}-${overlap.fund_b}`} className="border-t border-border">
-                      <td className="py-1.5 font-medium tabular-nums">
+                    <TableRow key={`${overlap.fund_a}-${overlap.fund_b}`}>
+                      <TableCell className="font-medium tabular-nums">
                         <Link className="underline underline-offset-2" to={`/assets/${overlap.fund_a}`}>{overlap.fund_a}</Link>
-                      </td>
-                      <td className="py-1.5 font-medium tabular-nums">
+                      </TableCell>
+                      <TableCell className="font-medium tabular-nums">
                         <Link className="underline underline-offset-2" to={`/assets/${overlap.fund_b}`}>{overlap.fund_b}</Link>
-                      </td>
-                      <td className="py-1.5 text-right tabular-nums">{pct(overlap.overlap_pct)}</td>
-                      <td className="py-1.5 text-xs text-muted-foreground">{overlap.shared_stocks.join('、')}</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{pct(overlap.overlap_pct)}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{overlap.shared_stocks.join('、')}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </DataTable>
               <p className="mt-2 text-xs text-muted-foreground">
                 重叠 = 每只共同持股在两边占比中较小的那个，累加而成。它的含义是「这两只基金有百分之几就是同一个仓位」，
                 只算已披露的十大重仓，真实重叠只会更高。
@@ -241,28 +242,26 @@ function UncoveredCard({ result }: { result: LookThroughResult }) {
         <CardTitle>未能穿透的持仓</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[420px] text-sm">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th className="py-1.5 font-medium">代码</th>
-                <th className="py-1.5 font-medium">名称</th>
-                <th className="py-1.5 text-right font-medium">金额</th>
-                <th className="py-1.5 font-medium">原因</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.uncovered_funds.map((fund) => (
-                <tr key={fund.code} className="border-t border-border">
-                  <td className="py-1.5 font-medium tabular-nums">{fund.code}</td>
-                  <td className="py-1.5">{fund.name?.trim() ? fund.name : '—'}</td>
-                  <td className="py-1.5 text-right tabular-nums">{formatMoney(fund.amount)}</td>
-                  <td className="py-1.5 text-xs text-muted-foreground">{fund.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable minWidth={420}>
+          <TableHeader>
+            <TableRow className="text-left text-muted-foreground">
+              <TableHead className="font-medium">代码</TableHead>
+              <TableHead className="font-medium">名称</TableHead>
+              <TableHead className="text-right font-medium">金额</TableHead>
+              <TableHead className="font-medium">原因</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {result.uncovered_funds.map((fund) => (
+              <TableRow key={fund.code}>
+                <TableCell className="font-medium tabular-nums">{fund.code}</TableCell>
+                <TableCell>{fund.name?.trim() ? fund.name : '—'}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatMoney(fund.amount)}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{fund.reason}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </DataTable>
         <p className="mt-2 text-xs text-muted-foreground">
           这些持仓没有参与上面任何一个数字的计算——它们不是「没有风险」，只是看不到。
         </p>

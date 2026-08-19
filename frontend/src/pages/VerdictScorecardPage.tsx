@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleButton } from '@/components/ui/toggle'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import {
@@ -83,44 +84,42 @@ function ConfidenceTable({ result }: { result: VerdictScorecardResult }) {
           如果高置信度一档反而更不准，说明这套分析在最有把握的时候错得最多——这比总准确率更值得看。
           样本不足 5 条的档位只给条数，不给比例。
         </p>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[460px] text-sm">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th className="py-1.5 font-medium">置信度</th>
-                <th className="py-1.5 text-right font-medium">已结算</th>
-                <th className="py-1.5 text-right font-medium">对 / 错</th>
-                <th className="py-1.5 text-right font-medium">准确率</th>
-                <th className="py-1.5 text-right font-medium">平均收益</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.scorecard.confidence_buckets.map((bucket) => (
-                <tr key={bucket.label} className="border-t border-border">
-                  <td className="py-1.5">{bucket.label}</td>
-                  <td className="py-1.5 text-right tabular-nums">{bucket.scored}</td>
-                  <td className="py-1.5 text-right tabular-nums text-muted-foreground">
-                    {bucket.correct_count} / {bucket.wrong_count}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {bucket.accuracy_pct == null ? (
-                      <span className="text-muted-foreground">样本不足</span>
-                    ) : (
-                      pct(bucket.accuracy_pct)
-                    )}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {bucket.avg_return_pct == null ? (
-                      <span className="text-muted-foreground">—</span>
-                    ) : (
-                      <Delta value={bucket.avg_return_pct} percent />
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable minWidth={460}>
+          <TableHeader>
+            <TableRow className="text-left text-muted-foreground">
+              <TableHead className="font-medium">置信度</TableHead>
+              <TableHead className="text-right font-medium">已结算</TableHead>
+              <TableHead className="text-right font-medium">对 / 错</TableHead>
+              <TableHead className="text-right font-medium">准确率</TableHead>
+              <TableHead className="text-right font-medium">平均收益</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {result.scorecard.confidence_buckets.map((bucket) => (
+              <TableRow key={bucket.label}>
+                <TableCell>{bucket.label}</TableCell>
+                <TableCell className="text-right tabular-nums">{bucket.scored}</TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">
+                  {bucket.correct_count} / {bucket.wrong_count}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {bucket.accuracy_pct == null ? (
+                    <span className="text-muted-foreground">样本不足</span>
+                  ) : (
+                    pct(bucket.accuracy_pct)
+                  )}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {bucket.avg_return_pct == null ? (
+                    <span className="text-muted-foreground">—</span>
+                  ) : (
+                    <Delta value={bucket.avg_return_pct} percent />
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </DataTable>
       </CardContent>
     </Card>
   )
@@ -134,42 +133,40 @@ function ActionTable({ result }: { result: VerdictScorecardResult }) {
         <CardTitle>按判断类型拆分</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[420px] text-sm">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th className="py-1.5 font-medium">判断</th>
-                <th className="py-1.5 text-right font-medium">条数</th>
-                <th className="py-1.5 text-right font-medium">已结算</th>
-                <th className="py-1.5 text-right font-medium">准确率</th>
-                <th className="py-1.5 text-right font-medium">平均收益</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.scorecard.by_action.map((row) => (
-                <tr key={row.action} className="border-t border-border">
-                  <td className="py-1.5">{row.label || VERDICT_ACTION_LABELS[row.action]}</td>
-                  <td className="py-1.5 text-right tabular-nums">{row.total}</td>
-                  <td className="py-1.5 text-right tabular-nums">{row.scored}</td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {row.accuracy_pct == null ? (
-                      <span className="text-muted-foreground">不计方向</span>
-                    ) : (
-                      pct(row.accuracy_pct)
-                    )}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {row.avg_return_pct == null ? (
-                      <span className="text-muted-foreground">—</span>
-                    ) : (
-                      <Delta value={row.avg_return_pct} percent />
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable minWidth={420}>
+          <TableHeader>
+            <TableRow className="text-left text-muted-foreground">
+              <TableHead className="font-medium">判断</TableHead>
+              <TableHead className="text-right font-medium">条数</TableHead>
+              <TableHead className="text-right font-medium">已结算</TableHead>
+              <TableHead className="text-right font-medium">准确率</TableHead>
+              <TableHead className="text-right font-medium">平均收益</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {result.scorecard.by_action.map((row) => (
+              <TableRow key={row.action}>
+                <TableCell>{row.label || VERDICT_ACTION_LABELS[row.action]}</TableCell>
+                <TableCell className="text-right tabular-nums">{row.total}</TableCell>
+                <TableCell className="text-right tabular-nums">{row.scored}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {row.accuracy_pct == null ? (
+                    <span className="text-muted-foreground">不计方向</span>
+                  ) : (
+                    pct(row.accuracy_pct)
+                  )}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {row.avg_return_pct == null ? (
+                    <span className="text-muted-foreground">—</span>
+                  ) : (
+                    <Delta value={row.avg_return_pct} percent />
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </DataTable>
       </CardContent>
     </Card>
   )
@@ -183,50 +180,48 @@ function SettledTable({ result }: { result: VerdictScorecardResult }) {
         <CardTitle>已结算的判断</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[620px] text-sm">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th className="py-1.5 font-medium">代码</th>
-                <th className="py-1.5 font-medium">名称</th>
-                <th className="py-1.5 font-medium">判断</th>
-                <th className="py-1.5 text-right font-medium">置信度</th>
-                <th className="py-1.5 font-medium">区间</th>
-                <th className="py-1.5 text-right font-medium">涨跌</th>
-                <th className="py-1.5 text-right font-medium">结果</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.outcomes.map((outcome) => (
-                <tr key={outcome.verdict_id} className="border-t border-border">
-                  <td className="py-1.5 font-medium tabular-nums">
-                    <Link className="underline underline-offset-2" to={`/assets/${outcome.code}`}>
-                      {outcome.code}
-                    </Link>
-                  </td>
-                  <td className="py-1.5">{outcome.name || '—'}</td>
-                  <td className="py-1.5">{VERDICT_ACTION_LABELS[outcome.action] ?? outcome.action}</td>
-                  <td className="py-1.5 text-right tabular-nums">{outcome.confidence}</td>
-                  <td className="py-1.5 text-xs tabular-nums text-muted-foreground">
-                    {outcome.entry_trade_date} → {outcome.eval_trade_date}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    <Delta value={outcome.return_pct} percent />
-                  </td>
-                  <td className="py-1.5 text-right">
-                    {outcome.correct == null ? (
-                      <span className="text-muted-foreground">持平</span>
-                    ) : outcome.correct ? (
-                      <span className="text-(--up)">判对</span>
-                    ) : (
-                      <span className="text-(--down)">判错</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable minWidth={620}>
+          <TableHeader>
+            <TableRow className="text-left text-muted-foreground">
+              <TableHead className="font-medium">代码</TableHead>
+              <TableHead className="font-medium">名称</TableHead>
+              <TableHead className="font-medium">判断</TableHead>
+              <TableHead className="text-right font-medium">置信度</TableHead>
+              <TableHead className="font-medium">区间</TableHead>
+              <TableHead className="text-right font-medium">涨跌</TableHead>
+              <TableHead className="text-right font-medium">结果</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {result.outcomes.map((outcome) => (
+              <TableRow key={outcome.verdict_id}>
+                <TableCell className="font-medium tabular-nums">
+                  <Link className="underline underline-offset-2" to={`/assets/${outcome.code}`}>
+                    {outcome.code}
+                  </Link>
+                </TableCell>
+                <TableCell>{outcome.name || '—'}</TableCell>
+                <TableCell>{VERDICT_ACTION_LABELS[outcome.action] ?? outcome.action}</TableCell>
+                <TableCell className="text-right tabular-nums">{outcome.confidence}</TableCell>
+                <TableCell className="text-xs tabular-nums text-muted-foreground">
+                  {outcome.entry_trade_date} → {outcome.eval_trade_date}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  <Delta value={outcome.return_pct} percent />
+                </TableCell>
+                <TableCell className="text-right">
+                  {outcome.correct == null ? (
+                    <span className="text-muted-foreground">持平</span>
+                  ) : outcome.correct ? (
+                    <span className="text-(--up)">判对</span>
+                  ) : (
+                    <span className="text-(--down)">判错</span>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </DataTable>
       </CardContent>
     </Card>
   )

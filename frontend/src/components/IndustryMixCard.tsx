@@ -4,6 +4,7 @@ import { AlertTriangle, Info } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, InlineEmpty } from '@/components/states'
 import { fetchAccountIndustryMix, fetchIndustryMix, type IndustryMix } from '@/lib/look-through-api'
 import { formatMoney } from '@/lib/format-number'
@@ -49,43 +50,41 @@ function WeightBar({ weightPct }: { weightPct: number }) {
 function MixTable({ mix }: { mix: IndustryMix }) {
   const uncategorizedTotal = mix.uncategorized.reduce((sum, item) => sum + item.amount, 0)
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[480px] text-sm">
-        <thead>
-          <tr className="text-left text-muted-foreground">
-            <th className="py-1.5 font-medium">行业</th>
-            <th className="py-1.5 text-right font-medium">占组合</th>
-            <th className="py-1.5 text-right font-medium">金额</th>
-            <th className="py-1.5 font-medium">主要来自</th>
-          </tr>
-        </thead>
-        <tbody>
-          {mix.slices.map((slice) => (
-            <tr key={slice.industry} className="border-t border-border">
-              <td className="py-1.5 font-medium">
-                {slice.industry}
-                <WeightBar weightPct={slice.weight_pct} />
-              </td>
-              <td className="py-1.5 text-right tabular-nums align-top">{pct(slice.weight_pct)}</td>
-              <td className="py-1.5 text-right tabular-nums align-top text-muted-foreground">{formatMoney(slice.amount)}</td>
-              <td className="py-1.5 align-top text-xs text-muted-foreground"><CodeLinks codes={slice.via_codes} /></td>
-            </tr>
-          ))}
-          {/* Same table, same denominator: money with no industry is a row here
-              rather than a footnote, because for most books it is the biggest row. */}
-          {uncategorizedTotal > 0 ? (
-            <tr className="border-t border-border text-muted-foreground">
-              <td className="py-1.5 font-medium">无法归类</td>
-              <td className="py-1.5 text-right tabular-nums align-top">
-                {mix.total_amount > 0 ? pct((uncategorizedTotal / mix.total_amount) * 100) : '—'}
-              </td>
-              <td className="py-1.5 text-right tabular-nums align-top">{formatMoney(uncategorizedTotal)}</td>
-              <td className="py-1.5 align-top text-xs">见下方原因</td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
-    </div>
+    <DataTable minWidth={480}>
+      <TableHeader>
+        <TableRow className="text-left text-muted-foreground">
+          <TableHead className="font-medium">行业</TableHead>
+          <TableHead className="text-right font-medium">占组合</TableHead>
+          <TableHead className="text-right font-medium">金额</TableHead>
+          <TableHead className="font-medium">主要来自</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {mix.slices.map((slice) => (
+          <TableRow key={slice.industry}>
+            <TableCell className="font-medium">
+              {slice.industry}
+              <WeightBar weightPct={slice.weight_pct} />
+            </TableCell>
+            <TableCell className="text-right tabular-nums align-top">{pct(slice.weight_pct)}</TableCell>
+            <TableCell className="text-right tabular-nums align-top text-muted-foreground">{formatMoney(slice.amount)}</TableCell>
+            <TableCell className="align-top text-xs text-muted-foreground"><CodeLinks codes={slice.via_codes} /></TableCell>
+          </TableRow>
+        ))}
+        {/* Same table, same denominator: money with no industry is a row here
+            rather than a footnote, because for most books it is the biggest row. */}
+        {uncategorizedTotal > 0 ? (
+          <TableRow className="text-muted-foreground">
+            <TableCell className="font-medium">无法归类</TableCell>
+            <TableCell className="text-right tabular-nums align-top">
+              {mix.total_amount > 0 ? pct((uncategorizedTotal / mix.total_amount) * 100) : '—'}
+            </TableCell>
+            <TableCell className="text-right tabular-nums align-top">{formatMoney(uncategorizedTotal)}</TableCell>
+            <TableCell className="align-top text-xs">见下方原因</TableCell>
+          </TableRow>
+        ) : null}
+      </TableBody>
+    </DataTable>
   )
 }
 

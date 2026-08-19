@@ -6,6 +6,7 @@ import { BellPlus, TrendingUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, InlineEmpty, PageHeader } from '@/components/states'
 import { VerdictTimeline } from '@/components/VerdictPanel'
 import { Delta } from '@/components/Delta'
@@ -98,42 +99,40 @@ function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
               </div>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[420px] text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th className="py-1.5 font-medium">组合</th>
-                    <th className="py-1.5 text-right font-medium">笔数</th>
-                    <th className="py-1.5 text-right font-medium">买入</th>
-                    <th className="py-1.5 text-right font-medium">卖出</th>
-                    <th className="py-1.5 text-right font-medium">已实现</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ledger.books.map((book) => (
-                    <tr key={book.portfolio_id} className="border-t border-border">
-                      <td className="py-1.5">
-                        <Link className="underline underline-offset-2" to={`/portfolios/${book.portfolio_id}`}>
-                          {book.portfolio_name}
-                        </Link>
-                      </td>
-                      <td className="py-1.5 text-right tabular-nums">{book.trade_count}</td>
-                      <td className="py-1.5 text-right tabular-nums">{formatMoney(book.buy_amount)}</td>
-                      <td className="py-1.5 text-right tabular-nums">{formatMoney(book.sell_amount)}</td>
-                      <td className="py-1.5 text-right tabular-nums">
-                        {book.realized_pnl == null ? (
-                          <span className="text-muted-foreground" title={book.unknown}>
-                            —
-                          </span>
-                        ) : (
-                          <Delta value={book.realized_pnl} />
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable className="mt-4" minWidth={420}>
+              <TableHeader>
+                <TableRow className="text-left text-muted-foreground">
+                  <TableHead className="font-medium">组合</TableHead>
+                  <TableHead className="text-right font-medium">笔数</TableHead>
+                  <TableHead className="text-right font-medium">买入</TableHead>
+                  <TableHead className="text-right font-medium">卖出</TableHead>
+                  <TableHead className="text-right font-medium">已实现</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {ledger.books.map((book) => (
+                  <TableRow key={book.portfolio_id}>
+                    <TableCell>
+                      <Link className="underline underline-offset-2" to={`/portfolios/${book.portfolio_id}`}>
+                        {book.portfolio_name}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{book.trade_count}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMoney(book.buy_amount)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMoney(book.sell_amount)}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {book.realized_pnl == null ? (
+                        <span className="text-muted-foreground" title={book.unknown}>
+                          —
+                        </span>
+                      ) : (
+                        <Delta value={book.realized_pnl} />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </DataTable>
             {ledger.books
               .filter((book) => book.unknown)
               .map((book) => (
@@ -149,34 +148,32 @@ function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
                     ? `（共 ${ledger.trade_count} 笔，这里只列最近 ${ledger.trades.length} 笔）`
                     : ''}
                 </p>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[420px] text-sm">
-                    <thead>
-                      <tr className="text-left text-muted-foreground">
-                        <th className="py-1.5 font-medium">日期</th>
-                        <th className="py-1.5 font-medium">类型</th>
-                        <th className="py-1.5 font-medium">组合</th>
-                        <th className="py-1.5 text-right font-medium">金额</th>
-                        <th className="py-1.5 text-right font-medium">份额</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ledger.trades.map((row, index) => (
-                        <tr key={`${row.trade_date}-${row.portfolio_id}-${index}`} className="border-t border-border">
-                          <td className="py-1.5 tabular-nums">{row.trade_date}</td>
-                          <td className="py-1.5">{TRADE_SIDE_LABEL[row.side]}</td>
-                          <td className="py-1.5 text-muted-foreground">{row.portfolio_name}</td>
-                          <td className="py-1.5 text-right tabular-nums">{formatMoney(row.amount)}</td>
-                          {/* An em dash, not 0: a share count of 0 would drive the
-                              cost amortization the numbers above come from. */}
-                          <td className="py-1.5 text-right tabular-nums">
-                            {row.shares == null ? <span className="text-muted-foreground">—</span> : row.shares}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable minWidth={420}>
+                  <TableHeader>
+                    <TableRow className="text-left text-muted-foreground">
+                      <TableHead className="font-medium">日期</TableHead>
+                      <TableHead className="font-medium">类型</TableHead>
+                      <TableHead className="font-medium">组合</TableHead>
+                      <TableHead className="text-right font-medium">金额</TableHead>
+                      <TableHead className="text-right font-medium">份额</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {ledger.trades.map((row, index) => (
+                      <TableRow key={`${row.trade_date}-${row.portfolio_id}-${index}`}>
+                        <TableCell className="tabular-nums">{row.trade_date}</TableCell>
+                        <TableCell>{TRADE_SIDE_LABEL[row.side]}</TableCell>
+                        <TableCell className="text-muted-foreground">{row.portfolio_name}</TableCell>
+                        <TableCell className="text-right tabular-nums">{formatMoney(row.amount)}</TableCell>
+                        {/* An em dash, not 0: a share count of 0 would drive the
+                            cost amortization the numbers above come from. */}
+                        <TableCell className="text-right tabular-nums">
+                          {row.shares == null ? <span className="text-muted-foreground">—</span> : row.shares}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </DataTable>
               </div>
             ) : null}
             <p className="mt-2 text-xs text-muted-foreground">
@@ -321,30 +318,28 @@ export function AssetDetailPage() {
             <InlineEmpty hint="任何组合里都没有这只标的。可以把它加入观察名单，或在编辑组合时录入。" />
           ) : (
             <>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[360px] text-sm">
-                  <thead>
-                    <tr className="text-left text-muted-foreground">
-                      <th className="py-1.5 font-medium">组合</th>
-                      <th className="py-1.5 text-right font-medium">金额</th>
-                      <th className="py-1.5 text-right font-medium">占该组合</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.held_in.map((held) => (
-                      <tr key={held.portfolio_id} className="border-t border-border">
-                        <td className="py-1.5">
-                          <Link className="underline underline-offset-2" to={`/portfolios/${held.portfolio_id}`}>
-                            {held.portfolio_name}
-                          </Link>
-                        </td>
-                        <td className="py-1.5 text-right tabular-nums">{formatMoney(held.amount)}</td>
-                        <td className="py-1.5 text-right tabular-nums">{pct(held.weight_pct)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable minWidth={360}>
+                <TableHeader>
+                  <TableRow className="text-left text-muted-foreground">
+                    <TableHead className="font-medium">组合</TableHead>
+                    <TableHead className="text-right font-medium">金额</TableHead>
+                    <TableHead className="text-right font-medium">占该组合</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {detail.held_in.map((held) => (
+                    <TableRow key={held.portfolio_id}>
+                      <TableCell>
+                        <Link className="underline underline-offset-2" to={`/portfolios/${held.portfolio_id}`}>
+                          {held.portfolio_name}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{formatMoney(held.amount)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{pct(held.weight_pct)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </DataTable>
               <p className="mt-2 text-sm text-muted-foreground">
                 合计持有 <span className="font-medium tabular-nums text-foreground">{formatMoney(detail.total_amount)}</span>。
                 占比是各组合内部的比例——同样一笔钱在小组合里是重仓，在大组合里可能微不足道。
@@ -365,26 +360,24 @@ export function AssetDetailPage() {
             <InlineEmpty hint="没有取到这只基金的十大重仓披露：可能是场内标的、也可能上游暂时不可用。" />
           ) : (
             <>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[320px] text-sm">
-                  <thead>
-                    <tr className="text-left text-muted-foreground">
-                      <th className="py-1.5 font-medium">代码</th>
-                      <th className="py-1.5 font-medium">名称</th>
-                      <th className="py-1.5 text-right font-medium">占净值</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.disclosure.holdings.map((line) => (
-                      <tr key={line.stock_code} className="border-t border-border">
-                        <td className="py-1.5 font-medium tabular-nums">{line.stock_code}</td>
-                        <td className="py-1.5">{line.stock_name}</td>
-                        <td className="py-1.5 text-right tabular-nums">{pct(line.weight_pct, 2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable minWidth={320}>
+                <TableHeader>
+                  <TableRow className="text-left text-muted-foreground">
+                    <TableHead className="font-medium">代码</TableHead>
+                    <TableHead className="font-medium">名称</TableHead>
+                    <TableHead className="text-right font-medium">占净值</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {detail.disclosure.holdings.map((line) => (
+                    <TableRow key={line.stock_code}>
+                      <TableCell className="font-medium tabular-nums">{line.stock_code}</TableCell>
+                      <TableCell>{line.stock_name}</TableCell>
+                      <TableCell className="text-right tabular-nums">{pct(line.weight_pct, 2)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </DataTable>
               <p className="mt-2 text-xs text-muted-foreground">
                 截至 {detail.disclosure.report_date} 的十大重仓，合计占净值{' '}
                 {pct(detail.disclosure.holdings.reduce((sum, line) => sum + line.weight_pct, 0))}。

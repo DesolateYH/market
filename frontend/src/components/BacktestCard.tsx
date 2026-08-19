@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { getRunBacktest, type BacktestSkipKind, type RecommendationBacktest } from '@/lib/industry-api'
@@ -95,35 +96,33 @@ function Result({ data }: { data: RecommendationBacktest }) {
       <p className="text-xs text-muted-foreground">{summary.metric_note}</p>
 
       {outcomes.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th className="py-1">标的</th>
-                <th className="py-1">推荐日</th>
-                <th className="py-1 text-right tabular-nums">推荐时净值</th>
-                <th className="py-1">评估日</th>
-                <th className="py-1 text-right tabular-nums">评估时净值</th>
-                <th className="py-1 text-right tabular-nums">收益</th>
-              </tr>
-            </thead>
-            <tbody>
-              {outcomes.map((row) => (
-                <tr key={row.code} className="border-t border-border">
-                  <td className="py-1.5">
-                    {row.name || row.code}
-                    <span className="ml-1 text-xs text-muted-foreground">{row.code}</span>
-                  </td>
-                  <td className="py-1.5 tabular-nums">{row.entry_trade_date}</td>
-                  <td className="py-1.5 text-right tabular-nums">{row.entry_nav.toFixed(4)}</td>
-                  <td className="py-1.5 tabular-nums">{row.eval_trade_date}</td>
-                  <td className="py-1.5 text-right tabular-nums">{row.eval_nav.toFixed(4)}</td>
-                  <td className="py-1.5 text-right tabular-nums"><Delta value={row.return_pct} percent /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable minWidth={640}>
+          <TableHeader>
+            <TableRow className="text-left text-muted-foreground">
+              <TableHead>标的</TableHead>
+              <TableHead>推荐日</TableHead>
+              <TableHead className="text-right tabular-nums">推荐时净值</TableHead>
+              <TableHead>评估日</TableHead>
+              <TableHead className="text-right tabular-nums">评估时净值</TableHead>
+              <TableHead className="text-right tabular-nums">收益</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {outcomes.map((row) => (
+              <TableRow key={row.code}>
+                <TableCell>
+                  {row.name || row.code}
+                  <span className="ml-1 text-xs text-muted-foreground">{row.code}</span>
+                </TableCell>
+                <TableCell className="tabular-nums">{row.entry_trade_date}</TableCell>
+                <TableCell className="text-right tabular-nums">{row.entry_nav.toFixed(4)}</TableCell>
+                <TableCell className="tabular-nums">{row.eval_trade_date}</TableCell>
+                <TableCell className="text-right tabular-nums">{row.eval_nav.toFixed(4)}</TableCell>
+                <TableCell className="text-right tabular-nums"><Delta value={row.return_pct} percent /></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </DataTable>
       ) : null}
 
       {/* Skipped picks are listed, not counted away: "3 只" with no names invites
