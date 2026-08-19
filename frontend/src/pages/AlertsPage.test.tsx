@@ -230,3 +230,67 @@ describe('AlertsPage 归档组合的规则', () => {
     expect(screen.queryByText(/所属组合已归档/)).toBeNull()
   })
 })
+
+describe('AlertsPage 触发频率', () => {
+  const base = {
+    id: 'a1', portfolio_id: 'p1', name: '止损', metric: 'holding_gain_pct',
+    comparator: 'lt', threshold: -10, code: '600519', severity: 'warning',
+    channels: ['inapp'], cooldown_minutes: 60, enabled: true,
+    created_at: '2020-01-01T00:00:00Z', updated_at: '',
+  }
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // A rule firing daily is noise you learn to ignore — and nothing on this page
+  // said so, because the count lived only on the events page.
+  it('把刷屏的规则标出来', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([{ ...base, recent_fired_count: 41 }] as never)
+    renderPage()
+
+    expect(await screen.findByText(/近 30 天内触发 41 次/)).toBeInTheDocument()
+    expect(screen.getByText(/这个频率更像噪音/)).toBeInTheDocument()
+  })
+
+  // The other end of the same signal: a threshold nothing can reach.
+  it('从没触发过的老规则提示检查阈值', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([{ ...base, recent_fired_count: 0 }] as never)
+    renderPage()
+
+    expect(await screen.findByText(/近 30 天内没有触发过/)).toBeInTheDocument()
+    expect(screen.getByText(/检查一下阈值和标的代码/)).toBeInTheDocument()
+  })
+
+  // A rule created yesterday has not had time to fire, which is not the same as a
+  // threshold that cannot be reached.
+  it('新建的规则不因为没响过就被质疑', async () => {
+    const created = new Date(Date.now() - 2 * 86_400_000).toISOString()
+    vi.mocked(listAlerts).mockResolvedValue([{ ...base, created_at: created, recent_fired_count: 0 }] as never)
+    renderPage()
+
+    expect(await screen.findByText(/建规则以来的 2 天内没有触发过/)).toBeInTheDocument()
+    expect(screen.queryByText(/检查一下阈值/)).toBeNull()
+  })
+
+  // A count that could not be read is not a rule that has never gone off.
+  it('读不到次数时不说 0 次', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([{ ...base, fired_count_unknown: true }] as never)
+    renderPage()
+
+    expect(await screen.findByText(/触发次数这次没读出来/)).toBeInTheDocument()
+    expect(screen.queryByText(/没有触发过/)).toBeNull()
+  })
+
+  // An archived book stops the sweep, so "check your threshold" would be wrong
+  // advice — the reason it is quiet is already stated above it.
+  it('归档组合上的安静规则不再叫人查阈值', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      { ...base, portfolio_archived: true, recent_fired_count: 0 },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText(/近 30 天内没有触发过/)).toBeInTheDocument()
+    expect(screen.queryByText(/检查一下阈值/)).toBeNull()
+  })
+})

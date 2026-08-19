@@ -388,3 +388,92 @@ func TestAlertRepository_EventKeepsTheNameItFiredUnder(t *testing.T) {
 		t.Fatalf("events = %+v", events)
 	}
 }
+
+// The count that tells the alerts page which rule is screaming and which has never
+// made a sound.
+func TestAlertRepository_CountEventsByRuleSince(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	mkRule := func(name string) string {
+		id, err := repo.CreateRule(ctx, userID, domain.AlertRule{
+			PortfolioID: pid, Name: name, Metric: domain.MetricHoldingPriceAbs,
+			Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+		})
+		if err != nil {
+			t.Fatalf("CreateRule %s: %v", name, err)
+		}
+		return id
+	}
+	noisy, quiet := mkRule("noisy"), mkRule("quiet")
+	for i := 0; i < 3; i++ {
+		if err := repo.CreateEvent(ctx, userID, domain.AlertEvent{
+			RuleID: noisy, RuleName: "noisy", PortfolioID: pid, Severity: domain.SeverityWarning, Message: "m",
+		}); err != nil {
+			t.Fatalf("CreateEvent: %v", err)
+		}
+	}
+
+	counts, err := repo.CountEventsByRuleSince(ctx, userID, 30)
+	if err != nil {
+		t.Fatalf("CountEventsByRuleSince: %v", err)
+	}
+	if counts[noisy] != 3 {
+		t.Fatalf("noisy = %d, want 3", counts[noisy])
+	}
+	// Absent rather than 0: the application layer turns a missing key into the real
+	// zero, so the repo does not have to know every rule id to answer.
+	if _, present := counts[quiet]; present {
+		t.Fatalf("a rule that never fired appeared in the map: %v", counts)
+	}
+}
+
+// Events older than the window do not count, or a rule that was noisy last year
+// would look noisy forever.
+func TestAlertRepository_CountEventsIgnoresOlderThanTheWindow(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	rid, _ := repo.CreateRule(ctx, userID, domain.AlertRule{
+		PortfolioID: pid, Name: "r", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+	})
+	_ = repo.CreateEvent(ctx, userID, domain.AlertEvent{RuleID: rid, PortfolioID: pid, Severity: domain.SeverityInfo, Message: "recent"})
+	// CreateEvent stamps its own fired_at, so an old row has to be aged directly.
+	if _, err := repo.db.ExecContext(ctx,
+		`INSERT INTO alert_event (id, user_id, rule_id, rule_name, portfolio_id, fired_at, severity, message, observed_value, threshold)
+		 VALUES ('old', ?, ?, 'r', ?, ?, 'info', 'ancient', 0, 0)`,
+		userID, rid, pid, time.Now().AddDate(0, 0, -90).Unix()); err != nil {
+		t.Fatalf("insert old event: %v", err)
+	}
+
+	counts, err := repo.CountEventsByRuleSince(ctx, userID, 30)
+	if err != nil {
+		t.Fatalf("CountEventsByRuleSince: %v", err)
+	}
+	if counts[rid] != 1 {
+		t.Fatalf("count = %d, want only the recent firing", counts[rid])
+	}
+}
+
+// Another account's noisy rule must not appear in this one's counts.
+func TestAlertRepository_CountEventsIsScopedToTheOwner(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	pidA, _ := pRepo.Create(ctx, "userA", domain.Portfolio{Name: "A", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	ridA, _ := repo.CreateRule(ctx, "userA", domain.AlertRule{
+		PortfolioID: pidA, Name: "a", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+	})
+	_ = repo.CreateEvent(ctx, "userA", domain.AlertEvent{RuleID: ridA, PortfolioID: pidA, Severity: domain.SeverityInfo, Message: "m"})
+
+	counts, err := repo.CountEventsByRuleSince(ctx, "userB", 30)
+	if err != nil {
+		t.Fatalf("CountEventsByRuleSince: %v", err)
+	}
+	if len(counts) != 0 {
+		t.Fatalf("another account's firings leaked: %v", counts)
+	}
+}

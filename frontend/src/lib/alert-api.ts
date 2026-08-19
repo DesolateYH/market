@@ -35,6 +35,15 @@ export type AlertRule = {
    * server at read time; it is not stored and not part of a backup.
    */
   portfolio_archived?: boolean
+  /**
+   * Firings in the last ALERT_FIRED_WINDOW_DAYS. Derived at read time.
+   *
+   * A real 0 is the signal for "this threshold may never be reachable", so it is
+   * only trustworthy when fired_count_unknown is absent — a count that could not
+   * be read must not read as a rule that has never gone off.
+   */
+  recent_fired_count?: number
+  fired_count_unknown?: boolean
   last_triggered_at?: string
   created_at: string
   updated_at: string
@@ -136,6 +145,9 @@ export async function listAlertEvents(portfolioId?: string, limit = 50, severity
  * cap at all.
  */
 export const ALERT_EXPORT_CAP = 20000
+
+/** The window recent_fired_count covers. Must match application.AlertFiredWindowDays. */
+export const ALERT_FIRED_WINDOW_DAYS = 30
 
 /**
  * Direct download URL for the fired-event history behind the given filters.

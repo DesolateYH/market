@@ -226,7 +226,48 @@ func (s *AlertService) ListRules(ctx context.Context, userID, portfolioID string
 	if err != nil {
 		return nil, err
 	}
-	return s.markArchivedBooks(ctx, userID, rules), nil
+	return s.markFiredCounts(ctx, userID, s.markArchivedBooks(ctx, userID, rules)), nil
+}
+
+// AlertFiredWindowDays is the window RecentFiredCount covers.
+//
+// A month: long enough that a rule which fires on a normal market move has done so
+// at least once, short enough that "41 times" reads as noise rather than as a year
+// of ordinary work. The number is stated in the UI beside the count.
+const AlertFiredWindowDays = 30
+
+// AlertEventCounter counts recent firings per rule in one grouped query
+// (repository.AlertRepository). Optional: a service without it lists rules with the
+// count marked unknown rather than reporting a zero it did not measure.
+type AlertEventCounter interface {
+	CountEventsByRuleSince(ctx context.Context, userID string, days int) (map[string]int, error)
+}
+
+// markFiredCounts fills in how often each rule has fired lately.
+//
+// The counts are context on a page whose job is to list the rules, so a failed
+// count leaves them on screen with the number marked unknown. Reporting 0 instead
+// would say "this rule has never gone off", which is the opposite of "nobody knows".
+func (s *AlertService) markFiredCounts(ctx context.Context, userID string, rules []domain.AlertRule) []domain.AlertRule {
+	counter, ok := s.alerts.(AlertEventCounter)
+	if !ok {
+		for i := range rules {
+			rules[i].FiredCountUnknown = true
+		}
+		return rules
+	}
+	counts, err := counter.CountEventsByRuleSince(ctx, userID, AlertFiredWindowDays)
+	if err != nil {
+		log.Printf("alert rules: firing counts for %s: %v", userID, err)
+		for i := range rules {
+			rules[i].FiredCountUnknown = true
+		}
+		return rules
+	}
+	for i := range rules {
+		rules[i].RecentFiredCount = counts[rules[i].ID]
+	}
+	return rules
 }
 
 // markArchivedBooks looks each rule's book up once per distinct id.

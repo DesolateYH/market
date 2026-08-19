@@ -101,12 +101,20 @@ type AlertRule struct {
 	// rule still records its event but sends nothing outward — so a rule that
 	// trips at 03:00 is waiting on the alerts page in the morning instead of
 	// arriving as an email in the night. Both empty means no quiet window.
-	QuietFrom       string     `json:"quiet_from,omitempty"`
-	QuietTo         string     `json:"quiet_to,omitempty"`
-	Enabled         bool       `json:"enabled"`
-	LastTriggeredAt *time.Time `json:"last_triggered_at,omitempty"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	QuietFrom string `json:"quiet_from,omitempty"`
+	QuietTo   string `json:"quiet_to,omitempty"`
+	Enabled   bool   `json:"enabled"`
+	// RecentFiredCount is how many events this rule produced in the last
+	// AlertFiredWindowDays. Derived at read time, never stored.
+	//
+	// A real 0 is the signal for "this threshold may never be reachable", which is
+	// why FiredCountUnknown exists: a count that could not be read must not be
+	// published as a rule that has never gone off.
+	RecentFiredCount  int        `json:"recent_fired_count,omitempty"`
+	FiredCountUnknown bool       `json:"fired_count_unknown,omitempty"`
+	LastTriggeredAt   *time.Time `json:"last_triggered_at,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 // AlertEvent is a record of a rule firing.

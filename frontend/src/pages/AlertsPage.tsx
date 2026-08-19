@@ -10,6 +10,7 @@ import { ToggleButton } from '@/components/ui/toggle'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 import {
+  ALERT_FIRED_WINDOW_DAYS,
   METRIC_LABELS,
   createAlert,
   deleteAlert,
@@ -25,6 +26,46 @@ import { getApiErrorMessage } from '@/lib/api'
 // The API stores transport names; a rule card should read like the form that
 // created it. Unknown channels fall through as-is rather than disappearing.
 const CHANNEL_LABELS: Record<string, string> = { inapp: '站内通知', smtp: '邮件' }
+
+/** Firings per window above which a rule is more noise than signal. */
+const NOISY_THRESHOLD = 15
+
+/**
+ * FiredCount is how often a rule has gone off lately.
+ *
+ * Both ends of the number are worth flagging: a rule firing daily is noise you
+ * learn to ignore, and one that has never fired may have a threshold nothing can
+ * reach. A rule younger than the window is exempt from the second reading — it has
+ * not had time to fire, which is not the same as never firing.
+ */
+function FiredCount({ rule }: { rule: AlertRule }) {
+  if (rule.fired_count_unknown) {
+    // Not "0 次": nobody knows, and saying 0 would read as a rule that has never
+    // gone off.
+    return <p className="text-xs text-muted-foreground">近 {ALERT_FIRED_WINDOW_DAYS} 天的触发次数这次没读出来。</p>
+  }
+  const count = rule.recent_fired_count ?? 0
+  const ageDays = (Date.now() - new Date(rule.created_at).getTime()) / 86_400_000
+  const younger = ageDays < ALERT_FIRED_WINDOW_DAYS
+  const window = younger ? `建规则以来的 ${Math.max(1, Math.round(ageDays))} 天` : `近 ${ALERT_FIRED_WINDOW_DAYS} 天`
+
+  if (count === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        {window}内没有触发过。
+        {!younger && !rule.portfolio_archived && rule.enabled
+          ? '如果本该响过，检查一下阈值和标的代码——试跑可以立刻验证。'
+          : ''}
+      </p>
+    )
+  }
+  return (
+    <p className={count >= NOISY_THRESHOLD ? 'text-xs text-amber-700 dark:text-amber-400' : 'text-xs text-muted-foreground'}>
+      {window}内触发 {count} 次。
+      {count >= NOISY_THRESHOLD ? '这个频率更像噪音——可以收紧阈值，或把冷却时间拉长。' : ''}
+    </p>
+  )
+}
 
 export function AlertsPage() {
   const queryClient = useQueryClient()
@@ -125,6 +166,11 @@ export function AlertsPage() {
               {rule.last_triggered_at ? (
                 <p className="text-xs text-muted-foreground">上次触发 {formatDateTime(rule.last_triggered_at)}</p>
               ) : null}
+              {/* Both ends of this number are misconfigurations: a rule firing daily
+                  is noise you will learn to ignore, and one that has never fired may
+                  have a threshold nothing can reach. Neither was visible without
+                  reading the events page by eye. */}
+              <FiredCount rule={rule} />
               {/* An enabled rule on an archived book reads as working and is not:
                   archiving drops the book out of the sweep. A silently dead alert
                   someone is relying on is worse than one never created. */}

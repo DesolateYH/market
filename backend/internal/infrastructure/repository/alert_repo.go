@@ -186,6 +186,33 @@ func (r *AlertRepository) ListEvents(ctx context.Context, userID, severity strin
 		userID, normalizeEventLimit(limit))
 }
 
+// CountEventsByRuleSince counts each rule's firings inside the last `days`.
+//
+// One grouped query for the whole page rather than one per rule, served by
+// idx_alert_event_rule_fired. Rules that did not fire are simply absent from the
+// map — the caller turns that into a real 0, which is the point of the number.
+func (r *AlertRepository) CountEventsByRuleSince(ctx context.Context, userID string, days int) (map[string]int, error) {
+	if days <= 0 {
+		days = 30
+	}
+	since := time.Now().AddDate(0, 0, -days).Unix()
+	type countRow struct {
+		RuleID string `db:"rule_id"`
+		N      int    `db:"n"`
+	}
+	var rows []countRow
+	if err := r.db.SelectContext(ctx, &rows, `
+		SELECT rule_id, COUNT(*) AS n FROM alert_event
+		WHERE user_id = ? AND fired_at >= ? GROUP BY rule_id`, userID, since); err != nil {
+		return nil, fmt.Errorf("alert count events by rule: %w", err)
+	}
+	out := make(map[string]int, len(rows))
+	for _, row := range rows {
+		out[row.RuleID] = row.N
+	}
+	return out, nil
+}
+
 func normalizeEventLimit(limit int) int {
 	if limit <= 0 {
 		return 50
