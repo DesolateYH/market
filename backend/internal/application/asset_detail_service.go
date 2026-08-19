@@ -49,9 +49,15 @@ type AssetDetail struct {
 	QuoteError string             `json:"quote_error,omitempty"`
 	// HeldIn is empty for a code that is only watched, not held. That is a real
 	// state, not a missing one.
-	HeldIn      []AssetHolding        `json:"held_in"`
-	TotalAmount float64               `json:"total_amount"`
-	Disclosure  *domain.FundPortfolio `json:"disclosure,omitempty"`
+	HeldIn      []AssetHolding `json:"held_in"`
+	TotalAmount float64        `json:"total_amount"`
+	// ArchivedAmount is how much of this code sits in archived books, which are
+	// left out of HeldIn and TotalAmount. Named rather than merely dropped:
+	// someone who remembers holding more of this is owed an account of where the
+	// rest went, and the ledger below still shows the trades that put it there.
+	ArchivedAmount float64               `json:"archived_amount,omitempty"`
+	ArchivedBooks  int                   `json:"archived_books,omitempty"`
+	Disclosure     *domain.FundPortfolio `json:"disclosure,omitempty"`
 	// Ledger is nil for a code that was never traded, and for a ledger read that
 	// failed. Zeroes would say "you banked nothing on this", which is a claim
 	// about data that does not exist.
@@ -191,6 +197,10 @@ func (s *AssetDetailService) Detail(ctx context.Context, userID, code string) (A
 		portfolios, err := s.portfolios.List(ctx, userID)
 		if err == nil {
 			for _, portfolio := range portfolios {
+				// Named for the ledger lines whatever its state: an archived book's
+				// trades are still in the history below, and labelling them with a
+				// raw id would make the ledger unreadable for exactly the books whose
+				// history is the reason to keep them.
 				bookNames[portfolio.ID] = portfolio.Name
 				total := 0.0
 				for _, holding := range portfolio.Holdings {
@@ -198,6 +208,17 @@ func (s *AssetDetailService) Detail(ctx context.Context, userID, code string) (A
 				}
 				for _, holding := range portfolio.Holdings {
 					if domain.NormalizeCode(holding.Code) != normalized {
+						continue
+					}
+					// 合计持有 means the same here as on the dashboard: what is held
+					// now. A retired book's position is reported separately rather
+					// than folded in or silently dropped.
+					if portfolio.Archived() {
+						detail.ArchivedAmount += holding.Amount
+						detail.ArchivedBooks++
+						if detail.Name == "" {
+							detail.Name = holding.Name
+						}
 						continue
 					}
 					entry := AssetHolding{

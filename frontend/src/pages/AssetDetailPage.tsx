@@ -315,7 +315,13 @@ export function AssetDetailPage() {
         </CardHeader>
         <CardContent>
           {detail.held_in.length === 0 ? (
-            <InlineEmpty hint="任何组合里都没有这只标的。可以把它加入观察名单，或在编辑组合时录入。" />
+            <InlineEmpty
+              hint={
+                (detail.archived_books ?? 0) > 0
+                  ? `在用的组合里都没有这只标的，但已归档的 ${detail.archived_books} 本里还记着 ${formatMoney(detail.archived_amount ?? 0)}。下面的流水仍然包含那些交易。`
+                  : '任何组合里都没有这只标的。可以把它加入观察名单，或在编辑组合时录入。'
+              }
+            />
           ) : (
             <>
               <DataTable minWidth={360}>
@@ -343,6 +349,13 @@ export function AssetDetailPage() {
               <p className="mt-2 text-sm text-muted-foreground">
                 合计持有 <span className="font-medium tabular-nums text-foreground">{formatMoney(detail.total_amount)}</span>。
                 占比是各组合内部的比例——同样一笔钱在小组合里是重仓，在大组合里可能微不足道。
+                {/* Named rather than merely dropped: someone who remembers holding
+                    more of this is owed an account of where the rest went. */}
+                {(detail.archived_books ?? 0) > 0 && (
+                  <>
+                    {' '}另有 {formatMoney(detail.archived_amount ?? 0)} 在已归档的 {detail.archived_books} 本账里，未计入合计。
+                  </>
+                )}
               </p>
             </>
           )}

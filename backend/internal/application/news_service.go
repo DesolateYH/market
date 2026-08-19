@@ -103,6 +103,13 @@ func (s *NewsService) ListRelevantFor(ctx context.Context, userID, portfolioID s
 		if portfolioID != "" && p.ID != portfolioID {
 			continue
 		}
+		// Across the whole account, a retired book's holdings are not what the
+		// reader holds, and news about them is noise on a page whose only value is
+		// that everything on it concerns something they own. A book named
+		// explicitly is answered whatever its state: that is a direct request.
+		if portfolioID == "" && p.Archived() {
+			continue
+		}
 		for _, h := range p.Holdings {
 			for _, token := range relevanceTokens(h) {
 				if seen[token] {

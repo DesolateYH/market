@@ -99,6 +99,30 @@ describe('AssetDetailPage', () => {
     expect(await screen.findByText(/任何组合里都没有这只标的/)).toBeInTheDocument()
   })
 
+  // 合计持有 excludes archived books, and a number that quietly shrank would read
+  // as a position having gone missing.
+  it('交代归档账里还剩多少', async () => {
+    renderPage({ ...detail, archived_amount: 5000, archived_books: 1 })
+
+    expect(await screen.findByText(/另有 ¥5,000 在已归档的 1 本账里，未计入合计/)).toBeInTheDocument()
+  })
+
+  it('没有归档持仓时不提这件事', async () => {
+    renderPage()
+
+    await waitFor(() => expect(screen.getByText(/合计持有/)).toBeInTheDocument())
+    expect(screen.queryByText(/已归档/)).toBeNull()
+  })
+
+  // "You don't hold this" is wrong when the position is sitting in a retired book,
+  // and the ledger right below it is full of trades in the code.
+  it('只在归档账里持有时不说「任何组合里都没有」', async () => {
+    renderPage({ ...detail, held_in: [], total_amount: 0, archived_amount: 5000, archived_books: 1 })
+
+    expect(await screen.findByText(/已归档的 1 本里还记着 ¥5,000/)).toBeInTheDocument()
+    expect(screen.queryByText(/任何组合里都没有这只标的/)).toBeNull()
+  })
+
   it('没有披露时说明可能的原因', async () => {
     renderPage({ ...detail, disclosure: undefined })
 

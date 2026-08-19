@@ -292,3 +292,46 @@ func TestAssetDetailRefusesAnIndustryForACodeWhoseNamesDisagree(t *testing.T) {
 		t.Fatalf("name = %q; the exchange's name must not overwrite the holding's", detail.Name)
 	}
 }
+
+// 合计持有 has to mean the same thing here as it does on the dashboard and in the
+// 全部持仓 card: what the account holds now. A retired book's position is history.
+func TestAssetDetailLeavesArchivedBooksOutOfWhatIsHeld(t *testing.T) {
+	books := append(assetPortfolios(), retiredBook("p3", domain.Holding{Code: "110022", Amount: 5000}))
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: books},
+		Quotes:     stubAskQuotes{},
+	})
+
+	detail, err := service.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.TotalAmount != 7000 {
+		t.Fatalf("合计持有 = %.2f，退役账里的 5000 不该算进来", detail.TotalAmount)
+	}
+	for _, entry := range detail.HeldIn {
+		if entry.PortfolioID == "p3" {
+			t.Fatalf("已归档的账出现在持有列表里: %+v", detail.HeldIn)
+		}
+	}
+	// Named rather than merely dropped: someone who remembers holding more of this
+	// is owed an explanation of where the rest went.
+	if detail.ArchivedAmount != 5000 || detail.ArchivedBooks != 1 {
+		t.Fatalf("归档部分没有交代: amount=%.2f books=%d", detail.ArchivedAmount, detail.ArchivedBooks)
+	}
+}
+
+func TestAssetDetailSaysNothingAboutArchivedBooksWhenThereAreNone(t *testing.T) {
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{},
+	})
+
+	detail, err := service.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.ArchivedAmount != 0 || detail.ArchivedBooks != 0 {
+		t.Fatalf("amount=%.2f books=%d", detail.ArchivedAmount, detail.ArchivedBooks)
+	}
+}

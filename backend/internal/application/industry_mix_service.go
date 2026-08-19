@@ -81,10 +81,18 @@ func (s *IndustryMixService) AccountMix(ctx context.Context, userID string) (dom
 // mergeHoldings sums every book's positions by code, keeping the first name seen.
 // Cash is excluded: it has no industry, and including it would make the
 // denominator disagree with the per-portfolio mix.
+//
+// Archived books are excluded too. The mix answers "where does my money sit",
+// which a retired book does not describe — and the background warm-up works from
+// the live books only, so while these two disagreed the codes held solely in an
+// archived book were never warmed and this call resolved them cold every time.
 func mergeHoldings(portfolios []domain.Portfolio) []domain.Holding {
 	byCode := map[string]*domain.Holding{}
 	order := []string{}
 	for _, portfolio := range portfolios {
+		if portfolio.Archived() {
+			continue
+		}
 		for _, holding := range portfolio.Holdings {
 			if holding.Amount <= 0 {
 				continue

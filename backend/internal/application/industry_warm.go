@@ -44,13 +44,13 @@ func (s *IndustryMixService) WarmAll(ctx context.Context) (int, error) {
 		return 0, err
 	}
 
-	byUser := map[string][]domain.Holding{}
+	byUser := map[string][]domain.Portfolio{}
 	order := []string{}
 	for _, item := range owned {
 		if _, seen := byUser[item.UserID]; !seen {
 			order = append(order, item.UserID)
 		}
-		byUser[item.UserID] = append(byUser[item.UserID], item.Portfolio.Holdings...)
+		byUser[item.UserID] = append(byUser[item.UserID], item.Portfolio)
 	}
 
 	warmed := 0
@@ -58,7 +58,10 @@ func (s *IndustryMixService) WarmAll(ctx context.Context) (int, error) {
 		if err := ctx.Err(); err != nil {
 			return warmed, err
 		}
-		holdings := byUser[userID]
+		// Through mergeHoldings, so the warm-up asks the byte-for-byte question
+		// AccountMix asks: same codes, normalized the same way, summed the same
+		// way. A near-miss here warms caches nobody then reads.
+		holdings := mergeHoldings(byUser[userID])
 		if len(holdings) == 0 {
 			continue
 		}

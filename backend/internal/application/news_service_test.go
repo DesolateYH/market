@@ -328,3 +328,44 @@ func TestRefreshAllHandlesAnEmptyFeed(t *testing.T) {
 		t.Fatal("an empty fetch should still prune stale items")
 	}
 }
+
+// News about a stock in a book you retired months ago is noise on a page whose
+// whole value is that everything on it concerns something you hold.
+func TestNewsService_ListRelevantSkipsArchivedBooks(t *testing.T) {
+	news := &fakeNewsRepo{items: []domain.NewsItem{
+		newsItem("a", "贵州茅台三季报", "", 3000),
+		newsItem("b", "易方达蓝筹调仓", "", 2000),
+	}}
+	portfolios := &fakeNewsPortfolios{items: []domain.Portfolio{
+		{ID: "p1", Holdings: []domain.Holding{{Code: "600519", Name: "贵州茅台"}}},
+		retiredBook("p2", domain.Holding{Code: "005827", Name: "易方达蓝筹"}),
+	}}
+	svc := NewNewsService(NewsServiceArgs{Repo: news, Portfolios: portfolios})
+
+	got, err := svc.ListRelevant(context.Background(), "u1", 10)
+	if err != nil {
+		t.Fatalf("ListRelevant: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "a" {
+		t.Fatalf("a retired book's holding still pulled news: %+v", got)
+	}
+}
+
+// Asking for one book by id is an explicit request for that book. Archiving it
+// must not make its own page go quiet — the filter is about what "全部组合" means,
+// not about refusing to answer.
+func TestNewsService_ListRelevantForAnArchivedBookStillAnswers(t *testing.T) {
+	news := &fakeNewsRepo{items: []domain.NewsItem{newsItem("b", "易方达蓝筹调仓", "", 2000)}}
+	portfolios := &fakeNewsPortfolios{items: []domain.Portfolio{
+		retiredBook("p2", domain.Holding{Code: "005827", Name: "易方达蓝筹"}),
+	}}
+	svc := NewNewsService(NewsServiceArgs{Repo: news, Portfolios: portfolios})
+
+	got, err := svc.ListRelevantFor(context.Background(), "u1", "p2", 10)
+	if err != nil {
+		t.Fatalf("ListRelevantFor: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "b" {
+		t.Fatalf("an explicitly named book was refused: %+v", got)
+	}
+}

@@ -241,3 +241,41 @@ func TestAccountMixIgnoresHoldingsWithNoMoneyInThem(t *testing.T) {
 		t.Fatalf("merged book = %+v", look.saw)
 	}
 }
+
+// The account mix is "where my money sits", so a retired book's positions do not
+// belong in it — and the background warm-up (WarmAll) already works from the live
+// books only. While the two disagreed, the codes held solely in an archived book
+// were never warmed and AccountMix resolved them cold every time the cache expired.
+func TestAccountMixLeavesArchivedBooksOut(t *testing.T) {
+	look := &recordingHoldingsLookThrough{result: domain.LookThroughResult{TotalAmount: 5000}}
+	svc := NewIndustryMixService(look, &fakeClassifier{}).WithPortfolios(stubMixPortfolios{
+		portfolios: []domain.Portfolio{
+			{ID: "p1", Holdings: []domain.Holding{{Code: "005827", Amount: 5000}}},
+			retiredBook("p2", domain.Holding{Code: "110022", Amount: 3000}),
+		},
+	})
+
+	if _, err := svc.AccountMix(context.Background(), "u1"); err != nil {
+		t.Fatalf("AccountMix: %v", err)
+	}
+	if len(look.saw) != 1 || look.saw[0].Code != "005827" {
+		t.Fatalf("the retired book's position was mixed in: %+v", look.saw)
+	}
+}
+
+// Every book archived is an empty mix, not the whole account's mix under a
+// misleading heading.
+func TestAccountMixIsEmptyWhenEveryBookIsRetired(t *testing.T) {
+	look := &recordingHoldingsLookThrough{}
+	svc := NewIndustryMixService(look, &fakeClassifier{}).WithPortfolios(stubMixPortfolios{
+		portfolios: []domain.Portfolio{retiredBook("p1", domain.Holding{Code: "005827", Amount: 5000})},
+	})
+
+	mix, err := svc.AccountMix(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("AccountMix: %v", err)
+	}
+	if look.calls != 0 || len(mix.Slices) != 0 {
+		t.Fatalf("calls=%d mix=%+v", look.calls, mix)
+	}
+}

@@ -58,6 +58,12 @@ export type AssetDetail = {
   quote_error?: string
   held_in: AssetHolding[]
   total_amount: number
+  /**
+   * How much of this code sits in archived books, which are left out of held_in
+   * and total_amount. Absent when there is none.
+   */
+  archived_amount?: number
+  archived_books?: number
   disclosure?: {
     fund_code: string
     report_date: string
