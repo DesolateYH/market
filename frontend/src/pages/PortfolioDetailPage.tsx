@@ -16,6 +16,7 @@ import { Delta } from '@/components/Delta'
 import { RecommendationTab } from '@/components/RecommendationTab'
 import { TradesTab } from '@/components/TradesTab'
 import { RebalancePanel } from '@/components/RebalancePanel'
+import { PositionChangesCard } from '@/components/PositionChangesCard'
 import { createPortfolio, deletePortfolio, deleteRun, getPortfolio, listRuns, portfolioExportUrl, setPortfolioArchived } from '@/lib/portfolio-api'
 import { listRealizedByPortfolio, listTrades } from '@/lib/trade-api'
 import { getPerformance } from '@/lib/performance-api'
@@ -246,6 +247,7 @@ function OverviewTab({ holdings, cash, portfolioId }: { holdings: { code: string
     <div className="space-y-4">
       <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} portfolioId={portfolioId} />
       <BookPnLCard portfolioId={portfolioId} />
+      <PositionChangesCard portfolioId={portfolioId} />
       <RebalancePanel holdings={holdings} cash={cash} portfolioId={portfolioId} />
       <HoldingNews portfolioId={portfolioId} />
     </div>

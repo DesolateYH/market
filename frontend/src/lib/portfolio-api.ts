@@ -138,6 +138,41 @@ export async function deletePortfolio(id: string): Promise<void> {
   await client.delete(`/portfolios/${id}`)
 }
 
+/** What happened to one code between two observations. */
+export type PositionChange = {
+  code: string
+  name?: string
+  kind: 'added' | 'removed' | 'increased' | 'reduced'
+  before_amount: number
+  after_amount: number
+  /** Shares bought or sold. Absent when either end had no usable price. */
+  shares_delta?: number
+  /**
+   * Whether the move was established from the share count rather than inferred
+   * from the amount. False means the row must not be described as a trade: an
+   * amount-based holding's value moves with the market every day.
+   */
+  attributed: boolean
+}
+
+export type PositionChanges = {
+  /** The observations actually compared, which may be narrower than the window asked for. */
+  from_date: string
+  to_date: string
+  changes: PositionChange[]
+  /** Codes held at both ends that did not move — the denominator for "3 处变动". */
+  unchanged: number
+  /** How many changes could not be attributed to a trade. */
+  unattributed: number
+  /** Set when there was nothing to compare, which is not the same as nothing moving. */
+  note?: string
+  snapshot_count: number
+}
+
+export async function getPositionChanges(id: string, range: string): Promise<PositionChanges> {
+  return (await client.get<PositionChanges>(`/portfolios/${id}/changes`, { params: { range } })).data
+}
+
 /**
  * Retires a book, or brings it back.
  *

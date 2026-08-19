@@ -15,6 +15,11 @@ vi.mock('@/lib/portfolio-api', () => ({
   portfolioExportUrl: (id: string, format: 'json' | 'csv' = 'json') =>
     `/api/portfolios/${id}/export${format === 'csv' ? '?format=csv' : ''}`,
   setPortfolioArchived: vi.fn(),
+  // The overview mounts the position-changes card, which fetches on its own.
+  getPositionChanges: vi.fn().mockResolvedValue({
+    from_date: '', to_date: '', changes: [], unchanged: 0, unattributed: 0, snapshot_count: 0,
+    note: '这段时间内只有不到两天的市值记录，无法比较。',
+  }),
 }))
 vi.mock('@/lib/performance-api', () => ({ getPerformance: vi.fn().mockResolvedValue({ points: [], cumulative_return_pct: 0, max_drawdown_pct: 0, start_value: 0, end_value: 0, count: 0 }) }))
 import { getPerformance } from '@/lib/performance-api'
