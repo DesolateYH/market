@@ -761,8 +761,54 @@ describe('PortfolioDetailPage 归档', () => {
 
     await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /更多|操作/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '取消归档' }))
+    // Two now: the banner offers the same way out without opening the menu.
+    fireEvent.click((await screen.findAllByRole('button', { name: '取消归档' }))[1])
 
     await waitFor(() => expect(setPortfolioArchived).toHaveBeenCalledWith('p1', false))
+  })
+
+  // The page looked identical to a live book: the only sign was a menu item you had
+  // to open the menu to see, while every number on it still read as current.
+  it('归档的账在页面顶部就说明自己已归档', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '110022', amount: 1000 }], created_at: 0, updated_at: 0,
+      archived_at: '2026-05-01T00:00:00Z',
+    } as never)
+    renderAt('/portfolios/p1')
+
+    expect(await screen.findByText(/这本账已于 2026-05-01 归档/)).toBeInTheDocument()
+    // And what that costs: no snapshots, no alerts, out of the account totals.
+    expect(screen.getByText(/不计入账户总资产与全部持仓/)).toBeInTheDocument()
+  })
+
+  it('在用的账不显示归档提示', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '110022', amount: 1000 }], created_at: 0, updated_at: 0,
+    } as never)
+    renderAt('/portfolios/p1')
+
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    expect(screen.queryByText(/归档：不再记快照/)).toBeNull()
+  })
+
+  // Deleting a book no longer takes its fired alert events: they survived the
+  // cascade removal, and a confirmation that still promises otherwise is a lie
+  // someone reads at the exact moment it matters.
+  it('删除组合的确认里不再声称会删掉告警事件', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '110022', amount: 1000 }], created_at: 0, updated_at: 0,
+    } as never)
+    renderAt('/portfolios/p1')
+
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /更多|操作/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '删除组合' }))
+
+    expect(await screen.findByText(/已经触发过的告警事件会保留/)).toBeInTheDocument()
+    // And it points at the reversible option instead of only the destructive one.
+    expect(screen.getByText(/可以改用归档/)).toBeInTheDocument()
   })
 })

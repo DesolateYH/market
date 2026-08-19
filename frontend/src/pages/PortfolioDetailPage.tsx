@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { BellPlus, MoreHorizontal, Trash2, TrendingDown } from 'lucide-react'
+import { Archive, BellPlus, MoreHorizontal, Trash2, TrendingDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -585,6 +585,26 @@ export function PortfolioDetailPage() {
   return (
     <div className="space-y-5">
       {confirmDialog}
+      {/* An archived book looked exactly like a live one here — the only sign was a
+          menu item you had to open the menu to see. Everything on this page still
+          works, and none of it counts towards the account any more, which is
+          precisely the thing someone arriving from a link needs told. */}
+      {data.archived_at && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+          <Archive className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+          <span className="text-amber-800 dark:text-amber-300">
+            这本账已于 {data.archived_at.slice(0, 10)} 归档：不再记快照、不评估告警，也不计入账户总资产与全部持仓。下面的数字仍按最新行情算。
+          </span>
+          <button
+            type="button"
+            className="underline underline-offset-4 disabled:opacity-50"
+            disabled={archive.isPending}
+            onClick={() => archive.mutate(false)}
+          >
+            取消归档
+          </button>
+        </div>
+      )}
       <PageHeader
         title={data.name}
         subtitle={data.description || '无描述'}
@@ -621,7 +641,7 @@ export function PortfolioDetailPage() {
                 type="button"
                
                 className={`${menuItemClass} text-destructive hover:bg-destructive/10 hover:text-destructive`}
-                onClick={() => void confirm({ title: '删除该组合？', description: '持仓、流水、分析记录、快照和告警事件都会一并删除，无法撤销。', confirmLabel: '删除组合', destructive: true }).then((ok) => { if (ok) del.mutate() })}
+                onClick={() => void confirm({ title: '删除该组合？', description: '持仓、流水、分析记录、快照和告警规则都会一并删除，无法撤销。已经触发过的告警事件会保留。如果只是不再用这本账，可以改用归档。', confirmLabel: '删除组合', destructive: true }).then((ok) => { if (ok) del.mutate() })}
               >
                 删除组合
               </button>
