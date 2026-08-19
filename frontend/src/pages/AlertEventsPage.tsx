@@ -25,16 +25,25 @@ export function AlertEventsPage() {
   // "the events of this portfolio" instead of dumping the user on the full list.
   const [searchParams, setSearchParams] = useSearchParams()
   const portfolioId = searchParams.get('portfolio') ?? ''
+  // The rule filter lives in the URL for the same reason as the portfolio one: a
+  // rule card links straight to "what this rule has reported".
+  const ruleId = searchParams.get('rule') ?? ''
   const setPortfolioId = (id: string) => setSearchParams(id ? { portfolio: id } : {}, { replace: true })
+  const clearRuleId = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('rule')
+    setSearchParams(next, { replace: true })
+  }
   const [limit, setLimit] = useState(PAGE)
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['alert-events', portfolioId, severity, limit],
-    queryFn: () => listAlertEvents(portfolioId || undefined, limit, severity === 'all' ? undefined : severity),
+    queryKey: ['alert-events', portfolioId, severity, limit, ruleId],
+    queryFn: () =>
+      listAlertEvents(portfolioId || undefined, limit, severity === 'all' ? undefined : severity, ruleId || undefined),
     // Keep the rows on screen while a bigger slice loads, but not when the
     // filters change — then the old rows would be answering the old question.
     placeholderData: (prev, prevQuery) => {
       const key = prevQuery?.queryKey as unknown[] | undefined
-      return key && key[1] === portfolioId && key[2] === severity ? prev : undefined
+      return key && key[1] === portfolioId && key[2] === severity && key[4] === ruleId ? prev : undefined
     },
 
   })
@@ -50,11 +59,26 @@ export function AlertEventsPage() {
     ev.rule_name || rules.data?.find((r) => r.id === ev.rule_id)?.name
   const portfolioName = (id: string) => portfolios.data?.find((p) => p.id === id)?.name
   const filtered = data ?? []
-  const unfiltered = severity === 'all' && !portfolioId
+  const unfiltered = severity === 'all' && !portfolioId && !ruleId
+  // Named from the events themselves so a deleted rule still labels its own filter.
+  const filteredRuleName =
+    ruleId ? (data?.find((ev) => ev.rule_id === ruleId)?.rule_name ?? rules.data?.find((r) => r.id === ruleId)?.name) : undefined
 
   return (
     <div className="space-y-5">
       <PageHeader title="告警事件" />
+      {/* A filter the user cannot see is a filter they will misread the page
+          through. The portfolio one is a visible select; this one arrives by link. */}
+      {ruleId && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <span className="text-muted-foreground">
+            {filteredRuleName ? `只看规则 「${filteredRuleName}」 的触发记录` : '只看这条规则的触发记录'}
+          </span>
+          <button type="button" onClick={clearRuleId} className="text-primary underline underline-offset-4">
+            看全部
+          </button>
+        </div>
+      )}
       {isLoading && <Skeleton className="h-32 w-full" />}
       {isError && <ErrorState onRetry={() => refetch()} />}
       {data && data.length === 0 && unfiltered && <EmptyState title="还没有触发记录。" />}
@@ -145,7 +169,14 @@ export function AlertEventsPage() {
                 instead of the ids the rows actually store. */}
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
               <Button asChild variant="outline" size="sm">
-                <a href={alertEventsExportUrl(portfolioId || undefined, severity === 'all' ? undefined : severity)} download>
+                <a
+                  href={alertEventsExportUrl(
+                    portfolioId || undefined,
+                    severity === 'all' ? undefined : severity,
+                    ruleId || undefined,
+                  )}
+                  download
+                >
                   <Download className="h-4 w-4" /> 导出 CSV
                 </a>
               </Button>

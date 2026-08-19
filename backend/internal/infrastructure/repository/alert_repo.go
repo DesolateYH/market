@@ -173,6 +173,18 @@ func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, userID, por
 		portfolioID, userID, normalizeEventLimit(limit))
 }
 
+// ListEventsByRule is one rule's firing history, newest first.
+//
+// Served by idx_alert_event_rule_fired. Scoped by user_id as well as rule_id: the
+// rule may since have been deleted, so its id alone is no longer a claim about who
+// owns the events it left behind.
+func (r *AlertRepository) ListEventsByRule(ctx context.Context, userID, ruleID string, limit int) ([]domain.AlertEvent, error) {
+	return r.listEvents(ctx,
+		`SELECT id, rule_id, rule_name, portfolio_id, fired_at, severity, message, observed_value, threshold
+		 FROM alert_event WHERE rule_id = ? AND user_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`,
+		ruleID, userID, normalizeEventLimit(limit))
+}
+
 func (r *AlertRepository) ListEvents(ctx context.Context, userID, severity string, limit int) ([]domain.AlertEvent, error) {
 	if severity != "" {
 		return r.listEvents(ctx,

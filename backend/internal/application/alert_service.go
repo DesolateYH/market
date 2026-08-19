@@ -309,23 +309,60 @@ func (s *AlertService) DeleteRule(ctx context.Context, userID, id string) error 
 	return s.alerts.DeleteRule(ctx, userID, id)
 }
 
-func (s *AlertService) ListEvents(ctx context.Context, userID, portfolioID, severity string, limit int) ([]domain.AlertEvent, error) {
-	if portfolioID == "" {
-		return s.alerts.ListEvents(ctx, userID, severity, limit)
+// AlertEventFilter narrows the fired-event history. The zero value is "everything".
+//
+// A struct rather than a run of string parameters: three of them are ids and
+// severities that all look alike at a call site, and mis-ordering two would filter
+// by the wrong thing without ever failing to compile.
+type AlertEventFilter struct {
+	PortfolioID string
+	// RuleID is the narrowest filter and wins over PortfolioID, which it implies:
+	// a rule belongs to exactly one book.
+	RuleID   string
+	Severity string
+}
+
+// ListEvents is the fired-event history behind the filter, newest first.
+//
+// Each repository query carries the clauses its index supports and the rest is
+// applied to the (already limit-capped) page in memory. That is a deliberate
+// trade: a page short of `limit` after in-memory filtering just means the caller
+// asks for a bigger slice, which is what 加载更多 already does.
+func (s *AlertService) ListEvents(ctx context.Context, userID string, f AlertEventFilter, limit int) ([]domain.AlertEvent, error) {
+	var events []domain.AlertEvent
+	var err error
+	switch {
+	case f.RuleID != "":
+		byRule, ok := s.alerts.(AlertEventsByRule)
+		if !ok {
+			// Without the query there is no honest answer: returning the book's whole
+			// history under a per-rule heading would be worse than saying no.
+			return nil, fmt.Errorf("按规则筛选触发记录暂不可用")
+		}
+		events, err = byRule.ListEventsByRule(ctx, userID, f.RuleID, limit)
+	case f.PortfolioID != "":
+		events, err = s.alerts.ListEventsByPortfolio(ctx, userID, f.PortfolioID, limit)
+	default:
+		// The account-wide query is the only one with a severity clause of its own.
+		return s.alerts.ListEvents(ctx, userID, f.Severity, limit)
 	}
-	events, err := s.alerts.ListEventsByPortfolio(ctx, userID, portfolioID, limit)
-	if err != nil || severity == "" {
+	if err != nil || f.Severity == "" {
 		return events, err
 	}
-	// The per-portfolio query has no severity clause; filter the (already
-	// limit-capped) page in memory.
 	filtered := make([]domain.AlertEvent, 0, len(events))
 	for _, ev := range events {
-		if string(ev.Severity) == severity {
+		if string(ev.Severity) == f.Severity {
 			filtered = append(filtered, ev)
 		}
 	}
 	return filtered, nil
+}
+
+// AlertEventsByRule reads one rule's firing history
+// (repository.AlertRepository). Optional, like the counter: a service wired
+// without it refuses the filter rather than widening it silently.
+type AlertEventsByRule interface {
+	ListEventsByRule(ctx context.Context, userID, ruleID string, limit int) ([]domain.AlertEvent, error)
 }
 
 // TestResult is the dry-run outcome for the UI "试跑" button.

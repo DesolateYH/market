@@ -74,7 +74,7 @@ describe('AlertEventsPage', () => {
   it('starts filtered by the portfolio named in the URL', async () => {
     renderPage('/alert-events?portfolio=p2')
     expect(await screen.findByLabelText('组合筛选')).toHaveValue('p2')
-    expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith('p2', 50, undefined)
+    expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith('p2', 50, undefined, undefined)
   })
 
   it('falls back to a dash for an event whose rule is gone and never had a name', async () => {
@@ -107,11 +107,47 @@ describe('AlertEventsPage', () => {
     expect(within(row).getByRole('link', { name: '旧名字' })).toHaveAttribute('href', '/alerts/a1/edit')
   })
 
+  // A rule card's 触发记录 link could only narrow to the whole portfolio, which for
+  // a book with a dozen rules is barely a filter at all.
+  it('filters to one rule from the URL', async () => {
+    renderPage('/alert-events?rule=a1')
+    await waitFor(() =>
+      expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith(undefined, 50, undefined, 'a1'),
+    )
+  })
+
+  // A filter that arrives by link and is not shown is a filter the reader will
+  // misread the page through.
+  it('says on screen that it is showing one rule only, and offers a way out', async () => {
+    renderPage('/alert-events?rule=a1')
+    expect(await screen.findByText(/只看规则 「茅台跌破 1600」 的触发记录/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '看全部' }))
+    await waitFor(() =>
+      expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith(undefined, 50, undefined, undefined),
+    )
+  })
+
+  // The rule may have been deleted; the events still name it.
+  it('names a deleted rule in the filter banner from the events themselves', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([])
+    vi.mocked(listAlertEvents).mockResolvedValue([{ ...event, rule_name: '已删掉的规则' }])
+    renderPage('/alert-events?rule=a1')
+
+    expect(await screen.findByText(/只看规则 「已删掉的规则」 的触发记录/)).toBeInTheDocument()
+  })
+
+  it('carries the rule filter into the download too', async () => {
+    renderPage('/alert-events?rule=a1')
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: /导出 CSV/ }).getAttribute('href')).toContain('rule_id=a1')
+  })
+
   it('filters events by portfolio on the server', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
     fireEvent.change(screen.getByLabelText('组合筛选'), { target: { value: 'p2' } })
-    await waitFor(() => expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith('p2', 50, undefined))
+    await waitFor(() => expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith('p2', 50, undefined, undefined))
   })
 
   it('shows the observed value and threshold per event', async () => {
@@ -154,7 +190,7 @@ describe('AlertEventsPage', () => {
     fireEvent.change(screen.getByLabelText('严重级别筛选'), { target: { value: 'critical' } })
     await waitFor(() => expect(screen.getByText('组合回撤超限')).toBeInTheDocument())
     expect(screen.queryByText('AAPL 跌破阈值')).not.toBeInTheDocument()
-    expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith(undefined, 50, 'critical')
+    expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith(undefined, 50, 'critical', undefined)
   })
 
   it('shows a no-match hint when the filter matches no events', async () => {

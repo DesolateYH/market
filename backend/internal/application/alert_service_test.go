@@ -297,7 +297,7 @@ func TestAlertService_ListEventsWithoutPortfolioReturnsAll(t *testing.T) {
 		domain.AlertEvent{PortfolioID: "p2", Message: "e2"},
 	)
 
-	all, err := svc.ListEvents(ctx, testUserID, "", "", 10)
+	all, err := svc.ListEvents(ctx, testUserID, AlertEventFilter{}, 10)
 	if err != nil {
 		t.Fatalf("ListEvents without portfolio: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestAlertService_ListEventsWithoutPortfolioReturnsAll(t *testing.T) {
 		t.Fatalf("expected all events when portfolio_id is empty, got %d", len(all))
 	}
 
-	one, err := svc.ListEvents(ctx, testUserID, "p1", "", 10)
+	one, err := svc.ListEvents(ctx, testUserID, AlertEventFilter{PortfolioID: "p1"}, 10)
 	if err != nil {
 		t.Fatalf("ListEvents with portfolio: %v", err)
 	}
@@ -322,7 +322,7 @@ func TestAlertService_ListEventsSeverityWithPortfolioFiltersInMemory(t *testing.
 		domain.AlertEvent{PortfolioID: "p1", Severity: domain.SeverityCritical, Message: "c"},
 	)
 
-	crit, err := svc.ListEvents(ctx, testUserID, "p1", "critical", 10)
+	crit, err := svc.ListEvents(ctx, testUserID, AlertEventFilter{PortfolioID: "p1", Severity: "critical"}, 10)
 	if err != nil {
 		t.Fatalf("ListEvents portfolio+severity: %v", err)
 	}
@@ -412,7 +412,7 @@ func TestListEventsFiltersBySeverityWithAndWithoutAPortfolio(t *testing.T) {
 		{"both", pid, "warning", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := svc.ListEvents(ctx, testUserID, tc.portfolio, tc.sever, 10)
+			got, err := svc.ListEvents(ctx, testUserID, AlertEventFilter{PortfolioID: tc.portfolio, Severity: tc.sever}, 10)
 			if err != nil {
 				t.Fatalf("ListEvents: %v", err)
 			}

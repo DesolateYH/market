@@ -68,7 +68,7 @@ describe('AlertsPage', () => {
     renderPage()
     expect(await screen.findByRole('link', { name: '触发记录' })).toHaveAttribute(
       'href',
-      '/alert-events?portfolio=p1',
+      '/alert-events?rule=a1',
     )
   })
 

@@ -23,6 +23,8 @@ type fakeAlertUC struct {
 	listPortfolio  string
 	testRes        application.TestResult
 	eventsSeverity string
+	eventsRule     string
+	exportRule     string
 	exportRows     []application.AlertEventExport
 	exportBook     string
 	exportSeverity string
@@ -56,13 +58,13 @@ func (f *fakeAlertUC) DeleteRule(_ context.Context, _, id string) error {
 func (f *fakeAlertUC) TestRule(_ context.Context, _, _ string) (application.TestResult, error) {
 	return f.testRes, nil
 }
-func (f *fakeAlertUC) ListEvents(_ context.Context, _, _, severity string, _ int) ([]domain.AlertEvent, error) {
-	f.eventsSeverity = severity
+func (f *fakeAlertUC) ListEvents(_ context.Context, _ string, filter application.AlertEventFilter, _ int) ([]domain.AlertEvent, error) {
+	f.eventsSeverity, f.eventsRule = filter.Severity, filter.RuleID
 	return []domain.AlertEvent{{ID: "e1", Message: "fired"}}, nil
 }
 
-func (f *fakeAlertUC) ExportEvents(_ context.Context, _, portfolioID, severity string) ([]application.AlertEventExport, error) {
-	f.exportBook, f.exportSeverity = portfolioID, severity
+func (f *fakeAlertUC) ExportEvents(_ context.Context, _ string, filter application.AlertEventFilter) ([]application.AlertEventExport, error) {
+	f.exportBook, f.exportSeverity, f.exportRule = filter.PortfolioID, filter.Severity, filter.RuleID
 	return f.exportRows, nil
 }
 

@@ -38,8 +38,8 @@ type AlertEventExport struct {
 // true record of something that fired, and dropping it would silently shorten a
 // history that is most useful precisely when looking further back than the rules
 // that produced it.
-func (s *AlertService) ExportEvents(ctx context.Context, userID, portfolioID, severity string) ([]AlertEventExport, error) {
-	events, err := s.ListEvents(ctx, userID, portfolioID, severity, AlertExportCap)
+func (s *AlertService) ExportEvents(ctx context.Context, userID string, f AlertEventFilter) ([]AlertEventExport, error) {
+	events, err := s.ListEvents(ctx, userID, f, AlertExportCap)
 	if err != nil {
 		return nil, err
 	}

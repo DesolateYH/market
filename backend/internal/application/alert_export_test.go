@@ -57,7 +57,7 @@ func TestExportEventsNamesTheRuleAndTheBook(t *testing.T) {
 	books := newFakePortfolioRepo()
 	books.put("p1", domain.Portfolio{ID: "p1", Name: "主组合"})
 
-	rows, err := exportService(t, repo, books).ExportEvents(context.Background(), "u1", "", "")
+	rows, err := exportService(t, repo, books).ExportEvents(context.Background(), "u1", AlertEventFilter{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestExportEventsKeepsAnEventWhoseRuleIsGone(t *testing.T) {
 	repo := &exportAlerts{events: []domain.AlertEvent{exportEvent("e1", "deleted", "p1")}}
 	books := newFakePortfolioRepo()
 
-	rows, err := exportService(t, repo, books).ExportEvents(context.Background(), "u1", "", "")
+	rows, err := exportService(t, repo, books).ExportEvents(context.Background(), "u1", AlertEventFilter{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestExportEventsKeepsAnEventWhoseRuleIsGone(t *testing.T) {
 func TestExportEventsPassesTheFiltersThrough(t *testing.T) {
 	repo := &exportAlerts{}
 	if _, err := exportService(t, repo, newFakePortfolioRepo()).
-		ExportEvents(context.Background(), "u1", "p9", "warning"); err != nil {
+		ExportEvents(context.Background(), "u1", AlertEventFilter{PortfolioID: "p9", Severity: "warning"}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	if repo.askedBook != "p9" {
@@ -110,7 +110,7 @@ func TestExportEventsPassesTheFiltersThrough(t *testing.T) {
 func TestExportEventsAsksForTheDisclosedCap(t *testing.T) {
 	repo := &exportAlerts{}
 	if _, err := exportService(t, repo, newFakePortfolioRepo()).
-		ExportEvents(context.Background(), "u1", "", ""); err != nil {
+		ExportEvents(context.Background(), "u1", AlertEventFilter{}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	if repo.askedLimit != AlertExportCap {
@@ -133,7 +133,7 @@ func TestExportEventsLooksEachBookUpOnce(t *testing.T) {
 	books := newFakePortfolioRepo()
 	books.put("p1", domain.Portfolio{ID: "p1", Name: "主组合"})
 
-	rows, err := exportService(t, repo, books).ExportEvents(context.Background(), "u1", "", "")
+	rows, err := exportService(t, repo, books).ExportEvents(context.Background(), "u1", AlertEventFilter{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestExportEventsSurvivesAnUnreadableRuleList(t *testing.T) {
 		events:   []domain.AlertEvent{exportEvent("e1", "r1", "p1")},
 	}
 	rows, err := exportService(t, repo, newFakePortfolioRepo()).
-		ExportEvents(context.Background(), "u1", "", "")
+		ExportEvents(context.Background(), "u1", AlertEventFilter{})
 	if err != nil {
 		t.Fatalf("a failed name lookup must not fail the export: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestExportEventsPrefersTheNameTheEventFiredUnder(t *testing.T) {
 		events: []domain.AlertEvent{ev},
 	}
 
-	rows, err := exportService(t, repo, newFakePortfolioRepo()).ExportEvents(context.Background(), "u1", "", "")
+	rows, err := exportService(t, repo, newFakePortfolioRepo()).ExportEvents(context.Background(), "u1", AlertEventFilter{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestExportEventsFallsBackToTheRuleForOlderRows(t *testing.T) {
 		events: []domain.AlertEvent{exportEvent("e1", "r1", "p1")}, // no captured name
 	}
 
-	rows, err := exportService(t, repo, newFakePortfolioRepo()).ExportEvents(context.Background(), "u1", "", "")
+	rows, err := exportService(t, repo, newFakePortfolioRepo()).ExportEvents(context.Background(), "u1", AlertEventFilter{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}

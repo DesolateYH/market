@@ -150,3 +150,26 @@ func TestAlertEventExportNeutralisesAFormulaCell(t *testing.T) {
 		t.Fatalf("a formula cell was left live: %q", rows[1])
 	}
 }
+
+// The rule filter has to reach both the list and the download, or the file quietly
+// contains a wider slice than the page it was started from.
+func TestAlertEventsCarryTheRuleFilter(t *testing.T) {
+	auc := &fakeAlertUC{}
+	rec := httptest.NewRecorder()
+	newAlertRouter(t, auc).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/alert-events?rule_id=r7", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if auc.eventsRule != "r7" {
+		t.Fatalf("list rule filter = %q", auc.eventsRule)
+	}
+
+	rec = httptest.NewRecorder()
+	newAlertRouter(t, auc).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/alert-events/export?rule_id=r7", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export status=%d", rec.Code)
+	}
+	if auc.exportRule != "r7" {
+		t.Fatalf("export rule filter = %q", auc.exportRule)
+	}
+}

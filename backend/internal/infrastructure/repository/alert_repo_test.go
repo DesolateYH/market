@@ -477,3 +477,51 @@ func TestAlertRepository_CountEventsIsScopedToTheOwner(t *testing.T) {
 		t.Fatalf("another account's firings leaked: %v", counts)
 	}
 }
+
+// Two rules on the same book: filtering by portfolio is barely a filter, which is
+// why the per-rule query exists.
+func TestAlertRepository_ListEventsByRule(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	mk := func(name string) string {
+		id, _ := repo.CreateRule(ctx, userID, domain.AlertRule{
+			PortfolioID: pid, Name: name, Metric: domain.MetricHoldingPriceAbs,
+			Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+		})
+		return id
+	}
+	r1, r2 := mk("一"), mk("二")
+	_ = repo.CreateEvent(ctx, userID, domain.AlertEvent{RuleID: r1, RuleName: "一", PortfolioID: pid, Severity: domain.SeverityInfo, Message: "属于一"})
+	_ = repo.CreateEvent(ctx, userID, domain.AlertEvent{RuleID: r2, RuleName: "二", PortfolioID: pid, Severity: domain.SeverityInfo, Message: "属于二"})
+
+	got, err := repo.ListEventsByRule(ctx, userID, r1, 10)
+	if err != nil {
+		t.Fatalf("ListEventsByRule: %v", err)
+	}
+	if len(got) != 1 || got[0].Message != "属于一" {
+		t.Fatalf("events = %+v", got)
+	}
+}
+
+// A deleted rule keeps its events, so the rule id alone no longer says who owns
+// them — the user scope has to be in the query.
+func TestAlertRepository_ListEventsByRuleIsScopedToTheOwner(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, "userA", domain.Portfolio{Name: "A", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	rid, _ := repo.CreateRule(ctx, "userA", domain.AlertRule{
+		PortfolioID: pid, Name: "a", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+	})
+	_ = repo.CreateEvent(ctx, "userA", domain.AlertEvent{RuleID: rid, PortfolioID: pid, Severity: domain.SeverityInfo, Message: "m"})
+
+	got, err := repo.ListEventsByRule(ctx, "userB", rid, 10)
+	if err != nil {
+		t.Fatalf("ListEventsByRule: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("another account's events leaked: %+v", got)
+	}
+}

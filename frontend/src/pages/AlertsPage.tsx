@@ -185,10 +185,8 @@ export function AlertsPage() {
                 </ToggleButton>
                 <Button variant="outline" size="sm" onClick={() => test.mutate(rule.id)} disabled={test.isPending}>试跑</Button>
                 <Button variant="ghost" size="sm" onClick={() => duplicate.mutate(rule)} disabled={duplicate.isPending}>复制</Button>
-                {/* The event list only filters by portfolio, so this narrows as
-                    far as the API allows rather than not linking at all. */}
                 <Button variant="ghost" size="sm" asChild>
-                  <Link to={`/alert-events?portfolio=${rule.portfolio_id}`}>触发记录</Link>
+                  <Link to={`/alert-events?rule=${rule.id}`}>触发记录</Link>
                 </Button>
               </div>
             </CardContent>

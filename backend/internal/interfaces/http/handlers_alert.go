@@ -22,8 +22,8 @@ type AlertUseCase interface {
 	UpdateRule(ctx context.Context, userID, id string, rule domain.AlertRule) error
 	DeleteRule(ctx context.Context, userID, id string) error
 	TestRule(ctx context.Context, userID, id string) (application.TestResult, error)
-	ListEvents(ctx context.Context, userID, portfolioID, severity string, limit int) ([]domain.AlertEvent, error)
-	ExportEvents(ctx context.Context, userID, portfolioID, severity string) ([]application.AlertEventExport, error)
+	ListEvents(ctx context.Context, userID string, f application.AlertEventFilter, limit int) ([]domain.AlertEvent, error)
+	ExportEvents(ctx context.Context, userID string, f application.AlertEventFilter) ([]application.AlertEventExport, error)
 }
 
 type AlertHandler struct {
@@ -121,17 +121,32 @@ func (h AlertHandler) Test(c *gin.Context) {
 
 func (h AlertHandler) ListEvents(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 50)
-	severity := c.Query("severity")
-	if severity != "" && !domain.AlertSeverity(severity).Valid() {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "告警级别只能是 info 或 warning")
+	filter, ok := alertEventFilter(c)
+	if !ok {
 		return
 	}
-	events, err := h.alerts.ListEvents(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"), severity, limit)
+	events, err := h.alerts.ListEvents(c.Request.Context(), currentUserID(c), filter, limit)
 	if err != nil {
 		writeInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, events)
+}
+
+// alertEventFilter reads the shared query parameters for both the list and the
+// export, so the download cannot end up honouring a different set of filters than
+// the page it was started from.
+func alertEventFilter(c *gin.Context) (application.AlertEventFilter, bool) {
+	severity := c.Query("severity")
+	if severity != "" && !domain.AlertSeverity(severity).Valid() {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "告警级别只能是 info 或 warning")
+		return application.AlertEventFilter{}, false
+	}
+	return application.AlertEventFilter{
+		PortfolioID: c.Query("portfolio_id"),
+		RuleID:      c.Query("rule_id"),
+		Severity:    severity,
+	}, true
 }
 
 // ExportEventsCSV downloads the fired-event history behind the current filters.
@@ -141,12 +156,11 @@ func (h AlertHandler) ListEvents(c *gin.Context) {
 // of what the app actually told you and when. Capped at
 // application.AlertExportCap rows, which the UI states beside the button.
 func (h AlertHandler) ExportEventsCSV(c *gin.Context) {
-	severity := c.Query("severity")
-	if severity != "" && !domain.AlertSeverity(severity).Valid() {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "告警级别只能是 info 或 warning")
+	filter, ok := alertEventFilter(c)
+	if !ok {
 		return
 	}
-	rows, err := h.alerts.ExportEvents(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"), severity)
+	rows, err := h.alerts.ExportEvents(c.Request.Context(), currentUserID(c), filter)
 	if err != nil {
 		writeInternalError(c, err)
 		return
