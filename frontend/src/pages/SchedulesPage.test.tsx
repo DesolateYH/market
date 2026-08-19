@@ -117,3 +117,72 @@ describe('SchedulesPage', () => {
     await waitFor(() => expect(vi.mocked(deleteSchedule)).toHaveBeenCalledWith('s1'))
   })
 })
+
+describe('SchedulesPage 上次运行的结果', () => {
+  const base = {
+    id: 'j1', name: '每日分析', kind: 'run_portfolio_analysis', cron_expr: '0 9 * * *',
+    payload: {}, enabled: true, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+    last_run_at: '2026-08-18T01:00:00Z',
+  }
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The timestamp alone made a job that fails every night read exactly like one
+  // that works.
+  it('失败的任务在列表里就看得出来，并说明连续了多少次', async () => {
+    vi.mocked(listSchedules).mockResolvedValue([
+      { ...base, last_run_status: 'failed', last_run_streak: 12 },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText('失败')).toBeInTheDocument()
+    expect(screen.getByText(/已连续 12 次/)).toBeInTheDocument()
+  })
+
+  // Skipped is not broken: the target is archived. Calling it a failure would send
+  // someone hunting for a bug that is not there.
+  it('跳过和失败分得开', async () => {
+    vi.mocked(listSchedules).mockResolvedValue([
+      { ...base, last_run_status: 'skipped', last_run_streak: 30 },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText('已跳过')).toBeInTheDocument()
+    expect(screen.queryByText('失败')).toBeNull()
+  })
+
+  // The server stops counting at 30, so a precise number past it would be invented.
+  it('到了上限就说「以上」', async () => {
+    vi.mocked(listSchedules).mockResolvedValue([
+      { ...base, last_run_status: 'failed', last_run_streak: 30 },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText(/已连续 30 次以上/)).toBeInTheDocument()
+  })
+
+  // One success needs no streak, and a run of them is not news.
+  it('成功的任务不显示连续次数', async () => {
+    vi.mocked(listSchedules).mockResolvedValue([
+      { ...base, last_run_status: 'completed', last_run_streak: 40 },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText('已完成')).toBeInTheDocument()
+    expect(screen.queryByText(/已连续/)).toBeNull()
+  })
+
+  // Never run is not the same as having failed.
+  it('没跑过的任务不显示状态', async () => {
+    vi.mocked(listSchedules).mockResolvedValue([
+      { ...base, last_run_at: undefined },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText('尚未运行')).toBeInTheDocument()
+    expect(screen.queryByText('失败')).toBeNull()
+    expect(screen.queryByText('已完成')).toBeNull()
+  })
+})

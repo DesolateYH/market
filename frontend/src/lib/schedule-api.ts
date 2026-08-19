@@ -47,6 +47,16 @@ export type ScheduledJob = {
   payload: { portfolio_id?: string; template_id?: string } | Record<string, unknown>
   enabled: boolean
   last_run_at?: string
+  /**
+   * How the last finished run went. Absent when the job has never run — which is
+   * not the same as having failed.
+   *
+   * A list showing only last_run_at cannot tell a job that has failed every night
+   * for a month from one that works: both read 上次运行 <昨天 03:00>.
+   */
+  last_run_status?: string
+  /** Consecutive runs ending in that status. Capped, so a large value means "at least". */
+  last_run_streak?: number
   next_run_at?: string
   created_at: string
   updated_at: string

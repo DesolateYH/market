@@ -55,17 +55,38 @@ func (s JobRunStatus) Valid() bool {
 
 // ScheduledJob is a cron-driven task definition.
 type ScheduledJob struct {
-	ID        string          `json:"id"`
-	UserID    string          `json:"user_id"`
-	Name      string          `json:"name"`
-	Kind      JobKind         `json:"kind"`
-	CronExpr  string          `json:"cron_expr"`
-	Payload   json.RawMessage `json:"payload"`
-	Enabled   bool            `json:"enabled"`
-	LastRunAt *time.Time      `json:"last_run_at,omitempty"`
-	NextRunAt *time.Time      `json:"next_run_at,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID       string          `json:"id"`
+	UserID   string          `json:"user_id"`
+	Name     string          `json:"name"`
+	Kind     JobKind         `json:"kind"`
+	CronExpr string          `json:"cron_expr"`
+	Payload  json.RawMessage `json:"payload"`
+	Enabled  bool            `json:"enabled"`
+	// LastRunStatus and LastRunStreak describe how the job has actually been doing.
+	// Derived at read time from the run history, never stored.
+	//
+	// A list showing only LastRunAt cannot tell a job that has failed every night
+	// for a month from one that works: both read "上次运行 <昨天 03:00>". Empty
+	// status means it has never run, which is not the same as having failed.
+	LastRunStatus JobRunStatus `json:"last_run_status,omitempty"`
+	// LastRunStreak is how many consecutive runs ended in LastRunStatus. It is what
+	// turns "failed once, whatever" into "this has been broken for two weeks".
+	LastRunStreak int        `json:"last_run_streak,omitempty"`
+	LastRunAt     *time.Time `json:"last_run_at,omitempty"`
+	NextRunAt     *time.Time `json:"next_run_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+// JobRunHealth is how a job's most recent runs went.
+//
+// It lives here rather than in the application layer because the repository is what
+// computes it, and the repository must not import application.
+type JobRunHealth struct {
+	Status JobRunStatus
+	// Streak counts consecutive runs ending in Status, newest first. Capped by the
+	// scan window, so a large number means "at least this many".
+	Streak int
 }
 
 // JobRun is a single execution record of a scheduled job.

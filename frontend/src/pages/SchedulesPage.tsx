@@ -10,6 +10,13 @@ import { ToggleButton } from '@/components/ui/toggle'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 import { describeCron } from '@/lib/cron-describe'
+import { runStatusClass, runStatusLabel } from '@/lib/run-labels'
+
+/**
+ * Must match repository.runHealthScan. The server stops counting there, so a streak
+ * at the cap is 「以上」 rather than a precise number nobody measured.
+ */
+const RUN_STREAK_CAP = 30
 import { getApiErrorMessage } from '@/lib/api'
 import {
   JOB_KIND_LABELS,
@@ -79,8 +86,26 @@ export function SchedulesPage() {
                   {describeCron(s.cron_expr) ?? s.cron_expr}
                 </span>
               </p>
+              {/* The timestamp alone made a job that fails every night read exactly
+                  like one that works. */}
               <p className="text-xs text-muted-foreground">
                 {s.last_run_at ? `上次运行 ${formatDateTime(s.last_run_at)}` : '尚未运行'}
+                {s.last_run_status ? (
+                  <>
+                    {' · '}
+                    <span className={runStatusClass(s.last_run_status) || undefined}>
+                      {runStatusLabel(s.last_run_status)}
+                    </span>
+                    {/* One failure is noise; a run of them is the thing worth
+                        saying. Capped by the server, so 「连续 30 次以上」 rather
+                        than a precise number nobody measured. */}
+                    {(s.last_run_streak ?? 0) > 1 && s.last_run_status !== 'completed' ? (
+                      <span className={runStatusClass(s.last_run_status) || undefined}>
+                        {` · 已连续 ${s.last_run_streak}${(s.last_run_streak ?? 0) >= RUN_STREAK_CAP ? ' 次以上' : ' 次'}`}
+                      </span>
+                    ) : null}
+                  </>
+                ) : null}
               </p>
               {s.enabled && s.next_run_at ? (
                 <p className="text-xs text-muted-foreground">下次运行 {formatDateTime(s.next_run_at)}</p>

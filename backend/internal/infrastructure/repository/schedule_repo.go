@@ -93,6 +93,65 @@ func (r *ScheduleRepository) List(ctx context.Context, userID string) ([]domain.
 		`SELECT `+scheduleCols+` FROM scheduled_job WHERE user_id = ? ORDER BY created_at DESC`, userID)
 }
 
+// runHealthScan is how many recent runs per job the streak is measured over.
+//
+// A cap rather than the whole history: the number exists to say "this has been
+// failing for a while", and past a couple of weeks of nightly runs the difference
+// between 30 and 300 changes nothing about what the reader should do. The
+// application layer treats a streak at the cap as "at least this many".
+const runHealthScan = 30
+
+// RecentRunHealthByJob summarises how each of the user's jobs has been doing.
+//
+// One query for the whole page, not one per job. A list showing only the last run's
+// timestamp cannot tell a job that has failed every night for a month from one that
+// works — both read "上次运行 <昨天 03:00>".
+//
+// The window function bounds the scan per job, which a plain LIMIT cannot do across
+// groups. Rows come back newest-first within each job so the streak is a prefix
+// count.
+func (r *ScheduleRepository) RecentRunHealthByJob(ctx context.Context, userID string) (map[string]domain.JobRunHealth, error) {
+	type row struct {
+		JobID  string `db:"job_id"`
+		Status string `db:"status"`
+	}
+	var rows []row
+	if err := r.db.SelectContext(ctx, &rows, `
+		SELECT job_id, status FROM (
+			SELECT jr.job_id, jr.status,
+			       ROW_NUMBER() OVER (PARTITION BY jr.job_id ORDER BY jr.started_at DESC, jr.rowid DESC) AS rn
+			FROM job_run jr
+			JOIN scheduled_job sj ON sj.id = jr.job_id
+			WHERE sj.user_id = ? AND jr.status <> 'running'
+		) WHERE rn <= ? ORDER BY job_id, rn`, userID, runHealthScan); err != nil {
+		return nil, fmt.Errorf("schedule recent run health: %w", err)
+	}
+
+	out := make(map[string]domain.JobRunHealth)
+	// The streak is a prefix count, so once a job's run of same-status rows is
+	// broken its later rows are skipped — but the loop keeps going, because the
+	// result set is ordered by job rather than split by it.
+	broken := map[string]bool{}
+	for _, item := range rows {
+		health, seen := out[item.JobID]
+		if !seen {
+			// The first row for a job is its latest finished run.
+			out[item.JobID] = domain.JobRunHealth{Status: domain.JobRunStatus(item.Status), Streak: 1}
+			continue
+		}
+		if broken[item.JobID] {
+			continue
+		}
+		if string(health.Status) == item.Status {
+			health.Streak++
+			out[item.JobID] = health
+			continue
+		}
+		broken[item.JobID] = true
+	}
+	return out, nil
+}
+
 // ListEnabledByUser lists a single user's enabled jobs (dashboard).
 func (r *ScheduleRepository) ListEnabledByUser(ctx context.Context, userID string) ([]domain.ScheduledJob, error) {
 	return r.query(ctx,

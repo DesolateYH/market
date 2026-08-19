@@ -134,7 +134,42 @@ func (s *ScheduleService) Get(ctx context.Context, userID, id string) (domain.Sc
 }
 
 func (s *ScheduleService) List(ctx context.Context, userID string) ([]domain.ScheduledJob, error) {
-	return s.schedules.List(ctx, userID)
+	jobs, err := s.schedules.List(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.markRunHealth(ctx, userID, jobs), nil
+}
+
+// JobRunHealthReader summarises recent run outcomes per job in one query
+// (repository.JobRunRepository). Optional: without it the list reports no outcome
+// rather than inventing a healthy one.
+type JobRunHealthReader interface {
+	RecentRunHealthByJob(ctx context.Context, userID string) (map[string]domain.JobRunHealth, error)
+}
+
+// markRunHealth fills in how each job has been doing.
+//
+// Context on a page whose job is to list the schedules, so a failed lookup leaves
+// them on screen without it. Absent is the right answer there: a job silently
+// reported as having no outcome reads as "never run", which the list already
+// distinguishes, while a fabricated 成功 would be a claim.
+func (s *ScheduleService) markRunHealth(ctx context.Context, userID string, jobs []domain.ScheduledJob) []domain.ScheduledJob {
+	reader, ok := s.schedules.(JobRunHealthReader)
+	if !ok {
+		return jobs
+	}
+	health, err := reader.RecentRunHealthByJob(ctx, userID)
+	if err != nil {
+		log.Printf("schedules: run health for %s: %v", userID, err)
+		return jobs
+	}
+	for i := range jobs {
+		if h, found := health[jobs[i].ID]; found {
+			jobs[i].LastRunStatus, jobs[i].LastRunStreak = h.Status, h.Streak
+		}
+	}
+	return jobs
 }
 
 func (s *ScheduleService) Update(ctx context.Context, userID, id string, cmd UpdateScheduleCommand) error {
