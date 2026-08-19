@@ -49,11 +49,16 @@ const (
 	// funds. It is the one thing about a book that cannot be read off the
 	// holdings table, and so the one a report away from the app most needs.
 	SectionIndustryMix ReportSection = "industry_mix"
+	// SectionPositionChanges is what moved during the period. A monthly report
+	// that cannot say what changed is a snapshot rather than a report, and for a
+	// book with no trade ledger it is the only record that anything moved.
+	SectionPositionChanges ReportSection = "position_changes"
 )
 
 func (s ReportSection) Valid() bool {
 	switch s {
-	case SectionPortfolioOverview, SectionAISummary, SectionPerformance, SectionAlerts, SectionIndustryMix:
+	case SectionPortfolioOverview, SectionAISummary, SectionPerformance, SectionAlerts, SectionIndustryMix,
+		SectionPositionChanges:
 		return true
 	}
 	return false

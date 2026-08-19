@@ -4,7 +4,7 @@ import { createClient } from './http'
 const client = createClient(60_000)
 
 export type ReportFormat = 'markdown' | 'html' | 'xlsx'
-export type ReportSection = 'portfolio_overview' | 'ai_summary' | 'performance' | 'alerts' | 'industry_mix'
+export type ReportSection = 'portfolio_overview' | 'ai_summary' | 'performance' | 'alerts' | 'industry_mix' | 'position_changes'
 
 export type ReportTemplate = {
   id: string
@@ -48,6 +48,7 @@ export const SECTION_LABELS: Record<ReportSection, string> = {
   performance: '绩效指标',
   alerts: '近期告警',
   industry_mix: '持仓行业分布',
+  position_changes: '持仓变动（近 30 天）',
 }
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? '/api'

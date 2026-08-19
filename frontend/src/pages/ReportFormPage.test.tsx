@@ -177,3 +177,27 @@ describe('ReportFormPage 行业分布区块', () => {
     expect(await screen.findByLabelText('持仓行业分布')).not.toBeChecked()
   })
 })
+
+describe('ReportFormPage 持仓变动区块', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([{ id: 'p1', name: '主组合' }] as never)
+    vi.mocked(createTemplate).mockResolvedValue({ id: 't1' })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // A monthly report that cannot say what changed during the month is a snapshot.
+  it('可以勾选持仓变动并提交', async () => {
+    renderAt('/reports/new')
+    await waitFor(() => expect(screen.getByLabelText('主组合')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '月报' } })
+    fireEvent.click(screen.getByLabelText('主组合'))
+    fireEvent.click(screen.getByLabelText('持仓变动（近 30 天）'))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(createTemplate).toHaveBeenCalled())
+    expect(vi.mocked(createTemplate).mock.calls[0][0].sections).toContain('position_changes')
+  })
+})

@@ -223,3 +223,83 @@ func TestReportLedgerBreaksDownByCode(t *testing.T) {
 		t.Fatalf("the unamortizable code has no explanation:\n%s", text)
 	}
 }
+
+type fakeReportChanges struct {
+	view   PositionChangesView
+	err    error
+	called int
+	gotRng string
+}
+
+func (f *fakeReportChanges) Changes(_ context.Context, _, _, rng string) (PositionChangesView, error) {
+	f.called++
+	f.gotRng = rng
+	return f.view, f.err
+}
+
+func reportWithChanges(t *testing.T, changes ReportChangeReader) (*ReportService, PortfolioRepo) {
+	t.Helper()
+	svc := NewReportService(ReportServiceArgs{
+		Reports:    newFakeReportRepo(),
+		Portfolios: newFakePortfolioRepo(),
+		LatestRun:  fakeLatestRun{ok: false},
+		Perf:       fakePerfReader{},
+		Alerts:     fakeAlertEventReader{},
+		Changes:    changes,
+		Renderers:  []reportgen.Renderer{reportgen.NewMarkdownRenderer()},
+		ReportsDir: t.TempDir(),
+	})
+	return svc, nil
+}
+
+// A monthly report that cannot say what changed during the month is a snapshot.
+func TestReportRendersThePositionChangesWhenAsked(t *testing.T) {
+	changes := &fakeReportChanges{view: PositionChangesView{
+		PositionChanges: domain.PositionChanges{
+			FromDate: "2026-07-01", ToDate: "2026-08-01", Unchanged: 3,
+			Changes: []domain.PositionChange{
+				{Code: "110022", Kind: domain.PositionAdded, AfterAmount: 5000, Attributed: true},
+			},
+		},
+	}}
+	svc, _ := reportWithChanges(t, changes)
+	repo := newFakePortfolioRepo()
+	svc.portfolios = repo
+
+	body := renderedBody(t, svc, repo, []string{string(domain.SectionPositionChanges)})
+	if !strings.Contains(body, "持仓变动") || !strings.Contains(body, "110022") {
+		t.Fatalf("changes section missing:\n%s", body)
+	}
+	// A report covers a period; the whole history is a different question.
+	if changes.gotRng != "30d" {
+		t.Fatalf("window = %q, want 30d", changes.gotRng)
+	}
+}
+
+// A snapshot read plus a diff is cheap next to a classification, but it is still
+// work nobody asked for.
+func TestReportSkipsTheChangesWhenTheSectionIsNotPicked(t *testing.T) {
+	changes := &fakeReportChanges{}
+	svc, _ := reportWithChanges(t, changes)
+	repo := newFakePortfolioRepo()
+	svc.portfolios = repo
+
+	renderedBody(t, svc, repo, []string{string(domain.SectionPortfolioOverview)})
+	if changes.called != 0 {
+		t.Fatalf("called %d times for a template that did not ask", changes.called)
+	}
+}
+
+func TestReportStillRendersWhenTheChangesLookupFails(t *testing.T) {
+	svc, _ := reportWithChanges(t, &fakeReportChanges{err: errors.New("db down")})
+	repo := newFakePortfolioRepo()
+	svc.portfolios = repo
+
+	body := renderedBody(t, svc, repo, []string{string(domain.SectionPositionChanges), string(domain.SectionPortfolioOverview)})
+	if !strings.Contains(body, "110022") {
+		t.Fatalf("the rest of the report should still render:\n%s", body)
+	}
+	if strings.Contains(body, "持仓变动") {
+		t.Fatalf("a failed lookup must not render an empty section:\n%s", body)
+	}
+}

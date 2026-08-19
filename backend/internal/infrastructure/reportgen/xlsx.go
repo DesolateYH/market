@@ -108,6 +108,10 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 		used = true
 	}
 
+	if hasSection(sections, domain.SectionPositionChanges) && writeChangeSheet(f, data) {
+		used = true
+	}
+
 	if hasSection(sections, domain.SectionAlerts) {
 		sheet := "Alerts"
 		_, _ = f.NewSheet(sheet)
@@ -288,4 +292,45 @@ func writeLedgerByCodeSheet(f *excelize.File, data ReportData) {
 			row++
 		}
 	}
+}
+
+// writeChangeSheet adds what moved during the window. Reports true when it wrote
+// anything.
+//
+// The share cell is left empty rather than zeroed for a row no price could
+// attribute: a 0 there both reads as "no change" and gets averaged into nonsense
+// by a spreadsheet. 变动 carries the hedged wording for the same rows.
+func writeChangeSheet(f *excelize.File, data ReportData) bool {
+	var withChanges []PortfolioSection
+	for _, p := range data.Portfolios {
+		if p.PositionChanges != nil && len(p.PositionChanges.Changes) > 0 {
+			withChanges = append(withChanges, p)
+		}
+	}
+	if len(withChanges) == 0 {
+		return false
+	}
+	sheet := "PositionChanges"
+	_, _ = f.NewSheet(sheet)
+	f.SetSheetRow(sheet, "A1", &[]any{"组合", "起始日", "截止日", "代码", "名称", "变动", "份额变化", "变动前金额", "变动后金额", "能否确认为交易"})
+	row := 2
+	for _, p := range withChanges {
+		changes := p.PositionChanges
+		for _, change := range changes.Changes {
+			var shares any
+			if change.SharesDelta != nil {
+				shares = *change.SharesDelta
+			}
+			attributed := "是"
+			if !change.Attributed {
+				attributed = "否（当时取不到价格）"
+			}
+			f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
+				p.Name, changes.FromDate, changes.ToDate, change.Code, change.Name,
+				changeLabel(change), shares, change.BeforeAmount, change.AfterAmount, attributed,
+			})
+			row++
+		}
+	}
+	return true
 }

@@ -65,6 +65,10 @@ type PortfolioSection struct {
 	// denominator and lists the money it could not classify, and a report-local
 	// copy would be a second place for those rules to drift.
 	IndustryMix *domain.IndustryMix
+	// PositionChanges is what moved over the reporting window. Nil when it could
+	// not be worked out at all; a value with an empty FromDate means there were not
+	// enough observations to compare, which is not the same as nothing moving.
+	PositionChanges *domain.PositionChanges
 }
 
 // LedgerSummary is what the 交易流水 adds to a report: money actually banked,
@@ -149,6 +153,44 @@ func hasCurve(p PortfolioSection) bool { return len(p.ValuePoints) >= 2 }
 
 // noCurveNote replaces the figures when there is no curve.
 const noCurveNote = "还没有市值观测点（或只有一个），累计收益率与回撤无法计算——每个交易日会自动记录一次市值，攒够两天才有曲线"
+
+// changeLabel names a position move for a reader.
+//
+// An unattributed row gets 金额变多/金额变少 rather than 加仓/减仓: an amount-based
+// holding's value moves with the market every day, and this file is read months
+// later with nothing beside it to correct the claim.
+func changeLabel(change domain.PositionChange) string {
+	switch change.Kind {
+	case domain.PositionAdded:
+		return "新增"
+	case domain.PositionRemoved:
+		return "清空"
+	case domain.PositionIncreased:
+		if change.Attributed {
+			return "加仓"
+		}
+		return "金额变多"
+	case domain.PositionReduced:
+		if change.Attributed {
+			return "减仓"
+		}
+		return "金额变少"
+	}
+	return string(change.Kind)
+}
+
+// changeShares is the share delta, or an em dash when no price was available to
+// derive one from.
+func changeShares(change domain.PositionChange) string {
+	if change.SharesDelta == nil {
+		return "—"
+	}
+	return strconv.FormatFloat(*change.SharesDelta, 'f', -1, 64)
+}
+
+// noChangeWindowNote covers the case that would otherwise render as "nothing
+// moved", which is the one thing it does not mean.
+const noChangeWindowNote = "这段时间内没有足够的市值记录（不足两天），无法比较持仓变动。"
 
 // orDash keeps an empty cell from collapsing a table row. An unnamed holding is
 // normal — a code straight off a screenshot often has no name — and an empty cell

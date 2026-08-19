@@ -141,6 +141,32 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 			}
 			b.WriteString("\n")
 		}
+		if hasSection(sections, domain.SectionPositionChanges) && p.PositionChanges != nil {
+			changes := p.PositionChanges
+			b.WriteString("### 持仓变动\n\n")
+			if changes.FromDate == "" {
+				fmt.Fprintf(&b, "_%s_\n\n", noChangeWindowNote)
+			} else {
+				fmt.Fprintf(&b, "_比较 %s 与 %s 两天的快照，另有 %d 个持仓没有变动_\n\n",
+					changes.FromDate, changes.ToDate, changes.Unchanged)
+				if len(changes.Changes) == 0 {
+					b.WriteString("_这段时间内持仓没有变动。_\n\n")
+				} else {
+					b.WriteString("| 代码 | 名称 | 变动 | 份额 | 金额 |\n|---|---|---|---|---|\n")
+					for _, change := range changes.Changes {
+						fmt.Fprintf(&b, "| %s | %s | %s | %s | %.2f → %.2f |\n",
+							change.Code, orDash(change.Name), changeLabel(change), changeShares(change),
+							change.BeforeAmount, change.AfterAmount)
+					}
+					b.WriteString("\n")
+					// The rule the whole section rests on, stated where the numbers are.
+					b.WriteString("_判断依据是份额而不是金额：金额每天随行情变动，只看金额会把上涨读成加仓。_\n\n")
+					if changes.Unattributed > 0 {
+						fmt.Fprintf(&b, "_其中 %d 行当时取不到价格，只能给出金额变化，不能断定是不是交易。_\n\n", changes.Unattributed)
+					}
+				}
+			}
+		}
 		if hasSection(sections, domain.SectionAISummary) && p.AISummaryMD != "" {
 			b.WriteString("### AI 分析摘要\n\n")
 			b.WriteString(p.AISummaryMD)

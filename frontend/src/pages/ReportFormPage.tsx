@@ -24,7 +24,7 @@ import {
 const FORMATS: ReportFormat[] = ['markdown', 'html', 'xlsx']
 // industry_mix is last and off by default: it is the only section whose data has
 // to be fetched from an upstream, one call per distinct code behind the book.
-const SECTIONS: ReportSection[] = ['portfolio_overview', 'ai_summary', 'performance', 'alerts', 'industry_mix']
+const SECTIONS: ReportSection[] = ['portfolio_overview', 'ai_summary', 'performance', 'alerts', 'industry_mix', 'position_changes']
 
 type FormProps = { isEdit: boolean; initial?: ReportTemplate; onDone: (id: string) => void }
 

@@ -163,6 +163,32 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 				b.WriteString("</ul>")
 			}
 		}
+		if hasSection(sections, domain.SectionPositionChanges) && p.PositionChanges != nil {
+			changes := p.PositionChanges
+			b.WriteString("<h3>持仓变动</h3>")
+			if changes.FromDate == "" {
+				fmt.Fprintf(&b, "<p class=\"muted\">%s</p>", html.EscapeString(noChangeWindowNote))
+			} else {
+				fmt.Fprintf(&b, "<p class=\"muted\">比较 %s 与 %s 两天的快照，另有 %d 个持仓没有变动</p>",
+					html.EscapeString(changes.FromDate), html.EscapeString(changes.ToDate), changes.Unchanged)
+				if len(changes.Changes) == 0 {
+					b.WriteString("<p class=\"muted\">这段时间内持仓没有变动。</p>")
+				} else {
+					b.WriteString("<table><thead><tr><th>代码</th><th>名称</th><th>变动</th><th>份额</th><th>金额</th></tr></thead><tbody>")
+					for _, change := range changes.Changes {
+						fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%.2f → %.2f</td></tr>",
+							html.EscapeString(change.Code), html.EscapeString(orDash(change.Name)),
+							html.EscapeString(changeLabel(change)), html.EscapeString(changeShares(change)),
+							change.BeforeAmount, change.AfterAmount)
+					}
+					b.WriteString("</tbody></table>")
+					b.WriteString("<p class=\"muted\">判断依据是份额而不是金额：金额每天随行情变动，只看金额会把上涨读成加仓。</p>")
+					if changes.Unattributed > 0 {
+						fmt.Fprintf(&b, "<p class=\"muted\">其中 %d 行当时取不到价格，只能给出金额变化，不能断定是不是交易。</p>", changes.Unattributed)
+					}
+				}
+			}
+		}
 		if hasSection(sections, domain.SectionAISummary) && p.AISummaryMD != "" {
 			// AI summary is Markdown (may include GFM tables). Convert to safe HTML;
 			// goldmark strips raw HTML/unsafe URLs by default, preventing injection.

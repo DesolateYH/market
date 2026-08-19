@@ -173,6 +173,7 @@ func main() {
 		Alerts:     alertRepo,
 		Trades:     tradeRepo,
 		Industry:   industryMixService,
+		Changes:    application.NewPositionChangeService(snapshotRepo),
 		Renderers: []reportgen.Renderer{
 			reportgen.NewMarkdownRenderer(),
 			reportgen.NewHTMLRenderer(),

@@ -57,6 +57,12 @@ type ReportIndustryReader interface {
 	IndustryMix(ctx context.Context, userID, portfolioID string) (domain.IndustryMix, error)
 }
 
+// ReportChangeReader works out what moved in a book over a window
+// (application.PositionChangeService). Optional.
+type ReportChangeReader interface {
+	Changes(ctx context.Context, userID, portfolioID, rng string) (PositionChangesView, error)
+}
+
 // AlertEventReader lists recent alert events.
 type AlertEventReader interface {
 	ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error)
@@ -75,6 +81,7 @@ type ReportServiceArgs struct {
 	Alerts     AlertEventReader
 	Trades     ReportTradeReader    // optional
 	Industry   ReportIndustryReader // optional
+	Changes    ReportChangeReader   // optional
 	Renderers  []reportgen.Renderer
 	ReportsDir string
 	Mailer     ReportMailer // optional
@@ -88,6 +95,7 @@ type ReportService struct {
 	alerts     AlertEventReader
 	trades     ReportTradeReader
 	industry   ReportIndustryReader
+	changes    ReportChangeReader
 	renderers  map[string]reportgen.Renderer
 	reportsDir string
 	mailer     ReportMailer
@@ -104,7 +112,7 @@ func NewReportService(args ReportServiceArgs) *ReportService {
 	}
 	return &ReportService{
 		reports: args.Reports, portfolios: args.Portfolios, latestRun: args.LatestRun,
-		perf: args.Perf, alerts: args.Alerts, trades: args.Trades, industry: args.Industry,
+		perf: args.Perf, alerts: args.Alerts, trades: args.Trades, industry: args.Industry, changes: args.Changes,
 		renderers: renderers, reportsDir: dir, mailer: args.Mailer,
 	}
 }
@@ -344,6 +352,19 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 				sec.IndustryMix = &mix
 			} else {
 				log.Printf("report: industry mix for %s: %v", pid, err)
+			}
+		}
+		// Only when asked for, like the industry mix: it is a snapshot read plus a
+		// diff, cheap next to a classification but still work nobody requested.
+		// A window of 30 days rather than the whole history — a report covers a
+		// period, and "what changed since you opened the account" is a different
+		// question with a different answer every month.
+		if s.changes != nil && hasReportSection(tpl.Sections, domain.SectionPositionChanges) {
+			if view, err := s.changes.Changes(ctx, userID, pid, "30d"); err == nil {
+				changes := view.PositionChanges
+				sec.PositionChanges = &changes
+			} else {
+				log.Printf("report: position changes for %s: %v", pid, err)
 			}
 		}
 		data.Portfolios = append(data.Portfolios, sec)
