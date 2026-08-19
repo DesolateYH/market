@@ -1,15 +1,16 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { getApiErrorMessage } from '@/lib/api'
-import { Download, Trash2 } from 'lucide-react'
+import { Download, RefreshCw, Trash2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
-import { deleteReportRun, downloadUrl, listRuns, listTemplates } from '@/lib/report-api'
+import { deleteReportRun, downloadUrl, listRuns, listTemplates, renderTemplate } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
 
@@ -25,6 +26,17 @@ export function ReportRunsPage() {
     mutationFn: (runId: string) => deleteReportRun(runId),
     onSuccess: () => {
       toast.success('已删除该次报表')
+      queryClient.invalidateQueries({ queryKey: ['report-runs'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
+  // Re-runs the template as it stands now, which is not a replay of the failed
+  // inputs — the template may have been edited since. The button says 重新生成
+  // rather than 重试 for that reason.
+  const rerun = useMutation({
+    mutationFn: (templateId: string) => renderTemplate(templateId),
+    onSuccess: () => {
+      toast.success('已重新发起生成')
       queryClient.invalidateQueries({ queryKey: ['report-runs'] })
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
@@ -66,7 +78,15 @@ export function ReportRunsPage() {
                 {filtered.map((run) => (
                   <TableRow key={run.id}>
                     <TableCell>{formatDateTime(run.generated_at)}</TableCell>
-                    <TableCell>{templateName.get(run.template_id) ?? '—'}</TableCell>
+                    {/* Linked so a failed run leads somewhere; a template deleted
+                        since stays plain text rather than a dead link. */}
+                    <TableCell>
+                      {templateName.has(run.template_id) ? (
+                        <Link to={`/reports/${run.template_id}/edit`} className="hover:underline">
+                          {templateName.get(run.template_id)}
+                        </Link>
+                      ) : '—'}
+                    </TableCell>
                     <TableCell className="uppercase">{run.output_format}</TableCell>
                     <TableCell className={`py-1.5 ${runStatusClass(run.status)}`}>{runStatusLabel(run.status)}{run.error_message ? `: ${run.error_message}` : ''}</TableCell>
                     <TableCell>{triggerLabel(run.triggered_by)}</TableCell>
@@ -76,6 +96,21 @@ export function ReportRunsPage() {
                           <a href={downloadUrl(run.id)} className="inline-flex items-center gap-1 text-primary hover:underline">
                             <Download className="h-4 w-4" /> 下载
                           </a>
+                        )}
+                        {/* A failed row offered only 删除: getting the report meant
+                            finding the template on another page. A run swept after a
+                            restart is the common case, and there is nothing wrong
+                            with the template. */}
+                        {run.status === 'failed' && templateName.has(run.template_id) && (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-primary hover:underline disabled:opacity-50"
+                            title="用模板当前的设置重新生成一次，不是重放这次失败的输入"
+                            disabled={rerun.isPending}
+                            onClick={() => rerun.mutate(run.template_id)}
+                          >
+                            <RefreshCw className="h-4 w-4" /> 重新生成
+                          </button>
                         )}
                         {/* Generated files accumulate on disk forever; only
                             the person reading this list knows which are

@@ -129,3 +129,104 @@ func TestSweepOrphanRunsOnAnEmptyDatabase(t *testing.T) {
 		t.Fatalf("期望 0，得到 %d", swept)
 	}
 }
+
+// report_run and job_run carry a 'running' state too, and were missed. A report
+// render killed by a restart spun on the report list forever showing 生成中, with
+// the row offering only 删除 — the exact failure this sweep was written to fix.
+func TestSweepOrphanRunsCoversReportAndJobRuns(t *testing.T) {
+	runs, _, _ := newSweepTestDB(t)
+	ctx := context.Background()
+
+	if _, err := runs.db.ExecContext(ctx,
+		`INSERT INTO report_template (id, user_id, name, sections_json, output_format, created_at, updated_at)
+		 VALUES ('t1', 'u1', '月报', '[]', 'md', 1, 1)`); err != nil {
+		t.Fatalf("insert template: %v", err)
+	}
+	if _, err := runs.db.ExecContext(ctx,
+		`INSERT INTO report_run (id, template_id, triggered_by, status, generated_at, output_format)
+		 VALUES ('rr1', 't1', 'manual', 'running', 1, 'md')`); err != nil {
+		t.Fatalf("insert report run: %v", err)
+	}
+	if _, err := runs.db.ExecContext(ctx,
+		`INSERT INTO scheduled_job (id, user_id, name, kind, cron_expr, payload_json, enabled, created_at, updated_at)
+		 VALUES ('j1', 'u1', '每日分析', 'run_portfolio_analysis', '0 9 * * *', '{}', 1, 1, 1)`); err != nil {
+		t.Fatalf("insert job: %v", err)
+	}
+	if _, err := runs.db.ExecContext(ctx,
+		`INSERT INTO job_run (id, job_id, started_at, status) VALUES ('jr1', 'j1', 1, 'running')`); err != nil {
+		t.Fatalf("insert job run: %v", err)
+	}
+
+	swept, err := SweepOrphanRuns(ctx, runs.db)
+	if err != nil {
+		t.Fatalf("SweepOrphanRuns: %v", err)
+	}
+	if swept != 2 {
+		t.Fatalf("swept %d, want both the report run and the job run", swept)
+	}
+
+	var report struct {
+		Status string `db:"status"`
+		Err    string `db:"error_message"`
+	}
+	if err := runs.db.GetContext(ctx, &report,
+		`SELECT status, error_message FROM report_run WHERE id = 'rr1'`); err != nil {
+		t.Fatalf("select report run: %v", err)
+	}
+	if report.Status != "failed" {
+		t.Fatalf("report run status = %q", report.Status)
+	}
+	if report.Err == "" {
+		t.Fatal("a failure with no reason is a row nobody can act on")
+	}
+
+	// job_run has no error_message column — it keeps its reason in `log`, so the
+	// sweep cannot use one uniform UPDATE for every table.
+	var job struct {
+		Status string `db:"status"`
+		Log    string `db:"log"`
+	}
+	if err := runs.db.GetContext(ctx, &job, `SELECT status, log FROM job_run WHERE id = 'jr1'`); err != nil {
+		t.Fatalf("select job run: %v", err)
+	}
+	if job.Status != "failed" {
+		t.Fatalf("job run status = %q", job.Status)
+	}
+	if job.Log == "" {
+		t.Fatal("the job run's log must say why it is failed")
+	}
+}
+
+// The sweep is only correct because every table that can hold 'running' is in it.
+// Missing one is invisible until a restart lands mid-run, months later, so the
+// list is checked against the schema rather than trusted.
+func TestSweepOrphanRunsCoversEveryTableWithARunningState(t *testing.T) {
+	runs, _, _ := newSweepTestDB(t)
+	ctx := context.Background()
+
+	// Every table whose schema comments a 'running' status, per the migrations.
+	wantTables := map[string]bool{
+		"analysis_run": true, "recommendation_run": true,
+		"industry_recommendation_run": true, "report_run": true, "job_run": true,
+	}
+	covered := map[string]bool{}
+	for _, target := range runTables {
+		covered[target.table] = true
+	}
+	for table := range wantTables {
+		if !covered[table] {
+			t.Errorf("%s can hold a 'running' row and is not swept — a restart mid-run "+
+				"leaves it spinning on the page forever", table)
+		}
+	}
+	for table := range covered {
+		if !wantTables[table] {
+			t.Errorf("%s is swept but is not in the known list; if it is a new run table, "+
+				"add it here so the next one is noticed too", table)
+		}
+	}
+	// And the sweep must actually run against each of them.
+	if _, err := SweepOrphanRuns(ctx, runs.db); err != nil {
+		t.Fatalf("SweepOrphanRuns: %v", err)
+	}
+}

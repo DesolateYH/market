@@ -7,9 +7,15 @@ import type { ReportRun } from '@/lib/report-api'
 
 vi.mock('@/lib/report-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/report-api')>('@/lib/report-api')
-  return { ...actual, listRuns: vi.fn(), listTemplates: vi.fn(), deleteReportRun: vi.fn().mockResolvedValue(undefined) }
+  return {
+    ...actual,
+    listRuns: vi.fn(),
+    listTemplates: vi.fn(),
+    deleteReportRun: vi.fn().mockResolvedValue(undefined),
+    renderTemplate: vi.fn().mockResolvedValue({ run_id: 'r2' }),
+  }
 })
-import { deleteReportRun, listRuns, listTemplates } from '@/lib/report-api'
+import { deleteReportRun, listRuns, listTemplates, renderTemplate } from '@/lib/report-api'
 import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 const run: ReportRun = {
@@ -119,5 +125,53 @@ describe('ReportRunsPage', () => {
     vi.mocked(listTemplates).mockResolvedValue([])
     renderPage()
     expect(await screen.findByText(/邮件发送失败/)).toBeInTheDocument()
+  })
+})
+
+describe('ReportRunsPage 失败后重新生成', () => {
+  const failed: ReportRun = {
+    id: 'r9', template_id: 't1', triggered_by: 'scheduled', status: 'failed',
+    generated_at: '2026-07-01T00:00:00Z', output_format: 'markdown',
+    error_message: '任务未能正常结束（服务已重启）',
+  }
+  beforeEach(() => {
+    vi.mocked(listRuns).mockResolvedValue([failed])
+    vi.mocked(listTemplates).mockResolvedValue([{ id: 't1', name: '月报' }] as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // A failed row offered only 删除: getting the report meant leaving this page,
+  // finding the template and clicking 立即生成 there.
+  it('失败的一行可以直接重新生成', async () => {
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: /重新生成/ }))
+    await waitFor(() => expect(vi.mocked(renderTemplate)).toHaveBeenCalledWith('t1'))
+  })
+
+  it('完成的一行不提供重新生成', async () => {
+    vi.mocked(listRuns).mockResolvedValue([{ ...failed, status: 'completed', error_message: '' }])
+    renderPage()
+
+    await waitFor(() => expect(screen.getByText('月报')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /重新生成/ })).toBeNull()
+  })
+
+  // Nothing to re-run against, so the button would only produce an error.
+  it('模板已删除时不提供重新生成', async () => {
+    vi.mocked(listTemplates).mockResolvedValue([])
+    renderPage()
+
+    await waitFor(() => expect(screen.getByText(/服务已重启/)).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /重新生成/ })).toBeNull()
+  })
+
+  it('模板名链接到模板本身', async () => {
+    renderPage()
+
+    expect(await screen.findByRole('link', { name: '月报' })).toHaveAttribute('href', '/reports/t1/edit')
   })
 })
