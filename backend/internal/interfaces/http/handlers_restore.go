@@ -2,9 +2,12 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"sort"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -73,8 +76,18 @@ type restoreResult struct {
 // existing is overwritten or deleted, so a restore into a non-empty account
 // leaves duplicates rather than losing anything.
 func (h RestoreHandler) Restore(c *gin.Context) {
+	// Read once into raw keys, so a section this build does not know about can be
+	// named rather than silently dropped. The version is pinned at 1 forever (see
+	// backupEnvelope), which means a file from a newer build is indistinguishable
+	// from one this build wrote — and would otherwise restore partially and report
+	// success.
+	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBackupBytes))
+	if err != nil {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "备份文件读取失败")
+		return
+	}
 	var in backupEnvelope
-	if err := c.ShouldBindJSON(&in); err != nil {
+	if err := json.Unmarshal(raw, &in); err != nil {
 		// The decoder's own text names the server's struct fields; the log gets it.
 		log.Printf("bad backup body: %s: %v", c.Request.URL.Path, err)
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "备份文件格式不正确，请确认是本服务导出的文件")
@@ -89,6 +102,10 @@ func (h RestoreHandler) Restore(c *gin.Context) {
 	userID := currentUserID(c)
 	ctx := c.Request.Context()
 	result := restoreResult{Skipped: []string{}}
+	for _, section := range unknownBackupSections(raw) {
+		result.Skipped = append(result.Skipped,
+			fmt.Sprintf("备份里的「%s」本服务不认识，没有恢复（文件可能来自更新的版本）", section))
+	}
 	// Rules reference a portfolio by id, and the restored portfolios get fresh
 	// ones — carry the old id forward so the rules land on the right book.
 	newPortfolioID := map[string]string{}
@@ -224,4 +241,41 @@ func (h RestoreHandler) Restore(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, result)
+}
+
+// maxBackupBytes bounds the read: a restore body is a file the client chose, and
+// the whole point of reading it into memory is to inspect its keys. 64 MiB is far
+// past any real account's authored configuration and far short of a problem.
+const maxBackupBytes = 64 << 20
+
+// knownBackupSections is every top-level key this build understands, so anything
+// else in the file can be reported instead of ignored.
+var knownBackupSections = map[string]bool{
+	"version": true, "exported_at": true,
+	"portfolios": true, "watchlists": true, "alerts": true, "trades": true,
+	"report_templates": true, "schedules": true,
+}
+
+// unknownBackupSections names the keys present in the file that this build has no
+// position on, sorted so the report is stable.
+func unknownBackupSections(raw []byte) []string {
+	var sections map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &sections); err != nil {
+		// Already reported by the typed decode; nothing to add here.
+		return nil
+	}
+	var unknown []string
+	for key, value := range sections {
+		if knownBackupSections[key] {
+			continue
+		}
+		// An empty or null section is not something the file was carrying, so
+		// naming it would be noise about nothing.
+		if len(value) == 0 || string(value) == "null" || string(value) == "[]" || string(value) == "{}" {
+			continue
+		}
+		unknown = append(unknown, key)
+	}
+	sort.Strings(unknown)
+	return unknown
 }

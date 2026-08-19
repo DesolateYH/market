@@ -262,3 +262,63 @@ func TestBackupWithoutTheConfigServices(t *testing.T) {
 		t.Fatalf("a job was silently dropped: %+v", result)
 	}
 }
+
+// The version is pinned at 1 forever, so a file written by a newer build is
+// indistinguishable from one this build wrote. Restoring it partially and reporting
+// success is the failure this guards: the sections nobody understood are named.
+func TestRestoreNamesSectionsItDoesNotUnderstand(t *testing.T) {
+	store := oneBook()
+	cfg := &configStore{}
+	r := newTestRouter(RouterArgs{
+		RestoreHandler: NewRestoreHandler(store, wlWriter{store}, store, tradeWriter{store}).WithConfig(cfg, cfg),
+		AllowedOrigins: []string{"*"},
+	})
+
+	body := `{"version":1,"portfolios":[],"verdicts":[{"id":"v1"}],"budget_plans":[{"id":"b1"}]}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/backup/restore", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var result restoreResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &result)
+	joined := strings.Join(result.Skipped, "\n")
+	for _, want := range []string{"verdicts", "budget_plans"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("unknown section %q was silently dropped: %+v", want, result.Skipped)
+		}
+	}
+	// Sorted, so the report does not shuffle between runs.
+	if strings.Index(joined, "budget_plans") > strings.Index(joined, "verdicts") {
+		t.Fatalf("unknown sections are not in a stable order: %+v", result.Skipped)
+	}
+}
+
+// A file this build wrote produces no such noise, including one whose optional
+// sections are absent or empty.
+func TestRestoreIsQuietAboutAFileItFullyUnderstands(t *testing.T) {
+	store := oneBook()
+	cfg := &configStore{}
+	r := newTestRouter(RouterArgs{
+		RestoreHandler: NewRestoreHandler(store, wlWriter{store}, store, tradeWriter{store}).WithConfig(cfg, cfg),
+		AllowedOrigins: []string{"*"},
+	})
+
+	body := `{"version":1,"exported_at":"2026-08-19T00:00:00Z","portfolios":[],"watchlists":[],
+	          "alerts":[],"trades":[],"report_templates":[],"schedules":[],"future_thing":[]}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/backup/restore", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(rec, req)
+
+	var result restoreResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &result)
+	// future_thing is present but empty: it carried nothing, so naming it would be
+	// noise about nothing.
+	if len(result.Skipped) != 0 {
+		t.Fatalf("expected a quiet restore, got %+v", result.Skipped)
+	}
+}
