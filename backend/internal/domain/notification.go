@@ -22,4 +22,11 @@ type Notification struct {
 	Payload   json.RawMessage  `json:"payload"`
 	ReadAt    *time.Time       `json:"read_at,omitempty"`
 	CreatedAt time.Time        `json:"created_at"`
+	// DeliveryError names the outbound channels that did not accept this, with the
+	// reason each gave. Empty means every requested channel took it — the in-app
+	// copy is the row itself and cannot fail.
+	//
+	// It lives on the notification rather than in a log because the row that says
+	// 回撤超过 10% is exactly where "and the email did not go out" belongs.
+	DeliveryError string `json:"delivery_error,omitempty"`
 }

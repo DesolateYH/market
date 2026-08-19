@@ -12,6 +12,14 @@ export type Notification = {
   payload?: { portfolio_id?: string; rule_id?: string; digest_id?: string }
   read_at?: string
   created_at: string
+  /**
+   * Outbound channels that did not accept this, with the reason each gave.
+   *
+   * Absent when everything went out. The in-app copy always succeeds and reads
+   * identically either way, so without this an email that never arrived is
+   * indistinguishable from one that did.
+   */
+  delivery_error?: string
 }
 
 export async function listNotifications(unreadOnly = false, limit = 50): Promise<Notification[]> {

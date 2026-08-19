@@ -166,3 +166,48 @@ func TestNotificationRepository_DeleteRead(t *testing.T) {
 		t.Fatalf("another user lost %d notifications", 1-len(theirs))
 	}
 }
+
+// The in-app copy has to land before anything is attempted, so recording an
+// outbound failure is a second write against a row that already exists.
+func TestNotificationRepository_NoteDeliveryError(t *testing.T) {
+	repo := newNotificationRepoForTest(t)
+	ctx := context.Background()
+	id, err := repo.Create(ctx, "u1", domain.Notification{
+		Kind: domain.NotificationKindAlert, Severity: domain.SeverityCritical,
+		Title: "告警：止损", BodyMD: "跌破 -15%",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// A freshly archived notification carries no failure: a note on a row has to
+	// mean something went wrong, not merely that the row was dispatched.
+	list, err := repo.List(ctx, "u1", false, 10)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(list) != 1 || list[0].DeliveryError != "" {
+		t.Fatalf("fresh notification = %+v", list)
+	}
+
+	if err := repo.NoteDeliveryError(ctx, "u1", id, "smtp：dial tcp: connection refused"); err != nil {
+		t.Fatalf("NoteDeliveryError: %v", err)
+	}
+	list, _ = repo.List(ctx, "u1", false, 10)
+	if len(list) != 1 || list[0].DeliveryError != "smtp：dial tcp: connection refused" {
+		t.Fatalf("note not read back: %+v", list)
+	}
+	// The notification itself is untouched — the alert is still the alert.
+	if list[0].Title != "告警：止损" || list[0].BodyMD != "跌破 -15%" {
+		t.Fatalf("the notification was altered: %+v", list[0])
+	}
+
+	// And another account cannot write the note, however right the id is.
+	if err := repo.NoteDeliveryError(ctx, "someone-else", id, "伪造"); err != nil {
+		t.Fatalf("NoteDeliveryError: %v", err)
+	}
+	list, _ = repo.List(ctx, "u1", false, 10)
+	if list[0].DeliveryError != "smtp：dial tcp: connection refused" {
+		t.Fatalf("another account overwrote the note: %q", list[0].DeliveryError)
+	}
+}

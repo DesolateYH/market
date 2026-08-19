@@ -42,21 +42,38 @@ func (r *NotificationRepository) Create(ctx context.Context, userID string, n do
 }
 
 type notificationRow struct {
-	ID          string        `db:"id"`
-	Kind        string        `db:"kind"`
-	Severity    string        `db:"severity"`
-	Title       string        `db:"title"`
-	BodyMD      string        `db:"body_md"`
-	PayloadJSON string        `db:"payload_json"`
-	ReadAt      sql.NullInt64 `db:"read_at"`
-	CreatedAt   int64         `db:"created_at"`
+	ID            string        `db:"id"`
+	Kind          string        `db:"kind"`
+	Severity      string        `db:"severity"`
+	Title         string        `db:"title"`
+	BodyMD        string        `db:"body_md"`
+	PayloadJSON   string        `db:"payload_json"`
+	ReadAt        sql.NullInt64 `db:"read_at"`
+	CreatedAt     int64         `db:"created_at"`
+	DeliveryError string        `db:"delivery_error"`
+}
+
+// NoteDeliveryError records that an outbound channel refused this notification.
+//
+// A separate write from Create on purpose: the archive has to land before anything
+// is attempted, so the in-app copy exists even if every channel is down. Scoped by
+// user_id like every other statement here — the id is one this process just minted,
+// but a write that would land on someone else's row given the wrong id is not a
+// property worth relying on.
+func (r *NotificationRepository) NoteDeliveryError(ctx context.Context, userID, id, message string) error {
+	if _, err := r.db.ExecContext(ctx,
+		`UPDATE notification SET delivery_error = ? WHERE id = ? AND user_id = ?`, message, id, userID); err != nil {
+		return fmt.Errorf("notification note delivery error: %w", err)
+	}
+	return nil
 }
 
 func (r *NotificationRepository) List(ctx context.Context, userID string, unreadOnly bool, limit int) ([]domain.Notification, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	q := `SELECT id, kind, severity, title, body_md, payload_json, read_at, created_at FROM notification WHERE user_id = ?`
+	q := `SELECT id, kind, severity, title, body_md, payload_json, read_at, created_at, delivery_error
+	      FROM notification WHERE user_id = ?`
 	if unreadOnly {
 		q += ` AND read_at IS NULL`
 	}
@@ -70,7 +87,7 @@ func (r *NotificationRepository) List(ctx context.Context, userID string, unread
 		n := domain.Notification{
 			ID: row.ID, Kind: domain.NotificationKind(row.Kind), Severity: domain.AlertSeverity(row.Severity),
 			Title: row.Title, BodyMD: row.BodyMD, Payload: json.RawMessage(row.PayloadJSON),
-			CreatedAt: time.Unix(row.CreatedAt, 0).UTC(),
+			CreatedAt: time.Unix(row.CreatedAt, 0).UTC(), DeliveryError: row.DeliveryError,
 		}
 		if row.ReadAt.Valid {
 			t := time.Unix(row.ReadAt.Int64, 0).UTC()

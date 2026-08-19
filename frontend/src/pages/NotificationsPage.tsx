@@ -155,6 +155,14 @@ export function NotificationsPage() {
               </CardHeader>
               <CardContent>
                 <p className="text-sm text-muted-foreground">{n.body_md}</p>
+                {/* The in-app copy always succeeds, so an email that never arrived
+                    looks exactly like one that did. This is the only place the
+                    reader would find out. */}
+                {n.delivery_error ? (
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                    这条只到了站内：{n.delivery_error}
+                  </p>
+                ) : null}
                 <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(n.created_at)}</p>
                 {link ? <Link to={link} className="mt-1 inline-block text-xs text-primary hover:underline">查看详情 →</Link> : null}
               </CardContent>

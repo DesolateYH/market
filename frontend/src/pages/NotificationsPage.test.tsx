@@ -82,6 +82,35 @@ describe('NotificationsPage', () => {
     expect(links[1]).toHaveAttribute('href', '/news')
   })
 
+  // The in-app copy always succeeds, so an email that never went out looks exactly
+  // like one that did. Someone who set up SMTP for a stop-loss could go a month
+  // without learning it was never delivered.
+  it('说明这条只到了站内，以及为什么', async () => {
+    vi.mocked(listNotifications).mockResolvedValue([
+      {
+        id: 'n1', kind: 'alert', severity: 'critical', title: '止损告警', body_md: '跌破 -15%',
+        created_at: '2026-06-02T00:00:00Z',
+        delivery_error: 'smtp：dial tcp: connection refused',
+      },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText(/这条只到了站内：smtp：dial tcp: connection refused/)).toBeInTheDocument()
+  })
+
+  it('全部送达时不提这件事', async () => {
+    vi.mocked(listNotifications).mockResolvedValue([
+      {
+        id: 'n1', kind: 'alert', severity: 'warning', title: '告警', body_md: '正文',
+        created_at: '2026-06-02T00:00:00Z',
+      },
+    ] as never)
+    renderPage()
+
+    await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument())
+    expect(screen.queryByText(/只到了站内/)).toBeNull()
+  })
+
   it('gives the delete button an accessible name', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 告警')).toBeInTheDocument())
