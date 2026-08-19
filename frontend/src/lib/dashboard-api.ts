@@ -8,7 +8,16 @@ export type DashJob = { id: string; name: string; cron_expr: string; next_run_at
 export type DashReport = { id: string; status: string; output_format: string; generated_at: string }
 
 export type Overview = {
+  /** Live books only — archived ones are counted in archived_count instead. */
   portfolio_count: number
+  /**
+   * Books left out of every holdings figure below, because a retired book is not
+   * what the account holds now. Absent when there are none.
+   *
+   * Realized P&L deliberately still includes them: money banked in a book you
+   * later retired is still money you banked.
+   */
+  archived_count?: number
   total_invested: number
   total_cash: number
   /** Cost basis summed over the holdings that carry one; 0 means none do. */

@@ -564,3 +564,56 @@ describe('DashboardPage 失效的告警', () => {
     expect(within(card).getByText(/暂无待办/)).toBeInTheDocument()
   })
 })
+
+describe('DashboardPage 已归档的账', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([])
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // 总资产 no longer counts retired books, which is right — and a total that
+  // silently shrank when a book was archived would read as money gone missing.
+  it('说明总资产不含已归档的账', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, archived_count: 2, total_invested: 6000, total_cash: 1000,
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('stat-总资产')
+    expect(within(card).getByText(/不含已归档的 2 本/)).toBeInTheDocument()
+  })
+
+  it('没有归档的账时不提这件事', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 6000, total_cash: 1000,
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('stat-总资产')
+    expect(within(card).queryByText(/已归档/)).toBeNull()
+  })
+
+  // Telling someone with a retired book to go and create their first one loses
+  // their history behind a message that is simply wrong.
+  it('全部归档时不说「还没有组合」', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 0, archived_count: 3, total_invested: 0, total_cash: 0,
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+
+    expect(await screen.findByText('在用的组合都已归档')).toBeInTheDocument()
+    expect(screen.getByText(/已归档的 3 本还留着流水、快照和分析记录/)).toBeInTheDocument()
+    expect(screen.queryByText('还没有组合')).toBeNull()
+  })
+})

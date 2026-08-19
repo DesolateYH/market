@@ -248,14 +248,23 @@ export function DashboardPage() {
   const attention = data.unread_notifications + failedReports + freshAlerts + deadAlerts
   const totalCost = data.total_cost ?? 0
 
+  const archivedCount = data.archived_count ?? 0
+
   if (data.portfolio_count === 0) {
     return (
       <div className="space-y-5">
         <PageHeader title="仪表盘" />
+        {/* Every book archived is not the same as never having had one: telling
+            someone with a retired book to go and create their first one loses
+            their history behind a wrong message. */}
         <EmptyState
           icon={<Briefcase className="h-8 w-8" />}
-          title="还没有组合"
-          hint="建一个组合后，这里会显示总资产、今日盈亏和持仓异动。"
+          title={archivedCount > 0 ? '在用的组合都已归档' : '还没有组合'}
+          hint={
+            archivedCount > 0
+              ? `已归档的 ${archivedCount} 本还留着流水、快照和分析记录，在组合列表里可以展开查看或撤销归档。`
+              : '建一个组合后，这里会显示总资产、今日盈亏和持仓异动。'
+          }
           action={
             <div className="flex flex-wrap justify-center gap-2">
               <Button asChild><Link to="/portfolios/new">新建组合</Link></Button>
@@ -284,7 +293,12 @@ export function DashboardPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           title="总资产"
-          hint={`持仓 ${formatAmount(data.total_invested)} · 现金 ${formatAmount(data.total_cash)}`}
+          hint={
+            `持仓 ${formatAmount(data.total_invested)} · 现金 ${formatAmount(data.total_cash)}` +
+            // A total that silently shrank when a book was archived would read as
+            // money having gone missing.
+            (archivedCount > 0 ? ` · 不含已归档的 ${archivedCount} 本` : '')
+          }
         >
           {formatMoney(data.total_invested + data.total_cash)}
         </StatCard>
@@ -338,6 +352,9 @@ export function DashboardPage() {
       <CountStrip
         items={[
           { label: '组合', value: data.portfolio_count, to: '/portfolios' },
+          ...(archivedCount > 0
+            ? [{ label: '已归档', value: archivedCount, to: '/portfolios', suffix: '本' }]
+            : []),
           { label: '近 7 天分析', value: data.recent_analysis_count, suffix: '次' },
           { label: '未读通知', value: data.unread_notifications, to: '/notifications' },
           { label: '活跃告警', value: data.active_alert_count, to: '/alerts', suffix: '条规则' },

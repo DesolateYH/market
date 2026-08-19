@@ -81,9 +81,15 @@ func NewDashboardService(args DashboardServiceArgs) *DashboardService {
 const assetTrendDays = 90
 
 type Overview struct {
-	PortfolioCount int     `json:"portfolio_count"`
-	TotalInvested  float64 `json:"total_invested"`
-	TotalCash      float64 `json:"total_cash"`
+	// PortfolioCount is the live books only, so it matches the list the user sees
+	// — the portfolios page hides archived books behind a toggle.
+	PortfolioCount int `json:"portfolio_count"`
+	// ArchivedCount is how many books were left out of every holdings figure
+	// below. A total that quietly shrinks when someone tidies up is worse than
+	// one that is too big: this is what lets the page say so.
+	ArchivedCount int     `json:"archived_count,omitempty"`
+	TotalInvested float64 `json:"total_invested"`
+	TotalCash     float64 `json:"total_cash"`
 	// TotalCost and TotalGain cover only the holdings that carry a cost basis
 	// — cost is optional, so a book can be partly costed. Pairing every gain
 	// with its own cost keeps TotalGain/TotalCost an honest return; zero cost
@@ -105,6 +111,11 @@ type Overview struct {
 	RecentReports     []domain.ReportRun    `json:"recent_reports"`
 	// AssetTrend is total value per trading day across all the account's
 	// portfolios, from the daily snapshots.
+	//
+	// Archived books are not filtered out of the history: those snapshots were
+	// true on the day they were taken, and removing them would redraw the past to
+	// match today's bookkeeping. An archived book simply stops producing new
+	// points, so the line flattens forward rather than being rewritten backwards.
 	AssetTrend []repository.DailyTotal `json:"asset_trend"`
 	// RealizedPnL is money actually banked — sales and dividends, net of the cost
 	// they carried away. It is derived from the ledger and so is entirely separate
@@ -174,11 +185,18 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 	if err != nil {
 		return ov, err
 	}
-	ov.PortfolioCount = len(portfolios)
 	// Gathered so the account-wide P&L can be built from the same rules one book
 	// uses (domain.BuildBookPnL), rather than a second copy of them here.
 	var allHoldings []domain.Holding
 	for _, p := range portfolios {
+		// An archived book is retired, and what it used to hold is not what the
+		// account holds now. Counting it here made 总资产 disagree with the 全部持仓
+		// card on the same page, which excludes archived books by construction.
+		if p.Archived() {
+			ov.ArchivedCount++
+			continue
+		}
+		ov.PortfolioCount++
 		ov.TotalCash += p.CashAmount
 		allHoldings = append(allHoldings, p.Holdings...)
 		for _, h := range p.Holdings {
@@ -272,6 +290,12 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		ov.AssetTrend = []repository.DailyTotal{}
 	}
 
+	// Deliberately every book, archived included: money banked in a book you later
+	// retired is still money you banked, and a lifetime realized figure that fell
+	// the day someone tidied up would be false. The asymmetry with the holdings
+	// figures above is the point — those are "what I hold now", this is "what I
+	// have made".
+	//
 	// Like the trend, one card: a ledger read that fails logs and leaves the card
 	// empty rather than failing the whole overview.
 	ledgerRead := false
