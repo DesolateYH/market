@@ -12,6 +12,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	"market-backend/internal/domain"
+	"strings"
 )
 
 type AnalysisRunRepository struct {
@@ -31,9 +32,17 @@ type RunSummary struct {
 	StartedAt     time.Time                `json:"started_at"`
 	CompletedAt   *time.Time               `json:"completed_at,omitempty"`
 	HoldingsCount int                      `json:"holdings_count"`
-	WarningsCount int                      `json:"warnings_count"`
-	ErrorMessage  string                   `json:"error_message"`
+	// HoldingLabels names the first few positions the run covered, so a list of
+	// runs says what each one was about rather than only how many rows it had.
+	// Name where the holding carried one, code otherwise — never a blank.
+	HoldingLabels []string `json:"holding_labels,omitempty"`
+	WarningsCount int      `json:"warnings_count"`
+	ErrorMessage  string   `json:"error_message"`
 }
+
+// summaryLabelCap is how many positions a summary names. Enough to recognise a run,
+// short enough to stay on one line beside the date; HoldingsCount carries the rest.
+const summaryLabelCap = 4
 
 // Create inserts a new run in the "running" state and returns its id.
 func (r *AnalysisRunRepository) Create(ctx context.Context, userID, portfolioID string, trigger domain.TriggeredBy) (string, error) {
@@ -181,6 +190,27 @@ func (r *AnalysisRunRepository) ListQuick(ctx context.Context, userID string, li
 	return rowsToSummaries(rows), nil
 }
 
+// holdingLabels is the first few holdings, named as a human would recognise them.
+func holdingLabels(holdings []domain.AnalyzedHolding) []string {
+	if len(holdings) == 0 {
+		return nil
+	}
+	labels := make([]string, 0, min(len(holdings), summaryLabelCap))
+	for _, holding := range holdings {
+		if len(labels) == summaryLabelCap {
+			break
+		}
+		label := strings.TrimSpace(holding.Quote.Name)
+		if label == "" {
+			label = holding.Code
+		}
+		if label != "" {
+			labels = append(labels, label)
+		}
+	}
+	return labels
+}
+
 func rowsToSummaries(rows []runRow) []RunSummary {
 	out := make([]RunSummary, 0, len(rows))
 	for _, row := range rows {
@@ -193,6 +223,7 @@ func rowsToSummaries(rows []runRow) []RunSummary {
 			StartedAt:     run.StartedAt,
 			CompletedAt:   run.CompletedAt,
 			HoldingsCount: len(run.Holdings),
+			HoldingLabels: holdingLabels(run.Holdings),
 			WarningsCount: len(run.Warnings),
 			ErrorMessage:  run.ErrorMessage,
 		})

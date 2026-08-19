@@ -308,3 +308,40 @@ func TestAnalysisRunRepository_CrossUserIsolation(t *testing.T) {
 		t.Fatalf("Get as userA: %v", err)
 	}
 }
+
+// A list of runs that says only "3 个持仓" gives no way back to the one you want.
+func TestRunSummaryNamesTheFirstFewHoldings(t *testing.T) {
+	labels := holdingLabels([]domain.AnalyzedHolding{
+		{Code: "110022", Quote: domain.AssetQuote{Name: "易方达消费"}},
+		{Code: "600519", Quote: domain.AssetQuote{Name: "贵州茅台"}},
+	})
+	if len(labels) != 2 || labels[0] != "易方达消费" || labels[1] != "贵州茅台" {
+		t.Fatalf("labels = %+v", labels)
+	}
+}
+
+// A holding whose name never arrived is still recognisable by its code; a blank
+// would be a gap in the middle of the line.
+func TestRunSummaryFallsBackToTheCode(t *testing.T) {
+	labels := holdingLabels([]domain.AnalyzedHolding{{Code: "005827"}})
+	if len(labels) != 1 || labels[0] != "005827" {
+		t.Fatalf("labels = %+v", labels)
+	}
+}
+
+// Capped so the line stays beside the date; HoldingsCount already carries the rest.
+func TestRunSummaryCapsTheLabels(t *testing.T) {
+	var holdings []domain.AnalyzedHolding
+	for i := 0; i < 12; i++ {
+		holdings = append(holdings, domain.AnalyzedHolding{Code: "code"})
+	}
+	if got := len(holdingLabels(holdings)); got != summaryLabelCap {
+		t.Fatalf("labels = %d, want the cap %d", got, summaryLabelCap)
+	}
+}
+
+func TestRunSummaryHasNoLabelsForAnEmptyRun(t *testing.T) {
+	if labels := holdingLabels(nil); labels != nil {
+		t.Fatalf("labels = %+v, want nil so the key is omitted", labels)
+	}
+}

@@ -73,6 +73,34 @@ describe('QuickAnalyzePage', () => {
     expect(screen.getByRole('link', { name: /查看/ })).toHaveAttribute('href', '/runs/q1')
   })
 
+  // "3 个持仓" is not a way back to the run you wanted.
+  it('names what each past analysis covered', async () => {
+    vi.mocked(listQuickRuns).mockResolvedValue([
+      {
+        id: 'q1', portfolio_id: '', triggered_by: 'manual', status: 'completed',
+        started_at: '2026-07-25T02:00:00Z', holdings_count: 2,
+        holding_labels: ['易方达消费', '贵州茅台'], warnings_count: 0, error_message: '',
+      },
+    ])
+    renderAt('/quick-analyze')
+    expect(await screen.findByText(/易方达消费、贵州茅台/)).toBeInTheDocument()
+    // Everything is named, so there is nothing left to count.
+    expect(screen.queryByText(/个持仓/)).toBeNull()
+  })
+
+  // The names are capped, so the count has to say that what is visible is not all.
+  it('keeps the count when the names are truncated', async () => {
+    vi.mocked(listQuickRuns).mockResolvedValue([
+      {
+        id: 'q1', portfolio_id: '', triggered_by: 'manual', status: 'completed',
+        started_at: '2026-07-25T02:00:00Z', holdings_count: 9,
+        holding_labels: ['易方达消费', '贵州茅台'], warnings_count: 0, error_message: '',
+      },
+    ])
+    renderAt('/quick-analyze')
+    expect(await screen.findByText(/易方达消费、贵州茅台 等 9 个持仓/)).toBeInTheDocument()
+  })
+
   it('hides the history card when there are no quick analyses yet', async () => {
     vi.mocked(listQuickRuns).mockResolvedValue([])
     renderAt('/quick-analyze')

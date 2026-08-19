@@ -65,6 +65,11 @@ export type RunSummary = {
   started_at: string
   completed_at?: string
   holdings_count: number
+  /**
+   * The first few positions the run covered, named as a person would recognise
+   * them. Absent for a run with no holdings recorded.
+   */
+  holding_labels?: string[]
   warnings_count: number
   error_message: string
 }

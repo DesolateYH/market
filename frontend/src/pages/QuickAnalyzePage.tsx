@@ -15,12 +15,25 @@ import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { useAuth } from '@/components/auth-context'
 import { useTaskCenter } from '@/components/task-center-context'
 import { getApiErrorMessage } from '@/lib/api'
-import { createPortfolio, getRun, listPortfolios, listQuickRuns } from '@/lib/portfolio-api'
+import { createPortfolio, getRun, listPortfolios, listQuickRuns, type RunSummary } from '@/lib/portfolio-api'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusLabel } from '@/lib/run-labels'
 import { getMyAIModel } from '@/lib/me-api'
 import { parseHoldingDrafts } from '@/lib/holdings'
 import type { AnalysisProgress, HoldingDraft } from '@/types'
+
+/**
+ * runLabel describes one past analysis in the space beside its date.
+ *
+ * The count stays in the label because the names are capped: "等 8 个持仓" tells the
+ * reader that what they can see is not all of it.
+ */
+function runLabel(run: RunSummary): string {
+  const labels = run.holding_labels ?? []
+  if (labels.length === 0) return `${run.holdings_count} 个持仓`
+  if (labels.length >= run.holdings_count) return labels.join('、')
+  return `${labels.join('、')} 等 ${run.holdings_count} 个持仓`
+}
 
 export function QuickAnalyzePage() {
   const { data: aiModel, isSuccess: aiModelLoaded } = useQuery({ queryKey: ['me-ai-model'], queryFn: getMyAIModel })
@@ -204,8 +217,10 @@ export function QuickAnalyzePage() {
               <CardContent className="space-y-2 text-sm">
                 {quickRuns.data.map((r) => (
                   <div key={r.id} className="flex items-center justify-between border-b border-border pb-1">
+                    {/* "3 个持仓" gave no way back to the run you wanted; naming
+                        the first few is what makes the list navigable. */}
                     <span className="text-muted-foreground">
-                      {formatDateTime(r.started_at)} · {r.holdings_count} 个持仓
+                      {formatDateTime(r.started_at)} · {runLabel(r)}
                       {r.status !== 'completed' ? ` · ${runStatusLabel(r.status)}` : ''}
                     </span>
                     <Link to={`/runs/${r.id}`} className="shrink-0 text-primary hover:underline">查看 →</Link>
