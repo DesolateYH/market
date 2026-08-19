@@ -56,16 +56,20 @@ type AuthService struct {
 	users    UserStore
 	sessions SessionStore
 	events   LoginEventSink
+	flags    FlagStore
 }
 
 type AuthServiceArgs struct {
 	Users    UserStore
 	Sessions SessionStore
 	Events   LoginEventSink // 可选；nil 表示不记录
+	// Flags 可选：给了才会在管理员改口令后立刻撤下「仍在用默认口令」的提示，
+	// 否则要等下次启动重新检测。
+	Flags FlagStore
 }
 
 func NewAuthService(args AuthServiceArgs) *AuthService {
-	return &AuthService{users: args.Users, sessions: args.Sessions, events: args.Events}
+	return &AuthService{users: args.Users, sessions: args.Sessions, events: args.Events, flags: args.Flags}
 }
 
 // recordEvent 旁路写入登录审计事件；写入失败仅记日志、不阻断主流程。
@@ -221,5 +225,15 @@ func (s *AuthService) ChangePassphrase(ctx context.Context, userID, oldPassphras
 	if err != nil {
 		return fmt.Errorf("auth: hash passphrase: %w", err)
 	}
-	return s.users.UpdatePassword(ctx, userID, string(hash))
+	if err := s.users.UpdatePassword(ctx, userID, string(hash)); err != nil {
+		return err
+	}
+	// Best-effort: the warning is a nudge, and failing the password change because
+	// a flag write failed would be the worse outcome. The next boot re-derives it.
+	if s.flags != nil {
+		if err := ClearDefaultPassphraseFlag(ctx, s.flags, userID); err != nil {
+			log.Printf("auth: clear default-passphrase flag: %v", err)
+		}
+	}
+	return nil
 }

@@ -31,9 +31,9 @@ const taskCenterStub: TaskCenterValue = {
  * exists on a data router. The old plain-router harness could not have caught a
  * regression in it.
  */
-function renderLayout(role: 'user' | 'admin', child: ReactNode = <div>home-content</div>) {
+function renderLayout(role: 'user' | 'admin', child: ReactNode = <div>home-content</div>, extra: Record<string, unknown> = {}) {
   const authStub: AuthContextValue = {
-    user: { id: 'u1', name: 'tester', role },
+    user: { id: 'u1', name: 'tester', role, ...extra },
     status: 'authenticated',
     login: vi.fn(),
     logout: vi.fn(),
@@ -213,5 +213,27 @@ describe('AppLayout', () => {
     await user.click(screen.getByRole('button', { name: '账号菜单' }))
     expect(await screen.findByRole('menuitem', { name: /修改口令/ })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: /退出登录/ })).toBeInTheDocument()
+  })
+})
+
+describe('AppLayout 初始口令提醒', () => {
+  afterEach(() => cleanup())
+
+  // The app is reachable over plain HTTP on a public IP and the default is a
+  // constant in the source; nothing in the product ever mentioned it.
+  it('管理员还在用初始口令时给出提醒', () => {
+    renderLayout('admin', <div>home</div>, { using_default_passphrase: true })
+    expect(screen.getByText(/管理员仍在使用初始口令/)).toBeInTheDocument()
+  })
+
+  it('改过口令就不再提醒', () => {
+    renderLayout('admin')
+    expect(screen.queryByText(/管理员仍在使用初始口令/)).toBeNull()
+  })
+
+  // A normal user can neither see nor fix the admin's passphrase.
+  it('普通用户不显示这条', () => {
+    renderLayout('user', <div>home</div>, { using_default_passphrase: true })
+    expect(screen.queryByText(/管理员仍在使用初始口令/)).toBeNull()
   })
 })

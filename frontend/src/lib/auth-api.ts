@@ -4,6 +4,12 @@ export type AuthUser = {
   id: string
   name: string
   role: string
+  /**
+   * The bootstrap admin is still using the passphrase this app prints into its
+   * own logs at first boot. Only ever set for an admin, and only by /me — a normal
+   * user can neither see nor fix it, so telling them is noise they cannot act on.
+   */
+  using_default_passphrase?: boolean
 }
 
 type AuthResponse = {

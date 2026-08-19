@@ -243,6 +243,27 @@ function CurrentPage() {
 }
 
 /**
+ * DefaultPassphraseBanner says the deployment is still open to anyone who has read
+ * its own README.
+ *
+ * Above the header rather than inside a page, and not dismissible: the app is
+ * reachable over plain HTTP on a public IP, the default is a constant in the
+ * source, and the only thing that has ever stood between the two is the operator
+ * remembering unprompted. It disappears the moment the passphrase changes.
+ */
+function DefaultPassphraseBanner() {
+  const { user } = useAuth()
+  // The server only sets this for an admin, and the check is repeated here because
+  // the banner tells the reader to do something a normal user cannot do.
+  if (!user?.using_default_passphrase || user.role !== 'admin') return null
+  return (
+    <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
+      管理员仍在使用初始口令，任何读过本项目说明的人都能登录。请点右上角账号菜单里的「修改口令」。
+    </div>
+  )
+}
+
+/**
  * The trigger does two different things, so it cannot carry one label: on a phone
  * it opens the drawer, on a desktop it collapses the rail.
  */
@@ -271,6 +292,7 @@ export function AppLayout() {
           wrapper rather than on the landmark, so it skips the header too; landing
           on the landmark would still leave five header controls to tab through. */}
       <SidebarInset>
+        <DefaultPassphraseBanner />
         <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur">
           <NavTrigger />
           <Separator orientation="vertical" className="mr-1 h-4" />

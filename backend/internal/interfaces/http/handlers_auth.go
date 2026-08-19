@@ -18,16 +18,28 @@ func clientMeta(c *gin.Context) application.LoginContext {
 
 type AuthHandler struct {
 	useCase AuthUseCase
+	// flags is optional; without it /me simply never raises the warning.
+	flags application.FlagStore
 }
 
 func NewAuthHandler(useCase AuthUseCase) AuthHandler {
 	return AuthHandler{useCase: useCase}
 }
 
+// WithFlags enables the default-passphrase warning on /me.
+func (h AuthHandler) WithFlags(flags application.FlagStore) AuthHandler {
+	h.flags = flags
+	return h
+}
+
 type accountResponse struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Role string `json:"role"`
+	// UsingDefaultPassphrase is only ever set for an admin, and only on /me: it
+	// says the bootstrap admin still uses the passphrase this app prints into its
+	// own logs at first boot.
+	UsingDefaultPassphrase bool `json:"using_default_passphrase,omitempty"`
 }
 
 func toAccountResponse(u domain.User) accountResponse {
@@ -58,12 +70,22 @@ func (h AuthHandler) Login(c *gin.Context) {
 }
 
 // Me 直接用中间件写入 context 的身份，避免再查库。
+// Me answers who is logged in, and whether the deployment is still open to
+// anyone who has read its own README.
+//
+// The flag is a cheap key read, not a bcrypt compare: the expensive check runs
+// once at startup. Admins only — a normal user can neither see nor fix the
+// bootstrap admin's passphrase, so telling them is noise they cannot act on.
 func (h AuthHandler) Me(c *gin.Context) {
-	c.JSON(http.StatusOK, accountResponse{
+	resp := accountResponse{
 		ID:   currentUserID(c),
 		Name: currentName(c),
 		Role: currentRole(c),
-	})
+	}
+	if h.flags != nil && currentRole(c) == string(domain.RoleAdmin) {
+		resp.UsingDefaultPassphrase = application.UsingDefaultPassphrase(c.Request.Context(), h.flags)
+	}
+	c.JSON(http.StatusOK, resp)
 }
 
 func (h AuthHandler) Logout(c *gin.Context) {

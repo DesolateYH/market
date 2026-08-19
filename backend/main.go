@@ -65,12 +65,13 @@ func main() {
 	userRepo := repository.NewUserRepository(conn)
 	sessionRepo := repository.NewSessionRepository(conn)
 	loginEventRepo := repository.NewLoginEventRepository(conn)
+	settingsRepo := repository.NewSettingsRepository(conn)
 	authService := application.NewAuthService(application.AuthServiceArgs{
 		Users:    userRepo,
 		Sessions: sessionRepo,
 		Events:   loginEventRepo,
+		Flags:    settingsRepo,
 	})
-	settingsRepo := repository.NewSettingsRepository(conn)
 	userAIRepo := repository.NewUserAIConfigRepository(conn)
 	settingsService := application.NewSettingsService(settingsRepo, userAIRepo)
 
@@ -78,6 +79,12 @@ func main() {
 	adminID, err := application.EnsurePassphraseAdmin(authBootstrapCtx, userRepo, settingsRepo, "admin12345")
 	if err != nil {
 		log.Fatalf("ensure admin: %v", err)
+	}
+	// One bcrypt compare at boot, so the app can say whether it is still open to
+	// anyone who has read its own README. Not fatal: a warning that fails to
+	// arm is worth a log line, not a refusal to start.
+	if err := application.DetectDefaultPassphrase(authBootstrapCtx, userRepo, settingsRepo, "admin12345"); err != nil {
+		log.Printf("default passphrase detection failed: %v", err)
 	}
 	if err := repository.BackfillOwnership(authBootstrapCtx, conn, adminID); err != nil {
 		log.Fatalf("ownership backfill: %v", err)
@@ -670,7 +677,7 @@ func main() {
 		PortfolioImportHandler: httpapi.NewPortfolioImportHandler(importService, importStore, taskRegistry),
 		TaskHandler:            httpapi.NewTaskHandler(taskRegistry, settingsService),
 		Auth:                   authService,
-		AuthHandler:            httpapi.NewAuthHandler(authService),
+		AuthHandler:            httpapi.NewAuthHandler(authService).WithFlags(settingsRepo),
 		Accounts:               accountService,
 		AccountHandler:         httpapi.NewAccountHandler(accountService),
 		LoginEventHandler:      httpapi.NewLoginEventHandler(loginEventRepo),
