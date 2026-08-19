@@ -163,3 +163,52 @@ func TestDiffPositionsSumsARepeatedCode(t *testing.T) {
 		t.Fatalf("a split row was read as a change: %+v", got.Changes)
 	}
 }
+
+// QuotePrice falls back through Price → Close → NetValue → EstimateValue, so the
+// same fund can be snapshotted against its intraday estimate one day and its
+// published NAV the next. The derived share count then moves by a few tenths of a
+// percent with nobody having traded anything — and at 5,000 shares that is a
+// dozen shares, thousands of times the float-dust tolerance.
+//
+// Nobody trades 0.3% of a position. A relative floor absorbs both the basis switch
+// and the rounding, and still catches any trade worth reporting.
+func TestDiffPositionsIgnoresAPriceBasisSwitch(t *testing.T) {
+	// 10,000 held. Estimate 1.995 → 5012.5 shares; published NAV 2.000 → 5000.
+	before := []AnalyzedHolding{{Code: "110022", Amount: 10000, Quote: AssetQuote{Code: "110022", EstimateValue: "1.995"}}}
+	after := []AnalyzedHolding{{Code: "110022", Amount: 10000, Quote: AssetQuote{Code: "110022", NetValue: "2.000"}}}
+
+	got := DiffPositions(before, after, "2026-07-01", "2026-07-02")
+
+	if len(got.Changes) != 0 {
+		t.Fatalf("a price-basis switch was reported as a trade: %+v", got.Changes)
+	}
+	if got.Unchanged != 1 {
+		t.Fatalf("unchanged = %d, want 1", got.Unchanged)
+	}
+}
+
+// The floor must not swallow a real trade. A 1% trim of a large position is small
+// in percentage terms and still a deliberate act.
+func TestDiffPositionsStillSeesASmallDeliberateTrim(t *testing.T) {
+	before := []AnalyzedHolding{priced("110022", 100000, 2.0)} // 50,000 shares
+	after := []AnalyzedHolding{priced("110022", 99000, 2.0)}   // 49,500 — a 1% trim
+
+	got := DiffPositions(before, after, "2026-07-01", "2026-08-01")
+
+	change := changeFor(t, got, "110022")
+	if change.Kind != PositionReduced || change.SharesDelta == nil || *change.SharesDelta != -500 {
+		t.Fatalf("a 1%% trim was swallowed: %+v", change)
+	}
+}
+
+// A tiny position is not exempt: the floor is relative, so 0.3% of ¥100 is
+// nothing, but a position that halves is a trade whatever its size.
+func TestDiffPositionsSeesATradeInATinyPosition(t *testing.T) {
+	before := []AnalyzedHolding{priced("110022", 100, 1)}
+	after := []AnalyzedHolding{priced("110022", 50, 1)}
+
+	got := DiffPositions(before, after, "2026-07-01", "2026-08-01")
+	if len(got.Changes) != 1 {
+		t.Fatalf("halving a small position is still a trade: %+v", got.Changes)
+	}
+}

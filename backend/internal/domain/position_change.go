@@ -56,9 +56,23 @@ type PositionChanges struct {
 	Unattributed int `json:"unattributed"`
 }
 
-// shareDustTolerance forgives float noise when comparing derived share counts.
-// Shares here come out of a division, so an exact == fails about as often as it
-// succeeds; a change under this is the same position, not a trade.
+// shareMoveFloor is the fraction of a position a share count must move by before
+// it counts as a trade.
+//
+// An absolute epsilon is not enough. Shares are derived as amount/price, and
+// QuotePrice falls back through Price → Close → NetValue → EstimateValue — so the
+// same fund snapshotted against its intraday estimate one day and its published
+// NAV the next yields a share count a few tenths of a percent apart with nobody
+// having traded. At 5,000 shares that is a dozen shares, thousands of times any
+// float-dust epsilon.
+//
+// 0.5% is above that wobble and far below any deliberate trade: nobody trims half
+// a percent of a position on purpose. The floor is relative, so a small position
+// is not exempt — one that halves is a trade whatever its size.
+const shareMoveFloor = 0.005
+
+// shareDustTolerance is the absolute floor underneath it, for a position whose
+// share count is itself near zero and where a percentage of nothing is nothing.
 const shareDustTolerance = 1e-4
 
 // DiffPositions reports what moved in a book between two observations.
@@ -136,7 +150,10 @@ func DiffPositions(before, after []AnalyzedHolding, fromDate, toDate string) Pos
 			})
 		case a.priced && b.priced:
 			delta := b.shares - a.shares
-			if math.Abs(delta) <= shareDustTolerance {
+			// Measured against the larger side: against the smaller one, a position
+			// that doubled would have to clear only half a percent of its old self.
+			scale := math.Max(math.Abs(a.shares), math.Abs(b.shares))
+			if math.Abs(delta) <= math.Max(shareDustTolerance, scale*shareMoveFloor) {
 				out.Unchanged++
 				continue
 			}
