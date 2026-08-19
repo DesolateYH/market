@@ -4,6 +4,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Briefcase, Pencil, Plus, RefreshCw, StickyNote, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { parseWatchlistPaste } from '@/lib/watchlist-paste'
+import { aggregatePositions } from '@/lib/account-holdings'
+import { formatMoney } from '@/lib/format-number'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -247,6 +249,16 @@ export function WatchlistsPage() {
   const goAnalyze = (code: string) => navigate(`/quick-analyze?code=${encodeURIComponent(code)}`)
 
   const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+  // A watchlist is "tracked but not held", and the most common thing that happens
+  // to an entry is that you buy it — after which nothing here said so, and it went
+  // on being watched as if it were still a candidate.
+  const heldByCode = useMemo(() => {
+    const map = new Map<string, { amount: number; books: string[] }>()
+    for (const position of aggregatePositions(portfolios.data ?? [], new Map())) {
+      map.set(position.code, { amount: position.amount, books: position.books.map((b) => b.name) })
+    }
+    return map
+  }, [portfolios.data])
   const [portfolioId, setPortfolioId] = useState('')
   // Which code is being added, and the two numbers for it. A window.prompt can
   // only ask for one value, so the cost basis — what the stop-loss alert and the
@@ -440,6 +452,14 @@ export function WatchlistsPage() {
                       >
                         <QuoteRow code={it.code} note={it.note} quote={quotes.get(it.code)} loading={quotesLoading} failed={quotesFailed} />
                       </div>
+                      {heldByCode.has(it.code) ? (
+                        <span
+                          className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+                          title={`已在 ${heldByCode.get(it.code)!.books.join('、')} 持有`}
+                        >
+                          已持有 {formatMoney(heldByCode.get(it.code)!.amount)}
+                        </span>
+                      ) : null}
                       {editingNote === `${wl.id}:${it.code}` ? (
                         <Input
                           aria-label={`备注 ${it.code}`}

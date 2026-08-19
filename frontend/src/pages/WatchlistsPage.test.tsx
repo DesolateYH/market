@@ -500,3 +500,51 @@ describe('WatchlistsPage 批量添加', () => {
     expect(updateWatchlist).not.toHaveBeenCalled()
   })
 })
+
+describe('WatchlistsPage 已持有标记', () => {
+  beforeEach(() => {
+    vi.mocked(listWatchlists).mockResolvedValue([
+      { id: 'w1', name: '科技股', items: [{ code: '600519', note: '' }, { code: 'NVDA', note: '' }], created_at: '', updated_at: '' },
+    ])
+    vi.mocked(getQuotes).mockResolvedValue({} as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // A watchlist is "tracked but not held". The most common thing that happens to
+  // an entry is that you buy it, after which nothing said so and it went on being
+  // watched as if it were still a candidate.
+  it('标出已经买了的标的和金额', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '核心组合', holdings: [{ code: '600519', amount: 12000 }] },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText(/已持有 ¥12,000/)).toBeInTheDocument()
+  })
+
+  it('没买的标的不加这个标记', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '核心组合', holdings: [{ code: '600519', amount: 12000 }] },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText(/已持有/)).toBeInTheDocument())
+
+    // NVDA is watched but not held, so exactly one badge is on the page.
+    expect(screen.getAllByText(/已持有/)).toHaveLength(1)
+  })
+
+  // An archived book's holdings are excluded by aggregatePositions, and they must
+  // stay excluded here: a code you held in a retired book is a candidate again.
+  it('已归档账里的持仓不算已持有', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '已结束', archived_at: '2026-05-01T00:00:00Z', holdings: [{ code: '600519', amount: 12000 }] },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(listPortfolios).toHaveBeenCalled())
+
+    expect(screen.queryByText(/已持有/)).toBeNull()
+  })
+})
