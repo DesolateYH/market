@@ -666,6 +666,7 @@ func main() {
 		LoginEventHandler:      httpapi.NewLoginEventHandler(loginEventRepo),
 		BackupHandler:          httpapi.NewBackupHandler(portfolioMgmt, watchlistService, alertService, tradeRepo),
 		RestoreHandler:         httpapi.NewRestoreHandler(portfolioMgmt, watchlistService, alertService, tradeService),
+		PositionChangeHandler:  httpapi.NewPositionChangeHandler(application.NewPositionChangeService(snapshotRepo)),
 		SnapshotHandler:        httpapi.NewSnapshotHandler(snapshotService),
 		TradeHandler:           httpapi.NewTradeHandler(tradeService),
 		LookThroughHandler:     httpapi.NewLookThroughHandler(lookThroughService),

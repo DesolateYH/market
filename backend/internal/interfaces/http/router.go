@@ -50,6 +50,7 @@ type RouterArgs struct {
 	RestoreHandler         RestoreHandler
 	AccountAIHandler       AccountAIHandler
 	SnapshotHandler        SnapshotHandler
+	PositionChangeHandler  PositionChangeHandler
 	TradeHandler           TradeHandler
 	LookThroughHandler     LookThroughHandler
 	IndustryMixHandler     IndustryMixHandler
@@ -231,6 +232,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.DELETE("/notifications/:id", args.NotificationHandler.Delete)
 
 		api.GET("/portfolios/:id/performance", args.PerformanceHandler.Get)
+		api.GET("/portfolios/:id/changes", args.PositionChangeHandler.Changes)
 		api.POST("/portfolios/:id/snapshot", args.SnapshotHandler.Record)
 		api.GET("/portfolios/:id/performance/export", args.PerformanceHandler.ExportCSV)
 		api.GET("/benchmarks", args.PerformanceHandler.ListBenchmarks)
