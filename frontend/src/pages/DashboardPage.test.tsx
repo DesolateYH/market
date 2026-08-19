@@ -617,3 +617,51 @@ describe('DashboardPage 已归档的账', () => {
     expect(screen.queryByText('还没有组合')).toBeNull()
   })
 })
+
+describe('DashboardPage 近期告警', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([])
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // A message with no rule beside it leaves "which of my rules was that" as the
+  // first question, and the answer was two pages away.
+  it('说出是哪条规则响的，并链到那条规则的记录', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 100, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 1,
+      recent_alert_events: [{
+        id: 'e1', message: '回撤超过 10%', severity: 'warning',
+        fired_at: '2026-08-01T00:00:00Z', rule_id: 'a1', rule_name: '回撤看门狗',
+      }],
+      upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+
+    expect(await screen.findByRole('link', { name: '回撤看门狗' })).toHaveAttribute(
+      'href',
+      '/alert-events?rule=a1',
+    )
+  })
+
+  // Events written before the name was stored carry neither field; the row still
+  // reads, it just cannot say which rule.
+  it('旧事件没有规则名时照常显示', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 100, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 1,
+      recent_alert_events: [{
+        id: 'e1', message: '回撤超过 10%', severity: 'warning', fired_at: '2026-08-01T00:00:00Z',
+      }],
+      upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+
+    expect(await screen.findByText('回撤超过 10%')).toBeInTheDocument()
+  })
+})

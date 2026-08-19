@@ -40,7 +40,7 @@ describe('NotificationsPage', () => {
     expect(screen.getByText('价格跌破阈值')).toBeInTheDocument()
   })
 
-  it('badges the severity and links an alert to its portfolio', async () => {
+  it('badges the severity and links an alert to what that rule has fired', async () => {
     vi.mocked(listNotifications).mockResolvedValue([
       {
         id: 'n1', kind: 'alert', severity: 'critical', title: 'AAPL 告警', body_md: '价格跌破阈值',
@@ -50,7 +50,23 @@ describe('NotificationsPage', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 告警')).toBeInTheDocument())
     expect(screen.getByText('严重')).toBeInTheDocument()
-    // The rule list under the portfolio tab is not what fired; the event list is.
+    // The rule list under the portfolio tab is not what fired; the event list is —
+    // and narrowed to the rule this notification is actually about, which is the
+    // next question after reading it.
+    expect(screen.getByRole('link', { name: /查看详情/ })).toHaveAttribute('href', '/alert-events?rule=a1')
+  })
+
+  // Older notifications predate the rule id in the payload; the book is still a
+  // better answer than the whole history.
+  it('falls back to the portfolio when the notification predates the rule id', async () => {
+    vi.mocked(listNotifications).mockResolvedValue([
+      {
+        id: 'n1', kind: 'alert', severity: 'warning', title: '旧告警', body_md: '',
+        created_at: '2026-01-02T00:00:00Z', payload: { portfolio_id: 'p1' },
+      },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('旧告警')).toBeInTheDocument())
     expect(screen.getByRole('link', { name: /查看详情/ })).toHaveAttribute('href', '/alert-events?portfolio=p1')
   })
 

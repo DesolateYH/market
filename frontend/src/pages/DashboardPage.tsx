@@ -475,10 +475,26 @@ export function DashboardPage() {
                 action={<Link to="/alerts" className="text-xs text-primary hover:underline">管理告警规则 →</Link>}
               />
             )}
+            {/* A message with no rule beside it leaves "which of my rules was that"
+                as the first question, and the answer was two pages away. */}
             {data.recent_alert_events.map((e) => (
               <div key={e.id} className="border-b border-border pb-1">
                 <p className="text-foreground">{e.message}</p>
-                <p className="text-xs text-muted-foreground">{formatDateTime(e.fired_at)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatDateTime(e.fired_at)}
+                  {e.rule_name ? (
+                    <>
+                      {' · '}
+                      {e.rule_id ? (
+                        <Link to={`/alert-events?rule=${e.rule_id}`} className="hover:underline">
+                          {e.rule_name}
+                        </Link>
+                      ) : (
+                        e.rule_name
+                      )}
+                    </>
+                  ) : null}
+                </p>
               </div>
             ))}
             <Link to="/alert-events" className="text-xs text-primary hover:underline">查看全部 →</Link>

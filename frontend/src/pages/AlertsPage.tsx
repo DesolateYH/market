@@ -45,8 +45,11 @@ function FiredCount({ rule }: { rule: AlertRule }) {
     return <p className="text-xs text-muted-foreground">近 {ALERT_FIRED_WINDOW_DAYS} 天的触发次数这次没读出来。</p>
   }
   const count = rule.recent_fired_count ?? 0
-  const ageDays = (Date.now() - new Date(rule.created_at).getTime()) / 86_400_000
-  const younger = ageDays < ALERT_FIRED_WINDOW_DAYS
+  // An unparseable created_at leaves the age unknown, which must fall through to the
+  // plain window rather than to a made-up "建规则以来的 NaN 天".
+  const createdMs = new Date(rule.created_at).getTime()
+  const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : null
+  const younger = ageDays != null && ageDays < ALERT_FIRED_WINDOW_DAYS
   const window = younger ? `建规则以来的 ${Math.max(1, Math.round(ageDays))} 天` : `近 ${ALERT_FIRED_WINDOW_DAYS} 天`
 
   if (count === 0) {

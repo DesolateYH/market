@@ -3,7 +3,15 @@ import { createClient } from './http'
 const client = createClient(30_000)
 
 export type DashNotification = { id: string; title: string; severity: string; created_at: string }
-export type DashAlertEvent = { id: string; message: string; severity: string; fired_at: string }
+export type DashAlertEvent = {
+  id: string
+  message: string
+  severity: string
+  fired_at: string
+  /** The rule this came from. Both absent for events written before they were stored. */
+  rule_id?: string
+  rule_name?: string
+}
 export type DashJob = { id: string; name: string; cron_expr: string; next_run_at?: string }
 export type DashReport = { id: string; status: string; output_format: string; generated_at: string }
 

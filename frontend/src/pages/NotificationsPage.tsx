@@ -26,6 +26,12 @@ function detailLink(n: Notification): string | null {
   if (n.kind === 'alert') {
     // The portfolio's 告警 tab lists the *rules*, not the trigger this
     // notification is about; the event list is the record of what fired.
+    //
+    // The rule is the narrower answer and the one this notification is about: "has
+    // this fired before, and how often" is the next question after reading it, and
+    // a whole book's events for an account with a dozen rules is barely a filter.
+    // The payload has carried the rule id all along, unused.
+    if (n.payload?.rule_id) return `/alert-events?rule=${n.payload.rule_id}`
     return n.payload?.portfolio_id ? `/alert-events?portfolio=${n.payload.portfolio_id}` : '/alert-events'
   }
   return n.payload?.digest_id ? '/news' : null
