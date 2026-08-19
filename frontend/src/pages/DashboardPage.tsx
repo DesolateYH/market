@@ -25,6 +25,9 @@ import { formatAmount, formatMoney } from '@/lib/format-number'
 const IndustryMixCard = lazy(async () => ({
   default: (await import('@/components/IndustryMixCard')).IndustryMixCard,
 }))
+const AccountHoldingsCard = lazy(async () => ({
+  default: (await import('@/components/AccountHoldingsCard')).AccountHoldingsCard,
+}))
 const CodePnLCard = lazy(async () => ({
   default: (await import('@/components/CodePnLCard')).CodePnLCard,
 }))
@@ -347,6 +350,14 @@ export function DashboardPage() {
         </Suspense>
       )}
 
+      {/* Below the fold and lazy like the rest: it re-uses the portfolios query the
+          page already makes, so the only new cost is the chunk. */}
+      {data.portfolio_count > 0 && holdings.length > 0 && (
+        <Suspense fallback={<Skeleton className="h-56 w-full" />}>
+          <AccountHoldingsCard />
+        </Suspense>
+      )}
+
       {/* Only once there is something to classify, and lazily: the mix resolves
           fund disclosures upstream, and the overview above it must not wait. */}
       {data.portfolio_count > 0 && holdings.length > 0 && (
@@ -388,7 +399,7 @@ export function DashboardPage() {
       </Card>
 
       {movers.gainers.length > 0 || movers.losers.length > 0 ? (
-        <Card>
+        <Card data-testid="movers-card">
           <CardHeader className="pb-2 flex-row items-center gap-2">
             <TrendingUp className="h-4 w-4 text-muted-foreground" />
             <CardTitle className="text-base">今日异动</CardTitle>

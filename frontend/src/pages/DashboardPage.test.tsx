@@ -184,7 +184,10 @@ describe('DashboardPage', () => {
       '300750': { code: '300750', name: '宁德时代', pct_chg: 3, date: TODAY },
     } as never)
     renderPage()
-    const link = await screen.findByRole('link', { name: /宁德时代/ })
+    // Scoped to the movers card: the account-holdings list links the same code to
+    // its detail page, which is a different (and also correct) destination.
+    const card = await screen.findByTestId('movers-card')
+    const link = within(card).getByRole('link', { name: /宁德时代/ })
     expect(link.getAttribute('href')).toContain('/quick-analyze?code=300750')
   })
 
@@ -301,7 +304,9 @@ describe('DashboardPage', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('今日盈亏')).toBeInTheDocument())
     await waitFor(() => expect(getQuotes).toHaveBeenCalled())
-    expect(screen.getByText('—')).toBeInTheDocument()
+    // Scoped: the account-holdings rows dash their own unpriced day figures too.
+    const stat = screen.getByTestId('stat-今日盈亏')
+    expect(within(stat).getByText('—')).toBeInTheDocument()
   })
 
   it('ranks the day\'s biggest movers across portfolios', async () => {
@@ -314,10 +319,11 @@ describe('DashboardPage', () => {
       '600519': { code: '600519', name: '茅台', pct_chg: -1.5, date: TODAY },
     } as never)
     renderPage()
-    expect(await screen.findByText('今日异动')).toBeInTheDocument()
-    expect(await screen.findByText('苹果')).toBeInTheDocument()
-    expect(screen.getByText('+3.00%')).toBeInTheDocument()
-    expect(screen.getByText('-1.50%')).toBeInTheDocument()
+    const card = await screen.findByTestId('movers-card')
+    expect(within(card).getByText('今日异动')).toBeInTheDocument()
+    expect(within(card).getByText('苹果')).toBeInTheDocument()
+    expect(within(card).getByText('+3.00%')).toBeInTheDocument()
+    expect(within(card).getByText('-1.50%')).toBeInTheDocument()
   })
 
   it('hides the movers card when nothing could be priced', async () => {
