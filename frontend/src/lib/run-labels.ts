@@ -11,6 +11,9 @@ const STATUS: Record<string, string> = {
   executed: '已执行',
   failed: '失败',
   canceled: '已取消',
+  // A job whose target is archived: nothing ran, and nothing is wrong. Without
+  // this the raw English would print on an all-Chinese page.
+  skipped: '已跳过',
 }
 
 const TRIGGER: Record<string, string> = {
@@ -33,8 +36,9 @@ export function runStatusLabel(status?: string): string {
  */
 export function runStatusClass(status?: string): string {
   if (status === 'failed') return 'text-destructive'
-  // Cancelled is something the user did, not something that went wrong.
-  if (status === 'running' || status === 'queued' || status === 'canceled') return 'text-muted-foreground'
+  // Cancelled is something the user did, and skipped is something the schedule
+  // decided — neither is something that went wrong.
+  if (status === 'running' || status === 'queued' || status === 'canceled' || status === 'skipped') return 'text-muted-foreground'
   return ''
 }
 

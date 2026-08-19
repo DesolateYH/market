@@ -414,6 +414,9 @@ func main() {
 		if p.PortfolioID == "" {
 			return "", fmt.Errorf("payload missing portfolio_id")
 		}
+		if err := application.SkipIfArchived(ctx, portfolioRepo, job.UserID, p.PortfolioID); err != nil {
+			return "", err
+		}
 		runID, err := orchestrator.RunAndPersist(ctx, job.UserID, p.PortfolioID, domain.TriggeredByScheduled)
 		if err != nil {
 			return "", asJobTargetGone(err, "组合", p.PortfolioID)
@@ -427,6 +430,9 @@ func main() {
 		}
 		if p.PortfolioID == "" {
 			return "", fmt.Errorf("payload missing portfolio_id")
+		}
+		if err := application.SkipIfArchived(ctx, portfolioRepo, job.UserID, p.PortfolioID); err != nil {
+			return "", err
 		}
 		summary, err := alertService.RefreshAndEvaluate(ctx, job.UserID, p.PortfolioID)
 		if err != nil {
@@ -455,6 +461,9 @@ func main() {
 		}
 		if p.PortfolioID == "" {
 			return "", fmt.Errorf("payload missing portfolio_id")
+		}
+		if err := application.SkipIfArchived(ctx, portfolioRepo, job.UserID, p.PortfolioID); err != nil {
+			return "", err
 		}
 		runID, err := recommendationService.Generate(ctx, job.UserID, application.GenerateRecommendationArgs{
 			PortfolioID: p.PortfolioID,

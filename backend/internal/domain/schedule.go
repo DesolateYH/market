@@ -39,11 +39,15 @@ const (
 	JobRunStatusRunning   JobRunStatus = "running"
 	JobRunStatusCompleted JobRunStatus = "completed"
 	JobRunStatusFailed    JobRunStatus = "failed"
+	// JobRunStatusSkipped is a run that deliberately did nothing: its target is
+	// archived. Not completed — nothing ran — and not failed, because nothing went
+	// wrong and there is nothing to fix.
+	JobRunStatusSkipped JobRunStatus = "skipped"
 )
 
 func (s JobRunStatus) Valid() bool {
 	switch s {
-	case JobRunStatusRunning, JobRunStatusCompleted, JobRunStatusFailed:
+	case JobRunStatusRunning, JobRunStatusCompleted, JobRunStatusFailed, JobRunStatusSkipped:
 		return true
 	}
 	return false

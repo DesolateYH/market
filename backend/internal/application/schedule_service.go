@@ -232,6 +232,31 @@ func (s *ScheduleService) executeJob(ctx context.Context, jobID string) {
 // otherwise fail on every tick forever.
 var ErrJobTargetGone = errors.New("任务的目标已不存在")
 
+// ErrJobSkipped marks a run that deliberately did nothing. Unlike ErrJobTargetGone
+// the schedule stays enabled: the condition is reversible, and disabling would
+// mean un-archiving a book silently left its schedules off.
+var ErrJobSkipped = errors.New("本次跳过")
+
+// PortfolioGetter reads one book (repository.PortfolioRepository).
+type PortfolioGetter interface {
+	Get(ctx context.Context, userID, id string) (domain.Portfolio, error)
+}
+
+// SkipIfArchived stops a scheduled job whose book has been retired.
+//
+// Archiving already drops a book out of the hourly sweeps, but a schedule is
+// driven by cron rather than by that sweep — so an archived book went on paying
+// for an AI analysis every morning forever. A read failure is not a skip: the job
+// runs and fails on its own terms rather than being quietly cancelled by a
+// transient database error.
+func SkipIfArchived(ctx context.Context, books PortfolioGetter, userID, portfolioID string) error {
+	portfolio, err := books.Get(ctx, userID, portfolioID)
+	if err != nil || !portfolio.Archived() {
+		return nil
+	}
+	return fmt.Errorf("%w：组合「%s」已归档，取消归档后会自动恢复", ErrJobSkipped, portfolio.Name)
+}
+
 // runJob records a job_run, dispatches by kind to the registered handler, then
 // finishes the run and updates the schedule's last/next run timestamps.
 func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
@@ -258,6 +283,11 @@ func (s *ScheduleService) runJob(ctx context.Context, job domain.ScheduledJob) {
 	logLine := "ok"
 	summary, err := runHandler(ctx, handler, job)
 	switch {
+	case errors.Is(err, ErrJobSkipped):
+		// Deliberately did nothing, and the schedule stays on: the condition is
+		// reversible and un-archiving must bring the job straight back.
+		status = domain.JobRunStatusSkipped
+		logLine = err.Error()
 	case errors.Is(err, ErrJobTargetGone):
 		status = domain.JobRunStatusFailed
 		reason := targetGoneReason(err)

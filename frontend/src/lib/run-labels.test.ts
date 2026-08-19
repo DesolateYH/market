@@ -66,3 +66,17 @@ describe('runStatusClass', () => {
     expect(runStatusClass(undefined)).toBe('')
   })
 })
+
+// A scheduled job whose book is archived records a skip: nothing ran, and nothing
+// is wrong. Without a label the raw English printed on an all-Chinese page; with
+// the wrong colour it would read as a failure in a column of 180 runs.
+describe('skipped runs', () => {
+  it('names the status in Chinese', () => {
+    expect(runStatusLabel('skipped')).toBe('已跳过')
+  })
+
+  it('does not colour it as a failure', () => {
+    expect(runStatusClass('skipped')).not.toBe('text-destructive')
+    expect(runStatusClass('skipped')).toBe('text-muted-foreground')
+  })
+})
