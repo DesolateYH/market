@@ -72,6 +72,26 @@ export type AssetDetail = {
   /** Absent for a code never traded, and for a ledger read that failed. Zeroes would claim nothing was banked. */
   ledger?: AssetLedger
   verdicts: import('./verdict-api').Verdict[]
+  /**
+   * How this analysis has done on this code specifically.
+   *
+   * Counts rather than a percentage on purpose: one code is judged a handful of
+   * times, and "40% 准确率" over five calls reads as a measurement when it is an
+   * anecdote. Absent when nothing has been judged, or when the settlement could not
+   * be run — never a zeroed object, which would read as "judged and never right".
+   */
+  verdict_score?: {
+    total: number
+    scored: number
+    correct_count: number
+    wrong_count: number
+    flat_count: number
+    not_directional: number
+    pending_count: number
+    unscorable_count: number
+    avg_return_pct?: number
+    outcomes: { verdict_id: string; return_pct: number; correct: boolean | null; eval_trade_date: string }[]
+  }
   news: { id: string; title: string; url: string; source: string; published_at: string }[]
 }
 

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { InlineEmpty } from '@/components/states'
+import type { AssetDetail } from '@/lib/ask-api'
 import {
   listRunVerdicts,
   VERDICT_ACTION_LABELS,
@@ -108,25 +109,102 @@ export function VerdictPanel({ runId }: { runId: string }) {
   )
 }
 
-export function VerdictTimeline({ verdicts }: { verdicts: Verdict[] }) {
+/** The per-code score, as the asset detail endpoint returns it. */
+type VerdictCodeScore = NonNullable<AssetDetail['verdict_score']>
+
+/** What one settled judgement turned out to be. */
+type VerdictSettlement = { return_pct: number; correct: boolean | null }
+
+/**
+ * VerdictTimeline lists a code's judgements, each labelled with how it turned out
+ * where that is known.
+ *
+ * A timeline of confident-sounding calls with no outcomes beside them is the least
+ * useful shape this data can take: it reads as a record of insight whether or not
+ * any of it was right.
+ */
+export function VerdictTimeline({
+  verdicts,
+  score,
+}: {
+  verdicts: Verdict[]
+  score?: VerdictCodeScore
+}) {
   if (verdicts.length === 0) {
     return <InlineEmpty hint="这只标的还没有被结构化判断过：对包含它的组合发起一次分析后就会出现。" />
   }
+  const settled = new Map<string, VerdictSettlement>(
+    (score?.outcomes ?? []).map((o) => [o.verdict_id, { return_pct: o.return_pct, correct: o.correct }]),
+  )
   return (
-    <ul className="space-y-2">
-      {verdicts.map((verdict) => (
-        <li key={verdict.id} className="rounded-lg border border-border p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs tabular-nums text-muted-foreground">{verdict.verdict_date}</span>
-            <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${ACTION_CLASS[verdict.action]}`}>
-              {VERDICT_ACTION_LABELS[verdict.action] ?? verdict.action}
-            </span>
-            <span className="text-xs text-muted-foreground">置信度 {verdict.confidence}</span>
-            <span className="ml-auto text-xs text-muted-foreground">{verdict.horizon_days} 个交易日</span>
-          </div>
-          {verdict.rationale ? <p className="mt-1.5 text-sm">{verdict.rationale}</p> : null}
-        </li>
-      ))}
-    </ul>
+    <>
+      {score ? <ScoreLine score={score} /> : null}
+      <ul className="space-y-2">
+        {verdicts.map((verdict) => (
+          <li key={verdict.id} className="rounded-lg border border-border p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs tabular-nums text-muted-foreground">{verdict.verdict_date}</span>
+              <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${ACTION_CLASS[verdict.action]}`}>
+                {VERDICT_ACTION_LABELS[verdict.action] ?? verdict.action}
+              </span>
+              <span className="text-xs text-muted-foreground">置信度 {verdict.confidence}</span>
+              <Settlement settlement={settled.get(verdict.id)} />
+              <span className="ml-auto text-xs text-muted-foreground">{verdict.horizon_days} 个交易日</span>
+            </div>
+            {verdict.rationale ? <p className="mt-1.5 text-sm">{verdict.rationale}</p> : null}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+/** The per-row label. Absent means unsettled, which is not a miss. */
+function Settlement({ settlement }: { settlement?: VerdictSettlement }) {
+  if (!settlement) return null
+  const move = `${settlement.return_pct >= 0 ? '+' : ''}${settlement.return_pct.toFixed(1)}%`
+  if (settlement.correct == null) {
+    // A price that did not move at all is neither right nor wrong.
+    return <span className="text-xs text-muted-foreground">持平 {move}</span>
+  }
+  return (
+    <span className={settlement.correct ? 'text-xs text-up' : 'text-xs text-down'}>
+      {settlement.correct ? '判对' : '判错'} {move}
+    </span>
+  )
+}
+
+/**
+ * ScoreLine is the total under which the rows are read.
+ *
+ * Every excluded judgement is named rather than dropped: 维持/观察 have no direction
+ * to be wrong about, a horizon that has not elapsed is a pending answer, and a
+ * missing price history is nobody's fault. Silently shrinking the denominator would
+ * make either a good or a bad record out of whatever survived.
+ */
+function ScoreLine({ score }: { score: VerdictCodeScore }) {
+  const excluded: string[] = []
+  if (score.not_directional > 0) excluded.push(`${score.not_directional} 次维持/观察不计方向`)
+  if (score.pending_count > 0) excluded.push(`${score.pending_count} 次还没到评估时点`)
+  if (score.unscorable_count > 0) excluded.push(`${score.unscorable_count} 次取不到净值无法评估`)
+
+  return (
+    <p className="mb-3 text-sm text-muted-foreground">
+      {score.scored === 0 ? (
+        `这只标的的 ${score.total} 次判断还没有一次可以评估。`
+      ) : (
+        <>
+          已结算 {score.scored} 次：
+          <span className="font-medium text-up">判对 {score.correct_count}</span>
+          {' / '}
+          <span className="font-medium text-down">判错 {score.wrong_count}</span>
+          {score.flat_count > 0 ? ` / 持平 ${score.flat_count}` : ''}
+          {/* Withheld below the sample floor: an average over two calls looks like
+              a measurement and is an anecdote. */}
+          {score.avg_return_pct != null ? `，平均 ${score.avg_return_pct.toFixed(1)}%` : ''}
+        </>
+      )}
+      {excluded.length > 0 ? `另有 ${excluded.join('、')}。` : ''}
+    </p>
   )
 }

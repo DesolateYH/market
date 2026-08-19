@@ -406,7 +406,7 @@ export function AssetDetailPage() {
           <CardTitle>历史 AI 判断</CardTitle>
         </CardHeader>
         <CardContent>
-          <VerdictTimeline verdicts={detail.verdicts} />
+          <VerdictTimeline verdicts={detail.verdicts} score={detail.verdict_score} />
         </CardContent>
       </Card>
 

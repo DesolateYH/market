@@ -123,6 +123,70 @@ describe('AssetDetailPage', () => {
     expect(screen.queryByText(/任何组合里都没有这只标的/)).toBeNull()
   })
 
+  // A timeline of confident-sounding calls with no outcomes beside them reads as a
+  // record of insight whether or not any of it was right.
+  it('每条判断旁边标出它后来对没对', async () => {
+    renderPage({
+      ...detail,
+      verdicts: [{
+        id: 'v1', run_id: 'r1', code: '110022', name: '易方达消费', action: 'add',
+        confidence: 80, horizon_days: 20, key_assumption: '动销回暖', rationale: '估值合理',
+        nav_at_verdict: 3.5, verdict_date: '2026-06-01', created_at: '2026-06-01T00:00:00Z',
+      }] as never,
+      verdict_score: {
+        total: 1, scored: 1, correct_count: 1, wrong_count: 0, flat_count: 0,
+        not_directional: 0, pending_count: 0, unscorable_count: 0,
+        outcomes: [{ verdict_id: 'v1', return_pct: 6.2, correct: true, eval_trade_date: '2026-06-30' }],
+      },
+    })
+
+    expect(await screen.findByText(/判对 \+6.2%/)).toBeInTheDocument()
+    expect(screen.getByText(/判对 1/)).toBeInTheDocument()
+  })
+
+  // Every excluded judgement is named: shrinking the denominator quietly would make
+  // either a good or a bad record out of whatever happened to survive.
+  it('说明有多少次判断没被计入', async () => {
+    renderPage({
+      ...detail,
+      verdicts: [{
+        id: 'v1', run_id: 'r1', code: '110022', name: '易方达消费', action: 'hold',
+        confidence: 50, horizon_days: 20, key_assumption: '', rationale: '',
+        nav_at_verdict: 3.5, verdict_date: '2026-06-01', created_at: '2026-06-01T00:00:00Z',
+      }] as never,
+      verdict_score: {
+        total: 5, scored: 0, correct_count: 0, wrong_count: 0, flat_count: 0,
+        not_directional: 2, pending_count: 2, unscorable_count: 1, outcomes: [],
+      },
+    })
+
+    expect(await screen.findByText(/5 次判断还没有一次可以评估/)).toBeInTheDocument()
+    expect(screen.getByText(/2 次维持\/观察不计方向/)).toBeInTheDocument()
+    expect(screen.getByText(/2 次还没到评估时点/)).toBeInTheDocument()
+    expect(screen.getByText(/1 次取不到净值无法评估/)).toBeInTheDocument()
+  })
+
+  // An average over two calls looks like a measurement and is an anecdote, so the
+  // server withholds it — and the line must simply not mention it.
+  it('没有平均收益时不硬凑一个数', async () => {
+    renderPage({
+      ...detail,
+      verdicts: [{
+        id: 'v1', run_id: 'r1', code: '110022', name: '易方达消费', action: 'add',
+        confidence: 80, horizon_days: 20, key_assumption: '', rationale: '',
+        nav_at_verdict: 3.5, verdict_date: '2026-06-01', created_at: '2026-06-01T00:00:00Z',
+      }] as never,
+      verdict_score: {
+        total: 1, scored: 1, correct_count: 1, wrong_count: 0, flat_count: 0,
+        not_directional: 0, pending_count: 0, unscorable_count: 0,
+        outcomes: [{ verdict_id: 'v1', return_pct: 6.2, correct: true, eval_trade_date: '2026-06-30' }],
+      },
+    })
+
+    await waitFor(() => expect(screen.getByText(/判对 1/)).toBeInTheDocument())
+    expect(screen.queryByText(/平均/)).toBeNull()
+  })
+
   it('没有披露时说明可能的原因', async () => {
     renderPage({ ...detail, disclosure: undefined })
 

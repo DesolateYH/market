@@ -269,6 +269,7 @@ func main() {
 		News:       newsService,
 		Industries: stockIndustries,
 		Trades:     tradeRepo,
+		Scorer:     verdictService,
 	})
 
 	// Answers questions from a snapshot the server assembles, so the model is

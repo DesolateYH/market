@@ -270,3 +270,99 @@ func normalizeScorecardWindow(windowDays int) (int, error) {
 	}
 	return windowDays, nil
 }
+
+// codeScoreSampleFloor is how many settled calls it takes before an average return
+// is published for a single code.
+//
+// One code is judged a handful of times, not a hundred. An average over two calls
+// is a number that looks like a measurement and is really an anecdote; the counts
+// beside it (对 2 / 错 1) carry the same information without pretending otherwise.
+const codeScoreSampleFloor = 5
+
+// maxCodeVerdicts bounds the scan. Every settled judgement is read from one shared
+// net value history, so the cost here is the scan, not the upstream.
+const maxCodeVerdicts = 50
+
+// VerdictCodeScore is how this analysis has done on one code.
+//
+// Deliberately counts rather than a percentage: the global scorecard hides a ratio
+// under five samples for good reason, and a single code almost never clears that
+// bar. 对 2 / 错 3 is honest at any sample size; "40% 准确率" over five calls is not.
+type VerdictCodeScore struct {
+	// Total is every judgement on the code, whatever became of it — the
+	// denominator the counts below have to be read against.
+	Total int `json:"total"`
+	// Scored is the directional judgements that could be settled.
+	Scored       int `json:"scored"`
+	CorrectCount int `json:"correct_count"`
+	WrongCount   int `json:"wrong_count"`
+	// FlatCount is settled calls where the price did not move at all, which is
+	// neither right nor wrong — see domain.ScoreVerdict.
+	FlatCount int `json:"flat_count"`
+	// NotDirectional is 维持/观察: never scored, and not misses.
+	NotDirectional int `json:"not_directional"`
+	// PendingCount is judgements whose horizon has not elapsed. Reported apart so a
+	// young analysis does not read as a bad one.
+	PendingCount int `json:"pending_count"`
+	// UnscorableCount is judgements with no usable entry or history. Neither a hit
+	// nor a miss, and not the same as pending.
+	UnscorableCount int `json:"unscorable_count"`
+	// AvgReturnPct is nil below codeScoreSampleFloor settled calls.
+	AvgReturnPct *float64 `json:"avg_return_pct,omitempty"`
+	// Outcomes is the settlement per judgement, newest first as the store returns
+	// them, so a timeline can label its own rows.
+	Outcomes []domain.VerdictOutcome `json:"outcomes"`
+}
+
+// ScoreByCode settles every judgement this account has made about one code.
+//
+// The account-wide scorecard cannot answer "has this analysis been right about the
+// thing I am looking at", which is the question anyone actually has while reading a
+// holding's page. It reuses the same settlement path, so the two can never disagree
+// about what counts as correct.
+func (s *VerdictService) ScoreByCode(ctx context.Context, userID, code string) (VerdictCodeScore, error) {
+	normalized := domain.NormalizeCode(code)
+	if normalized == "" {
+		return VerdictCodeScore{Outcomes: []domain.VerdictOutcome{}}, nil
+	}
+	verdicts, err := s.store.ListByCode(ctx, userID, normalized, maxCodeVerdicts)
+	if err != nil {
+		return VerdictCodeScore{}, err
+	}
+
+	score := VerdictCodeScore{Total: len(verdicts), Outcomes: []domain.VerdictOutcome{}}
+	seriesByCode := map[string][]domain.FundNetValuePoint{}
+	failedCodes := map[string]struct{}{}
+	var returnSum float64
+
+	for _, verdict := range verdicts {
+		outcome, skip := s.settle(ctx, userID, verdict, seriesByCode, failedCodes)
+		if skip != nil {
+			switch skip.Kind {
+			case domain.VerdictSkipNotDirectional:
+				score.NotDirectional++
+			case domain.VerdictSkipNotDue:
+				score.PendingCount++
+			default:
+				score.UnscorableCount++
+			}
+			continue
+		}
+		score.Scored++
+		returnSum += outcome.ReturnPct
+		switch {
+		case outcome.Correct == nil:
+			score.FlatCount++
+		case *outcome.Correct:
+			score.CorrectCount++
+		default:
+			score.WrongCount++
+		}
+		score.Outcomes = append(score.Outcomes, *outcome)
+	}
+	if score.Scored >= codeScoreSampleFloor {
+		avg := returnSum / float64(score.Scored)
+		score.AvgReturnPct = &avg
+	}
+	return score, nil
+}

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"log"
 	"math"
 	"sort"
 	"time"
@@ -61,9 +62,13 @@ type AssetDetail struct {
 	// Ledger is nil for a code that was never traded, and for a ledger read that
 	// failed. Zeroes would say "you banked nothing on this", which is a claim
 	// about data that does not exist.
-	Ledger   *AssetLedger      `json:"ledger,omitempty"`
-	Verdicts []domain.Verdict  `json:"verdicts"`
-	News     []domain.NewsItem `json:"news"`
+	Ledger   *AssetLedger     `json:"ledger,omitempty"`
+	Verdicts []domain.Verdict `json:"verdicts"`
+	// VerdictScore is how this analysis has done on this code specifically. nil
+	// when no scorer is wired or the settlement could not be run at all — never a
+	// zeroed struct, which would read as "judged and never right".
+	VerdictScore *VerdictCodeScore `json:"verdict_score,omitempty"`
+	News         []domain.NewsItem `json:"news"`
 }
 
 // AssetLedgerBook is what one portfolio's ledger says about this code.
@@ -131,6 +136,14 @@ type AssetDetailServiceArgs struct {
 	News       AssetNews
 	Industries StockIndustryClassifier
 	Trades     AssetTrades
+	// Scorer is optional: without it the page shows the judgements without saying
+	// how they turned out, exactly as it did before.
+	Scorer AssetVerdictScorer
+}
+
+// AssetVerdictScorer settles this code's judgements (application.VerdictService).
+type AssetVerdictScorer interface {
+	ScoreByCode(ctx context.Context, userID, code string) (VerdictCodeScore, error)
 }
 
 // AssetTrades yields the whole account's ledger, oldest first. The service needs
@@ -152,6 +165,7 @@ type AssetDetailService struct {
 	news       AssetNews
 	industries StockIndustryClassifier
 	trades     AssetTrades
+	scorer     AssetVerdictScorer
 }
 
 func NewAssetDetailService(args AssetDetailServiceArgs) *AssetDetailService {
@@ -163,6 +177,7 @@ func NewAssetDetailService(args AssetDetailServiceArgs) *AssetDetailService {
 		news:       args.News,
 		industries: args.Industries,
 		trades:     args.Trades,
+		scorer:     args.Scorer,
 	}
 }
 
@@ -273,6 +288,17 @@ func (s *AssetDetailService) Detail(ctx context.Context, userID, code string) (A
 		verdicts, err := s.verdicts.ListByCode(ctx, userID, normalized, maxAssetVerdicts)
 		if err == nil {
 			detail.Verdicts = verdicts
+		}
+	}
+
+	// Only worth settling if there is something to settle. A failure leaves the
+	// judgements on the page unlabelled rather than taking the page down: the score
+	// is context, the analysis itself is the content.
+	if s.scorer != nil && len(detail.Verdicts) > 0 {
+		if score, err := s.scorer.ScoreByCode(ctx, userID, normalized); err == nil {
+			detail.VerdictScore = &score
+		} else {
+			log.Printf("asset detail: verdict score for %s: %v", normalized, err)
 		}
 	}
 

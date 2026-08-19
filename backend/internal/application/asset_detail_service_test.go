@@ -335,3 +335,83 @@ func TestAssetDetailSaysNothingAboutArchivedBooksWhenThereAreNone(t *testing.T) 
 		t.Fatalf("amount=%.2f books=%d", detail.ArchivedAmount, detail.ArchivedBooks)
 	}
 }
+
+// stubAssetScorer stands in for the verdict service.
+type stubAssetScorer struct {
+	score  VerdictCodeScore
+	err    error
+	called string
+}
+
+func (s *stubAssetScorer) ScoreByCode(_ context.Context, _, code string) (VerdictCodeScore, error) {
+	s.called = code
+	return s.score, s.err
+}
+
+type stubAssetVerdicts struct{ items []domain.Verdict }
+
+func (s stubAssetVerdicts) ListByCode(context.Context, string, string, int) ([]domain.Verdict, error) {
+	return s.items, nil
+}
+
+func assetDetailWithScorer(t *testing.T, verdicts []domain.Verdict, scorer *stubAssetScorer) AssetDetail {
+	t.Helper()
+	service := NewAssetDetailService(AssetDetailServiceArgs{
+		Portfolios: stubAssetPortfolios{portfolios: assetPortfolios()},
+		Quotes:     stubAskQuotes{},
+		Verdicts:   stubAssetVerdicts{items: verdicts},
+		Scorer:     scorer,
+	})
+	detail, err := service.Detail(context.Background(), "u1", "110022")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	return detail
+}
+
+// The account-wide scorecard averages away the only question worth asking on one
+// holding's page: has this analysis been right about THIS one.
+func TestAssetDetailCarriesTheScoreForThisCode(t *testing.T) {
+	scorer := &stubAssetScorer{score: VerdictCodeScore{Total: 4, Scored: 3, CorrectCount: 2, WrongCount: 1}}
+	detail := assetDetailWithScorer(t,
+		[]domain.Verdict{{ID: "v1", Code: "110022", Action: domain.VerdictActionAdd}}, scorer)
+
+	if detail.VerdictScore == nil {
+		t.Fatal("no score attached")
+	}
+	if detail.VerdictScore.CorrectCount != 2 || detail.VerdictScore.WrongCount != 1 {
+		t.Fatalf("score = %+v", detail.VerdictScore)
+	}
+	if scorer.called != "110022" {
+		t.Fatalf("scored %q", scorer.called)
+	}
+}
+
+// Nothing to settle means no upstream work: settling costs a net value history read.
+func TestAssetDetailDoesNotScoreACodeWithNoJudgements(t *testing.T) {
+	scorer := &stubAssetScorer{}
+	detail := assetDetailWithScorer(t, nil, scorer)
+
+	if scorer.called != "" {
+		t.Fatalf("settled a code with no judgements: %q", scorer.called)
+	}
+	if detail.VerdictScore != nil {
+		t.Fatalf("score = %+v, want nil", detail.VerdictScore)
+	}
+}
+
+// The score is context; the judgements are the content. A failed settlement leaves
+// the rows unlabelled rather than taking the page down — and nil rather than a
+// zeroed struct, which would read as "judged and never once right".
+func TestAssetDetailSurvivesAFailedSettlement(t *testing.T) {
+	scorer := &stubAssetScorer{err: errors.New("upstream down")}
+	detail := assetDetailWithScorer(t,
+		[]domain.Verdict{{ID: "v1", Code: "110022", Action: domain.VerdictActionAdd}}, scorer)
+
+	if detail.VerdictScore != nil {
+		t.Fatalf("a failed settlement was published as a score: %+v", detail.VerdictScore)
+	}
+	if len(detail.Verdicts) != 1 {
+		t.Fatal("the judgements themselves must still be there")
+	}
+}
