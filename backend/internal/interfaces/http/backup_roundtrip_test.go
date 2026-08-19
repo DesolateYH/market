@@ -222,6 +222,10 @@ func TestRestoreAcceptsABackupWithNoTradesKey(t *testing.T) {
 // A field added to one of these structs without being handled would slip through
 // the check above only if it were also absent from the fixture. Comparing field
 // counts makes that a failure rather than a silent gap.
+//
+// A count going up is not automatically a bug: AlertRule.PortfolioArchived is
+// derived at read time from the owning book and never stored, so it is correctly
+// absent from the backup. What the guard buys is that the question gets asked.
 func TestBackupFixtureCoversEveryPersistedField(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -230,7 +234,7 @@ func TestBackupFixtureCoversEveryPersistedField(t *testing.T) {
 	}{
 		{"Holding", reflect.TypeOf(domain.Holding{}), 6},
 		{"WatchlistItem", reflect.TypeOf(domain.WatchlistItem{}), 2},
-		{"AlertRule", reflect.TypeOf(domain.AlertRule{}), 16},
+		{"AlertRule", reflect.TypeOf(domain.AlertRule{}), 17},
 		{"Trade", reflect.TypeOf(domain.Trade{}), 11},
 	} {
 		if n := tc.typ.NumField(); n != tc.known {

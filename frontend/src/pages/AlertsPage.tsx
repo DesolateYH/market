@@ -125,8 +125,16 @@ export function AlertsPage() {
               {rule.last_triggered_at ? (
                 <p className="text-xs text-muted-foreground">上次触发 {formatDateTime(rule.last_triggered_at)}</p>
               ) : null}
+              {/* An enabled rule on an archived book reads as working and is not:
+                  archiving drops the book out of the sweep. A silently dead alert
+                  someone is relying on is worse than one never created. */}
+              {rule.portfolio_archived ? (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  所属组合已归档，这条规则不会再触发。取消归档即可恢复。
+                </p>
+              ) : null}
               <div className="flex gap-2">
-                <ToggleButton pressed={rule.enabled} size="sm" onClick={() => toggle.mutate(rule)}>
+                <ToggleButton pressed={rule.enabled && !rule.portfolio_archived} size="sm" onClick={() => toggle.mutate(rule)}>
                   {rule.enabled ? '已启用 · 停用' : '已停用 · 启用'}
                 </ToggleButton>
                 <Button variant="outline" size="sm" onClick={() => test.mutate(rule.id)} disabled={test.isPending}>试跑</Button>

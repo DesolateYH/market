@@ -82,16 +82,21 @@ func (s AlertSeverity) Valid() bool {
 
 // AlertRule is a price-based condition on a portfolio (or one of its holdings).
 type AlertRule struct {
-	ID              string        `json:"id"`
-	PortfolioID     string        `json:"portfolio_id"`
-	Name            string        `json:"name"`
-	Metric          AlertMetric   `json:"metric"`
-	Comparator      Comparator    `json:"comparator"`
-	Threshold       float64       `json:"threshold"`
-	Code            string        `json:"code"`
-	Severity        AlertSeverity `json:"severity"`
-	Channels        []string      `json:"channels"`
-	CooldownMinutes int           `json:"cooldown_minutes"`
+	ID          string `json:"id"`
+	PortfolioID string `json:"portfolio_id"`
+	// PortfolioArchived is derived at read time, never stored: an archived book
+	// leaves the background sweep, so a rule on it cannot fire however enabled it
+	// says it is. Kept separate from Enabled so un-archiving restores exactly what
+	// the user had, including a rule they had switched off themselves.
+	PortfolioArchived bool          `json:"portfolio_archived,omitempty"`
+	Name              string        `json:"name"`
+	Metric            AlertMetric   `json:"metric"`
+	Comparator        Comparator    `json:"comparator"`
+	Threshold         float64       `json:"threshold"`
+	Code              string        `json:"code"`
+	Severity          AlertSeverity `json:"severity"`
+	Channels          []string      `json:"channels"`
+	CooldownMinutes   int           `json:"cooldown_minutes"`
 	// QuietFrom/QuietTo bound a "HH:MM" window, in market time, during which the
 	// rule still records its event but sends nothing outward — so a rule that
 	// trips at 03:00 is waiting on the alerts page in the morning instead of

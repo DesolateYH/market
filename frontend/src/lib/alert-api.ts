@@ -28,6 +28,12 @@ export type AlertRule = {
   quiet_from?: string
   quiet_to?: string
   enabled: boolean
+  /**
+   * The owning book is archived, so this rule cannot fire however enabled it
+   * says it is — an archived book leaves the background sweep. Derived by the
+   * server at read time; it is not stored and not part of a backup.
+   */
+  portfolio_archived?: boolean
   last_triggered_at?: string
   created_at: string
   updated_at: string

@@ -192,3 +192,41 @@ describe('AlertsPage', () => {
     expect(await screen.findByText(/每 15 分钟自动检查一次/)).toBeInTheDocument()
   })
 })
+
+describe('AlertsPage 归档组合的规则', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Archiving drops the book out of the background sweep, so the rule stops firing
+  // while still reading 已启用. A silently dead alert is worse than none.
+  it('说明归档组合上的规则不会再触发', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      {
+        id: 'a1', portfolio_id: 'p1', name: '止损', metric: 'holding_gain_pct',
+        comparator: 'lt', threshold: -10, code: '600519', severity: 'warning',
+        channels: ['inapp'], cooldown_minutes: 60, enabled: true,
+        portfolio_archived: true, created_at: '', updated_at: '',
+      },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText(/所属组合已归档，这条规则不会再触发/)).toBeInTheDocument()
+  })
+
+  it('组合还在时不显示这句话', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      {
+        id: 'a1', portfolio_id: 'p1', name: '止损', metric: 'holding_gain_pct',
+        comparator: 'lt', threshold: -10, code: '600519', severity: 'warning',
+        channels: ['inapp'], cooldown_minutes: 60, enabled: true,
+        created_at: '', updated_at: '',
+      },
+    ] as never)
+    renderPage()
+
+    await waitFor(() => expect(screen.getByText('止损')).toBeInTheDocument())
+    expect(screen.queryByText(/所属组合已归档/)).toBeNull()
+  })
+})

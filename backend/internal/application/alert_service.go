@@ -209,11 +209,46 @@ func (s *AlertService) GetRule(ctx context.Context, userID, id string) (domain.A
 	return s.alerts.GetRule(ctx, userID, id)
 }
 
+// ListRules answers the account's rules, marking the ones that cannot fire.
+//
+// Archiving a book drops it out of the sweep — that is the point of archiving —
+// but the rule went on reading 启用 while it had silently stopped working. An
+// alert someone is relying on that has quietly died is worse than one that was
+// never created.
 func (s *AlertService) ListRules(ctx context.Context, userID, portfolioID string) ([]domain.AlertRule, error) {
+	var rules []domain.AlertRule
+	var err error
 	if portfolioID != "" {
-		return s.alerts.ListRulesByPortfolio(ctx, userID, portfolioID)
+		rules, err = s.alerts.ListRulesByPortfolio(ctx, userID, portfolioID)
+	} else {
+		rules, err = s.alerts.ListRules(ctx, userID)
 	}
-	return s.alerts.ListRules(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.markArchivedBooks(ctx, userID, rules), nil
+}
+
+// markArchivedBooks looks each rule's book up once per distinct id.
+//
+// A portfolio that cannot be read is left unmarked rather than assumed archived:
+// telling someone their alerts are dead when they are fine is the worse error,
+// and it is the one a transient read failure would produce on every rule at once.
+func (s *AlertService) markArchivedBooks(ctx context.Context, userID string, rules []domain.AlertRule) []domain.AlertRule {
+	archived := map[string]bool{}
+	for i, rule := range rules {
+		state, known := archived[rule.PortfolioID]
+		if !known {
+			portfolio, err := s.portfolios.Get(ctx, userID, rule.PortfolioID)
+			if err != nil {
+				continue
+			}
+			state = portfolio.Archived()
+			archived[rule.PortfolioID] = state
+		}
+		rules[i].PortfolioArchived = state
+	}
+	return rules
 }
 
 func (s *AlertService) UpdateRule(ctx context.Context, userID, id string, rule domain.AlertRule) error {
