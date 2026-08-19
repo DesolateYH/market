@@ -16,10 +16,12 @@ import { allTradesExportUrl, listRealizedByPortfolio } from '@/lib/trade-api'
 import { useQuotesByCode } from '@/lib/use-quotes'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
+import { cn } from '@/lib/utils'
 
 export function PortfoliosPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
   const [comparing, setComparing] = useState<string[]>([])
+  const [showArchived, setShowArchived] = useState(false)
   const [restoreNote, setRestoreNote] = useState('')
   const [restoreError, setRestoreError] = useState('')
   const queryClient = useQueryClient()
@@ -85,6 +87,11 @@ export function PortfoliosPage() {
     () => new Map((realized ?? []).map((item) => [item.portfolio_id, item])),
     [realized],
   )
+
+  // Archived books are hidden by default but counted out loud: hiding them
+  // silently leaves someone hunting for a book they know they created.
+  const archivedCount = (data ?? []).filter((p) => p.archived_at).length
+  const visible = (data ?? []).filter((p) => showArchived || !p.archived_at)
 
   const toggleCompare = (id: string) =>
     setComparing((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))
@@ -214,8 +221,18 @@ export function PortfoliosPage() {
         </Card>
       )}
 
+      {archivedCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowArchived((v) => !v)}
+          className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          {showArchived ? `隐藏已归档的 ${archivedCount} 本` : `显示已归档 ${archivedCount} 本`}
+        </button>
+      )}
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {data?.map((p) => {
+        {visible.map((p) => {
           const dayPnL = bookDayPnL(p.holdings, quoteByCode)
           const banked = realizedById.get(p.id)
           return (
@@ -231,7 +248,7 @@ export function PortfoliosPage() {
               对比
             </label>
             <Link to={`/portfolios/${p.id}`}>
-            <Card className="transition-colors hover:border-border">
+            <Card className={cn('transition-colors hover:border-border', p.archived_at && 'opacity-70')}>
               <CardHeader className="flex-row items-center justify-between gap-2 pr-20">
                 <CardTitle className="min-w-0 truncate" title={p.name}>{p.name}</CardTitle>
                 {RISK_LABELS[p.risk_profile] ? (
@@ -241,6 +258,9 @@ export function PortfoliosPage() {
                 ) : null}
               </CardHeader>
               <CardContent>
+                {p.archived_at ? (
+                  <p className="mb-1 text-xs text-muted-foreground">{p.archived_at.slice(0, 10)} 归档</p>
+                ) : null}
                 <p className="text-sm text-muted-foreground">{p.description || '无描述'}</p>
                 <p className="mt-2 text-xs text-muted-foreground">
                   {p.holdings_count} 个持仓 · 持仓 {formatMoney(p.invested_amount)} · 现金 {formatMoney(p.cash_amount)}

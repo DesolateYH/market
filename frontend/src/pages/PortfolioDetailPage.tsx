@@ -16,7 +16,7 @@ import { Delta } from '@/components/Delta'
 import { RecommendationTab } from '@/components/RecommendationTab'
 import { TradesTab } from '@/components/TradesTab'
 import { RebalancePanel } from '@/components/RebalancePanel'
-import { createPortfolio, deletePortfolio, deleteRun, getPortfolio, listRuns, portfolioExportUrl } from '@/lib/portfolio-api'
+import { createPortfolio, deletePortfolio, deleteRun, getPortfolio, listRuns, portfolioExportUrl, setPortfolioArchived } from '@/lib/portfolio-api'
 import { listRealizedByPortfolio, listTrades } from '@/lib/trade-api'
 import { getPerformance } from '@/lib/performance-api'
 import { listAlerts, METRIC_LABELS } from '@/lib/alert-api'
@@ -547,6 +547,19 @@ export function PortfolioDetailPage() {
     },
   })
 
+  // Archiving keeps the ledger, the snapshots and the analysis history, and drops
+  // the book out of the hourly background sweeps. It is the option 删除组合 should
+  // almost always have been.
+  const archive = useMutation({
+    mutationFn: (archived: boolean) => setPortfolioArchived(id!, archived),
+    onSuccess: (_, archived) => {
+      toast.success(archived ? '组合已归档' : '组合已恢复')
+      queryClient.invalidateQueries({ queryKey: ['portfolio', id] })
+      queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err)),
+  })
+
   const dup = useMutation({
     mutationFn: () =>
       createPortfolio({
@@ -584,6 +597,24 @@ export function PortfolioDetailPage() {
               <a className={menuItemClass} href={portfolioExportUrl(id!)} download>导出 JSON</a>
               <a className={menuItemClass} href={portfolioExportUrl(id!, 'csv')} download>导出 CSV</a>
               <div className="my-1 border-t border-border" />
+              {data.archived_at ? (
+                <button type="button" className={menuItemClass} onClick={() => archive.mutate(false)} disabled={archive.isPending}>
+                  取消归档
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={menuItemClass}
+                  disabled={archive.isPending}
+                  onClick={() => void confirm({
+                    title: '归档该组合？',
+                    description: '持仓、流水、分析记录和快照都会保留，只是从组合列表里收起来，并且不再参与每日市值快照和告警评估。随时可以取消归档。',
+                    confirmLabel: '归档',
+                  }).then((ok) => { if (ok) archive.mutate(true) })}
+                >
+                  归档组合
+                </button>
+              )}
               <button
                 type="button"
                

@@ -371,3 +371,61 @@ describe('PortfoliosPage 对比表盈亏', () => {
     expect(within(table).getAllByTitle(/还没有交易流水/).length).toBe(1)
   })
 })
+
+describe('PortfoliosPage 归档', () => {
+  beforeEach(() => {
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([])
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '在用', description: '', cash_amount: 0, risk_profile: 'balanced',
+        holdings_count: 1, invested_amount: 100, holdings: [], created_at: 0, updated_at: 0 },
+      { id: 'p2', name: '已结束', description: '', cash_amount: 0, risk_profile: 'balanced',
+        holdings_count: 0, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0,
+        archived_at: '2026-05-01T00:00:00Z' },
+    ] as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Hiding them silently would leave someone hunting for a book they know exists.
+  it('默认隐藏归档的账，但说清藏了几本', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('在用')).toBeInTheDocument())
+
+    expect(screen.queryByText('已结束')).toBeNull()
+    expect(screen.getByRole('button', { name: /已归档 1 本/ })).toBeInTheDocument()
+  })
+
+  it('点一下就能把归档的账显示出来', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('在用')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /已归档 1 本/ }))
+
+    expect(await screen.findByText('已结束')).toBeInTheDocument()
+  })
+
+  // An archived card has to look retired, or showing them turns the list back
+  // into the thing archiving was meant to fix.
+  it('归档的卡片标出归档时间', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('在用')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /已归档 1 本/ }))
+
+    expect(await screen.findByText(/2026-05-01 归档/)).toBeInTheDocument()
+  })
+
+  // No archived books means no control: an empty toggle is one more thing to read
+  // on a page whose job is to show books.
+  it('没有归档的账时不显示这个开关', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '在用', description: '', cash_amount: 0, risk_profile: 'balanced',
+        holdings_count: 1, invested_amount: 100, holdings: [], created_at: 0, updated_at: 0 },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('在用')).toBeInTheDocument())
+
+    expect(screen.queryByRole('button', { name: /已归档/ })).toBeNull()
+  })
+})

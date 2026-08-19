@@ -14,6 +14,7 @@ vi.mock('@/lib/portfolio-api', () => ({
   deleteRun: vi.fn(),
   portfolioExportUrl: (id: string, format: 'json' | 'csv' = 'json') =>
     `/api/portfolios/${id}/export${format === 'csv' ? '?format=csv' : ''}`,
+  setPortfolioArchived: vi.fn(),
 }))
 vi.mock('@/lib/performance-api', () => ({ getPerformance: vi.fn().mockResolvedValue({ points: [], cumulative_return_pct: 0, max_drawdown_pct: 0, start_value: 0, end_value: 0, count: 0 }) }))
 import { getPerformance } from '@/lib/performance-api'
@@ -31,7 +32,7 @@ vi.mock('@/lib/trade-api', async (importOriginal) => ({
   // request out of jsdom.
   listRealizedByPortfolio: vi.fn().mockResolvedValue([]),
 }))
-import { getPortfolio, createPortfolio, listRuns, deleteRun } from '@/lib/portfolio-api'
+import { getPortfolio, createPortfolio, listRuns, deleteRun, setPortfolioArchived } from '@/lib/portfolio-api'
 import { listRelevantNews } from '@/lib/news-api'
 import { listRealizedByPortfolio, listTrades } from '@/lib/trade-api'
 import { acceptConfirm, rejectConfirm } from '@/test/confirm'
@@ -714,5 +715,49 @@ describe('PortfolioDetailPage 这本账赚了多少', () => {
 
     await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
     expect(screen.queryByText('这本账赚了多少')).toBeNull()
+  })
+})
+
+describe('PortfolioDetailPage 归档', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // 删除组合 was the only exit for a finished book, and it takes the ledger, the
+  // snapshots and the analysis history with it.
+  it('提供归档入口，并说明保留什么、停掉什么', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '110022', amount: 1000 }], created_at: 0, updated_at: 0,
+    } as never)
+    vi.mocked(setPortfolioArchived).mockResolvedValue(undefined)
+    renderAt('/portfolios/p1')
+
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /更多|操作/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '归档组合' }))
+
+    // The confirm has to say the ledger survives, or it reads like a soft delete.
+    expect(await screen.findByText(/持仓、流水、分析记录和快照都会保留/)).toBeInTheDocument()
+    await acceptConfirm()
+    await waitFor(() => expect(setPortfolioArchived).toHaveBeenCalledWith('p1', true))
+  })
+
+  // Restoring is one column write back, so it needs no confirmation.
+  it('已归档的账给的是取消归档', async () => {
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '核心组合', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '110022', amount: 1000 }], created_at: 0, updated_at: 0,
+      archived_at: '2026-05-01T00:00:00Z',
+    } as never)
+    vi.mocked(setPortfolioArchived).mockResolvedValue(undefined)
+    renderAt('/portfolios/p1')
+
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /更多|操作/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '取消归档' }))
+
+    await waitFor(() => expect(setPortfolioArchived).toHaveBeenCalledWith('p1', false))
   })
 })

@@ -30,6 +30,8 @@ export type PortfolioListItem = {
   holdings_count: number
   invested_amount: number
   holdings: { code: string; name?: string; amount: number }[]
+  /** When the book was retired. Absent means live — see setPortfolioArchived. */
+  archived_at?: string
   created_at: number
   updated_at: number
 }
@@ -41,6 +43,8 @@ export type Portfolio = {
   cash_amount: number
   risk_profile: RiskProfile
   holdings: HoldingInput[]
+  /** When the book was retired. Absent means live. */
+  archived_at?: string
   created_at: string
   updated_at: string
 }
@@ -132,6 +136,20 @@ export function backupUrl(): string {
 }
 export async function deletePortfolio(id: string): Promise<void> {
   await client.delete(`/portfolios/${id}`)
+}
+
+/**
+ * Retires a book, or brings it back.
+ *
+ * The alternative for a finished book is deletePortfolio, which also destroys the
+ * ledger, the snapshots and the analysis history. An archived book keeps all of
+ * it and drops out of the hourly background sweeps.
+ *
+ * One call with the state as an argument rather than archive()/unarchive(): they
+ * are one column write on the server.
+ */
+export async function setPortfolioArchived(id: string, archived: boolean): Promise<void> {
+  await client.post(`/portfolios/${id}/archive`, { archived })
 }
 export async function analyzePortfolioById(id: string): Promise<{ run_id: string }> {
   return (await client.post<{ run_id: string }>(`/portfolios/${id}/analyze`)).data
