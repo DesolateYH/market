@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"encoding/csv"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -20,6 +23,7 @@ type AlertUseCase interface {
 	DeleteRule(ctx context.Context, userID, id string) error
 	TestRule(ctx context.Context, userID, id string) (application.TestResult, error)
 	ListEvents(ctx context.Context, userID, portfolioID, severity string, limit int) ([]domain.AlertEvent, error)
+	ExportEvents(ctx context.Context, userID, portfolioID, severity string) ([]application.AlertEventExport, error)
 }
 
 type AlertHandler struct {
@@ -128,6 +132,52 @@ func (h AlertHandler) ListEvents(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, events)
+}
+
+// ExportEventsCSV downloads the fired-event history behind the current filters.
+//
+// Every other data surface in the app can leave it — trades, performance,
+// portfolios, reports — and the alert history could not, which is the one record
+// of what the app actually told you and when. Capped at
+// application.AlertExportCap rows, which the UI states beside the button.
+func (h AlertHandler) ExportEventsCSV(c *gin.Context) {
+	severity := c.Query("severity")
+	if severity != "" && !domain.AlertSeverity(severity).Valid() {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "告警级别只能是 info 或 warning")
+		return
+	}
+	rows, err := h.alerts.ExportEvents(c.Request.Context(), currentUserID(c), c.Query("portfolio_id"), severity)
+	if err != nil {
+		writeInternalError(c, err)
+		return
+	}
+
+	var b strings.Builder
+	// Excel assumes the system codepage without a BOM, which garbles the names.
+	b.WriteString("\ufeff")
+	w := csv.NewWriter(&b)
+	_ = w.Write([]string{"fired_at", "portfolio", "rule", "severity", "message", "observed_value", "threshold"})
+	for _, row := range rows {
+		_ = w.Write([]string{
+			// Market time, so the timestamps line up with what the page showed
+			// rather than shifting by hours in a western zone.
+			row.Event.FiredAt.In(marketZone()).Format("2006-01-02 15:04:05"),
+			// Blank where the thing is gone, rather than a name the export made up.
+			csvSafeCell(row.PortfolioName),
+			csvSafeCell(row.RuleName),
+			string(row.Event.Severity),
+			csvSafeCell(row.Event.Message),
+			// Free-form numbers: a drawdown percent and a money threshold share
+			// this column, so they keep the precision they were recorded with
+			// rather than being rounded to a shape only one of them fits.
+			strconv.FormatFloat(row.Event.ObservedValue, 'f', -1, 64),
+			strconv.FormatFloat(row.Event.Threshold, 'f', -1, 64),
+		})
+	}
+	w.Flush()
+
+	c.Header("Content-Disposition", attachmentDisposition("alert-events.csv"))
+	c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(b.String()))
 }
 
 func writeAlertError(c *gin.Context, err error) {

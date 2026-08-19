@@ -11,6 +11,9 @@ import (
 type fakePortfolioRepo struct {
 	store   map[string]domain.Portfolio
 	counter int
+	// gets counts reads, so a caller that looks a book up per row instead of per
+	// distinct book is visible to a test.
+	gets int
 }
 
 func newFakePortfolioRepo() *fakePortfolioRepo {
@@ -23,7 +26,12 @@ func (f *fakePortfolioRepo) Create(_ context.Context, _ string, p domain.Portfol
 	f.store[id] = p
 	return id, nil
 }
+func (f *fakePortfolioRepo) put(id string, p domain.Portfolio) {
+	p.ID = id
+	f.store[id] = p
+}
 func (f *fakePortfolioRepo) Get(_ context.Context, _ string, id string) (domain.Portfolio, error) {
+	f.gets++
 	p, ok := f.store[id]
 	if !ok {
 		return domain.Portfolio{}, ErrPortfolioNotFound

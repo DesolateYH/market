@@ -223,6 +223,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.DELETE("/alerts/:id", args.AlertHandler.Delete)
 		api.POST("/alerts/:id/test", args.AlertHandler.Test)
 		api.GET("/alert-events", args.AlertHandler.ListEvents)
+		api.GET("/alert-events/export", args.AlertHandler.ExportEventsCSV)
 
 		api.GET("/notifications", args.NotificationHandler.List)
 		api.GET("/notifications/unread-count", args.NotificationHandler.UnreadCount)

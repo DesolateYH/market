@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Download } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -7,7 +8,7 @@ import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
-import { listAlertEvents, listAlerts } from '@/lib/alert-api'
+import { ALERT_EXPORT_CAP, alertEventsExportUrl, listAlertEvents, listAlerts } from '@/lib/alert-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { formatDateTime } from '@/lib/format-date'
 
@@ -129,6 +130,20 @@ export function AlertEventsPage() {
                 </Button>
               </div>
             )}
+            {/* The page shows one slice at a time; the file is the whole history
+                behind the same filters, with the rule and 组合 names spelled out
+                instead of the ids the rows actually store. */}
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
+              <Button asChild variant="outline" size="sm">
+                <a href={alertEventsExportUrl(portfolioId || undefined, severity === 'all' ? undefined : severity)} download>
+                  <Download className="h-4 w-4" /> 导出 CSV
+                </a>
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                按当前筛选导出，最多 {ALERT_EXPORT_CAP.toLocaleString('zh-CN')} 条。
+                文件里写的是规则名和组合名——已删除的规则仍保留事件，那一列留空。
+              </span>
+            </div>
           </CardContent>
         </Card>
       )}

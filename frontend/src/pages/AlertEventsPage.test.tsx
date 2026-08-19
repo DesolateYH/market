@@ -166,6 +166,43 @@ describe('AlertEventsPage', () => {
     )
   })
 
+  // Every other data surface can leave the app as a file; this one is the record
+  // of what the app actually told you and when.
+  it('offers the history as a download', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    const link = screen.getByRole('link', { name: /导出 CSV/ })
+    expect(link).toHaveAttribute('download')
+    expect(link.getAttribute('href')).toContain('/alert-events/export')
+  })
+
+  // A download reached from a filtered page that ignores the filters gives back
+  // the whole history under a filtered heading.
+  it('carries the current filters into the download', async () => {
+    renderPage('/alert-events?portfolio=p2')
+    await waitFor(() => expect(screen.getByLabelText('组合筛选')).toHaveValue('p2'))
+    fireEvent.change(screen.getByLabelText('严重级别筛选'), { target: { value: 'warning' } })
+    await waitFor(() => {
+      const href = screen.getByRole('link', { name: /导出 CSV/ }).getAttribute('href') ?? ''
+      expect(href).toContain('portfolio_id=p2')
+      expect(href).toContain('severity=warning')
+    })
+  })
+
+  // 全部级别 is not a severity the API knows; sending it would 400 the download.
+  it('leaves the severity out of the URL when no level is chosen', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: /导出 CSV/ }).getAttribute('href')).not.toContain('severity')
+  })
+
+  // A cap nobody is told about turns "my alert history" into "some of it".
+  it('states the export cap beside the button', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    expect(screen.getByText(/最多 20,000 条/)).toBeInTheDocument()
+  })
+
   it('hides 加载更多 once the last page comes back short', async () => {
     vi.mocked(listAlertEvents).mockResolvedValue([
       {

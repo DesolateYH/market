@@ -1,4 +1,5 @@
 import { createClient } from './http'
+import { withAccessToken } from './auth-token'
 
 const client = createClient(30_000)
 
@@ -119,4 +120,27 @@ export async function testAlert(id: string): Promise<TestResult> {
 }
 export async function listAlertEvents(portfolioId?: string, limit = 50, severity?: string): Promise<AlertEvent[]> {
   return (await client.get<AlertEvent[]>('/alert-events', { params: { portfolio_id: portfolioId, limit, severity } })).data
+}
+
+/**
+ * How many events one download carries. Must match application.AlertExportCap —
+ * the number is shown to the user, so a cap the UI understates is worse than no
+ * cap at all.
+ */
+export const ALERT_EXPORT_CAP = 20000
+
+/**
+ * Direct download URL for the fired-event history behind the given filters.
+ *
+ * The file names the rule and the portfolio rather than repeating their ids, so
+ * it stays readable long after either has been deleted.
+ */
+export function alertEventsExportUrl(portfolioId?: string, severity?: string): string {
+  const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+  const params = new URLSearchParams()
+  if (portfolioId) params.set('portfolio_id', portfolioId)
+  if (severity) params.set('severity', severity)
+  const query = params.toString()
+  // 直链下载无法设请求头，token 走 access_token 查询参数（与流水导出一致）。
+  return withAccessToken(`${base}/alert-events/export${query ? `?${query}` : ''}`)
 }
