@@ -42,6 +42,7 @@ type IndustryMixService struct {
 	look       IndustryLookThrough
 	classifier StockIndustryClassifier
 	portfolios IndustryPortfolios
+	ownedBooks IndustryOwnedBooks
 }
 
 func NewIndustryMixService(look IndustryLookThrough, classifier StockIndustryClassifier) *IndustryMixService {

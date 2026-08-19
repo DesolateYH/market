@@ -128,7 +128,8 @@ func main() {
 	stockIndustries := marketdata.NewCachingStockIndustry(
 		marketdata.NewStockIndustryProvider(marketdata.StockIndustryArgs{}), marketdata.StockIndustryTTL)
 	industryMixService := application.NewIndustryMixService(lookThroughService, stockIndustries).
-		WithPortfolios(portfolioRepo)
+		WithPortfolios(portfolioRepo).
+		WithOwnedBooks(portfolioRepo)
 
 	verdictRepo := repository.NewVerdictRepository(conn)
 
@@ -639,6 +640,12 @@ func main() {
 			if n > 0 {
 				log.Printf("snapshot sweep: recorded %d portfolio value points", n)
 			}
+			// Warmed on the back of the same hourly pass over live books: the mix is
+			// the slowest thing in the app on a cold cache, and both of its caches
+			// hold for as long as the underlying data actually moves — so this is a
+			// no-op on almost every run and pays the real cost in the background
+			// rather than inside whichever request came first after expiry.
+			industryMixService.WarmAllLogged(newsCtx)
 		}
 		sweep()
 		ticker := time.NewTicker(time.Hour)

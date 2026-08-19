@@ -14,6 +14,9 @@ type fakeLookThrough struct {
 	result domain.LookThroughResult
 	err    error
 	asked  string
+	// calls counts LookThroughHoldings, which is what the warm-up drives: the
+	// point of merging an account's books first is that it is called once.
+	calls int
 }
 
 func (f *fakeLookThrough) LookThrough(_ context.Context, _, portfolioID string) (domain.LookThroughResult, error) {
@@ -22,6 +25,7 @@ func (f *fakeLookThrough) LookThrough(_ context.Context, _, portfolioID string) 
 }
 
 func (f *fakeLookThrough) LookThroughHoldings(context.Context, []domain.Holding) domain.LookThroughResult {
+	f.calls++
 	return f.result
 }
 
