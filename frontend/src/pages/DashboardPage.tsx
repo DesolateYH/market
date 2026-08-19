@@ -18,6 +18,15 @@ import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 
+/**
+ * How old the holding amounts have to be before the dashboard calls it out.
+ *
+ * Two weeks: long enough that someone who updates monthly is not nagged on day
+ * three, short enough that a total nobody has revisited in a month never passes for
+ * current.
+ */
+const STALE_HOLDINGS_DAYS = 14
+
 // The trend card is the only thing on this page that pulls in the chart library,
 // and it sits below the fold and renders nothing until there are two days of
 // snapshots. Loading it eagerly nearly doubled the entry chunk (119 kB -> 220 kB
@@ -245,10 +254,16 @@ export function DashboardPage() {
   // A stop-loss that quietly stopped watching is exactly the kind of thing this
   // card exists for: nothing else on any page you visit routinely would tell you.
   const deadAlerts = data.dead_alert_count ?? 0
-  const attention = data.unread_notifications + failedReports + freshAlerts + deadAlerts
+  // Past this, "总资产" is quietly a month-old number. Holding amounts are typed in
+  // by hand and nothing refreshes them from a quote, so going stale is the normal
+  // state of an account nobody has touched — and the one thing no other card says.
+  const staleHoldings = (data.holdings_age_days ?? 0) >= STALE_HOLDINGS_DAYS
+  const attention =
+    data.unread_notifications + failedReports + freshAlerts + deadAlerts + (staleHoldings ? 1 : 0)
   const totalCost = data.total_cost ?? 0
 
   const archivedCount = data.archived_count ?? 0
+  const holdingsAge = data.holdings_age_days
 
   if (data.portfolio_count === 0) {
     return (
@@ -297,7 +312,10 @@ export function DashboardPage() {
             `持仓 ${formatAmount(data.total_invested)} · 现金 ${formatAmount(data.total_cash)}` +
             // A total that silently shrank when a book was archived would read as
             // money having gone missing.
-            (archivedCount > 0 ? ` · 不含已归档的 ${archivedCount} 本` : '')
+            (archivedCount > 0 ? ` · 不含已归档的 ${archivedCount} 本` : '') +
+            // Holding amounts are typed in, not quoted: this number is exactly as
+            // fresh as the last edit, and read as today's without saying so.
+            (holdingsAge != null && holdingsAge > 0 ? ` · 金额录入于 ${holdingsAge} 天前` : '')
           }
         >
           {formatMoney(data.total_invested + data.total_cash)}
@@ -410,6 +428,15 @@ export function DashboardPage() {
               {freshAlerts > 0 && <li>· <Link className="text-primary hover:underline" to="/alert-events">核对近 48 小时的 {previewCount(freshAlerts)} 条告警</Link></li>}
               {failedReports > 0 && <li>· <Link className="text-primary hover:underline" to="/report-runs">排查 {previewCount(failedReports)} 份报表生成失败</Link></li>}
               {deadAlerts > 0 && <li>· <Link className="text-primary hover:underline" to="/alerts">{deadAlerts} 条告警规则所属组合已归档，不会再触发</Link></li>}
+              {staleHoldings && (
+                <li>
+                  ·{' '}
+                  <Link className="text-primary hover:underline" to="/portfolios">
+                    持仓金额已有 {data.holdings_age_days} 天没更新
+                  </Link>
+                  ——金额是手工录入的，不会自己跟着行情走，上面的总资产还是那天的数。
+                </li>
+              )}
             </ul>
           )}
         </CardContent>

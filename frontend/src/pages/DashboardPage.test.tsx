@@ -665,3 +665,67 @@ describe('DashboardPage 近期告警', () => {
     expect(await screen.findByText('回撤超过 10%')).toBeInTheDocument()
   })
 })
+
+describe('DashboardPage 持仓金额的新鲜度', () => {
+  const base = {
+    portfolio_count: 1, total_invested: 6000, total_cash: 1000, recent_analysis_count: 0,
+    unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+    recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+  }
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([])
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // 金额 is a market value the user typed in; nothing rewrites it from a quote. The
+  // total was therefore presented as today's number whatever its actual age.
+  it('总资产旁边说明金额是哪天录的', async () => {
+    vi.mocked(getOverview).mockResolvedValue({ ...base, holdings_age_days: 9 } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('stat-总资产')
+    expect(within(card).getByText(/金额录入于 9 天前/)).toBeInTheDocument()
+  })
+
+  it('当天录入的不啰嗦', async () => {
+    vi.mocked(getOverview).mockResolvedValue({ ...base, holdings_age_days: 0 } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('stat-总资产')
+    expect(within(card).queryByText(/金额录入于/)).toBeNull()
+  })
+
+  // Past two weeks it stops being a footnote and becomes something to do.
+  it('放太久了就进「需要关注」，并说明为什么这个数不准', async () => {
+    vi.mocked(getOverview).mockResolvedValue({ ...base, holdings_age_days: 40 } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByText(/持仓金额已有 40 天没更新/)).toBeInTheDocument()
+    expect(within(card).getByText(/不会自己跟着行情走/)).toBeInTheDocument()
+    expect(within(card).queryByText(/一切就绪/)).toBeNull()
+  })
+
+  it('刚更新过时「需要关注」保持干净', async () => {
+    vi.mocked(getOverview).mockResolvedValue({ ...base, holdings_age_days: 3 } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByText(/暂无待办/)).toBeInTheDocument()
+  })
+
+  // Nothing held means no total whose freshness could matter.
+  it('没有持仓时完全不提这件事', async () => {
+    vi.mocked(getOverview).mockResolvedValue(base as never)
+    renderPage()
+
+    await waitFor(() => expect(screen.getByTestId('stat-总资产')).toBeInTheDocument())
+    expect(screen.queryByText(/金额录入于/)).toBeNull()
+    expect(screen.queryByText(/没更新/)).toBeNull()
+  })
+})

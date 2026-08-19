@@ -58,6 +58,8 @@ type DashboardServiceArgs struct {
 }
 
 type DashboardService struct {
+	// now is injectable so the staleness figure is testable without sleeping.
+	now           func() time.Time
 	portfolios    DashPortfolioReader
 	runs          DashRunReader
 	notifications DashNotificationReader
@@ -70,10 +72,19 @@ type DashboardService struct {
 
 func NewDashboardService(args DashboardServiceArgs) *DashboardService {
 	return &DashboardService{
+		now:        time.Now,
 		portfolios: args.Portfolios, runs: args.Runs, notifications: args.Notifications,
 		alerts: args.Alerts, schedules: args.Schedules, reports: args.Reports,
 		dailyTotals: args.DailyTotals, trades: args.Trades,
 	}
+}
+
+// WithClock replaces the clock the staleness figure is measured against.
+func (s *DashboardService) WithClock(now func() time.Time) *DashboardService {
+	if now != nil {
+		s.now = now
+	}
+	return s
 }
 
 // assetTrendDays is how far back the dashboard trend reaches. Long enough to
@@ -90,6 +101,18 @@ type Overview struct {
 	ArchivedCount int     `json:"archived_count,omitempty"`
 	TotalInvested float64 `json:"total_invested"`
 	TotalCash     float64 `json:"total_cash"`
+	// HoldingsAgeDays is how long ago the stalest live book with positions in it was
+	// last edited.
+	//
+	// It exists because a holding's 金额 is a market value the user typed in and
+	// nothing ever rewrites it from a quote: 总资产 is exactly as fresh as the last
+	// edit, and was presented as if it were today's number. Measured against the
+	// oldest book rather than the newest — a total is only as fresh as its stalest
+	// input, and reporting the freshest would be flattering and wrong.
+	//
+	// nil when nothing is held, because there is then no total whose freshness could
+	// matter and a 0 would read as "updated today". 0 itself is a real answer.
+	HoldingsAgeDays *int `json:"holdings_age_days,omitempty"`
 	// TotalCost and TotalGain cover only the holdings that carry a cost basis
 	// — cost is optional, so a book can be partly costed. Pairing every gain
 	// with its own cost keeps TotalGain/TotalCost an honest return; zero cost
@@ -188,6 +211,7 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 	// Gathered so the account-wide P&L can be built from the same rules one book
 	// uses (domain.BuildBookPnL), rather than a second copy of them here.
 	var allHoldings []domain.Holding
+	var oldestEdit time.Time
 	for _, p := range portfolios {
 		// An archived book is retired, and what it used to hold is not what the
 		// account holds now. Counting it here made 总资产 disagree with the 全部持仓
@@ -198,6 +222,11 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		}
 		ov.PortfolioCount++
 		ov.TotalCash += p.CashAmount
+		// A book with no positions has no amounts that could go stale, so an empty
+		// scratch book from March is not evidence about the account being maintained.
+		if len(p.Holdings) > 0 && (oldestEdit.IsZero() || p.UpdatedAt.Before(oldestEdit)) {
+			oldestEdit = p.UpdatedAt
+		}
 		allHoldings = append(allHoldings, p.Holdings...)
 		for _, h := range p.Holdings {
 			ov.TotalInvested += h.Amount
@@ -206,6 +235,16 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 				ov.TotalGain += h.HoldingGain
 			}
 		}
+	}
+
+	if !oldestEdit.IsZero() {
+		days := int(s.now().Sub(oldestEdit).Hours() / 24)
+		if days < 0 {
+			// A clock skew between writer and reader is not evidence of freshness in
+			// the future; clamp rather than report a negative age.
+			days = 0
+		}
+		ov.HoldingsAgeDays = &days
 	}
 
 	// Counted user-wide (quick analyses included), not per portfolio, so the

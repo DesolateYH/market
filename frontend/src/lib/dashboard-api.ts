@@ -28,6 +28,14 @@ export type Overview = {
   archived_count?: number
   total_invested: number
   total_cash: number
+  /**
+   * How long ago the stalest book with positions was last edited.
+   *
+   * Holding amounts are market values the user typed in — nothing rewrites them
+   * from a quote — so the total is exactly this fresh. Absent when nothing is held;
+   * 0 means edited today.
+   */
+  holdings_age_days?: number
   /** Cost basis summed over the holdings that carry one; 0 means none do. */
   total_cost?: number
   /** Gain over that same subset, so gain/cost is a real return. */
