@@ -520,3 +520,41 @@ describe('DashboardPage 流水读取失败', () => {
     expect(screen.getByTestId('stat-累计收益')).toBeInTheDocument()
   })
 })
+
+describe('DashboardPage 失效的告警', () => {
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([])
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // An alert on an archived book stops firing silently. Nothing on a page you
+  // visit routinely would tell you, which is what this card is for.
+  it('把归档组合上的告警列进需要关注', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 100, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 2,
+      dead_alert_count: 2, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByText(/2 条告警规则所属组合已归档/)).toBeInTheDocument()
+  })
+
+  it('没有失效告警时不提这件事', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 100, total_cash: 0, recent_analysis_count: 0,
+      unread_notifications: 0, latest_notifications: [], active_alert_count: 2,
+      recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByText(/暂无待办/)).toBeInTheDocument()
+  })
+})

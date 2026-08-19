@@ -19,6 +19,12 @@ export type Overview = {
   unread_notifications: number
   latest_notifications: DashNotification[]
   active_alert_count: number
+  /**
+   * Enabled rules whose book has been archived, so they cannot fire. Counted
+   * apart from active_alert_count, which keeps meaning "rules switched on" — the
+   * two are not meant to reconcile.
+   */
+  dead_alert_count?: number
   recent_alert_events: DashAlertEvent[]
   upcoming_jobs: DashJob[]
   recent_reports: DashReport[]

@@ -94,9 +94,15 @@ type Overview struct {
 	UnreadNotifications int                   `json:"unread_notifications"`
 	LatestNotifications []domain.Notification `json:"latest_notifications"`
 	ActiveAlertCount    int                   `json:"active_alert_count"`
-	RecentAlertEvents   []domain.AlertEvent   `json:"recent_alert_events"`
-	UpcomingJobs        []domain.ScheduledJob `json:"upcoming_jobs"`
-	RecentReports       []domain.ReportRun    `json:"recent_reports"`
+	// DeadAlertCount is enabled rules whose book has been archived, so they cannot
+	// fire. Counted separately from ActiveAlertCount, which keeps meaning "rules
+	// the user has switched on" — the two are not meant to reconcile against each
+	// other, and a stop-loss that quietly stopped watching is the thing worth
+	// surfacing without making anyone open the alerts page to find it.
+	DeadAlertCount    int                   `json:"dead_alert_count,omitempty"`
+	RecentAlertEvents []domain.AlertEvent   `json:"recent_alert_events"`
+	UpcomingJobs      []domain.ScheduledJob `json:"upcoming_jobs"`
+	RecentReports     []domain.ReportRun    `json:"recent_reports"`
 	// AssetTrend is total value per trading day across all the account's
 	// portfolios, from the daily snapshots.
 	AssetTrend []repository.DailyTotal `json:"asset_trend"`
@@ -215,9 +221,22 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 	if err != nil {
 		return ov, err
 	}
+	// A rule pointing at a book that is not in the list at all is a different
+	// problem, and calling it archived would blame archiving for it.
+	archivedBooks := map[string]bool{}
+	for _, p := range portfolios {
+		if p.Archived() {
+			archivedBooks[p.ID] = true
+		}
+	}
 	for _, r := range rules {
-		if r.Enabled {
-			ov.ActiveAlertCount++
+		if !r.Enabled {
+			// Switched off by hand is not a surprise and not worth flagging.
+			continue
+		}
+		ov.ActiveAlertCount++
+		if archivedBooks[r.PortfolioID] {
+			ov.DeadAlertCount++
 		}
 	}
 

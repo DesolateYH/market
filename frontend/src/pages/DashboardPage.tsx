@@ -239,7 +239,10 @@ export function DashboardPage() {
   // need attention. Alerts age out, since a fortnight-old one is history.
   const failedReports = data.recent_reports.filter((r) => r.status === 'failed').length
   const freshAlerts = countFreshAlerts(data.recent_alert_events)
-  const attention = data.unread_notifications + failedReports + freshAlerts
+  // A stop-loss that quietly stopped watching is exactly the kind of thing this
+  // card exists for: nothing else on any page you visit routinely would tell you.
+  const deadAlerts = data.dead_alert_count ?? 0
+  const attention = data.unread_notifications + failedReports + freshAlerts + deadAlerts
   const totalCost = data.total_cost ?? 0
 
   if (data.portfolio_count === 0) {
@@ -378,6 +381,7 @@ export function DashboardPage() {
                   exact total that never grows no matter how many there are. */}
               {freshAlerts > 0 && <li>· <Link className="text-primary hover:underline" to="/alert-events">核对近 48 小时的 {previewCount(freshAlerts)} 条告警</Link></li>}
               {failedReports > 0 && <li>· <Link className="text-primary hover:underline" to="/report-runs">排查 {previewCount(failedReports)} 份报表生成失败</Link></li>}
+              {deadAlerts > 0 && <li>· <Link className="text-primary hover:underline" to="/alerts">{deadAlerts} 条告警规则所属组合已归档，不会再触发</Link></li>}
             </ul>
           )}
         </CardContent>
