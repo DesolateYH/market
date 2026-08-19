@@ -121,6 +121,13 @@ export type RestoreSummary = {
   watchlists: number
   alerts: number
   trades: number
+  report_templates: number
+  schedules: number
+  /**
+   * Entries the restore could not carry over, and partial carry-overs it wants to
+   * own up to — a template restored without one of the books it names is listed
+   * here even though it counted as restored.
+   */
   skipped: string[]
 }
 

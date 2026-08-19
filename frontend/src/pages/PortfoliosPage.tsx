@@ -32,13 +32,18 @@ export function PortfoliosPage() {
     onSuccess: (r) => {
       setRestoreError('')
       const skipped = r.skipped.length ? `，跳过 ${r.skipped.length} 项` : ''
-      setRestoreNote(`已恢复：组合 ${r.portfolios} · 观察名单 ${r.watchlists} · 告警 ${r.alerts} · 流水 ${r.trades}${skipped}`)
+      setRestoreNote(
+        `已恢复：组合 ${r.portfolios} · 观察名单 ${r.watchlists} · 告警 ${r.alerts} · 流水 ${r.trades}` +
+          ` · 报表模板 ${r.report_templates ?? 0} · 定时任务 ${r.schedules ?? 0}${skipped}`,
+      )
       queryClient.invalidateQueries({ queryKey: ['portfolios'] })
       queryClient.invalidateQueries({ queryKey: ['watchlists'] })
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
       // Ledgers landed on freshly created portfolios, so any open 交易流水 tab is
       // showing a book that no longer matches the server.
       queryClient.invalidateQueries({ queryKey: ['trades'] })
+      queryClient.invalidateQueries({ queryKey: ['report-templates'] })
+      queryClient.invalidateQueries({ queryKey: ['schedules'] })
     },
     onError: (err) => setRestoreError(getApiErrorMessage(err)),
   })
@@ -63,7 +68,9 @@ export function PortfoliosPage() {
     }
     const ok = await confirm({
       title: '从备份恢复？',
-      description: '恢复只会新增，不会覆盖或删除现有数据。如果账号里已有同样的组合，会出现重复。',
+      description:
+        '恢复只会新增，不会覆盖或删除现有数据。如果账号里已有同样的组合，会出现重复。' +
+        '定时任务会按备份里的启用状态恢复——原来开着的会重新开始按时运行。',
       confirmLabel: '开始恢复',
     })
     if (!ok) return
@@ -107,9 +114,15 @@ export function PortfoliosPage() {
         actions={
           <>
             {/* Per-portfolio export is no use as a backup of an account with
-                several books; this is all of them plus watchlists and rules. */}
+                several books. A backup nobody can enumerate is one nobody can
+                rely on, so the title names exactly what is in the file — and
+                what is not. */}
             <Button asChild variant="outline">
-              <a href={backupUrl()} download>
+              <a
+                href={backupUrl()}
+                download
+                title="含组合与持仓、交易流水、观察名单、告警规则、报表模板、定时任务。不含已生成的报表文件、分析记录、快照与通知——那些可以重新跑出来。"
+              >
                 <Download className="h-4 w-4" /> 导出备份
               </a>
             </Button>

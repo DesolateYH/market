@@ -254,7 +254,10 @@ describe('PortfoliosPage restore', () => {
     vi.mocked(listPortfolios).mockResolvedValue([] as never)
     vi.mocked(getQuotes).mockResolvedValue({})
     vi.mocked(listRealizedByPortfolio).mockResolvedValue([])
-    vi.mocked(restoreBackup).mockResolvedValue({ portfolios: 2, watchlists: 1, alerts: 3, trades: 7, skipped: [] })
+    vi.mocked(restoreBackup).mockResolvedValue({
+      portfolios: 2, watchlists: 1, alerts: 3, trades: 7,
+      report_templates: 2, schedules: 4, skipped: [],
+    })
   })
   afterEach(() => {
     cleanup()
@@ -275,6 +278,31 @@ describe('PortfoliosPage restore', () => {
     // The ledger count is part of the report: a restore that silently dropped it
     // would look complete.
     expect(await screen.findByText(/组合 2 · 观察名单 1 · 告警 3 · 流水 7/)).toBeInTheDocument()
+    // Templates and schedules were missing from the backup entirely; now that they
+    // are in it, a report that omits them would look complete while hiding them.
+    expect(screen.getByText(/报表模板 2 · 定时任务 4/)).toBeInTheDocument()
+  })
+
+  // A backup nobody can enumerate is one nobody can rely on.
+  it('names what the backup file contains, and what it does not', async () => {
+    renderPage()
+    const link = await screen.findByRole('link', { name: /导出备份/ })
+    const title = link.getAttribute('title') ?? ''
+    for (const part of ['交易流水', '告警规则', '报表模板', '定时任务']) {
+      expect(title).toContain(part)
+    }
+    expect(title).toContain('不含')
+  })
+
+  // An enabled schedule starts running again on restore, which is right and is
+  // also a surprise if nobody said so.
+  it('warns that restored schedules start running again', async () => {
+    renderPage()
+    const input = await screen.findByLabelText('恢复备份')
+    const file = new File([JSON.stringify({ version: 1, portfolios: [] })], 'backup.json', { type: 'application/json' })
+    fireEvent.change(input, { target: { files: [file] } })
+    await screen.findByRole('dialog')
+    expect(screen.getByText(/原来开着的会重新开始按时运行/)).toBeInTheDocument()
   })
 
   it('refuses a file that is not a backup', async () => {

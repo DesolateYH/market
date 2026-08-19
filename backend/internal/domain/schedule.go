@@ -110,3 +110,57 @@ func ValidateScheduledJob(name string, kind JobKind) error {
 	}
 	return nil
 }
+
+// RemapPayloadIDs rewrites the ids a job payload targets.
+//
+// Called by a restore: everything in a backup gets a fresh id on the way in, so a
+// schedule carried over still names the portfolio or template it had in the account
+// it came from. Left alone the job runs on its cron, in the background, and fails
+// against an id that no longer exists.
+//
+// It lives beside the payload types because it is the same knowledge — which kinds
+// target what — and splitting the two is how one gets updated without the other.
+// A target that is not in the maps is an error rather than a pass-through: a job
+// pointed at a stale id is worse than a job the restore openly skipped.
+func RemapPayloadIDs(kind JobKind, payload json.RawMessage, portfolios, templates map[string]string) (json.RawMessage, error) {
+	switch kind {
+	case JobKindRunPortfolioAnalysis, JobKindGenerateRecommendation:
+		// Both shapes carry the same single field, so one decode covers them.
+		var p RunPortfolioAnalysisPayload
+		if err := decodePayload(payload, &p); err != nil {
+			return nil, err
+		}
+		mapped, ok := portfolios[p.PortfolioID]
+		if !ok {
+			return nil, fmt.Errorf("%w：备份里没有它指向的组合", ErrInvalidSchedule)
+		}
+		p.PortfolioID = mapped
+		return json.Marshal(p)
+	case JobKindGenerateReport:
+		var p GenerateReportPayload
+		if err := decodePayload(payload, &p); err != nil {
+			return nil, err
+		}
+		mapped, ok := templates[p.TemplateID]
+		if !ok {
+			return nil, fmt.Errorf("%w：备份里没有它指向的报表模板", ErrInvalidSchedule)
+		}
+		p.TemplateID = mapped
+		return json.Marshal(p)
+	}
+	// Kinds that target nothing keep their payload byte for byte: re-encoding it
+	// would be a chance to drop settings for no benefit.
+	return payload, nil
+}
+
+// decodePayload treats an absent payload as an empty object, which is what the
+// UI's simplest form sends.
+func decodePayload(payload json.RawMessage, into any) error {
+	if len(payload) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(payload, into); err != nil {
+		return fmt.Errorf("%w：任务参数无法解析", ErrInvalidSchedule)
+	}
+	return nil
+}

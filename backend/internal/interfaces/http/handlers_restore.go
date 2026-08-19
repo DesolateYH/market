@@ -28,23 +28,45 @@ type restoreTradeWriter interface {
 	Create(ctx context.Context, userID, portfolioID string, cmd application.TradeCommand) (string, error)
 }
 
+// restoreReportWriter re-creates a report template (application.ReportService).
+type restoreReportWriter interface {
+	CreateTemplate(ctx context.Context, userID string, t domain.ReportTemplate) (string, error)
+}
+
+// restoreScheduleWriter re-creates a scheduled job (application.ScheduleService).
+type restoreScheduleWriter interface {
+	Create(ctx context.Context, userID string, cmd application.CreateScheduleCommand) (string, error)
+}
+
 type RestoreHandler struct {
 	portfolios restorePortfolioWriter
 	watchlists restoreWatchlistWriter
 	alerts     restoreAlertWriter
 	trades     restoreTradeWriter
+	reports    restoreReportWriter
+	schedules  restoreScheduleWriter
 }
 
 func NewRestoreHandler(p restorePortfolioWriter, w restoreWatchlistWriter, a restoreAlertWriter, t restoreTradeWriter) RestoreHandler {
 	return RestoreHandler{portfolios: p, watchlists: w, alerts: a, trades: t}
 }
 
+// WithConfig enables restoring report templates and scheduled jobs. Optional for
+// the same reason as the export side: a file carrying them into a deployment
+// without the services says so per entry rather than failing the whole restore.
+func (h RestoreHandler) WithConfig(reports restoreReportWriter, schedules restoreScheduleWriter) RestoreHandler {
+	h.reports, h.schedules = reports, schedules
+	return h
+}
+
 type restoreResult struct {
-	Portfolios int      `json:"portfolios"`
-	Watchlists int      `json:"watchlists"`
-	Alerts     int      `json:"alerts"`
-	Trades     int      `json:"trades"`
-	Skipped    []string `json:"skipped"`
+	Portfolios      int      `json:"portfolios"`
+	Watchlists      int      `json:"watchlists"`
+	Alerts          int      `json:"alerts"`
+	Trades          int      `json:"trades"`
+	ReportTemplates int      `json:"report_templates"`
+	Schedules       int      `json:"schedules"`
+	Skipped         []string `json:"skipped"`
 }
 
 // Restore re-creates the contents of a backup file. It only ever adds: nothing
@@ -136,6 +158,69 @@ func (h RestoreHandler) Restore(c *gin.Context) {
 			continue
 		}
 		result.Trades++
+	}
+
+	// Templates before schedules: a 生成报表 job targets a template, so the new
+	// template ids have to exist before a job can be pointed at one.
+	newTemplateID := map[string]string{}
+	for _, t := range in.ReportTemplates {
+		if h.reports == nil {
+			result.Skipped = append(result.Skipped, fmt.Sprintf("报表模板「%s」：本服务未启用报表功能", t.Name))
+			continue
+		}
+		template := t
+		template.ID = ""
+		// The template names the books it covers, and those ids are all new. A book
+		// missing from the backup is dropped from the list rather than carried as a
+		// stale id: the template would then quietly report on nothing.
+		mapped := make([]string, 0, len(t.PortfolioIDs))
+		var lost int
+		for _, old := range t.PortfolioIDs {
+			if id, ok := newPortfolioID[old]; ok {
+				mapped = append(mapped, id)
+			} else {
+				lost++
+			}
+		}
+		template.PortfolioIDs = mapped
+		id, err := h.reports.CreateTemplate(ctx, userID, template)
+		if err != nil {
+			result.Skipped = append(result.Skipped, fmt.Sprintf("报表模板「%s」：%v", t.Name, err))
+			continue
+		}
+		if lost > 0 {
+			// Restored, but not the same template: say so rather than let it look
+			// like a clean carry-over.
+			result.Skipped = append(result.Skipped,
+				fmt.Sprintf("报表模板「%s」：已恢复，但备份里缺 %d 个它覆盖的组合，那几本没有带过来", t.Name, lost))
+		}
+		if t.ID != "" {
+			newTemplateID[t.ID] = id
+		}
+		result.ReportTemplates++
+	}
+
+	for _, job := range in.Schedules {
+		if h.schedules == nil {
+			result.Skipped = append(result.Skipped, fmt.Sprintf("定时任务「%s」：本服务未启用定时任务", job.Name))
+			continue
+		}
+		payload, err := domain.RemapPayloadIDs(job.Kind, job.Payload, newPortfolioID, newTemplateID)
+		if err != nil {
+			result.Skipped = append(result.Skipped, fmt.Sprintf("定时任务「%s」：%v", job.Name, err))
+			continue
+		}
+		if _, err := h.schedules.Create(ctx, userID, application.CreateScheduleCommand{
+			Name: job.Name, Kind: job.Kind, CronExpr: job.CronExpr, Payload: payload,
+			// Enabled as it was: a schedule someone had switched off should stay off,
+			// and one they were relying on should start running again without their
+			// having to remember which.
+			Enabled: job.Enabled,
+		}); err != nil {
+			result.Skipped = append(result.Skipped, fmt.Sprintf("定时任务「%s」：%v", job.Name, err))
+			continue
+		}
+		result.Schedules++
 	}
 
 	c.JSON(http.StatusOK, result)

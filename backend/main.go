@@ -688,18 +688,20 @@ func main() {
 		Accounts:               accountService,
 		AccountHandler:         httpapi.NewAccountHandler(accountService),
 		LoginEventHandler:      httpapi.NewLoginEventHandler(loginEventRepo),
-		BackupHandler:          httpapi.NewBackupHandler(portfolioMgmt, watchlistService, alertService, tradeRepo),
-		RestoreHandler:         httpapi.NewRestoreHandler(portfolioMgmt, watchlistService, alertService, tradeService),
-		PositionChangeHandler:  httpapi.NewPositionChangeHandler(application.NewPositionChangeService(snapshotRepo)),
-		SnapshotHandler:        httpapi.NewSnapshotHandler(snapshotService),
-		TradeHandler:           httpapi.NewTradeHandler(tradeService),
-		LookThroughHandler:     httpapi.NewLookThroughHandler(lookThroughService),
-		IndustryMixHandler:     httpapi.NewIndustryMixHandler(industryMixService),
-		VerdictHandler:         httpapi.NewVerdictHandler(verdictService),
-		AskHandler:             httpapi.NewAskHandler(askService),
-		AssetDetailHandler:     httpapi.NewAssetDetailHandler(assetDetailService),
-		AccountAIHandler:       httpapi.NewAccountAIHandler(settingsService, accountService),
-		AllowedOrigins:         allowedOrigins,
+		BackupHandler: httpapi.NewBackupHandler(portfolioMgmt, watchlistService, alertService, tradeRepo).
+			WithConfig(reportService, scheduleService),
+		RestoreHandler: httpapi.NewRestoreHandler(portfolioMgmt, watchlistService, alertService, tradeService).
+			WithConfig(reportService, scheduleService),
+		PositionChangeHandler: httpapi.NewPositionChangeHandler(application.NewPositionChangeService(snapshotRepo)),
+		SnapshotHandler:       httpapi.NewSnapshotHandler(snapshotService),
+		TradeHandler:          httpapi.NewTradeHandler(tradeService),
+		LookThroughHandler:    httpapi.NewLookThroughHandler(lookThroughService),
+		IndustryMixHandler:    httpapi.NewIndustryMixHandler(industryMixService),
+		VerdictHandler:        httpapi.NewVerdictHandler(verdictService),
+		AskHandler:            httpapi.NewAskHandler(askService),
+		AssetDetailHandler:    httpapi.NewAssetDetailHandler(assetDetailService),
+		AccountAIHandler:      httpapi.NewAccountAIHandler(settingsService, accountService),
+		AllowedOrigins:        allowedOrigins,
 	})
 
 	server := &http.Server{
