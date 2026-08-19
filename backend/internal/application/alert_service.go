@@ -495,7 +495,9 @@ func (s *AlertService) fire(ctx context.Context, userID string, rule domain.Aler
 	}
 	severity := defaultSeverity(rule.Severity)
 	_ = s.alerts.CreateEvent(ctx, userID, domain.AlertEvent{
-		RuleID: rule.ID, PortfolioID: rule.PortfolioID, Severity: severity,
+		// The name goes in with the event: the rule may be deleted or renamed
+		// later, and the history has to stay readable either way.
+		RuleID: rule.ID, RuleName: rule.Name, PortfolioID: rule.PortfolioID, Severity: severity,
 		Message: res.Message, ObservedValue: res.Observed, Threshold: rule.Threshold,
 	})
 	payload, _ := json.Marshal(map[string]string{"rule_id": rule.ID, "portfolio_id": rule.PortfolioID})

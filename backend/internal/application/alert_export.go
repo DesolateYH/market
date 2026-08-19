@@ -18,10 +18,11 @@ const AlertExportCap = 20000
 
 // AlertEventExport is one fired event with the names the ids stand for.
 //
-// The event rows store a rule id and a portfolio id, which is right for storage
-// and useless in a file read next quarter. The page joins the names client-side
-// from lists it already has; a download has no such luxury, so the join happens
-// here.
+// The event rows store a portfolio id, which is right for storage and useless in a
+// file read next quarter. The page joins the name client-side from a list it
+// already has; a download has no such luxury, so the join happens here. The rule's
+// name comes off the event itself where it was captured at firing time, and is
+// only joined for rows that predate that column.
 type AlertEventExport struct {
 	Event domain.AlertEvent
 	// RuleName and PortfolioName are empty when the thing they name is gone.
@@ -43,13 +44,16 @@ func (s *AlertService) ExportEvents(ctx context.Context, userID, portfolioID, se
 		return nil, err
 	}
 
-	// A failed name lookup costs the reader a column, not the download.
+	// Only worth a query if some row is missing its captured name. A failed lookup
+	// costs the reader a column, not the download.
 	ruleNames := map[string]string{}
-	if rules, err := s.alerts.ListRules(ctx, userID); err != nil {
-		log.Printf("alert export: rule names unavailable, exporting ids only: %v", err)
-	} else {
-		for _, r := range rules {
-			ruleNames[r.ID] = r.Name
+	if needsRuleLookup(events) {
+		if rules, err := s.alerts.ListRules(ctx, userID); err != nil {
+			log.Printf("alert export: rule names unavailable for pre-025 rows: %v", err)
+		} else {
+			for _, r := range rules {
+				ruleNames[r.ID] = r.Name
+			}
 		}
 	}
 
@@ -65,9 +69,26 @@ func (s *AlertService) ExportEvents(ctx context.Context, userID, portfolioID, se
 			}
 			bookNames[ev.PortfolioID] = name
 		}
+		// The name it fired under wins over the rule's current one: this is a record
+		// of a past firing, and a later rename does not change what happened.
+		ruleName := ev.RuleName
+		if ruleName == "" {
+			ruleName = ruleNames[ev.RuleID]
+		}
 		out = append(out, AlertEventExport{
-			Event: ev, RuleName: ruleNames[ev.RuleID], PortfolioName: name,
+			Event: ev, RuleName: ruleName, PortfolioName: name,
 		})
 	}
 	return out, nil
+}
+
+// needsRuleLookup reports whether any event lacks the name it fired under, which
+// only happens for rows written before migration 025.
+func needsRuleLookup(events []domain.AlertEvent) bool {
+	for _, ev := range events {
+		if ev.RuleName == "" {
+			return true
+		}
+	}
+	return false
 }

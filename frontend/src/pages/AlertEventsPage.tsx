@@ -8,7 +8,7 @@ import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
-import { ALERT_EXPORT_CAP, alertEventsExportUrl, listAlertEvents, listAlerts } from '@/lib/alert-api'
+import { ALERT_EXPORT_CAP, alertEventsExportUrl, listAlertEvents, listAlerts, type AlertEvent } from '@/lib/alert-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { formatDateTime } from '@/lib/format-date'
 
@@ -40,10 +40,14 @@ export function AlertEventsPage() {
   })
   // A short page means the server had nothing more to give.
   const hasMore = (data?.length ?? 0) >= limit
-  // Events carry a rule_id only; the rule list gives each one a readable name.
+  // Events since migration 025 carry the name they fired under; the rule list is
+  // only needed to name the older rows.
   const rules = useQuery({ queryKey: ['alerts', 'all'], queryFn: () => listAlerts() })
   const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
-  const ruleName = (ruleID: string) => rules.data?.find((r) => r.id === ruleID)?.name
+  const ruleName = (ev: AlertEvent) =>
+    // What it fired under wins over what the rule is called now: this row is a
+    // record of something that happened, and a rename does not change it.
+    ev.rule_name || rules.data?.find((r) => r.id === ev.rule_id)?.name
   const portfolioName = (id: string) => portfolios.data?.find((p) => p.id === id)?.name
   const filtered = data ?? []
   const unfiltered = severity === 'all' && !portfolioId
@@ -109,12 +113,18 @@ export function AlertEventsPage() {
                         </Link>
                       ) : '—'}
                     </TableCell>
+                    {/* A deleted rule keeps its events, so the name can outlive
+                        the link target: name it, but do not offer a dead link. */}
                     <TableCell>
-                      {ruleName(ev.rule_id) ? (
+                      {!ruleName(ev) ? (
+                        '—'
+                      ) : rules.data?.some((r) => r.id === ev.rule_id) ? (
                         <Link to={`/alerts/${ev.rule_id}/edit`} className="hover:underline">
-                          {ruleName(ev.rule_id)}
+                          {ruleName(ev)}
                         </Link>
-                      ) : '—'}
+                      ) : (
+                        <span title="这条规则已删除，事件记录保留">{ruleName(ev)}</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{ev.message}</TableCell>
                     <TableCell className="tabular-nums">{ev.observed_value}</TableCell>

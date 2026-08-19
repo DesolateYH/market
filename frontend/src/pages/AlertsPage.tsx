@@ -95,7 +95,7 @@ export function AlertsPage() {
               <CardTitle>
                 <Link to={`/alerts/${rule.id}/edit`} className="hover:underline">{rule.name}</Link>
               </CardTitle>
-              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => void confirm({ title: '删除该告警规则？', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(rule.id) })}>
+              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => void confirm({ title: '删除该告警规则？', description: '它已经触发过的记录会保留在告警事件里，不会一起删掉。', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(rule.id) })}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </CardHeader>

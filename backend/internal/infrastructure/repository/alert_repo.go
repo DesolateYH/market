@@ -157,9 +157,9 @@ func (r *AlertRepository) CreateEvent(ctx context.Context, userID string, ev dom
 		severity = domain.SeverityWarning
 	}
 	if _, err := r.db.ExecContext(ctx, `
-		INSERT INTO alert_event (id, user_id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, userID, ev.RuleID, ev.PortfolioID, time.Now().Unix(), string(severity), ev.Message, ev.ObservedValue, ev.Threshold,
+		INSERT INTO alert_event (id, user_id, rule_id, rule_name, portfolio_id, fired_at, severity, message, observed_value, threshold)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, userID, ev.RuleID, ev.RuleName, ev.PortfolioID, time.Now().Unix(), string(severity), ev.Message, ev.ObservedValue, ev.Threshold,
 	); err != nil {
 		return fmt.Errorf("alert create event: %w", err)
 	}
@@ -168,7 +168,7 @@ func (r *AlertRepository) CreateEvent(ctx context.Context, userID string, ev dom
 
 func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, userID, portfolioID string, limit int) ([]domain.AlertEvent, error) {
 	return r.listEvents(ctx,
-		`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
+		`SELECT id, rule_id, rule_name, portfolio_id, fired_at, severity, message, observed_value, threshold
 		 FROM alert_event WHERE portfolio_id = ? AND user_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`,
 		portfolioID, userID, normalizeEventLimit(limit))
 }
@@ -176,12 +176,12 @@ func (r *AlertRepository) ListEventsByPortfolio(ctx context.Context, userID, por
 func (r *AlertRepository) ListEvents(ctx context.Context, userID, severity string, limit int) ([]domain.AlertEvent, error) {
 	if severity != "" {
 		return r.listEvents(ctx,
-			`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
+			`SELECT id, rule_id, rule_name, portfolio_id, fired_at, severity, message, observed_value, threshold
 			 FROM alert_event WHERE user_id = ? AND severity = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`,
 			userID, severity, normalizeEventLimit(limit))
 	}
 	return r.listEvents(ctx,
-		`SELECT id, rule_id, portfolio_id, fired_at, severity, message, observed_value, threshold
+		`SELECT id, rule_id, rule_name, portfolio_id, fired_at, severity, message, observed_value, threshold
 		 FROM alert_event WHERE user_id = ? ORDER BY fired_at DESC, rowid DESC LIMIT ?`,
 		userID, normalizeEventLimit(limit))
 }
@@ -197,6 +197,7 @@ func (r *AlertRepository) listEvents(ctx context.Context, query string, args ...
 	type eventRow struct {
 		ID            string  `db:"id"`
 		RuleID        string  `db:"rule_id"`
+		RuleName      string  `db:"rule_name"`
 		PortfolioID   string  `db:"portfolio_id"`
 		FiredAt       int64   `db:"fired_at"`
 		Severity      string  `db:"severity"`
@@ -211,7 +212,7 @@ func (r *AlertRepository) listEvents(ctx context.Context, query string, args ...
 	out := make([]domain.AlertEvent, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, domain.AlertEvent{
-			ID: row.ID, RuleID: row.RuleID, PortfolioID: row.PortfolioID,
+			ID: row.ID, RuleID: row.RuleID, RuleName: row.RuleName, PortfolioID: row.PortfolioID,
 			FiredAt: time.Unix(row.FiredAt, 0).UTC(), Severity: domain.AlertSeverity(row.Severity),
 			Message: row.Message, ObservedValue: row.ObservedValue, Threshold: row.Threshold,
 		})

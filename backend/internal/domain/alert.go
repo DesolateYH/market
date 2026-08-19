@@ -111,8 +111,14 @@ type AlertRule struct {
 
 // AlertEvent is a record of a rule firing.
 type AlertEvent struct {
-	ID            string        `json:"id"`
-	RuleID        string        `json:"rule_id"`
+	ID     string `json:"id"`
+	RuleID string `json:"rule_id"`
+	// RuleName is the name the rule had when this fired, captured at the time.
+	//
+	// Not a join: the rule may since have been deleted or renamed, and a record of
+	// a past firing should say what the thing was called when it happened. Empty
+	// for events that predate the column and whose rule was already gone.
+	RuleName      string        `json:"rule_name,omitempty"`
 	PortfolioID   string        `json:"portfolio_id"`
 	FiredAt       time.Time     `json:"fired_at"`
 	Severity      AlertSeverity `json:"severity"`

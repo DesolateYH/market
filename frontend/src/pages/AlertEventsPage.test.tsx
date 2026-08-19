@@ -77,12 +77,34 @@ describe('AlertEventsPage', () => {
     expect(vi.mocked(listAlertEvents)).toHaveBeenLastCalledWith('p2', 50, undefined)
   })
 
-  it('falls back to a dash for an event whose rule is gone', async () => {
+  it('falls back to a dash for an event whose rule is gone and never had a name', async () => {
     vi.mocked(listAlerts).mockResolvedValue([])
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
     const row = screen.getByText('AAPL 跌破阈值').closest('tr') as HTMLElement
     expect(within(row).getByText('—')).toBeInTheDocument()
+  })
+
+  // A deleted rule keeps its events now, and the name it fired under is stored on
+  // the event — so the history stays readable instead of decaying into a dash.
+  it('names a deleted rule from the event itself, without a dead link', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([])
+    vi.mocked(listAlertEvents).mockResolvedValue([{ ...event, rule_name: '茅台跌破 1600' }])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    const row = screen.getByText('AAPL 跌破阈值').closest('tr') as HTMLElement
+    expect(within(row).getByText('茅台跌破 1600')).toBeInTheDocument()
+    expect(within(row).queryByRole('link', { name: '茅台跌破 1600' })).toBeNull()
+  })
+
+  // Renaming a rule does not rewrite what its past firings were called.
+  it('shows the name the event fired under, not the rule current name', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([{ id: 'a1', name: '新名字' }] as never)
+    vi.mocked(listAlertEvents).mockResolvedValue([{ ...event, rule_name: '旧名字' }])
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    const row = screen.getByText('AAPL 跌破阈值').closest('tr') as HTMLElement
+    expect(within(row).getByRole('link', { name: '旧名字' })).toHaveAttribute('href', '/alerts/a1/edit')
   })
 
   it('filters events by portfolio on the server', async () => {

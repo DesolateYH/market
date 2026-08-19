@@ -59,6 +59,14 @@ export type AlertRuleInput = {
 export type AlertEvent = {
   id: string
   rule_id: string
+  /**
+   * The name the rule had when this fired, captured at the time.
+   *
+   * Absent for rows written before the column existed, which fall back to a join
+   * against the rule list. A rule deleted since keeps its events, so this is the
+   * only thing that keeps that history readable.
+   */
+  rule_name?: string
   portfolio_id: string
   fired_at: string
   severity: AlertSeverity

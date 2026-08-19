@@ -324,3 +324,67 @@ func TestAlertRepository_QuietHoursRoundTrip(t *testing.T) {
 		t.Fatal("a rule with no window must never be quiet")
 	}
 }
+
+// The whole point of migration 025: a rule replaced by a better one must not take
+// the record of everything it ever fired with it. The events page is the only
+// history of what the app actually told the user and when.
+func TestAlertRepository_EventsOutliveTheirRule(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	rid, _ := repo.CreateRule(ctx, userID, domain.AlertRule{
+		PortfolioID: pid, Name: "跌破 150", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+	})
+	if err := repo.CreateEvent(ctx, userID, domain.AlertEvent{
+		RuleID: rid, RuleName: "跌破 150", PortfolioID: pid,
+		Severity: domain.SeverityWarning, Message: "AAPL below 150",
+	}); err != nil {
+		t.Fatalf("CreateEvent: %v", err)
+	}
+
+	if err := repo.DeleteRule(ctx, userID, rid); err != nil {
+		t.Fatalf("DeleteRule: %v", err)
+	}
+
+	events, err := repo.ListEvents(ctx, userID, "", 10)
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("events = %d after deleting the rule; the history was cascaded away", len(events))
+	}
+	// And it is still readable: the name went in with the event, so the row does not
+	// decay into an anonymous id the moment the rule is gone.
+	if events[0].RuleName != "跌破 150" {
+		t.Fatalf("rule_name = %q, want the name it had when it fired", events[0].RuleName)
+	}
+}
+
+// A renamed rule does not rewrite what its past firings were called: the record
+// says what the thing was called when it happened.
+func TestAlertRepository_EventKeepsTheNameItFiredUnder(t *testing.T) {
+	repo, pRepo := newAlertRepoForTest(t)
+	ctx := context.Background()
+	const userID = "u1"
+	pid, _ := pRepo.Create(ctx, userID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
+	rule := domain.AlertRule{
+		PortfolioID: pid, Name: "旧名字", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+	}
+	rid, _ := repo.CreateRule(ctx, userID, rule)
+	_ = repo.CreateEvent(ctx, userID, domain.AlertEvent{
+		RuleID: rid, RuleName: "旧名字", PortfolioID: pid, Severity: domain.SeverityInfo, Message: "m",
+	})
+
+	rule.ID, rule.Name = rid, "新名字"
+	if err := repo.UpdateRule(ctx, userID, rule); err != nil {
+		t.Fatalf("UpdateRule: %v", err)
+	}
+
+	events, _ := repo.ListEvents(ctx, userID, "", 10)
+	if len(events) != 1 || events[0].RuleName != "旧名字" {
+		t.Fatalf("events = %+v", events)
+	}
+}

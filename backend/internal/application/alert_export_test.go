@@ -161,3 +161,39 @@ func TestExportEventsSurvivesAnUnreadableRuleList(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
+
+// The name it fired under wins over the rule's current one: an export is a record
+// of past firings, and renaming a rule does not change what happened.
+func TestExportEventsPrefersTheNameTheEventFiredUnder(t *testing.T) {
+	ev := exportEvent("e1", "r1", "p1")
+	ev.RuleName = "旧名字"
+	repo := &exportAlerts{
+		rules:  []domain.AlertRule{{ID: "r1", Name: "新名字", PortfolioID: "p1"}},
+		events: []domain.AlertEvent{ev},
+	}
+
+	rows, err := exportService(t, repo, newFakePortfolioRepo()).ExportEvents(context.Background(), "u1", "", "")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if rows[0].RuleName != "旧名字" {
+		t.Fatalf("rule name = %q, want the one captured at firing time", rows[0].RuleName)
+	}
+}
+
+// Rows written before the name was captured still join against the live rule, so
+// the existing history does not go blank.
+func TestExportEventsFallsBackToTheRuleForOlderRows(t *testing.T) {
+	repo := &exportAlerts{
+		rules:  []domain.AlertRule{{ID: "r1", Name: "回撤看门狗", PortfolioID: "p1"}},
+		events: []domain.AlertEvent{exportEvent("e1", "r1", "p1")}, // no captured name
+	}
+
+	rows, err := exportService(t, repo, newFakePortfolioRepo()).ExportEvents(context.Background(), "u1", "", "")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if rows[0].RuleName != "回撤看门狗" {
+		t.Fatalf("rule name = %q, want the join for a pre-025 row", rows[0].RuleName)
+	}
+}
