@@ -17,6 +17,9 @@ import (
 )
 
 type fakePortfolioMgmt struct {
+	archivedID string
+	archivedTo bool
+	archiveErr error
 	created    domain.Portfolio
 	getResult  domain.Portfolio
 	getErr     error
@@ -73,6 +76,11 @@ func (f *fakePortfolioMgmt) Update(_ context.Context, _ string, _ string, cmd ap
 func (f *fakePortfolioMgmt) Delete(_ context.Context, _ string, id string) error {
 	f.deleted = id
 	return nil
+}
+
+func (f *fakePortfolioMgmt) SetArchived(_ context.Context, _ string, id string, archived bool) error {
+	f.archivedID, f.archivedTo = id, archived
+	return f.archiveErr
 }
 
 type fakeAnalysisUC struct {
@@ -598,5 +606,61 @@ func TestAddHoldingMissingPortfolioIs404(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+}
+
+func postArchive(t *testing.T, uc *fakePortfolioMgmt, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := newPortfolioRouter(t, uc, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolios/p1/archive", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
+}
+
+// A finished book's only exit was Delete, which takes the ledger, the snapshots
+// and the analysis history with it — the three things that make a finished book
+// worth keeping at all.
+func TestPortfolioHandlerArchivesABook(t *testing.T) {
+	uc := &fakePortfolioMgmt{}
+	rec := postArchive(t, uc, `{"archived":true}`)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.archivedID != "p1" || !uc.archivedTo {
+		t.Fatalf("archive did not reach the use case: id=%q to=%v", uc.archivedID, uc.archivedTo)
+	}
+}
+
+// One route with the state in the body, not /archive + /unarchive: the two
+// directions are one column write, and two endpoints is how they drift.
+func TestPortfolioHandlerRestoresABook(t *testing.T) {
+	uc := &fakePortfolioMgmt{}
+	rec := postArchive(t, uc, `{"archived":false}`)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if uc.archivedID != "p1" || uc.archivedTo {
+		t.Fatalf("restore did not reach the use case: id=%q to=%v", uc.archivedID, uc.archivedTo)
+	}
+}
+
+// An absent key must not read as false: a malformed request would then quietly
+// un-archive whatever it was aimed at.
+func TestPortfolioHandlerRefusesAnArchiveRequestWithNoState(t *testing.T) {
+	uc := &fakePortfolioMgmt{}
+	rec := postArchive(t, uc, `{}`)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d, want 400", rec.Code)
+	}
+	if uc.archivedID != "" {
+		t.Fatalf("the use case was called anyway: %q", uc.archivedID)
+	}
+	if !strings.Contains(rec.Body.String(), "archived") {
+		t.Fatalf("the error should name the missing field: %s", rec.Body.String())
 	}
 }

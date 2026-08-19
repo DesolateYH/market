@@ -27,9 +27,20 @@ type Portfolio struct {
 	Holdings    []Holding   `json:"holdings"`
 	CashAmount  float64     `json:"cash_amount"`
 	RiskProfile RiskProfile `json:"risk_profile"`
-	CreatedAt   time.Time   `json:"created_at"`
-	UpdatedAt   time.Time   `json:"updated_at"`
+	// ArchivedAt is when the book was retired. Nil means live.
+	//
+	// A timestamp rather than a flag: the list can say when, and archiving and
+	// un-archiving are one column write rather than two states that can disagree.
+	// An archived book keeps everything — ledger, snapshots, analysis history —
+	// which is the whole point: deleting it destroys the one number that would
+	// justify keeping it.
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
+
+// Archived reports whether the book has been retired.
+func (p Portfolio) Archived() bool { return p.ArchivedAt != nil }
 
 // Watchlist is a named set of tracked codes (not necessarily held).
 type Watchlist struct {

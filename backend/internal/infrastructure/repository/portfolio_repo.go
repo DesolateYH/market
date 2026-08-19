@@ -65,12 +65,13 @@ type portfolioRow struct {
 	RiskProfile string  `db:"risk_profile"`
 	CreatedAt   int64   `db:"created_at"`
 	UpdatedAt   int64   `db:"updated_at"`
+	ArchivedAt  *int64  `db:"archived_at"`
 }
 
 func (r *PortfolioRepository) Get(ctx context.Context, userID, id string) (domain.Portfolio, error) {
 	var row portfolioRow
 	err := r.db.GetContext(ctx, &row,
-		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at FROM portfolio WHERE id = ? AND user_id = ?`, id, userID)
+		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at, archived_at FROM portfolio WHERE id = ? AND user_id = ?`, id, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Portfolio{}, ErrNotFound
 	}
@@ -115,7 +116,7 @@ func (r *PortfolioRepository) holdingsFor(ctx context.Context, portfolioID strin
 func (r *PortfolioRepository) List(ctx context.Context, userID string) ([]domain.Portfolio, error) {
 	var rows []portfolioRow
 	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at FROM portfolio WHERE user_id = ? ORDER BY created_at DESC`, userID); err != nil {
+		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at, archived_at FROM portfolio WHERE user_id = ? ORDER BY created_at DESC`, userID); err != nil {
 		return nil, fmt.Errorf("portfolio list: %w", err)
 	}
 	out := make([]domain.Portfolio, 0, len(rows))
@@ -146,8 +147,12 @@ func (r *PortfolioRepository) ListAllOwned(ctx context.Context) ([]OwnedPortfoli
 	}
 	var rows []ownedRow
 	if err := r.db.SelectContext(ctx, &rows,
-		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at, user_id
-		 FROM portfolio ORDER BY user_id, created_at`); err != nil {
+		// Archived books leave the sweep entirely: a daily value snapshot and an
+		// alert evaluation for a book nobody holds is upstream quota spent on
+		// nothing, every hour, forever. Hiding it from a list would not have saved
+		// any of that.
+		`SELECT id, name, description, cash_amount, risk_profile, created_at, updated_at, archived_at, user_id
+		 FROM portfolio WHERE archived_at IS NULL ORDER BY user_id, created_at`); err != nil {
 		return nil, fmt.Errorf("portfolio list all: %w", err)
 	}
 	out := make([]OwnedPortfolio, 0, len(rows))
@@ -202,8 +207,42 @@ func (r *PortfolioRepository) Delete(ctx context.Context, userID, id string) err
 	return nil
 }
 
+// SetArchived retires a book or brings it back.
+//
+// Archiving is deliberately not deleting: the ledger, the snapshots and the
+// analysis history are what make a finished book worth keeping at all, and delete
+// takes all three. Writing NULL is the same operation in reverse, so the two
+// directions cannot drift into disagreeing states.
+func (r *PortfolioRepository) SetArchived(ctx context.Context, userID, id string, archived bool) error {
+	var archivedAt *int64
+	if archived {
+		now := time.Now().Unix()
+		archivedAt = &now
+	}
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE portfolio SET archived_at = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+		archivedAt, time.Now().Unix(), id, userID)
+	if err != nil {
+		return fmt.Errorf("portfolio archive: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("portfolio archive: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func rowToPortfolio(row portfolioRow, holdings []domain.Holding) domain.Portfolio {
+	var archivedAt *time.Time
+	if row.ArchivedAt != nil {
+		at := time.Unix(*row.ArchivedAt, 0).UTC()
+		archivedAt = &at
+	}
 	return domain.Portfolio{
+		ArchivedAt:  archivedAt,
 		ID:          row.ID,
 		Name:        row.Name,
 		Description: row.Description,

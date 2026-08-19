@@ -20,12 +20,24 @@ type PortfolioRepo interface {
 	Delete(ctx context.Context, userID, id string) error
 }
 
+// ManagedPortfolioRepo is PortfolioRepo plus the writes only the management
+// service performs.
+//
+// Archiving is not on PortfolioRepo because that port is shared by the news,
+// alert, analysis and report services, none of which has any business retiring a
+// book — and widening it would have made every one of their test doubles grow a
+// method they never call.
+type ManagedPortfolioRepo interface {
+	PortfolioRepo
+	SetArchived(ctx context.Context, userID, id string, archived bool) error
+}
+
 type PortfolioManagementService struct {
-	repo  PortfolioRepo
+	repo  ManagedPortfolioRepo
 	names HoldingNameResolver
 }
 
-func NewPortfolioManagementService(repo PortfolioRepo, names HoldingNameResolver) *PortfolioManagementService {
+func NewPortfolioManagementService(repo ManagedPortfolioRepo, names HoldingNameResolver) *PortfolioManagementService {
 	return &PortfolioManagementService{repo: repo, names: names}
 }
 
@@ -157,4 +169,14 @@ func (s *PortfolioManagementService) AddHolding(ctx context.Context, userID, por
 
 func (s *PortfolioManagementService) Delete(ctx context.Context, userID, id string) error {
 	return s.repo.Delete(ctx, userID, id)
+}
+
+// SetArchived retires a book or brings it back.
+//
+// The alternative for a finished book was Delete, which also takes the ledger,
+// the snapshots and the analysis history — the three things that make a finished
+// book worth keeping. Archiving keeps all of it and drops the book out of the
+// background sweeps.
+func (s *PortfolioManagementService) SetArchived(ctx context.Context, userID, id string, archived bool) error {
+	return s.repo.SetArchived(ctx, userID, id, archived)
 }

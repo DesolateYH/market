@@ -1,0 +1,13 @@
+-- A book that is finished has only ever had one exit: delete it, which takes the
+-- ledger, the snapshots, the analysis history and the alert events with it. So
+-- closed books stay in the list forever, and after a couple of years the list is
+-- mostly things nobody holds — while the one number that would justify keeping
+-- them (what they banked) is exactly what deleting destroys.
+--
+-- archived_at is a timestamp rather than a flag so the list can say when, and so
+-- "archive" and "un-archive" are the same column write rather than two states
+-- that can disagree. NULL means live.
+--
+-- No index: the column is read in the same query that already scans a user's
+-- portfolios, and nobody has more than a few dozen.
+ALTER TABLE portfolio ADD COLUMN archived_at INTEGER;

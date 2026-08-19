@@ -24,6 +24,7 @@ type PortfolioManagementUseCase interface {
 	Update(ctx context.Context, userID, id string, cmd application.UpdatePortfolioCommand) error
 	AddHolding(ctx context.Context, userID, portfolioID string, holding domain.Holding) error
 	Delete(ctx context.Context, userID, id string) error
+	SetArchived(ctx context.Context, userID, id string, archived bool) error
 }
 
 // AnalysisUseCase triggers a persisted analysis run.
@@ -275,6 +276,31 @@ func csvSafeCell(s string) string {
 
 func (h PortfolioHandler) Delete(c *gin.Context) {
 	if err := h.portfolios.Delete(c.Request.Context(), currentUserID(c), c.Param("id")); err != nil {
+		writePortfolioError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// SetArchived retires a book or brings it back.
+//
+// One route with the state in the body rather than /archive + /unarchive: the two
+// directions are one column write, and splitting them into two endpoints is how
+// they end up able to disagree.
+func (h PortfolioHandler) SetArchived(c *gin.Context) {
+	var req struct {
+		Archived *bool `json:"archived"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeBindError(c, err)
+		return
+	}
+	// A pointer, so an absent key is refused rather than silently un-archiving.
+	if req.Archived == nil {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请提供 archived 字段（true 归档 / false 取消归档）")
+		return
+	}
+	if err := h.portfolios.SetArchived(c.Request.Context(), currentUserID(c), c.Param("id"), *req.Archived); err != nil {
 		writePortfolioError(c, err)
 		return
 	}

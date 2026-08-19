@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 )
@@ -48,6 +49,21 @@ func (f *fakePortfolioRepo) Delete(_ context.Context, _ string, id string) error
 		return ErrPortfolioNotFound
 	}
 	delete(f.store, id)
+	return nil
+}
+
+func (f *fakePortfolioRepo) SetArchived(_ context.Context, _ string, id string, archived bool) error {
+	p, ok := f.store[id]
+	if !ok {
+		return ErrPortfolioNotFound
+	}
+	if archived {
+		at := time.Unix(1700000000, 0).UTC()
+		p.ArchivedAt = &at
+	} else {
+		p.ArchivedAt = nil
+	}
+	f.store[id] = p
 	return nil
 }
 

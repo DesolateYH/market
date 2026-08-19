@@ -164,6 +164,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/portfolios/:id", args.PortfolioHandler.Get)
 		api.PUT("/portfolios/:id", requireJSONContentType(), args.PortfolioHandler.Update)
 		api.DELETE("/portfolios/:id", args.PortfolioHandler.Delete)
+		api.POST("/portfolios/:id/archive", requireJSONContentType(), args.PortfolioHandler.SetArchived)
 		api.POST("/portfolios/:id/holdings", requireJSONContentType(), args.PortfolioHandler.AddHolding)
 		api.POST("/portfolios/:id/analyze", args.PortfolioHandler.Analyze)
 		api.POST("/portfolios/:id/recommendations", args.RecommendationHandler.Generate)
