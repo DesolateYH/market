@@ -51,9 +51,13 @@ export const SECTION_LABELS: Record<ReportSection, string> = {
 }
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? '/api'
-// Direct browser download URL (served as a file attachment by the backend).
+/**
+ * API path for the generated file (served as an attachment).
+ *
+ * Pass it to openDownload, which attaches a short-lived ticket. The session token must
+ * not appear in a URL: nginx writes the full request line into its access log.
+ */
 export function downloadUrl(runId: string): string {
-  // <a> 直链下载无法设请求头，token 走 access_token 查询参数。
   return `${apiBase}/report-runs/${runId}/download`
 }
 

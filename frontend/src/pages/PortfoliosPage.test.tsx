@@ -9,7 +9,8 @@ import { PortfoliosPage } from './PortfoliosPage'
 vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/portfolio-api')>()),
   listPortfolios: vi.fn(),
-  backupUrl: () => '/api/backup?access_token=test',
+  // No credential in the URL: openDownload attaches a short-lived ticket at click time.
+  backupUrl: () => '/api/backup',
   restoreBackup: vi.fn(),
 }))
 vi.mock('@/lib/quote-api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn() }))

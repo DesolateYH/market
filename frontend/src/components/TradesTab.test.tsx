@@ -111,6 +111,7 @@ describe('TradesTab', () => {
         }],
         net_invested: 400,
         realized_pnl: 0,
+        fee_total: 0,
         skipped_codes: ['005827'],
       },
     })
@@ -450,7 +451,7 @@ describe('TradesTab 年份筛选', () => {
         { id: 't2', portfolio_id: 'p1', code: '005827', side: 'sell', trade_date: '2026-02-01', amount: 1200, created_at: '' },
         { id: 't1', portfolio_id: 'p1', code: '005827', side: 'buy', trade_date: '2025-03-01', amount: 1000, created_at: '' },
       ],
-      basis: { by_code: [], net_invested: 0, realized_pnl: 0 },
+      basis: { by_code: [], net_invested: 0, realized_pnl: 0, fee_total: 0 },
     })
     renderTab()
 
