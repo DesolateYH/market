@@ -37,6 +37,10 @@ type MarkToMarketView struct {
 	// AsOfNote names the prices behind the numbers, e.g. 按2026-08-19的净值. It is
 	// the thing the reader has to see before accepting them.
 	AsOfNote string `json:"as_of_note,omitempty"`
+	// Missing is positions the ledger holds that the book never listed. Recording a
+	// buy does not touch the holdings, so these are real positions invisible to every
+	// figure in the app — the account total, the industry mix, the alerts.
+	Missing []domain.MarkSuggestion `json:"missing"`
 	// Changed counts the suggestions that would actually move a number, so the UI
 	// can say "3 处会变" rather than making the reader diff twelve rows by eye.
 	Changed int `json:"changed"`
@@ -52,14 +56,15 @@ type MarkToMarketView struct {
 // place in the app that knows how much of something is held rather than what it was
 // worth on the day someone last looked.
 func (s *TradeService) MarkToMarketPreview(ctx context.Context, userID, portfolioID string) (MarkToMarketView, error) {
-	portfolio, suggestions, skipped, err := s.markToMarket(ctx, userID, portfolioID)
+	portfolio, suggestions, skipped, missing, err := s.markToMarket(ctx, userID, portfolioID)
 	if err != nil {
 		return MarkToMarketView{}, err
 	}
 	view := MarkToMarketView{
 		Suggestions: suggestions,
 		Skipped:     skipped,
-		AsOfNote:    domain.AsOfNote(suggestions),
+		Missing:     missing,
+		AsOfNote:    domain.AsOfNote(append(append([]domain.MarkSuggestion{}, suggestions...), missing...)),
 	}
 	for _, suggestion := range suggestions {
 		if suggestion.Material() {
@@ -67,13 +72,13 @@ func (s *TradeService) MarkToMarketPreview(ctx context.Context, userID, portfoli
 		}
 	}
 	switch {
-	case len(portfolio.Holdings) == 0:
+	case len(portfolio.Holdings) == 0 && len(missing) == 0:
 		view.Note = "这本账里还没有持仓。"
 	case s.markQuotes == nil:
 		view.Note = "本服务没有配置行情源，无法按行情估值。"
-	case len(suggestions) == 0:
+	case len(suggestions) == 0 && len(missing) == 0:
 		view.Note = "没有一个持仓能按行情估值——需要先在交易流水里记录买入份额。"
-	case view.Changed == 0:
+	case view.Changed == 0 && len(missing) == 0:
 		view.Note = "金额都已经是最新行情的价了，没有需要改的。"
 	}
 	return view, nil
@@ -81,8 +86,12 @@ func (s *TradeService) MarkToMarketPreview(ctx context.Context, userID, portfoli
 
 // MarkToMarketResult is what an apply actually did.
 type MarkToMarketResult struct {
-	Applied  int                     `json:"applied"`
-	Changes  []domain.MarkSuggestion `json:"changes"`
+	Applied int                     `json:"applied"`
+	Changes []domain.MarkSuggestion `json:"changes"`
+	// Added is positions taken from the ledger that the book was not listing. Counted
+	// apart from Applied because adding a position is a bigger act than correcting a
+	// number, and the reader agreed to both separately.
+	Added    []domain.MarkSuggestion `json:"added"`
 	Skipped  []domain.MarkSkip       `json:"skipped"`
 	AsOfNote string                  `json:"as_of_note,omitempty"`
 }
@@ -94,7 +103,7 @@ type MarkToMarketResult struct {
 // 持有收益 is rewritten alongside, because it is 金额 − 成本 everywhere else in the
 // app and leaving the old value would put two disagreeing numbers on one row.
 func (s *TradeService) ApplyMarkToMarket(ctx context.Context, userID, portfolioID string) (MarkToMarketResult, error) {
-	portfolio, suggestions, skipped, err := s.markToMarket(ctx, userID, portfolioID)
+	portfolio, suggestions, skipped, missing, err := s.markToMarket(ctx, userID, portfolioID)
 	if err != nil {
 		return MarkToMarketResult{}, err
 	}
@@ -108,8 +117,9 @@ func (s *TradeService) ApplyMarkToMarket(ctx context.Context, userID, portfolioI
 
 	result := MarkToMarketResult{
 		Changes:  []domain.MarkSuggestion{},
+		Added:    []domain.MarkSuggestion{},
 		Skipped:  skipped,
-		AsOfNote: domain.AsOfNote(suggestions),
+		AsOfNote: domain.AsOfNote(append(append([]domain.MarkSuggestion{}, suggestions...), missing...)),
 	}
 	holdings := make([]domain.Holding, len(portfolio.Holdings))
 	copy(holdings, portfolio.Holdings)
@@ -128,10 +138,25 @@ func (s *TradeService) ApplyMarkToMarket(ctx context.Context, userID, portfolioI
 		result.Applied++
 	}
 
+	// Positions the ledger holds and the book was not listing. Added with their
+	// ledger cost so 持有收益 is right from the first render; a position added with no
+	// cost would otherwise show its whole value as profit.
+	for _, suggestion := range missing {
+		holding := domain.Holding{
+			Code: suggestion.Code, Name: suggestion.Name, Amount: suggestion.Amount,
+			CostAmount: suggestion.CostAmount,
+		}
+		if holding.CostAmount > 0 {
+			holding.HoldingGain = domainAmountRound(holding.Amount - holding.CostAmount)
+		}
+		holdings = append(holdings, holding)
+		result.Added = append(result.Added, suggestion)
+	}
+
 	// Nothing to write means no write: an operation that changed nothing should not
 	// move the portfolio's updated_at, which is exactly the signal the dashboard
 	// uses to say how fresh the amounts are.
-	if result.Applied == 0 {
+	if result.Applied == 0 && len(result.Added) == 0 {
 		return result, nil
 	}
 	portfolio.Holdings = holdings
@@ -148,43 +173,64 @@ func (s *TradeService) ApplyMarkToMarket(ctx context.Context, userID, portfolioI
 // for each code.
 func (s *TradeService) markToMarket(
 	ctx context.Context, userID, portfolioID string,
-) (domain.Portfolio, []domain.MarkSuggestion, []domain.MarkSkip, error) {
+) (domain.Portfolio, []domain.MarkSuggestion, []domain.MarkSkip, []domain.MarkSuggestion, error) {
+	empty := func(p domain.Portfolio) (domain.Portfolio, []domain.MarkSuggestion, []domain.MarkSkip, []domain.MarkSuggestion, error) {
+		return p, []domain.MarkSuggestion{}, []domain.MarkSkip{}, []domain.MarkSuggestion{}, nil
+	}
 	portfolio, err := s.portfolios.Get(ctx, userID, portfolioID)
 	if err != nil {
-		return domain.Portfolio{}, nil, nil, ErrPortfolioNotFound
-	}
-	if len(portfolio.Holdings) == 0 {
-		return portfolio, []domain.MarkSuggestion{}, []domain.MarkSkip{}, nil
+		return domain.Portfolio{}, nil, nil, nil, ErrPortfolioNotFound
 	}
 	if s.markQuotes == nil {
 		// Without a quote source nothing can be valued, and saying so per holding
 		// would repeat one deployment-level fact on every row.
-		return portfolio, []domain.MarkSuggestion{}, []domain.MarkSkip{}, nil
+		return empty(portfolio)
 	}
 
 	trades, err := s.trades.ListByPortfolio(ctx, userID, portfolioID)
 	if err != nil {
-		return domain.Portfolio{}, nil, nil, err
+		return domain.Portfolio{}, nil, nil, nil, err
 	}
+	// An empty book with an empty ledger has nothing to say; an empty book with a
+	// ledger has everything to say, which is why this is not an early return on the
+	// holdings alone.
 	basis := domain.BuildLedgerBasis(chronological(trades))
-	sharesByCode := make(map[string]float64, len(basis.ByCode))
+	if len(portfolio.Holdings) == 0 && len(basis.ByCode) == 0 {
+		return empty(portfolio)
+	}
+
+	ledger := make(map[string]domain.LedgerPosition, len(basis.ByCode))
 	for _, code := range basis.ByCode {
 		// A code whose amortization failed has no trustworthy share count; leaving it
 		// out of the map makes MarkToMarket report it as "no ledger", which is the
 		// honest answer for the reader either way.
 		if code.RemainingShares != nil && code.Unknown == "" {
-			sharesByCode[domain.NormalizeCode(code.Code)] = *code.RemainingShares
+			ledger[domain.NormalizeCode(code.Code)] = domain.LedgerPosition{
+				Shares: *code.RemainingShares, Cost: code.RemainingCost, Name: code.Name,
+			}
 		}
 	}
 
-	codes := make([]string, 0, len(portfolio.Holdings))
+	// Both what the book lists and what the ledger holds: a position missing from the
+	// holdings still needs a price before it can be reported with a value.
+	codes := make([]string, 0, len(portfolio.Holdings)+len(ledger))
+	seen := map[string]bool{}
 	for _, h := range portfolio.Holdings {
-		codes = append(codes, h.Code)
+		if code := domain.NormalizeCode(h.Code); !seen[code] {
+			seen[code] = true
+			codes = append(codes, h.Code)
+		}
+	}
+	for code := range ledger {
+		if !seen[code] {
+			seen[code] = true
+			codes = append(codes, code)
+		}
 	}
 	// Failed codes come back named; MarkToMarket reports them as "no quote" from
 	// their absence, so the list is not needed separately here.
 	quoteByCode, _ := s.markQuotes.Quotes(ctx, userID, codes)
 
-	suggestions, skipped := domain.MarkToMarket(portfolio.Holdings, sharesByCode, quoteByCode)
-	return portfolio, suggestions, skipped, nil
+	suggestions, skipped, missing := domain.MarkToMarket(portfolio.Holdings, ledger, quoteByCode)
+	return portfolio, suggestions, skipped, missing, nil
 }

@@ -317,3 +317,87 @@ func TestApplyMarkToMarketDoesNotDoubleADuplicatedCode(t *testing.T) {
 		t.Fatalf("skipped = %+v", result.Skipped)
 	}
 }
+
+// Recording a buy does not touch the holdings, so someone who logged a trade and
+// forgot to add the position has a real holding invisible to the account total, the
+// industry mix and every alert.
+func TestMarkToMarketPreviewReportsALedgerPositionTheBookNeverListed(t *testing.T) {
+	svc, _ := markService(t,
+		nil, // the book lists nothing
+		[]domain.Trade{markTrade("110022", domain.TradeSideBuy, "2026-01-05", 9000, 5000)},
+		&stubMarkQuotes{quotes: map[string]domain.AssetQuote{"110022": {NetValue: "2.2", Date: "2026-08-19"}}},
+	)
+
+	view, err := svc.MarkToMarketPreview(context.Background(), "u1", "p1")
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if len(view.Missing) != 1 {
+		t.Fatalf("missing = %+v (note %q)", view.Missing, view.Note)
+	}
+	if view.Missing[0].Amount != 11000 || view.Missing[0].CostAmount != 9000 {
+		t.Fatalf("missing position = %+v", view.Missing[0])
+	}
+	// An empty book with a ledger has plenty to say, so the "nothing here" note must
+	// not fire.
+	if view.Note != "" {
+		t.Fatalf("note = %q", view.Note)
+	}
+}
+
+func TestApplyMarkToMarketAddsAMissingLedgerPosition(t *testing.T) {
+	svc, books := markService(t,
+		nil,
+		[]domain.Trade{markTrade("110022", domain.TradeSideBuy, "2026-01-05", 9000, 5000)},
+		&stubMarkQuotes{quotes: map[string]domain.AssetQuote{"110022": {NetValue: "2.2"}}},
+	)
+
+	result, err := svc.ApplyMarkToMarket(context.Background(), "u1", "p1")
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if len(result.Added) != 1 || result.Applied != 0 {
+		t.Fatalf("added=%+v applied=%d", result.Added, result.Applied)
+	}
+	holdings := books.owned["p1"].Holdings
+	if len(holdings) != 1 || holdings[0].Code != "110022" || holdings[0].Amount != 11000 {
+		t.Fatalf("holdings = %+v", holdings)
+	}
+	// With its ledger cost, so 持有收益 is right from the first render rather than
+	// showing the whole position as profit.
+	if holdings[0].CostAmount != 9000 || holdings[0].HoldingGain != 2000 {
+		t.Fatalf("cost=%.2f gain=%.2f", holdings[0].CostAmount, holdings[0].HoldingGain)
+	}
+}
+
+// An empty book with an empty ledger is still just an empty book.
+func TestMarkToMarketOnAnEmptyBookWithNoLedger(t *testing.T) {
+	svc, _ := markService(t, nil, nil, &stubMarkQuotes{})
+
+	view, err := svc.MarkToMarketPreview(context.Background(), "u1", "p1")
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if len(view.Missing) != 0 || !strings.Contains(view.Note, "还没有持仓") {
+		t.Fatalf("view = %+v", view)
+	}
+}
+
+// A position that only exists in the ledger still needs a price, so its code has to
+// reach the quote batch — the holdings list alone would never mention it.
+func TestMarkToMarketAsksForAMissingPositionsQuote(t *testing.T) {
+	quotes := &stubMarkQuotes{quotes: map[string]domain.AssetQuote{}}
+	svc, _ := markService(t,
+		[]domain.Holding{{Code: "005827", Amount: 4000}},
+		[]domain.Trade{markTrade("110022", domain.TradeSideBuy, "2026-01-05", 9000, 5000)},
+		quotes,
+	)
+
+	if _, err := svc.MarkToMarketPreview(context.Background(), "u1", "p1"); err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	asked := strings.Join(quotes.askedCodes, ",")
+	if !strings.Contains(asked, "110022") || !strings.Contains(asked, "005827") {
+		t.Fatalf("asked for %q", asked)
+	}
+}

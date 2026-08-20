@@ -19,6 +19,7 @@ const view: MarkToMarketView = {
     amount: 11000, delta: 1000,
   }],
   skipped: [{ code: '005827', name: '易方达蓝筹', reason: '流水里没有这个标的，算不出持有份额' }],
+  missing: [],
   as_of_note: '按2026-08-19的净值',
   changed: 1,
 }
@@ -97,10 +98,12 @@ describe('MarkToMarketPanel', () => {
 
   it('确认之后才写入，并说明覆盖了什么', async () => {
     vi.mocked(previewMarkToMarket).mockResolvedValue(view)
-    vi.mocked(applyMarkToMarket).mockResolvedValue({ applied: 1, changes: view.suggestions, skipped: [] })
+    vi.mocked(applyMarkToMarket).mockResolvedValue({
+      applied: 1, changes: view.suggestions, added: [], skipped: [],
+    })
     await open()
 
-    fireEvent.click(await screen.findByRole('button', { name: /更新 1 个持仓/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /更新 1 个/ }))
     expect(await screen.findByText(/会覆盖你手填或截图导入的「金额」/)).toBeInTheDocument()
     await acceptConfirm()
     await waitFor(() => expect(applyMarkToMarket).toHaveBeenCalledWith('p1'))
@@ -109,20 +112,21 @@ describe('MarkToMarketPanel', () => {
   // Nothing to change is its own answer, and the button would be a trap.
   it('没有需要改的时候不给按钮', async () => {
     vi.mocked(previewMarkToMarket).mockResolvedValue({
-      suggestions: view.suggestions, skipped: [], changed: 0,
+      suggestions: view.suggestions, skipped: [], missing: [], changed: 0,
       note: '金额都已经是最新行情的价了，没有需要改的。',
     })
     await open()
 
     expect(await screen.findByText(/没有需要改的/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /更新 .* 个持仓/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /更新 .* 个/ })).toBeNull()
   })
 
   // No ledger means no share count, which is a different thing from an empty book.
   it('一个都算不出来时说明要先记流水', async () => {
     vi.mocked(previewMarkToMarket).mockResolvedValue({
       suggestions: [], skipped: [{ code: '110022', reason: '流水里没有这个标的，算不出持有份额' }],
-      changed: 0, note: '没有一个持仓能按行情估值——需要先在交易流水里记录买入份额。',
+      missing: [], changed: 0,
+      note: '没有一个持仓能按行情估值——需要先在交易流水里记录买入份额。',
     })
     await open()
 
@@ -145,5 +149,50 @@ describe('MarkToMarketPanel', () => {
 
     expect(await screen.findByText(/未能按行情估值/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+})
+
+describe('MarkToMarketPanel 流水里有、持仓表里没有', () => {
+  const missingOnly: MarkToMarketView = {
+    suggestions: [],
+    skipped: [],
+    missing: [{
+      code: '110022', name: '易方达消费', current_amount: 0, shares: 5000,
+      basis: { price: 2.2, label: '净值', date: '2026-08-19' },
+      amount: 11000, delta: 11000,
+    }],
+    as_of_note: '按2026-08-19的净值',
+    changed: 0,
+  }
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Recording a buy does not touch the holdings, so this is a real position invisible
+  // to the account total, the industry mix and every alert — and nothing else on any
+  // page hints that it is there.
+  it('点名漏记的持仓，并说明它现在不算进任何地方', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(missingOnly)
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+
+    expect(await screen.findByText(/流水里有这 1 个标的，持仓表里没有/)).toBeInTheDocument()
+    expect(screen.getByText(/不计入总资产、行业分布和告警/)).toBeInTheDocument()
+    expect(screen.getByText(/5000 份 × 2.2 = ¥11,000/)).toBeInTheDocument()
+  })
+
+  it('只有漏记时按钮也可用，并说明会带上成本', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(missingOnly)
+    vi.mocked(applyMarkToMarket).mockResolvedValue({
+      applied: 0, changes: [], added: missingOnly.missing, skipped: [],
+    })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+
+    fireEvent.click(await screen.findByRole('button', { name: /补上 1 个/ }))
+    expect(await screen.findByText(/补上的持仓会带着流水算出的成本/)).toBeInTheDocument()
+    await acceptConfirm()
+    await waitFor(() => expect(applyMarkToMarket).toHaveBeenCalledWith('p1'))
   })
 })

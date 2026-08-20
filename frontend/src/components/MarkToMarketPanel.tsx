@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, InlineEmpty } from '@/components/states'
 import { Delta } from '@/components/Delta'
-import { applyMarkToMarket, previewMarkToMarket } from '@/lib/trade-api'
+import { applyMarkToMarket, previewMarkToMarket, type MarkToMarketView } from '@/lib/trade-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 
@@ -25,6 +25,25 @@ import { formatAmount, formatMoney } from '@/lib/format-number'
  * Folded by default and fetched only on open: pricing a book costs upstream requests,
  * and this is not something the page needs in order to render.
  */
+/** The confirm title names both halves, because they are different kinds of change. */
+function actionTitle(changed: number, missing: number): string {
+  const parts = []
+  if (changed > 0) parts.push(`更新 ${changed} 个持仓的金额`)
+  if (missing > 0) parts.push(`补上 ${missing} 个漏记的持仓`)
+  return `${parts.join('，')}？`
+}
+
+function actionLabel(data: MarkToMarketView): string {
+  const parts = []
+  if (data.changed > 0) {
+    parts.push(`更新 ${data.changed} 个（合计 ${formatMoney(
+      data.suggestions.reduce((sum, s) => sum + s.delta, 0),
+    )}）`)
+  }
+  if (data.missing.length > 0) parts.push(`补上 ${data.missing.length} 个`)
+  return parts.join(' · ')
+}
+
 export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
   // The dashboard's staleness warning links straight here, so it opens the panel
   // rather than dropping the reader on a page with a folded section to hunt for.
@@ -44,7 +63,10 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
   const apply = useMutation({
     mutationFn: () => applyMarkToMarket(portfolioId!),
     onSuccess: (result) => {
-      const parts = [`已按行情更新 ${result.applied} 个持仓的金额`]
+      const parts = []
+      if (result.applied) parts.push(`已按行情更新 ${result.applied} 个持仓的金额`)
+      if (result.added.length) parts.push(`从流水补上 ${result.added.length} 个漏记的持仓`)
+      if (!parts.length) parts.push('没有需要改的')
       if (result.skipped.length) parts.push(`${result.skipped.length} 个算不出来，保留原值`)
       toast.success(parts.join('；'))
       // The holdings changed, so everything that sums them has to refetch — not
@@ -133,6 +155,29 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
                   </DataTable>
                 ) : null}
 
+                {/* A position in the ledger that the book never listed is invisible
+                    to the account total, the industry mix and every alert — the
+                    worst kind of missing, because nothing else on any page hints
+                    that it is there. */}
+                {data.missing.length > 0 ? (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                    <p className="mb-1 font-medium text-amber-800 dark:text-amber-300">
+                      流水里有这 {data.missing.length} 个标的，持仓表里没有：
+                    </p>
+                    <ul className="space-y-0.5 text-xs text-amber-800/90 dark:text-amber-300/90">
+                      {data.missing.map((m) => (
+                        <li key={m.code} className="tabular-nums">
+                          · {m.name || m.code}（{m.code}）{m.shares} 份 × {m.basis.price} ={' '}
+                          {formatMoney(m.amount)}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-1 text-xs text-amber-800/80 dark:text-amber-300/80">
+                      记流水不会自动改持仓，所以它们现在不计入总资产、行业分布和告警。下面的按钮会把它们补进持仓表。
+                    </p>
+                  </div>
+                ) : null}
+
                 {/* Named, not omitted: a list of only what the app can do leaves the
                     reader thinking the rest was already current. */}
                 {data.skipped.length > 0 ? (
@@ -151,22 +196,25 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
 
                 {data.note ? <InlineEmpty hint={data.note} /> : null}
 
-                {data.changed > 0 ? (
+                {data.changed > 0 || data.missing.length > 0 ? (
                   <Button
                     size="sm"
                     disabled={apply.isPending}
                     onClick={() => void confirm({
-                      title: `按行情更新 ${data.changed} 个持仓的金额？`,
+                      title: actionTitle(data.changed, data.missing.length),
                       description:
-                        '会覆盖你手填或截图导入的「金额」，并同步重算「持有收益」，且不可撤销。\n' +
+                        (data.changed > 0
+                          ? '会覆盖你手填或截图导入的「金额」，并同步重算「持有收益」，且不可撤销。\n'
+                          : '') +
+                        (data.missing.length > 0
+                          ? '补上的持仓会带着流水算出的成本，所以持有收益一开始就是对的。\n'
+                          : '') +
                         '算不出来的持仓原样保留。',
-                      confirmLabel: '更新金额',
+                      confirmLabel: '写入持仓',
                       destructive: true,
                     }).then((ok) => { if (ok) apply.mutate() })}
                   >
-                    {apply.isPending ? '更新中…' : `更新 ${data.changed} 个持仓（合计 ${formatMoney(
-                      data.suggestions.reduce((sum, s) => sum + s.delta, 0),
-                    )}）`}
+                    {apply.isPending ? '写入中…' : actionLabel(data)}
                   </Button>
                 ) : null}
               </>

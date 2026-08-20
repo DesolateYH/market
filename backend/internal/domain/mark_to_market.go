@@ -82,6 +82,19 @@ type MarkSuggestion struct {
 	CostAmount float64 `json:"-"`
 }
 
+// LedgerPosition is what the trade ledger knows about one code.
+//
+// A struct rather than parallel maps: the shares and the cost have to stay together,
+// because a position added from the ledger wants both — an amount with no cost beside
+// it would show the whole thing as profit.
+type LedgerPosition struct {
+	Shares float64
+	// Cost is the position's remaining cost, nil when the ledger could not amortize
+	// it. Never 0 in that case: 0 would claim the position was free.
+	Cost *float64
+	Name string
+}
+
 // MarkSkip is a holding that cannot be marked, and why.
 //
 // Every holding lands in exactly one of the two lists. A holding silently missing
@@ -101,15 +114,21 @@ type MarkSkip struct {
 // the app can do for the user — and where either is missing it says so rather than
 // guessing, because a wrong amount is worse than an old one the reader knows is old.
 //
-// sharesByCode comes from the ledger (CodeBasis.RemainingShares) and quoteByCode
-// from the market cache; both are keyed by normalized code.
+// It also reports positions the ledger holds that the book does not list at all.
+// Recording a buy does not touch the holdings, so a code bought and never added is
+// invisible to every figure in the app while sitting in the ledger — and iterating
+// the holdings alone could never find it.
+//
+// ledger comes from the trade ledger and quoteByCode from the market cache; both are
+// keyed by normalized code.
 func MarkToMarket(
 	holdings []Holding,
-	sharesByCode map[string]float64,
+	ledger map[string]LedgerPosition,
 	quoteByCode map[string]AssetQuote,
-) ([]MarkSuggestion, []MarkSkip) {
+) ([]MarkSuggestion, []MarkSkip, []MarkSuggestion) {
 	suggestions := []MarkSuggestion{}
 	skipped := []MarkSkip{}
+	missing := []MarkSuggestion{}
 
 	// A code may appear on more than one row — DiffPositions sums repeated codes for
 	// exactly that reason. The ledger's share count belongs to the position, so
@@ -133,7 +152,8 @@ func MarkToMarket(
 			continue
 		}
 
-		shares, known := sharesByCode[code]
+		position, known := ledger[code]
+		shares := position.Shares
 		switch {
 		case !known:
 			skip("流水里没有这个标的，算不出持有份额")
@@ -167,7 +187,45 @@ func MarkToMarket(
 			CostAmount: h.CostAmount,
 		})
 	}
-	return suggestions, skipped
+
+	// Positions the ledger holds and the book never listed. Sorted so the report is
+	// stable rather than following map order.
+	listed := map[string]bool{}
+	for _, h := range holdings {
+		listed[NormalizeCode(h.Code)] = true
+	}
+	codes := make([]string, 0, len(ledger))
+	for code := range ledger {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	for _, code := range codes {
+		position := ledger[code]
+		if listed[code] || position.Shares <= 0 {
+			// Nothing left of a closed position, so nothing to add.
+			continue
+		}
+		basis, priced := QuotePriceBasis(quoteByCode[code])
+		if !priced {
+			// Worth naming: the reader is holding something the app cannot show them.
+			skipped = append(skipped, MarkSkip{
+				Code: code, Name: position.Name,
+				Reason: "流水里有这个标的但持仓表里没有，而且这次取不到它的价格",
+			})
+			continue
+		}
+		amount := roundMoney(position.Shares * basis.Price)
+		suggestion := MarkSuggestion{
+			Code: code, Name: position.Name, CurrentAmount: 0,
+			Shares: position.Shares, Basis: basis,
+			Amount: amount, Delta: amount,
+		}
+		if position.Cost != nil {
+			suggestion.CostAmount = *position.Cost
+		}
+		missing = append(missing, suggestion)
+	}
+	return suggestions, skipped, missing
 }
 
 // markMoveFloor is the fraction of a position an amount has to move by before it is

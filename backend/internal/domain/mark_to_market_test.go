@@ -5,15 +5,24 @@ import (
 	"testing"
 )
 
+// ledgerOf builds a share-only ledger map, for the cases that are not about cost.
+func ledgerOf(shares map[string]float64) map[string]LedgerPosition {
+	out := make(map[string]LedgerPosition, len(shares))
+	for code, n := range shares {
+		out[code] = LedgerPosition{Shares: n}
+	}
+	return out
+}
+
 // The whole point: the amounts in a book are typed in by hand and nothing refreshes
 // them, so a book is stale the moment the market moves. Where the ledger knows the
 // share count, this is a multiplication the app can do.
 func TestMarkToMarketValuesAHoldingAtTheCurrentPrice(t *testing.T) {
 	holdings := []Holding{{Code: "110022", Name: "易方达消费", Amount: 10000, CostAmount: 9000}}
-	shares := map[string]float64{"110022": 5000}
+	ledger := ledgerOf(map[string]float64{"110022": 5000})
 	quotes := map[string]AssetQuote{"110022": {Code: "110022", NetValue: "2.2000", Date: "2026-08-19"}}
 
-	got, skipped := MarkToMarket(holdings, shares, quotes)
+	got, skipped, _ := MarkToMarket(holdings, ledger, quotes)
 	if len(skipped) != 0 {
 		t.Fatalf("skipped = %+v", skipped)
 	}
@@ -43,7 +52,7 @@ func TestMarkToMarketNeedsTheLedgerForShares(t *testing.T) {
 	holdings := []Holding{{Code: "005827", Amount: 4000}}
 	quotes := map[string]AssetQuote{"005827": {Code: "005827", NetValue: "1.5"}}
 
-	got, skipped := MarkToMarket(holdings, map[string]float64{}, quotes)
+	got, skipped, _ := MarkToMarket(holdings, map[string]LedgerPosition{}, quotes)
 	if len(got) != 0 {
 		t.Fatalf("valued a holding with no ledger: %+v", got)
 	}
@@ -56,10 +65,10 @@ func TestMarkToMarketNeedsTheLedgerForShares(t *testing.T) {
 // is two records disagreeing. Writing either one silently would destroy the evidence.
 func TestMarkToMarketRefusesAClosedPositionThatStillCarriesMoney(t *testing.T) {
 	holdings := []Holding{{Code: "110022", Amount: 10000}}
-	shares := map[string]float64{"110022": 0}
+	ledger := ledgerOf(map[string]float64{"110022": 0})
 	quotes := map[string]AssetQuote{"110022": {Code: "110022", NetValue: "2.2"}}
 
-	got, skipped := MarkToMarket(holdings, shares, quotes)
+	got, skipped, _ := MarkToMarket(holdings, ledger, quotes)
 	if len(got) != 0 {
 		t.Fatalf("marked a closed position: %+v", got)
 	}
@@ -71,9 +80,9 @@ func TestMarkToMarketRefusesAClosedPositionThatStillCarriesMoney(t *testing.T) {
 // No quote is not a reason to leave a stale number in place quietly.
 func TestMarkToMarketReportsAMissingQuote(t *testing.T) {
 	holdings := []Holding{{Code: "110022", Amount: 10000}}
-	shares := map[string]float64{"110022": 5000}
+	ledger := ledgerOf(map[string]float64{"110022": 5000})
 
-	got, skipped := MarkToMarket(holdings, shares, map[string]AssetQuote{})
+	got, skipped, _ := MarkToMarket(holdings, ledger, map[string]AssetQuote{})
 	if len(got) != 0 || len(skipped) != 1 {
 		t.Fatalf("got=%+v skipped=%+v", got, skipped)
 	}
@@ -86,10 +95,10 @@ func TestMarkToMarketReportsAMissingQuote(t *testing.T) {
 // quote at all, and the reader can act on the difference.
 func TestMarkToMarketReportsAnUnpriceableQuote(t *testing.T) {
 	holdings := []Holding{{Code: "110022", Amount: 10000}}
-	shares := map[string]float64{"110022": 5000}
+	ledger := ledgerOf(map[string]float64{"110022": 5000})
 	quotes := map[string]AssetQuote{"110022": {Code: "110022", Name: "易方达消费"}}
 
-	_, skipped := MarkToMarket(holdings, shares, quotes)
+	_, skipped, _ := MarkToMarket(holdings, ledger, quotes)
 	if len(skipped) != 1 || !strings.Contains(skipped[0].Reason, "没有可用价格") {
 		t.Fatalf("skip = %+v", skipped)
 	}
@@ -103,10 +112,10 @@ func TestMarkToMarketAccountsForEveryHolding(t *testing.T) {
 		{Code: "005827", Amount: 4000},
 		{Code: "600519", Amount: 8000},
 	}
-	shares := map[string]float64{"110022": 5000, "600519": 100}
+	ledger := ledgerOf(map[string]float64{"110022": 5000, "600519": 100})
 	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
 
-	got, skipped := MarkToMarket(holdings, shares, quotes)
+	got, skipped, _ := MarkToMarket(holdings, ledger, quotes)
 	if len(got)+len(skipped) != len(holdings) {
 		t.Fatalf("%d suggestions + %d skips for %d holdings", len(got), len(skipped), len(holdings))
 	}
@@ -116,10 +125,10 @@ func TestMarkToMarketAccountsForEveryHolding(t *testing.T) {
 // built on one will move again on its own, which the reader has to be told.
 func TestMarkToMarketMarksAnEstimateAsAnEstimate(t *testing.T) {
 	holdings := []Holding{{Code: "110022", Amount: 10000}}
-	shares := map[string]float64{"110022": 5000}
+	ledger := ledgerOf(map[string]float64{"110022": 5000})
 	quotes := map[string]AssetQuote{"110022": {EstimateValue: "2.1", Date: "2026-08-20"}}
 
-	got, _ := MarkToMarket(holdings, shares, quotes)
+	got, _, _ := MarkToMarket(holdings, ledger, quotes)
 	if len(got) != 1 || !got[0].Basis.Estimated {
 		t.Fatalf("basis = %+v", got[0].Basis)
 	}
@@ -201,10 +210,10 @@ func TestMarkToMarketRefusesADuplicatedCode(t *testing.T) {
 		{Code: "110022", Name: "易方达消费", Amount: 6000},
 		{Code: "110022", Name: "易方达消费", Amount: 4000},
 	}
-	shares := map[string]float64{"110022": 5000}
+	ledger := ledgerOf(map[string]float64{"110022": 5000})
 	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
 
-	got, skipped := MarkToMarket(holdings, shares, quotes)
+	got, skipped, _ := MarkToMarket(holdings, ledger, quotes)
 	if len(got) != 0 {
 		t.Fatalf("valued a duplicated code: %+v", got)
 	}
@@ -222,10 +231,10 @@ func TestMarkToMarketRefusesADuplicatedCode(t *testing.T) {
 // position written two ways would be valued at the full share count twice.
 func TestMarkToMarketSpotsADuplicateAcrossCodeSpellings(t *testing.T) {
 	holdings := []Holding{{Code: "110022", Amount: 6000}, {Code: " 110022 ", Amount: 4000}}
-	shares := map[string]float64{"110022": 5000}
+	ledger := ledgerOf(map[string]float64{"110022": 5000})
 	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
 
-	got, skipped := MarkToMarket(holdings, shares, quotes)
+	got, skipped, _ := MarkToMarket(holdings, ledger, quotes)
 	if len(got) != 0 || len(skipped) != 2 {
 		t.Fatalf("got=%+v skipped=%+v", got, skipped)
 	}
@@ -234,11 +243,111 @@ func TestMarkToMarketSpotsADuplicateAcrossCodeSpellings(t *testing.T) {
 // One row per code is the normal case and must stay untouched by the guard.
 func TestMarkToMarketValuesDistinctCodesNormally(t *testing.T) {
 	holdings := []Holding{{Code: "110022", Amount: 6000}, {Code: "005827", Amount: 4000}}
-	shares := map[string]float64{"110022": 3000, "005827": 2000}
+	ledger := ledgerOf(map[string]float64{"110022": 3000, "005827": 2000})
 	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}, "005827": {NetValue: "2.1"}}
 
-	got, skipped := MarkToMarket(holdings, shares, quotes)
+	got, skipped, _ := MarkToMarket(holdings, ledger, quotes)
 	if len(got) != 2 || len(skipped) != 0 {
 		t.Fatalf("got=%+v skipped=%+v", got, skipped)
+	}
+}
+
+// Recording a buy does not touch the holdings, so a code bought and never added sits
+// in the ledger while being invisible to every figure in the app. Iterating the
+// holdings alone could never find it.
+func TestMarkToMarketReportsALedgerPositionTheBookNeverListed(t *testing.T) {
+	cost := 9000.0
+	ledger := map[string]LedgerPosition{
+		"110022": {Shares: 5000, Cost: &cost, Name: "易方达消费"},
+	}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2", Date: "2026-08-19"}}
+
+	got, skipped, missing := MarkToMarket(nil, ledger, quotes)
+	if len(got) != 0 || len(skipped) != 0 {
+		t.Fatalf("got=%+v skipped=%+v", got, skipped)
+	}
+	if len(missing) != 1 {
+		t.Fatalf("missing = %+v", missing)
+	}
+	if missing[0].Amount != 11000 || missing[0].CurrentAmount != 0 {
+		t.Fatalf("missing position = %+v", missing[0])
+	}
+	// The cost comes along, or a newly added holding would show its whole value as
+	// profit.
+	if missing[0].CostAmount != 9000 {
+		t.Fatalf("cost = %.2f", missing[0].CostAmount)
+	}
+	if missing[0].Name != "易方达消费" {
+		t.Fatalf("name = %q", missing[0].Name)
+	}
+}
+
+// A code the book already lists is not missing, however stale its amount.
+func TestMarkToMarketDoesNotCallAListedCodeMissing(t *testing.T) {
+	holdings := []Holding{{Code: "110022", Amount: 10000}}
+	ledger := map[string]LedgerPosition{"110022": {Shares: 5000}}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	got, _, missing := MarkToMarket(holdings, ledger, quotes)
+	if len(got) != 1 || len(missing) != 0 {
+		t.Fatalf("got=%+v missing=%+v", got, missing)
+	}
+}
+
+// Nothing is left of a closed position, so there is nothing to add.
+func TestMarkToMarketDoesNotOfferToAddAClosedPosition(t *testing.T) {
+	ledger := map[string]LedgerPosition{"110022": {Shares: 0}}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	_, _, missing := MarkToMarket(nil, ledger, quotes)
+	if len(missing) != 0 {
+		t.Fatalf("offered to add a closed position: %+v", missing)
+	}
+}
+
+// A position nobody can price is still worth naming: the reader is holding something
+// the app cannot show them.
+func TestMarkToMarketNamesAnUnpriceableMissingPosition(t *testing.T) {
+	ledger := map[string]LedgerPosition{"110022": {Shares: 5000, Name: "易方达消费"}}
+
+	_, skipped, missing := MarkToMarket(nil, ledger, map[string]AssetQuote{})
+	if len(missing) != 0 {
+		t.Fatalf("missing = %+v", missing)
+	}
+	if len(skipped) != 1 || !strings.Contains(skipped[0].Reason, "持仓表里没有") {
+		t.Fatalf("skipped = %+v", skipped)
+	}
+}
+
+// A ledger with no cost for the position leaves the cost at zero rather than
+// inventing one — and the caller must not then compute a gain against it.
+func TestMarkToMarketLeavesAnUnknownCostAtZero(t *testing.T) {
+	ledger := map[string]LedgerPosition{"110022": {Shares: 5000}}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	_, _, missing := MarkToMarket(nil, ledger, quotes)
+	if len(missing) != 1 || missing[0].CostAmount != 0 {
+		t.Fatalf("missing = %+v", missing)
+	}
+}
+
+// The report has to be stable between requests, or the same account produces a
+// different order every time the map is walked.
+func TestMarkToMarketReportsMissingPositionsInAStableOrder(t *testing.T) {
+	ledger := map[string]LedgerPosition{
+		"600519": {Shares: 100}, "005827": {Shares: 200}, "110022": {Shares: 300},
+	}
+	quotes := map[string]AssetQuote{
+		"600519": {NetValue: "1"}, "005827": {NetValue: "1"}, "110022": {NetValue: "1"},
+	}
+
+	for i := 0; i < 5; i++ {
+		_, _, missing := MarkToMarket(nil, ledger, quotes)
+		if len(missing) != 3 {
+			t.Fatalf("missing = %+v", missing)
+		}
+		if missing[0].Code != "005827" || missing[1].Code != "110022" || missing[2].Code != "600519" {
+			t.Fatalf("unstable order: %+v", missing)
+		}
 	}
 }

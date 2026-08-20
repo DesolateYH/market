@@ -140,6 +140,13 @@ export type MarkToMarketView = {
   suggestions: MarkSuggestion[]
   /** Every holding appears in exactly one of the two lists. */
   skipped: MarkSkip[]
+  /**
+   * Positions the ledger holds that the book never listed.
+   *
+   * Recording a buy does not touch the holdings, so these are real positions
+   * invisible to the account total, the industry mix and every alert.
+   */
+  missing: MarkSuggestion[]
   /** e.g. 按2026-08-19的净值 — what the reader checks before accepting the numbers. */
   as_of_note?: string
   /** Suggestions that would actually move a number. */
@@ -151,6 +158,8 @@ export type MarkToMarketView = {
 export type MarkToMarketResult = {
   applied: number
   changes: MarkSuggestion[]
+  /** Positions taken from the ledger that the book was not listing. */
+  added: MarkSuggestion[]
   skipped: MarkSkip[]
   as_of_note?: string
 }
