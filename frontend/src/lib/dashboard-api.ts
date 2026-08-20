@@ -45,6 +45,9 @@ export type Overview = {
    * 0 means edited today.
    */
   holdings_age_days?: number
+  /** The book that age was measured from, so the warning can lead to the fix. */
+  stalest_book_id?: string
+  stalest_book_name?: string
   /** Cost basis summed over the holdings that carry one; 0 means none do. */
   total_cost?: number
   /** Gain over that same subset, so gain/cost is a real return. */

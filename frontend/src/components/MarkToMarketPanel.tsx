@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -25,7 +26,10 @@ import { formatAmount, formatMoney } from '@/lib/format-number'
  * and this is not something the page needs in order to render.
  */
 export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
-  const [open, setOpen] = useState(false)
+  // The dashboard's staleness warning links straight here, so it opens the panel
+  // rather than dropping the reader on a page with a folded section to hunt for.
+  const [searchParams] = useSearchParams()
+  const [open, setOpen] = useState(searchParams.get('mark') === '1')
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
 

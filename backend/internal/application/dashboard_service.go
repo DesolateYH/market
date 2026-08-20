@@ -113,6 +113,11 @@ type Overview struct {
 	// nil when nothing is held, because there is then no total whose freshness could
 	// matter and a 0 would read as "updated today". 0 itself is a real answer.
 	HoldingsAgeDays *int `json:"holdings_age_days,omitempty"`
+	// StalestBookID and StalestBookName are the book HoldingsAgeDays was measured
+	// from, so the warning can lead to the one page that fixes it instead of to a
+	// list the reader then has to search. Empty when there is no age to report.
+	StalestBookID   string `json:"stalest_book_id,omitempty"`
+	StalestBookName string `json:"stalest_book_name,omitempty"`
 	// TotalCost and TotalGain cover only the holdings that carry a cost basis
 	// — cost is optional, so a book can be partly costed. Pairing every gain
 	// with its own cost keeps TotalGain/TotalCost an honest return; zero cost
@@ -212,6 +217,7 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 	// uses (domain.BuildBookPnL), rather than a second copy of them here.
 	var allHoldings []domain.Holding
 	var oldestEdit time.Time
+	var oldestBook domain.Portfolio
 	for _, p := range portfolios {
 		// An archived book is retired, and what it used to hold is not what the
 		// account holds now. Counting it here made 总资产 disagree with the 全部持仓
@@ -225,7 +231,7 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		// A book with no positions has no amounts that could go stale, so an empty
 		// scratch book from March is not evidence about the account being maintained.
 		if len(p.Holdings) > 0 && (oldestEdit.IsZero() || p.UpdatedAt.Before(oldestEdit)) {
-			oldestEdit = p.UpdatedAt
+			oldestEdit, oldestBook = p.UpdatedAt, p
 		}
 		allHoldings = append(allHoldings, p.Holdings...)
 		for _, h := range p.Holdings {
@@ -245,6 +251,7 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 			days = 0
 		}
 		ov.HoldingsAgeDays = &days
+		ov.StalestBookID, ov.StalestBookName = oldestBook.ID, oldestBook.Name
 	}
 
 	// Counted user-wide (quick analyses included), not per portfolio, so the

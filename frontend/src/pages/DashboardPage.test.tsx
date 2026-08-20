@@ -711,6 +711,33 @@ describe('DashboardPage 持仓金额的新鲜度', () => {
     expect(within(card).queryByText(/一切就绪/)).toBeNull()
   })
 
+  // A link to the list leaves the reader searching for which book, then for a folded
+  // panel inside it. The warning should land on the fix.
+  it('提醒直接点到那本账的按行情更新面板', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      ...base, holdings_age_days: 40,
+      stalest_book_id: 'p9', stalest_book_name: '卫星组合',
+    } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    const link = within(card).getByRole('link', { name: /「卫星组合」的持仓金额已有 40 天没更新/ })
+    expect(link).toHaveAttribute('href', '/portfolios/p9?mark=1')
+  })
+
+  // Without an id there is nowhere specific to send them, and a broken link would be
+  // worse than the list.
+  it('说不出是哪本账时退回到组合列表', async () => {
+    vi.mocked(getOverview).mockResolvedValue({ ...base, holdings_age_days: 40 } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByRole('link', { name: /持仓金额已有 40 天没更新/ })).toHaveAttribute(
+      'href',
+      '/portfolios',
+    )
+  })
+
   it('刚更新过时「需要关注」保持干净', async () => {
     vi.mocked(getOverview).mockResolvedValue({ ...base, holdings_age_days: 3 } as never)
     renderPage()

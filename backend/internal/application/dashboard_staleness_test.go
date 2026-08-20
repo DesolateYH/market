@@ -119,3 +119,35 @@ func TestOverviewAgeUsesARealClockByDefault(t *testing.T) {
 		t.Fatalf("age = %v, want 5 against the wall clock", ov.HoldingsAgeDays)
 	}
 }
+
+// The warning is only useful if it leads to the thing that fixes it. Naming the
+// stalest book turns "go look at your portfolios" into one click on the book that
+// actually needs attention.
+func TestOverviewNamesTheStalestBook(t *testing.T) {
+	now := time.Date(2026, 8, 19, 6, 0, 0, 0, time.UTC)
+	fresh := bookEditedAt("fresh", now.AddDate(0, 0, -2), held("110022", 6000, 5000))
+	fresh.Name = "主组合"
+	stale := bookEditedAt("stale", now.AddDate(0, 0, -40), held("005827", 4000, 3000))
+	stale.Name = "卫星组合"
+
+	ov, err := dashboardWith([]domain.Portfolio{fresh, stale}, &fakeDashTrades{}).
+		WithClock(func() time.Time { return now }).GetOverview(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("GetOverview: %v", err)
+	}
+	if ov.StalestBookID != "stale" || ov.StalestBookName != "卫星组合" {
+		t.Fatalf("stalest book = %q/%q", ov.StalestBookID, ov.StalestBookName)
+	}
+}
+
+// Nothing held means no book to point at, and an id for a book with no amounts would
+// send the reader somewhere with nothing to fix.
+func TestOverviewNamesNoBookWithoutHoldings(t *testing.T) {
+	now := time.Date(2026, 8, 19, 6, 0, 0, 0, time.UTC)
+	ov, _ := dashboardWith([]domain.Portfolio{bookEditedAt("empty", now)}, &fakeDashTrades{}).
+		WithClock(func() time.Time { return now }).GetOverview(context.Background(), "u1")
+
+	if ov.StalestBookID != "" || ov.StalestBookName != "" {
+		t.Fatalf("named %q/%q with nothing held", ov.StalestBookID, ov.StalestBookName)
+	}
+}

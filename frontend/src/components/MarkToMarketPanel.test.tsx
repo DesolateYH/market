@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { MarkToMarketPanel } from './MarkToMarketPanel'
 import type { MarkToMarketView } from '@/lib/trade-api'
 
@@ -22,11 +23,13 @@ const view: MarkToMarketView = {
   changed: 1,
 }
 
-function renderPanel() {
+function renderPanel(entry = '/portfolios/p1') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <MarkToMarketPanel portfolioId="p1" />
+      <MemoryRouter initialEntries={[entry]}>
+        <MarkToMarketPanel portfolioId="p1" />
+      </MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -124,6 +127,16 @@ describe('MarkToMarketPanel', () => {
     await open()
 
     expect(await screen.findByText(/需要先在交易流水里记录买入份额/)).toBeInTheDocument()
+  })
+
+  // The dashboard's staleness warning links straight here; dropping the reader on a
+  // page with a folded section to hunt for would waste the one click that matters.
+  it('从仪表盘的提醒点进来时自己展开', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    renderPanel('/portfolios/p1?mark=1')
+
+    await waitFor(() => expect(previewMarkToMarket).toHaveBeenCalledWith('p1'))
+    expect(await screen.findByText('易方达消费')).toBeInTheDocument()
   })
 
   it('取数失败时给重试而不是空白', async () => {

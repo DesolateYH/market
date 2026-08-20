@@ -448,11 +448,23 @@ export function DashboardPage() {
                   </Link>
                 </li>
               ))}
+              {/* Straight to the panel that fixes it, on the book that needs it: a
+                  link to the list leaves the reader searching for which one and
+                  then for a folded section. */}
               {staleHoldings && (
                 <li>
                   ·{' '}
-                  <Link className="text-primary hover:underline" to="/portfolios">
-                    持仓金额已有 {data.holdings_age_days} 天没更新
+                  <Link
+                    className="text-primary hover:underline"
+                    to={
+                      data.stalest_book_id
+                        ? `/portfolios/${data.stalest_book_id}?mark=1`
+                        : '/portfolios'
+                    }
+                  >
+                    {data.stalest_book_name
+                      ? `「${data.stalest_book_name}」的持仓金额已有 ${data.holdings_age_days} 天没更新`
+                      : `持仓金额已有 ${data.holdings_age_days} 天没更新`}
                   </Link>
                   ——金额是手工录入的，不会自己跟着行情走，上面的总资产还是那天的数。
                 </li>
