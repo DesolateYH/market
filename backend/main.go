@@ -83,15 +83,37 @@ func main() {
 	settingsService := application.NewSettingsService(settingsRepo, userAIRepo)
 
 	accountService := application.NewAccountService(userRepo)
-	adminID, err := application.EnsurePassphraseAdmin(authBootstrapCtx, userRepo, settingsRepo, "admin12345")
-	if err != nil {
-		log.Fatalf("ensure admin: %v", err)
+	// The bootstrap passphrase comes from the environment and is never written down
+	// here. A literal in this file is one key handed to every deployment of a public
+	// repository, and it is exactly the key the live server was still using.
+	adminPassphrase := strings.TrimSpace(os.Getenv("ADMIN_PASSPHRASE"))
+	adminID := application.BootstrapAdminID
+	switch {
+	case adminPassphrase != "":
+		if adminID, err = application.EnsurePassphraseAdmin(authBootstrapCtx, userRepo, settingsRepo, adminPassphrase); err != nil {
+			log.Fatalf("ensure admin: %v", err)
+		}
+	default:
+		// An empty database with no passphrase to set has no way in, and starting
+		// anyway would leave someone staring at a login screen no credential opens.
+		// An existing database is fine: its accounts already work.
+		users, err := userRepo.CountAll(authBootstrapCtx)
+		if err != nil {
+			log.Fatalf("count users: %v", err)
+		}
+		if users == 0 {
+			log.Fatalf("ADMIN_PASSPHRASE is not set and there is no account yet — " +
+				"set it in the environment (deploy/.env) and start again")
+		}
+		log.Printf("[bootstrap] ADMIN_PASSPHRASE not set; leaving the existing accounts alone")
 	}
-	// One bcrypt compare at boot, so the app can say whether it is still open to
-	// anyone who has read its own README. Not fatal: a warning that fails to
-	// arm is worth a log line, not a refusal to start.
-	if err := application.DetectDefaultPassphrase(authBootstrapCtx, userRepo, settingsRepo, "admin12345"); err != nil {
-		log.Printf("default passphrase detection failed: %v", err)
+	// One bcrypt compare at boot, so the app can say whether the admin is still on the
+	// passphrase the deployment was handed. Not fatal: a warning that fails to arm is
+	// worth a log line, not a refusal to start.
+	if adminPassphrase != "" {
+		if err := application.DetectDefaultPassphrase(authBootstrapCtx, userRepo, settingsRepo, adminPassphrase); err != nil {
+			log.Printf("default passphrase detection failed: %v", err)
+		}
 	}
 	if err := repository.BackfillOwnership(authBootstrapCtx, conn, adminID); err != nil {
 		log.Fatalf("ownership backfill: %v", err)

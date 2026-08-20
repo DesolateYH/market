@@ -7,15 +7,24 @@
 - `backend` — Go 二进制（镜像内含 node/npx 以便可选的 ACP provider）。监听容器内 `8000`，数据卷 `market-data:/data`（SQLite + reports）。
 - `web` — nginx，构建期把前端 `dist` 烤进镜像；监听宿主 `80`，反代 `/api → backend:8000`。
 
+## 静态页面（`deploy/static/`）
+
+`web` 把 `deploy/static/<名字>` 挂到 nginx 根目录下的同名子目录，于是 `http://example.com/<名字>/` 直接可访问——`location /` 的 `try_files $uri $uri/` 会先命中真实目录，再回落到 SPA 的 `index.html`，所以加静态页不需要改 nginx 配置，只加一条 volume。
+
+- `hub/` — 服务总览页（手写，一次性），`/hub/`。列出这台机器上的各个系统，改完重新 `rsync` 即生效。
+- `reports/` — 每日市场研判报告，`/reports/`。由 `scripts/publish-report.sh` 从 `tmp_research_out/` 生成后上传，**不进 git**（见 `.gitignore`）。
+
+> 服务器上的 compose 还额外挂了两个只在服务器上存在的静态页：`static/wolf`（狼毛调色器）与 `static/sg-furniture`（家园家具规划器）。它们没有进仓库（页面体积大，且当初的提交被 revert 了），所以**若把仓库里的 compose 整体覆盖到服务器，要把这两条 volume 补回去**。
+
 ## 首次部署
 
 ```bash
 cd deploy
-cp .env.example .env      # 按需改 ADMIN_PASSWORD / ALLOWED_ORIGINS / 代理
+cp .env.example .env      # 必填 ADMIN_PASSPHRASE（空库时不填会拒绝启动）；按需改 ALLOWED_ORIGINS / 代理
 docker compose up -d --build
 ```
 
-启动后即可经 `http://example.com` 访问（HTTP）。后端首启会按 `.env` 创建 admin；若 `ADMIN_PASSWORD` 留空，密码随机生成并打印一次：
+启动后即可经 `http://example.com` 访问（HTTP）。后端首启会按 `.env` 里的 `ADMIN_PASSPHRASE` 创建 admin，**口令不会出现在日志里**（日志里只会说「已按 ADMIN_PASSPHRASE 创建管理员账号」）：
 
 ```bash
 docker compose logs backend | grep -i admin
