@@ -335,9 +335,15 @@ func main() {
 
 	// WithQuotes enables 按行情更新金额: the ledger knows the shares, the quote source
 	// knows the price, and the amounts are otherwise typed in by hand.
-	tradeService := application.NewTradeService(tradeRepo, portfolioRepo).WithQuotes(quoteBatchService)
+	tradeService := application.NewTradeService(tradeRepo, portfolioRepo).
+		WithQuotes(quoteBatchService).
+		WithSnapshots(snapshotService)
 
-	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo, nameResolver)
+	// WithSnapshots keeps the asset trend in step with an edit: the daily sweep runs
+	// on a timer, so a book edited in the afternoon otherwise kept the morning's value
+	// until tomorrow.
+	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo, nameResolver).
+		WithSnapshots(snapshotService)
 	watchlistService := application.NewWatchlistService(watchlistRepo)
 	orchestrator := application.NewAnalysisOrchestrator(application.AnalysisOrchestratorArgs{
 		Portfolios:     portfolioRepo,

@@ -21,6 +21,12 @@ func (s *TradeService) WithQuotes(quotes MarkQuoteBatch) *TradeService {
 	return s
 }
 
+// WithSnapshots keeps today's recorded value in step with a mark-to-market write.
+func (s *TradeService) WithSnapshots(snapshots TodaySnapshotRecorder) *TradeService {
+	s.markSnapshots = snapshots
+	return s
+}
+
 // MarkToMarketView is what every holding in a book would be worth right now.
 type MarkToMarketView struct {
 	Suggestions []domain.MarkSuggestion `json:"suggestions"`
@@ -132,6 +138,9 @@ func (s *TradeService) ApplyMarkToMarket(ctx context.Context, userID, portfolioI
 	if err := s.portfolios.Update(ctx, userID, portfolio); err != nil {
 		return MarkToMarketResult{}, err
 	}
+	// The amounts just moved, so today's recorded value is stale by exactly the delta
+	// the user was shown.
+	refreshTodaySnapshot(ctx, s.markSnapshots, userID, portfolioID)
 	return result, nil
 }
 

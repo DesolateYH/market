@@ -36,6 +36,8 @@ type TradeService struct {
 	// markQuotes prices the holdings for the mark-to-market preview. Optional; see
 	// WithQuotes.
 	markQuotes MarkQuoteBatch
+	// markSnapshots re-records today's value after a mark-to-market write.
+	markSnapshots TodaySnapshotRecorder
 }
 
 func NewTradeService(trades TradeStore, portfolios TradePortfolios) *TradeService {

@@ -35,10 +35,22 @@ type ManagedPortfolioRepo interface {
 type PortfolioManagementService struct {
 	repo  ManagedPortfolioRepo
 	names HoldingNameResolver
+	// snapshots re-records today's value after a write. Optional; see WithSnapshots.
+	snapshots TodaySnapshotRecorder
 }
 
 func NewPortfolioManagementService(repo ManagedPortfolioRepo, names HoldingNameResolver) *PortfolioManagementService {
 	return &PortfolioManagementService{repo: repo, names: names}
+}
+
+// WithSnapshots keeps today's recorded value in step with an edit.
+//
+// Without it a book edited at 14:00 keeps the value the morning sweep recorded until
+// the next day, so the asset trend disagrees with the holdings table and nothing says
+// the two are from different moments.
+func (s *PortfolioManagementService) WithSnapshots(snapshots TodaySnapshotRecorder) *PortfolioManagementService {
+	s.snapshots = snapshots
+	return s
 }
 
 type CreatePortfolioCommand struct {
@@ -131,14 +143,18 @@ func (s *PortfolioManagementService) Update(ctx context.Context, userID, id stri
 		return err
 	}
 	holdings = fillMissingHoldingNames(ctx, s.names, holdings)
-	return s.repo.Update(ctx, userID, domain.Portfolio{
+	if err := s.repo.Update(ctx, userID, domain.Portfolio{
 		ID:          id,
 		Name:        cmd.Name,
 		Description: cmd.Description,
 		CashAmount:  cmd.CashAmount,
 		RiskProfile: cmd.RiskProfile.Normalized(),
 		Holdings:    holdings,
-	})
+	}); err != nil {
+		return err
+	}
+	refreshTodaySnapshot(ctx, s.snapshots, userID, id)
+	return nil
 }
 
 // ErrHoldingExists is returned when appending a code the portfolio already holds.
@@ -164,7 +180,11 @@ func (s *PortfolioManagementService) AddHolding(ctx context.Context, userID, por
 		}
 	}
 	portfolio.Holdings = append(portfolio.Holdings, fillMissingHoldingNames(ctx, s.names, []domain.Holding{normalized})...)
-	return s.repo.Update(ctx, userID, portfolio)
+	if err := s.repo.Update(ctx, userID, portfolio); err != nil {
+		return err
+	}
+	refreshTodaySnapshot(ctx, s.snapshots, userID, portfolioID)
+	return nil
 }
 
 func (s *PortfolioManagementService) Delete(ctx context.Context, userID, id string) error {
