@@ -47,6 +47,10 @@ type MarkToMarketView struct {
 	// Note explains an empty result, so "nothing to update" is never confused with
 	// "this feature is not available here".
 	Note string `json:"note,omitempty"`
+	// CostGaps counts holdings with no recorded cost whose ledger knows one. Filling
+	// them is a separate action, and saying so beats leaving those rows without a
+	// 持有收益 next to newly added rows that have one.
+	CostGaps int `json:"cost_gaps"`
 	// DividendCaveats counts the valued positions whose ledger has a dividend in it.
 	// A reinvested dividend adds no shares in this model, so those share counts may
 	// be low — and the reader is about to accept a money figure derived from them.
@@ -78,6 +82,9 @@ func (s *TradeService) MarkToMarketPreview(ctx context.Context, userID, portfoli
 	for _, suggestion := range append(append([]domain.MarkSuggestion{}, suggestions...), missing...) {
 		if suggestion.DividendCaveat {
 			view.DividendCaveats++
+		}
+		if suggestion.CostGap {
+			view.CostGaps++
 		}
 	}
 	switch {

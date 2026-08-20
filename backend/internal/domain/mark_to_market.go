@@ -81,6 +81,13 @@ type MarkSuggestion struct {
 	// DividendCaveat marks a value whose share count may be understated because the
 	// position has dividends in its ledger and a reinvested one adds no shares here.
 	DividendCaveat bool `json:"dividend_caveat,omitempty"`
+	// CostGap marks a holding with no recorded cost whose ledger knows one.
+	//
+	// Filling it is a different action (回填到持仓成本) on purpose: overwriting a cost
+	// someone typed in is not this feature's business. But leaving the row silently
+	// without 持有收益, beside a newly added row that has one, reads as a bug rather
+	// than as a second thing to do.
+	CostGap bool `json:"cost_gap,omitempty"`
 	// CostAmount carries through so the caller can keep 持有收益 consistent.
 	CostAmount float64 `json:"-"`
 }
@@ -195,6 +202,7 @@ func MarkToMarket(
 			Shares: shares, Basis: basis,
 			Amount: amount, Delta: roundMoney(amount - h.Amount),
 			CostAmount: h.CostAmount, DividendCaveat: position.HasDividends,
+			CostGap: h.CostAmount <= 0 && position.Cost != nil && *position.Cost > 0,
 		})
 	}
 

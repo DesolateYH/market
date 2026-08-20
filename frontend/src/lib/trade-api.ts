@@ -135,6 +135,8 @@ export type MarkSuggestion = {
    * ledger, and a reinvested dividend adds no shares in this model.
    */
   dividend_caveat?: boolean
+  /** No recorded cost, but the ledger knows one — see 回填到持仓成本 on the trades tab. */
+  cost_gap?: boolean
 }
 
 /** A holding that could not be valued, and why. */
@@ -159,6 +161,8 @@ export type MarkToMarketView = {
   note?: string
   /** How many valued positions carry the reinvested-dividend caveat. */
   dividend_caveats: number
+  /** How many holdings have no cost recorded while the ledger knows one. */
+  cost_gaps: number
 }
 
 export type MarkToMarketResult = {

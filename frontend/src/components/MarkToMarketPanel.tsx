@@ -205,6 +205,16 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
                   </p>
                 ) : null}
 
+                {/* Otherwise an existing row ends up with no 持有收益 beside a newly
+                    added row that has one, which reads as a bug rather than as a
+                    second thing to do. */}
+                {data.cost_gaps > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    另有 {data.cost_gaps} 个持仓没记成本，而流水里算得出来——更新金额不会动成本，
+                    要补的话去「交易流水」页点「回填到持仓成本」。
+                  </p>
+                ) : null}
+
                 {data.note ? <InlineEmpty hint={data.note} /> : null}
 
                 {data.changed > 0 || data.missing.length > 0 ? (

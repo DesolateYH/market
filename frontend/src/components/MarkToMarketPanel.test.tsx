@@ -23,6 +23,7 @@ const view: MarkToMarketView = {
   as_of_note: '按2026-08-19的净值',
   changed: 1,
   dividend_caveats: 0,
+  cost_gaps: 0,
 }
 
 function renderPanel(entry = '/portfolios/p1') {
@@ -114,7 +115,7 @@ describe('MarkToMarketPanel', () => {
   it('没有需要改的时候不给按钮', async () => {
     vi.mocked(previewMarkToMarket).mockResolvedValue({
       suggestions: view.suggestions, skipped: [], missing: [], changed: 0,
-      dividend_caveats: 0, note: '金额都已经是最新行情的价了，没有需要改的。',
+      dividend_caveats: 0, cost_gaps: 0, note: '金额都已经是最新行情的价了，没有需要改的。',
     })
     await open()
 
@@ -126,7 +127,7 @@ describe('MarkToMarketPanel', () => {
   it('一个都算不出来时说明要先记流水', async () => {
     vi.mocked(previewMarkToMarket).mockResolvedValue({
       suggestions: [], skipped: [{ code: '110022', reason: '流水里没有这个标的，算不出持有份额' }],
-      missing: [], changed: 0, dividend_caveats: 0,
+      missing: [], changed: 0, dividend_caveats: 0, cost_gaps: 0,
       note: '没有一个持仓能按行情估值——需要先在交易流水里记录买入份额。',
     })
     await open()
@@ -165,6 +166,7 @@ describe('MarkToMarketPanel 流水里有、持仓表里没有', () => {
     as_of_note: '按2026-08-19的净值',
     changed: 0,
     dividend_caveats: 0,
+    cost_gaps: 0,
   }
   afterEach(() => {
     cleanup()
@@ -225,5 +227,32 @@ describe('MarkToMarketPanel 红利再投的坑', () => {
 
     await waitFor(() => expect(screen.getByText('易方达消费')).toBeInTheDocument())
     expect(screen.queryByText(/流水里有分红记录/)).toBeNull()
+  })
+})
+
+describe('MarkToMarketPanel 成本还空着', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Found by running the app: after an apply, a newly added row showed 持有收益 and an
+  // existing one beside it showed nothing, with no reason given.
+  it('指出哪些持仓的成本可以从流水补，并说明那是另一个动作', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue({ ...view, cost_gaps: 2 })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+
+    expect(await screen.findByText(/另有 2 个持仓没记成本/)).toBeInTheDocument()
+    expect(screen.getByText(/回填到持仓成本/)).toBeInTheDocument()
+  })
+
+  it('成本都齐了就不提', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+
+    await waitFor(() => expect(screen.getByText('易方达消费')).toBeInTheDocument())
+    expect(screen.queryByText(/没记成本/)).toBeNull()
   })
 })

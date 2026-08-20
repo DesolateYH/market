@@ -351,3 +351,45 @@ func TestMarkToMarketReportsMissingPositionsInAStableOrder(t *testing.T) {
 		}
 	}
 }
+
+// Found by running the thing: after an apply, a newly added position showed 持有收益
+// (it came with its ledger cost) while an existing one beside it showed nothing,
+// because filling an existing row's cost is a different action. Two rows behaving
+// differently for an unstated reason reads as a bug.
+func TestMarkToMarketFlagsAHoldingWhoseCostTheLedgerKnows(t *testing.T) {
+	cost := 9000.0
+	holdings := []Holding{{Code: "110022", Amount: 10000}} // no cost recorded
+	ledger := map[string]LedgerPosition{"110022": {Shares: 5000, Cost: &cost}}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	got, _, _ := MarkToMarket(holdings, ledger, quotes)
+	if len(got) != 1 || !got[0].CostGap {
+		t.Fatalf("suggestion = %+v", got)
+	}
+}
+
+// A holding that already has a cost is not a gap, whatever the ledger says: this
+// feature does not overwrite a cost someone typed in.
+func TestMarkToMarketDoesNotFlagAHoldingThatHasACost(t *testing.T) {
+	cost := 9000.0
+	holdings := []Holding{{Code: "110022", Amount: 10000, CostAmount: 8000}}
+	ledger := map[string]LedgerPosition{"110022": {Shares: 5000, Cost: &cost}}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	got, _, _ := MarkToMarket(holdings, ledger, quotes)
+	if got[0].CostGap {
+		t.Fatalf("flagged a holding that already has a cost: %+v", got[0])
+	}
+}
+
+// No ledger cost means nothing to point at.
+func TestMarkToMarketDoesNotFlagAGapTheLedgerCannotFill(t *testing.T) {
+	holdings := []Holding{{Code: "110022", Amount: 10000}}
+	ledger := map[string]LedgerPosition{"110022": {Shares: 5000}}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	got, _, _ := MarkToMarket(holdings, ledger, quotes)
+	if got[0].CostGap {
+		t.Fatalf("flagged a gap with no ledger cost: %+v", got[0])
+	}
+}
