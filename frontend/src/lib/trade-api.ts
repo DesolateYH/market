@@ -145,6 +145,12 @@ export type MarkSuggestion = {
   dividend_caveat?: boolean
   /** No recorded cost, but the ledger knows one — see 回填到持仓成本 on the trades tab. */
   cost_gap?: boolean
+  /**
+   * The rewrite is large enough to be worth a second look: a fund split changes the
+   * share count without producing a trade, and this cannot tell that from a book
+   * nobody has updated in a year.
+   */
+  large_move?: boolean
 }
 
 /** A holding that could not be valued, and why. */
@@ -171,6 +177,8 @@ export type MarkToMarketView = {
   dividend_caveats: number
   /** How many holdings have no cost recorded while the ledger knows one. */
   cost_gaps: number
+  /** How many rewrites are large enough to be worth checking before accepting. */
+  large_moves: number
 }
 
 export type MarkToMarketResult = {

@@ -442,3 +442,34 @@ func TestMarkToMarketDoesNotFlagAPositionWithoutDividends(t *testing.T) {
 		t.Fatalf("view = %+v", view)
 	}
 }
+
+// A split halves the ledger's implied value with no trade to explain it, and this
+// feature would write that straight over a real number.
+func TestMarkToMarketCountsLargeMoves(t *testing.T) {
+	svc, _ := markService(t,
+		[]domain.Holding{{Code: "110022", Amount: 10000}},
+		[]domain.Trade{markTrade("110022", domain.TradeSideBuy, "2026-01-05", 10000, 5000)},
+		&stubMarkQuotes{quotes: map[string]domain.AssetQuote{"110022": {NetValue: "1.0"}}},
+	)
+
+	view, err := svc.MarkToMarketPreview(context.Background(), "u1", "p1")
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if view.LargeMoves != 1 {
+		t.Fatalf("large moves = %d", view.LargeMoves)
+	}
+}
+
+func TestMarkToMarketCountsNoLargeMoveForAnOrdinaryOne(t *testing.T) {
+	svc, _ := markService(t,
+		[]domain.Holding{{Code: "110022", Amount: 10000}},
+		[]domain.Trade{markTrade("110022", domain.TradeSideBuy, "2026-01-05", 10000, 5000)},
+		&stubMarkQuotes{quotes: map[string]domain.AssetQuote{"110022": {NetValue: "2.2"}}},
+	)
+
+	view, _ := svc.MarkToMarketPreview(context.Background(), "u1", "p1")
+	if view.LargeMoves != 0 {
+		t.Fatalf("large moves = %d for a 10%% move", view.LargeMoves)
+	}
+}

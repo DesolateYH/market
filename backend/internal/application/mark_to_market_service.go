@@ -47,6 +47,10 @@ type MarkToMarketView struct {
 	// Note explains an empty result, so "nothing to update" is never confused with
 	// "this feature is not available here".
 	Note string `json:"note,omitempty"`
+	// LargeMoves counts rewrites big enough to be worth a second look — a fund split
+	// changes the share count without a trade, and this cannot tell that from a book
+	// nobody has updated in a year.
+	LargeMoves int `json:"large_moves"`
 	// CostGaps counts holdings with no recorded cost whose ledger knows one. Filling
 	// them is a separate action, and saying so beats leaving those rows without a
 	// 持有收益 next to newly added rows that have one.
@@ -85,6 +89,9 @@ func (s *TradeService) MarkToMarketPreview(ctx context.Context, userID, portfoli
 		}
 		if suggestion.CostGap {
 			view.CostGaps++
+		}
+		if suggestion.LargeMove {
+			view.LargeMoves++
 		}
 	}
 	switch {

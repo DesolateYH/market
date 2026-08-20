@@ -393,3 +393,58 @@ func TestMarkToMarketDoesNotFlagAGapTheLedgerCannotFill(t *testing.T) {
 		t.Fatalf("flagged a gap with no ledger cost: %+v", got[0])
 	}
 }
+
+// A fund split or 份额折算 changes the share count without producing a trade, so the
+// ledger's count silently stops matching reality — and this feature multiplies that
+// count by a price and writes it over a real money figure. The app cannot tell a split
+// from a book nobody has updated in a year, so it says so instead of choosing.
+func TestMarkToMarketFlagsASuspiciouslyLargeMove(t *testing.T) {
+	holdings := []Holding{{Code: "110022", Amount: 10000}}
+	// Half the recorded value: what a 1:2 split looks like from the ledger's side.
+	ledger := ledgerOf(map[string]float64{"110022": 5000})
+	quotes := map[string]AssetQuote{"110022": {NetValue: "1.0"}}
+
+	got, _, _ := MarkToMarket(holdings, ledger, quotes)
+	if len(got) != 1 {
+		t.Fatalf("suggestions = %+v", got)
+	}
+	if !got[0].LargeMove {
+		t.Fatalf("a −50%% rewrite was offered without comment: %+v", got[0])
+	}
+}
+
+// An ordinary market move must not be flagged, or the warning stops meaning anything.
+func TestMarkToMarketDoesNotFlagAnOrdinaryMove(t *testing.T) {
+	holdings := []Holding{{Code: "110022", Amount: 10000}}
+	ledger := ledgerOf(map[string]float64{"110022": 5000})
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}} // +10%
+
+	got, _, _ := MarkToMarket(holdings, ledger, quotes)
+	if got[0].LargeMove {
+		t.Fatalf("a 10%% move was flagged: %+v", got[0])
+	}
+}
+
+// A position being added for the first time has nothing to differ from, so the
+// comparison is meaningless there.
+func TestMarkToMarketDoesNotFlagANewlyAddedPosition(t *testing.T) {
+	ledger := map[string]LedgerPosition{"110022": {Shares: 5000}}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	_, _, missing := MarkToMarket(nil, ledger, quotes)
+	if len(missing) != 1 || missing[0].LargeMove {
+		t.Fatalf("missing = %+v", missing)
+	}
+}
+
+// A row recorded as zero is not evidence of anything either.
+func TestMarkToMarketDoesNotFlagAMoveFromZero(t *testing.T) {
+	holdings := []Holding{{Code: "110022", Amount: 0}}
+	ledger := ledgerOf(map[string]float64{"110022": 5000})
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	got, _, _ := MarkToMarket(holdings, ledger, quotes)
+	if got[0].LargeMove {
+		t.Fatalf("flagged a move from a zero row: %+v", got[0])
+	}
+}

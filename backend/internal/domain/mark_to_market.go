@@ -81,6 +81,14 @@ type MarkSuggestion struct {
 	// DividendCaveat marks a value whose share count may be understated because the
 	// position has dividends in its ledger and a reinvested one adds no shares here.
 	DividendCaveat bool `json:"dividend_caveat,omitempty"`
+	// LargeMove marks a rewrite big enough to be worth a second look.
+	//
+	// A fund split or 份额折算 changes the share count without producing a trade, so
+	// the ledger's count silently stops matching reality — and that count is what
+	// gets multiplied by a price here. The app cannot tell a split from a book nobody
+	// has updated in a year, so it flags the size of the difference instead of
+	// choosing between the two explanations.
+	LargeMove bool `json:"large_move,omitempty"`
 	// CostGap marks a holding with no recorded cost whose ledger knows one.
 	//
 	// Filling it is a different action (回填到持仓成本) on purpose: overwriting a cost
@@ -203,6 +211,8 @@ func MarkToMarket(
 			Amount: amount, Delta: roundMoney(amount - h.Amount),
 			CostAmount: h.CostAmount, DividendCaveat: position.HasDividends,
 			CostGap: h.CostAmount <= 0 && position.Cost != nil && *position.Cost > 0,
+			// Nothing to compare against when the row was recorded as zero.
+			LargeMove: h.Amount > 0 && math.Abs(amount-h.Amount) > h.Amount*largeMoveFraction,
 		})
 	}
 
@@ -245,6 +255,14 @@ func MarkToMarket(
 	}
 	return suggestions, skipped, missing
 }
+
+// largeMoveFraction is the size of rewrite that earns a warning.
+//
+// High enough to be rare for anyone who updates every month or two, low enough to
+// catch the split cases (a 1:2 split halves the ledger's implied value). A book nobody
+// has touched in a year can move this much honestly, which is why the wording asks
+// rather than asserts.
+const largeMoveFraction = 0.4
 
 // markMoveFloor is the fraction of a position an amount has to move by before it is
 // worth rewriting.

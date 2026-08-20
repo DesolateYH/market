@@ -148,6 +148,14 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
                           <TableCell className="text-right tabular-nums font-medium">{formatAmount(s.amount)}</TableCell>
                           <TableCell className="text-right tabular-nums">
                             <Delta value={s.delta} digits={0} />
+                            {s.large_move ? (
+                              <span
+                                className="ml-1 text-amber-700 dark:text-amber-400"
+                                title="和你记的差得比较多，先核对一下"
+                              >
+                                !
+                              </span>
+                            ) : null}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -202,6 +210,17 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
                     其中 {data.dividend_caveats} 个标的的流水里有分红记录。分红在这里按现金记账、不增加份额——
                     如果那几笔其实是<strong>红利再投</strong>，份额会少算、这里算出的金额也会偏低。
                     红利再投请记为「买入」（金额填分红额，份额填再投得到的份额）。
+                  </p>
+                ) : null}
+
+                {/* A split changes the share count with no trade to explain it, and
+                    this would write that straight over a real number. The app cannot
+                    tell that from a book nobody has updated in a year, so it asks. */}
+                {data.large_moves > 0 ? (
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    有 {data.large_moves} 行和你记的差了四成以上（标了 !）。可能只是很久没更新，
+                    也可能这只基金做过<strong>份额拆分/折算</strong>——那种情况不产生流水，份额就对不上了，
+                    请先核对再写入。
                   </p>
                 ) : null}
 

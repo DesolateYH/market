@@ -24,6 +24,7 @@ const view: MarkToMarketView = {
   changed: 1,
   dividend_caveats: 0,
   cost_gaps: 0,
+  large_moves: 0,
 }
 
 function renderPanel(entry = '/portfolios/p1') {
@@ -115,7 +116,7 @@ describe('MarkToMarketPanel', () => {
   it('没有需要改的时候不给按钮', async () => {
     vi.mocked(previewMarkToMarket).mockResolvedValue({
       suggestions: view.suggestions, skipped: [], missing: [], changed: 0,
-      dividend_caveats: 0, cost_gaps: 0, note: '金额都已经是最新行情的价了，没有需要改的。',
+      dividend_caveats: 0, cost_gaps: 0, large_moves: 0, note: '金额都已经是最新行情的价了，没有需要改的。',
     })
     await open()
 
@@ -127,7 +128,7 @@ describe('MarkToMarketPanel', () => {
   it('一个都算不出来时说明要先记流水', async () => {
     vi.mocked(previewMarkToMarket).mockResolvedValue({
       suggestions: [], skipped: [{ code: '110022', reason: '流水里没有这个标的，算不出持有份额' }],
-      missing: [], changed: 0, dividend_caveats: 0, cost_gaps: 0,
+      missing: [], changed: 0, dividend_caveats: 0, cost_gaps: 0, large_moves: 0,
       note: '没有一个持仓能按行情估值——需要先在交易流水里记录买入份额。',
     })
     await open()
@@ -167,6 +168,7 @@ describe('MarkToMarketPanel 流水里有、持仓表里没有', () => {
     changed: 0,
     dividend_caveats: 0,
     cost_gaps: 0,
+    large_moves: 0,
   }
   afterEach(() => {
     cleanup()
@@ -254,5 +256,38 @@ describe('MarkToMarketPanel 成本还空着', () => {
 
     await waitFor(() => expect(screen.getByText('易方达消费')).toBeInTheDocument())
     expect(screen.queryByText(/没记成本/)).toBeNull()
+  })
+})
+
+describe('MarkToMarketPanel 差得太多的行', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // A fund split changes the share count with no trade to explain it, so the ledger
+  // silently stops matching reality — and this would write that over a real number.
+  it('差四成以上时先问一句，并点出份额拆分这个可能', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue({
+      ...view,
+      large_moves: 1,
+      suggestions: [{ ...view.suggestions[0], large_move: true }],
+    })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+
+    expect(await screen.findByText(/差了四成以上/)).toBeInTheDocument()
+    expect(screen.getByText(/份额拆分\/折算/)).toBeInTheDocument()
+    expect(screen.getByTitle('和你记的差得比较多，先核对一下')).toBeInTheDocument()
+  })
+
+  // A warning on ordinary moves would stop meaning anything.
+  it('普通涨跌不加这段', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+
+    await waitFor(() => expect(screen.getByText('易方达消费')).toBeInTheDocument())
+    expect(screen.queryByText(/差了四成以上/)).toBeNull()
   })
 })
