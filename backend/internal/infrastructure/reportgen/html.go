@@ -90,6 +90,9 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 			if p.Ledger != nil {
 				fmt.Fprintf(&b, "<li>已实现盈亏: %.2f（来自 %d 条流水）</li><li>净投入: %.2f</li>",
 					p.Ledger.RealizedPnL, p.Ledger.TradeCount, p.Ledger.NetInvested)
+				if p.Ledger.FeeTotal > 0 {
+					fmt.Fprintf(&b, "<li>累计费用: %.2f（已包含在上面两个数里）</li>", p.Ledger.FeeTotal)
+				}
 				if len(p.Ledger.SkippedCodes) > 0 {
 					fmt.Fprintf(&b, "<li>已实现盈亏不含 %d 个无法摊销成本的标的: %s</li>",
 						len(p.Ledger.SkippedCodes), html.EscapeString(strings.Join(p.Ledger.SkippedCodes, "、")))

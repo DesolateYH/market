@@ -173,11 +173,11 @@ func writeLedgerSheets(f *excelize.File, data ReportData) {
 
 	sheet := "Ledger"
 	_, _ = f.NewSheet(sheet)
-	f.SetSheetRow(sheet, "A1", &[]any{"组合", "已实现盈亏", "净投入", "流水笔数", "未摊销成本的标的"})
+	f.SetSheetRow(sheet, "A1", &[]any{"组合", "已实现盈亏", "净投入", "累计费用", "流水笔数", "未摊销成本的标的"})
 	row := 2
 	for _, p := range withLedger {
 		f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
-			p.Name, p.Ledger.RealizedPnL, p.Ledger.NetInvested, p.Ledger.TradeCount,
+			p.Name, p.Ledger.RealizedPnL, p.Ledger.NetInvested, p.Ledger.FeeTotal, p.Ledger.TradeCount,
 			strings.Join(p.Ledger.SkippedCodes, "、"),
 		})
 		row++

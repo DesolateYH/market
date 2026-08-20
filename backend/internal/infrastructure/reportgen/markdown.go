@@ -76,6 +76,9 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 			if p.Ledger != nil {
 				fmt.Fprintf(&b, "- 已实现盈亏: %.2f（来自 %d 条流水）\n- 净投入: %.2f\n",
 					p.Ledger.RealizedPnL, p.Ledger.TradeCount, p.Ledger.NetInvested)
+				if p.Ledger.FeeTotal > 0 {
+					fmt.Fprintf(&b, "- 累计费用: %.2f（已包含在上面两个数里）\n", p.Ledger.FeeTotal)
+				}
 				if len(p.Ledger.SkippedCodes) > 0 {
 					fmt.Fprintf(&b, "- 已实现盈亏不含 %d 个无法摊销成本的标的: %s\n",
 						len(p.Ledger.SkippedCodes), strings.Join(p.Ledger.SkippedCodes, "、"))

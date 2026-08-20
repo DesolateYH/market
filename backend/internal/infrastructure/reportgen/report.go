@@ -77,7 +77,12 @@ type PortfolioSection struct {
 type LedgerSummary struct {
 	RealizedPnL float64
 	NetInvested float64
-	TradeCount  int
+	// FeeTotal is every fee in the ledger. Already inside the two figures above, and
+	// reported anyway because fees are real money that otherwise only appears one row
+	// at a time — and an archived report is read months later with nothing beside it
+	// to work that out from.
+	FeeTotal   float64
+	TradeCount int
 	// SkippedCodes are left out of RealizedPnL because their cost could not be
 	// amortized. Naming them is what keeps the total from reading as complete.
 	SkippedCodes []string

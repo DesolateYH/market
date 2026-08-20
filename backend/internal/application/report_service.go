@@ -310,6 +310,7 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 				sec.Ledger = &reportgen.LedgerSummary{
 					RealizedPnL:  basis.RealizedPnL,
 					NetInvested:  basis.NetInvested,
+					FeeTotal:     basis.FeeTotal,
 					TradeCount:   len(trades),
 					SkippedCodes: basis.SkippedCodes,
 				}
