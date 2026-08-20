@@ -111,11 +111,26 @@ func MarkToMarket(
 	suggestions := []MarkSuggestion{}
 	skipped := []MarkSkip{}
 
+	// A code may appear on more than one row — DiffPositions sums repeated codes for
+	// exactly that reason. The ledger's share count belongs to the position, so
+	// valuing each row at the full count would double the position and inflate the
+	// whole book. Splitting it between the rows would be inventing an allocation the
+	// ledger does not have, so both rows are reported instead.
+	rowsPerCode := map[string]int{}
+	for _, h := range holdings {
+		rowsPerCode[NormalizeCode(h.Code)]++
+	}
+
 	for _, h := range holdings {
 		code := NormalizeCode(h.Code)
 		name := strings.TrimSpace(h.Name)
 		skip := func(reason string) {
 			skipped = append(skipped, MarkSkip{Code: h.Code, Name: name, Reason: reason})
+		}
+
+		if rowsPerCode[code] > 1 {
+			skip("持仓里这个代码有多行，份额没法对应到某一行——请先把它们合并成一行")
+			continue
 		}
 
 		shares, known := sharesByCode[code]

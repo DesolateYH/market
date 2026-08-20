@@ -204,8 +204,19 @@ func (s *TradeService) ApplyCostBasis(ctx context.Context, userID, portfolioID s
 	held := make(map[string]bool, len(portfolio.Holdings))
 	holdings := make([]domain.Holding, len(portfolio.Holdings))
 	copy(holdings, portfolio.Holdings)
+	rowsPerCode := rowsPerHoldingCode(holdings)
 	for i := range holdings {
 		held[holdings[i].Code] = true
+		// RemainingCost is the position's cost, so writing it to every row carrying
+		// that code would double the book's cost basis and 持有收益 with it. Splitting
+		// it between the rows would invent an allocation the ledger does not have.
+		if rowsPerCode[domain.NormalizeCode(holdings[i].Code)] > 1 {
+			result.Skipped = append(result.Skipped, SkippedCode{
+				Code:   holdings[i].Code,
+				Reason: "持仓里这个代码有多行，成本没法对应到某一行——请先把它们合并成一行",
+			})
+			continue
+		}
 		code, ok := byCode[holdings[i].Code]
 		if !ok {
 			result.NoLedger = append(result.NoLedger, holdings[i].Code)
@@ -243,4 +254,18 @@ func (s *TradeService) ApplyCostBasis(ctx context.Context, userID, portfolioID s
 		return CostBasisApplyResult{}, err
 	}
 	return result, nil
+}
+
+// rowsPerHoldingCode counts how many rows each normalized code occupies.
+//
+// The holdings table permits the same code on more than one row (domain.DiffPositions
+// sums repeated codes for exactly that reason), while every ledger-derived figure —
+// remaining cost, remaining shares — belongs to the position rather than to a row.
+// Writing one to each row multiplies it.
+func rowsPerHoldingCode(holdings []domain.Holding) map[string]int {
+	out := make(map[string]int, len(holdings))
+	for _, h := range holdings {
+		out[domain.NormalizeCode(h.Code)]++
+	}
+	return out
 }

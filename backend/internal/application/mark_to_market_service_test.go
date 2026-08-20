@@ -289,3 +289,31 @@ func TestMarkToMarketOnAMissingBook(t *testing.T) {
 		t.Fatal("expected a not-found for a book that does not exist")
 	}
 }
+
+// End to end: a book with the same code on two rows must come back unchanged rather
+// than with its position counted twice.
+func TestApplyMarkToMarketDoesNotDoubleADuplicatedCode(t *testing.T) {
+	svc, books := markService(t,
+		[]domain.Holding{{Code: "110022", Amount: 6000}, {Code: "110022", Amount: 4000}},
+		[]domain.Trade{markTrade("110022", domain.TradeSideBuy, "2026-01-05", 9000, 5000)},
+		&stubMarkQuotes{quotes: map[string]domain.AssetQuote{"110022": {NetValue: "2.2"}}},
+	)
+
+	result, err := svc.ApplyMarkToMarket(context.Background(), "u1", "p1")
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if result.Applied != 0 {
+		t.Fatalf("applied = %d for a duplicated code", result.Applied)
+	}
+	total := 0.0
+	for _, h := range books.owned["p1"].Holdings {
+		total += h.Amount
+	}
+	if total != 10000 {
+		t.Fatalf("book total = %.2f, want the original 10000", total)
+	}
+	if len(result.Skipped) != 2 {
+		t.Fatalf("skipped = %+v", result.Skipped)
+	}
+}

@@ -191,3 +191,54 @@ func TestQuotePriceBasisAgreesWithQuotePrice(t *testing.T) {
 		}
 	}
 }
+
+// The holdings table allows the same code on more than one row — DiffPositions sums
+// them for exactly that reason. The ledger's share count belongs to the position, not
+// to either row, so valuing both rows at the full count would double the position and
+// silently inflate the whole book.
+func TestMarkToMarketRefusesADuplicatedCode(t *testing.T) {
+	holdings := []Holding{
+		{Code: "110022", Name: "易方达消费", Amount: 6000},
+		{Code: "110022", Name: "易方达消费", Amount: 4000},
+	}
+	shares := map[string]float64{"110022": 5000}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	got, skipped := MarkToMarket(holdings, shares, quotes)
+	if len(got) != 0 {
+		t.Fatalf("valued a duplicated code: %+v", got)
+	}
+	if len(skipped) != 2 {
+		t.Fatalf("both rows have to be accounted for: %+v", skipped)
+	}
+	for _, s := range skipped {
+		if !strings.Contains(s.Reason, "多行") {
+			t.Fatalf("reason does not name the cause: %q", s.Reason)
+		}
+	}
+}
+
+// Normalization has to be applied before deciding a code is duplicated, or the same
+// position written two ways would be valued at the full share count twice.
+func TestMarkToMarketSpotsADuplicateAcrossCodeSpellings(t *testing.T) {
+	holdings := []Holding{{Code: "110022", Amount: 6000}, {Code: " 110022 ", Amount: 4000}}
+	shares := map[string]float64{"110022": 5000}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}}
+
+	got, skipped := MarkToMarket(holdings, shares, quotes)
+	if len(got) != 0 || len(skipped) != 2 {
+		t.Fatalf("got=%+v skipped=%+v", got, skipped)
+	}
+}
+
+// One row per code is the normal case and must stay untouched by the guard.
+func TestMarkToMarketValuesDistinctCodesNormally(t *testing.T) {
+	holdings := []Holding{{Code: "110022", Amount: 6000}, {Code: "005827", Amount: 4000}}
+	shares := map[string]float64{"110022": 3000, "005827": 2000}
+	quotes := map[string]AssetQuote{"110022": {NetValue: "2.2"}, "005827": {NetValue: "2.1"}}
+
+	got, skipped := MarkToMarket(holdings, shares, quotes)
+	if len(got) != 2 || len(skipped) != 0 {
+		t.Fatalf("got=%+v skipped=%+v", got, skipped)
+	}
+}
