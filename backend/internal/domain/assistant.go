@@ -1,0 +1,222 @@
+package domain
+
+import (
+	"fmt"
+	"time"
+)
+
+// ProposalKind is the one write an assistant turn is asking for.
+//
+// Discriminated rather than a bag of optional fields: a proposal that could be
+// read as two different writes is a proposal nobody can confirm safely.
+type ProposalKind string
+
+const (
+	ProposalAddTrade       ProposalKind = "add_trade"
+	ProposalPatchHoldings  ProposalKind = "patch_holdings"
+	ProposalWatchlistAdd   ProposalKind = "watchlist_add"
+	ProposalCreateAlert    ProposalKind = "create_alert"
+	ProposalImportHoldings ProposalKind = "import_holdings"
+)
+
+var proposalKindLabels = map[ProposalKind]string{
+	ProposalAddTrade:       "记一笔流水",
+	ProposalPatchHoldings:  "改持仓里的数",
+	ProposalWatchlistAdd:   "加进观察名单",
+	ProposalCreateAlert:    "建一条告警",
+	ProposalImportHoldings: "从截图导入持仓",
+}
+
+// Label is what the card shows as 「我理解成：…」. A misread intent has to be
+// visible at a glance, because that is the whole safety net behind letting a
+// model propose writes.
+func (k ProposalKind) Label() string {
+	if label, ok := proposalKindLabels[k]; ok {
+		return label
+	}
+	return string(k)
+}
+
+// TradeProposal mirrors application.TradeCommand at the proposal boundary.
+type TradeProposal struct {
+	Code      string    `json:"code"`
+	Name      string    `json:"name,omitempty"`
+	Side      TradeSide `json:"side"`
+	TradeDate string    `json:"trade_date"`
+	Amount    float64   `json:"amount"`
+	// Shares is nil when the user did not say. Never 0 in that case: the ledger
+	// treats a missing share count as unknown, not as zero shares.
+	Shares *float64 `json:"shares,omitempty"`
+	Fee    float64  `json:"fee,omitempty"`
+	Note   string   `json:"note,omitempty"`
+}
+
+// HoldingPatch is one row's change. A nil pointer means "leave this alone",
+// which is why every field is a pointer: 0 is a value a user may genuinely want.
+type HoldingPatch struct {
+	Code string `json:"code"`
+	// Remove drops the row. Mutually exclusive with the value fields.
+	Remove     bool     `json:"remove,omitempty"`
+	Amount     *float64 `json:"amount,omitempty"`
+	CostAmount *float64 `json:"cost_amount,omitempty"`
+}
+
+type HoldingsProposal struct {
+	Patches []HoldingPatch `json:"patches"`
+	// CashAmount is nil unless the turn asked to change the cash line.
+	CashAmount *float64 `json:"cash_amount,omitempty"`
+}
+
+// WatchlistProposal adds items. WatchlistID empty means a new list named Name.
+type WatchlistProposal struct {
+	WatchlistID string          `json:"watchlist_id,omitempty"`
+	Name        string          `json:"name"`
+	Items       []WatchlistItem `json:"items"`
+}
+
+type AlertProposal struct {
+	Rule AlertRule `json:"rule"`
+}
+
+// ImportProposal is a pointer into the existing import preview, not an inline
+// diff: name-to-code matching has candidates, confidence and a manual override,
+// and redoing that in a chat bubble would be a worse version of a UI that works.
+type ImportProposal struct {
+	ImportID   string `json:"import_id"`
+	Recognized int    `json:"recognized"`
+	// Warnings is the import preview's own segmented report, passed through
+	// verbatim — 「12 个持仓，其中 2 段没认出来」 already has wording, and inventing
+	// a second count here would be a second answer to the same question.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// Proposal is one write the assistant is asking permission for.
+//
+// It is never stored. The client echoes it back to apply, which revalidates —
+// so the client may edit a wrong figure before confirming, and a tampered
+// proposal is just a proposal the user edited badly against their own account.
+type Proposal struct {
+	Kind    ProposalKind `json:"kind"`
+	Summary string       `json:"summary"`
+	// PortfolioID empty means the turn could not tell which book, and the UI must
+	// ask. A model guessing here would write money into the wrong account.
+	PortfolioID string             `json:"portfolio_id,omitempty"`
+	Trade       *TradeProposal     `json:"trade,omitempty"`
+	Holdings    *HoldingsProposal  `json:"holdings,omitempty"`
+	Watchlist   *WatchlistProposal `json:"watchlist,omitempty"`
+	Alert       *AlertProposal     `json:"alert,omitempty"`
+	Import      *ImportProposal    `json:"import,omitempty"`
+	// Problems are why this cannot be applied yet, in the domain's own words.
+	// Never auto-corrected: the assistant does not get to decide what the user
+	// meant, and a friendlier rewording would be a claim the domain did not make.
+	Problems []string `json:"problems,omitempty"`
+}
+
+// ValidateProposal returns every reason a proposal cannot be applied.
+//
+// book is the portfolio the proposal targets, needed because a holdings patch is
+// only meaningful against the rows that exist. Pass the zero Portfolio for kinds
+// that do not touch holdings.
+func ValidateProposal(p Proposal, book Portfolio, now time.Time) []string {
+	problems := []string{}
+
+	payloads := 0
+	for _, present := range []bool{
+		p.Trade != nil, p.Holdings != nil, p.Watchlist != nil, p.Alert != nil, p.Import != nil,
+	} {
+		if present {
+			payloads++
+		}
+	}
+	if payloads > 1 {
+		return []string{"这条提案同时带了多种内容，无法确认"}
+	}
+
+	switch p.Kind {
+	case ProposalAddTrade:
+		if p.Trade == nil {
+			return []string{fmt.Sprintf("这条提案说要「%s」，但没有带流水内容", p.Kind.Label())}
+		}
+		trade := Trade{
+			Code: p.Trade.Code, Name: p.Trade.Name, Side: p.Trade.Side,
+			TradeDate: p.Trade.TradeDate, Amount: p.Trade.Amount,
+			Shares: p.Trade.Shares, Fee: p.Trade.Fee, Note: p.Trade.Note,
+		}
+		if _, err := NormalizeTrade(trade, now); err != nil {
+			problems = append(problems, err.Error())
+		}
+	case ProposalPatchHoldings:
+		if p.Holdings == nil {
+			return []string{fmt.Sprintf("这条提案说要「%s」，但没有带改动内容", p.Kind.Label())}
+		}
+		problems = append(problems, validateHoldingPatches(*p.Holdings, book)...)
+	case ProposalWatchlistAdd:
+		if p.Watchlist == nil {
+			return []string{fmt.Sprintf("这条提案说要「%s」，但没有带名单内容", p.Kind.Label())}
+		}
+		if len(p.Watchlist.Items) == 0 {
+			problems = append(problems, "没有要加入观察名单的标的")
+		}
+	case ProposalCreateAlert:
+		if p.Alert == nil {
+			return []string{fmt.Sprintf("这条提案说要「%s」，但没有带规则内容", p.Kind.Label())}
+		}
+		if err := ValidateAlertRule(p.Alert.Rule); err != nil {
+			problems = append(problems, err.Error())
+		}
+	case ProposalImportHoldings:
+		if p.Import == nil || p.Import.ImportID == "" {
+			return []string{"这条导入提案没有对应的识别结果"}
+		}
+	default:
+		return []string{fmt.Sprintf("不认识的提案类型 %q", p.Kind)}
+	}
+	return problems
+}
+
+// validateHoldingPatches checks each row change against the book as it stands.
+func validateHoldingPatches(proposal HoldingsProposal, book Portfolio) []string {
+	problems := []string{}
+	if len(proposal.Patches) == 0 && proposal.CashAmount == nil {
+		return []string{"这条提案没有任何要改的东西"}
+	}
+	if proposal.CashAmount != nil && *proposal.CashAmount < 0 {
+		problems = append(problems, "现金不能为负")
+	}
+
+	// The same code may occupy more than one row, and a per-code patch would hit
+	// both — the shape of the bug that once doubled a whole book. Refuse rather
+	// than pick a row.
+	rows := map[string]int{}
+	for _, h := range book.Holdings {
+		rows[NormalizeCode(h.Code)]++
+	}
+	for _, patch := range proposal.Patches {
+		code := NormalizeCode(patch.Code)
+		switch {
+		case rows[code] == 0:
+			problems = append(problems, fmt.Sprintf("这本账里没有 %s，改不了", patch.Code))
+			continue
+		case rows[code] > 1:
+			problems = append(problems, fmt.Sprintf("%s 在持仓里有多行，改动没法对应到某一行——请先把它们合并", patch.Code))
+			continue
+		}
+		if patch.Remove {
+			if patch.Amount != nil || patch.CostAmount != nil {
+				problems = append(problems, fmt.Sprintf("%s 既要删除又要改数值，无法确认", patch.Code))
+			}
+			continue
+		}
+		if patch.Amount == nil && patch.CostAmount == nil {
+			problems = append(problems, fmt.Sprintf("%s 没有任何要改的数值", patch.Code))
+			continue
+		}
+		if patch.Amount != nil && *patch.Amount < 0 {
+			problems = append(problems, fmt.Sprintf("%s 的金额不能为负", patch.Code))
+		}
+		if patch.CostAmount != nil && *patch.CostAmount < 0 {
+			problems = append(problems, fmt.Sprintf("%s 的成本不能为负", patch.Code))
+		}
+	}
+	return problems
+}
