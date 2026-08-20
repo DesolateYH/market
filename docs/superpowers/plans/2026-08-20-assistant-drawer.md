@@ -3829,9 +3829,10 @@ describe('ProposalCard', () => {
     renderCard(tradeProposal({ portfolio_id: '' }))
 
     expect(screen.getByRole('button', { name: '确认' })).toBeDisabled()
+    // 等的是「出现了」，不是「不存在」：对 null 的断言会立刻通过，等于没等。
+    expect(await screen.findByRole('option', { name: '主组合' })).toBeTruthy()
     // 归档的账本不进选项：往退休的账里记钱正是首页那条警告在说的事。
-    await waitFor(() => expect(screen.queryByRole('option', { name: '已退休的' })).toBeNull())
-    expect(screen.getByRole('option', { name: '主组合' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: '已退休的' })).toBeNull()
 
     await userEvent.selectOptions(screen.getByLabelText('加进哪本账'), 'p1')
     await userEvent.click(screen.getByRole('button', { name: '确认' }))
