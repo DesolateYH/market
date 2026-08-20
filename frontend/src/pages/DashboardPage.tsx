@@ -263,6 +263,7 @@ export function DashboardPage() {
   // Two consecutive failures, not one: a job that failed once and runs again tonight
   // is not something to act on, and a card that nags about it teaches people to
   // ignore the card. A run of them means it will not fix itself.
+  const unlisted = data.unlisted_positions ?? 0
   const brokenJobs = data.upcoming_jobs.filter(
     (j) => j.last_run_status === 'failed' && (j.last_run_streak ?? 0) >= 2,
   )
@@ -272,6 +273,7 @@ export function DashboardPage() {
     freshAlerts +
     deadAlerts +
     (staleHoldings ? 1 : 0) +
+    (unlisted > 0 ? 1 : 0) +
     brokenJobs.length
   const totalCost = data.total_cost ?? 0
 
@@ -449,6 +451,26 @@ export function DashboardPage() {
                   </Link>
                 </li>
               ))}
+              {/* Money the app is not counting anywhere: a buy in the ledger that was
+                  never added to the holdings is invisible to the total, the industry
+                  mix and every alert. The panel that fixes it is one click away. */}
+              {unlisted > 0 && (
+                <li>
+                  ·{' '}
+                  <Link
+                    className="text-primary hover:underline"
+                    to={
+                      data.unlisted_book_id
+                        ? `/portfolios/${data.unlisted_book_id}?mark=1`
+                        : '/portfolios'
+                    }
+                  >
+                    有 {unlisted} 个标的买过但没记进持仓
+                    {data.unlisted_book_name ? `（${data.unlisted_book_name}）` : ''}
+                  </Link>
+                  ——记流水不会自动改持仓，它们现在不计入总资产、行业分布和告警。
+                </li>
+              )}
               {/* Straight to the panel that fixes it, on the book that needs it: a
                   link to the list leaves the reader searching for which one and
                   then for a folded section. */}

@@ -850,3 +850,42 @@ describe('DashboardPage 坏掉的定时任务', () => {
     expect(screen.queryByText(/上次已完成/)).toBeNull()
   })
 })
+
+describe('DashboardPage 买过但没记进持仓', () => {
+  const base = {
+    portfolio_count: 1, total_invested: 6000, total_cash: 1000, recent_analysis_count: 0,
+    unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+    recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+  }
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([])
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // A buy in the ledger that was never added to the holdings counts towards nothing —
+  // not the total, not the industry mix, not a single alert — and no page said so.
+  it('点名有几个标的买过却没进持仓，并链到能补的地方', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      ...base, unlisted_positions: 2, unlisted_book_id: 'p9', unlisted_book_name: '卫星组合',
+    } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    const link = within(card).getByRole('link', { name: /有 2 个标的买过但没记进持仓（卫星组合）/ })
+    expect(link).toHaveAttribute('href', '/portfolios/p9?mark=1')
+    expect(within(card).getByText(/不计入总资产、行业分布和告警/)).toBeInTheDocument()
+  })
+
+  it('没有漏记时不提这件事', async () => {
+    vi.mocked(getOverview).mockResolvedValue(base as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByText(/暂无待办/)).toBeInTheDocument()
+  })
+})

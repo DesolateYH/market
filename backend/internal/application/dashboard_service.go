@@ -153,6 +153,15 @@ type Overview struct {
 	// cost could not be amortized. A total that silently drops them reads as
 	// complete, and it is the one number on this page a user cannot re-derive.
 	RealizedSkippedCodes []string `json:"realized_skipped_codes,omitempty"`
+	// UnlistedPositions is how many open ledger positions no book actually lists.
+	//
+	// Recording a trade does not touch the holdings, so a buy logged and never added
+	// is a real position counting towards nothing: not the account total, not the
+	// industry mix, not a single alert. It needs no prices to detect — only the
+	// ledger and the holdings, both of which this overview already has in hand.
+	UnlistedPositions int    `json:"unlisted_positions,omitempty"`
+	UnlistedBookID    string `json:"unlisted_book_id,omitempty"`
+	UnlistedBookName  string `json:"unlisted_book_name,omitempty"`
 	// LedgerPortfolios is how many portfolios have any trades at all. Zero means
 	// "no ledger yet", which the card shows instead of asserting a confident 0.
 	LedgerPortfolios int `json:"ledger_portfolios"`
@@ -357,6 +366,7 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 			ov.LedgerError = "交易流水这次没读出来，已实现盈亏与总盈亏暂不显示"
 		} else {
 			s.fillRealized(&ov, trades)
+			s.fillUnlisted(&ov, portfolios, trades)
 			ledgerRead = true
 			tradeCount = len(trades)
 		}
@@ -405,4 +415,47 @@ func (s *DashboardService) markJobRunHealth(ctx context.Context, userID string, 
 		}
 	}
 	return jobs
+}
+
+// fillUnlisted counts open ledger positions that their own book does not list.
+//
+// Per book against its own ledger, not pooled: a code held in one book and traded in
+// another is missing from the second, and pooling them would hide exactly that. It
+// costs nothing extra — the trades were already read for the realized figure, and the
+// portfolios for everything above.
+func (s *DashboardService) fillUnlisted(ov *Overview, portfolios []domain.Portfolio, trades []domain.Trade) {
+	byBook := map[string][]domain.Trade{}
+	for _, trade := range trades {
+		byBook[trade.PortfolioID] = append(byBook[trade.PortfolioID], trade)
+	}
+
+	for _, p := range portfolios {
+		// Archived books are out of every other holdings figure; a warning about a
+		// book nobody maintains any more would be noise.
+		if p.Archived() {
+			continue
+		}
+		rows, ok := byBook[p.ID]
+		if !ok {
+			continue
+		}
+		listed := map[string]bool{}
+		for _, h := range p.Holdings {
+			listed[domain.NormalizeCode(h.Code)] = true
+		}
+		for _, code := range domain.BuildLedgerBasis(chronological(rows)).ByCode {
+			// Nothing left of a closed position, so nothing missing from the book. A
+			// code whose amortization failed has no trustworthy share count either.
+			if code.Closed || code.RemainingShares == nil || *code.RemainingShares <= 0 {
+				continue
+			}
+			if listed[domain.NormalizeCode(code.Code)] {
+				continue
+			}
+			ov.UnlistedPositions++
+			if ov.UnlistedBookID == "" {
+				ov.UnlistedBookID, ov.UnlistedBookName = p.ID, p.Name
+			}
+		}
+	}
 }
