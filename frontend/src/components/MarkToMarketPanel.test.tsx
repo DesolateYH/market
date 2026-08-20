@@ -5,11 +5,13 @@ import { MemoryRouter } from 'react-router-dom'
 import { MarkToMarketPanel } from './MarkToMarketPanel'
 import type { MarkToMarketView } from '@/lib/trade-api'
 
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/lib/trade-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/trade-api')>('@/lib/trade-api')
   return { ...actual, previewMarkToMarket: vi.fn(), applyMarkToMarket: vi.fn() }
 })
 import { applyMarkToMarket, previewMarkToMarket } from '@/lib/trade-api'
+import { toast } from 'sonner'
 import { acceptConfirm } from '@/test/confirm'
 
 const view: MarkToMarketView = {
@@ -289,5 +291,64 @@ describe('MarkToMarketPanel 差得太多的行', () => {
 
     await waitFor(() => expect(screen.getByText('易方达消费')).toBeInTheDocument())
     expect(screen.queryByText(/差了四成以上/)).toBeNull()
+  })
+})
+
+describe('MarkToMarketPanel 写入之后报的是真实数字', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The apply re-prices, so what lands in the book can differ from what the reader
+  // agreed to. Reporting the previewed figure would be reporting a number their book
+  // does not contain.
+  it('报的是实际写入的合计，不是预览时的', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    vi.mocked(applyMarkToMarket).mockResolvedValue({
+      applied: 1,
+      changes: [{ ...view.suggestions[0], amount: 11050, delta: 1050 }],
+      added: [], skipped: [],
+    })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+
+    fireEvent.click(await screen.findByRole('button', { name: /更新 1 个/ }))
+    await acceptConfirm()
+
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled())
+    expect(vi.mocked(toast.success).mock.calls.at(-1)?.[0]).toContain('¥1,050')
+  })
+
+  // A silent difference would leave the reader believing a figure their book does not
+  // contain.
+  it('价格动过就说清楚预览和实际的差别', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    vi.mocked(applyMarkToMarket).mockResolvedValue({
+      applied: 1,
+      changes: [{ ...view.suggestions[0], amount: 11050, delta: 1050 }],
+      added: [], skipped: [],
+    })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /更新 1 个/ }))
+    await acceptConfirm()
+
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalled())
+    expect(String(vi.mocked(toast).mock.calls.at(-1)?.[0])).toContain('价格在确认这段时间里动了')
+  })
+
+  it('预览和实际一致时不多说一句', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    vi.mocked(applyMarkToMarket).mockResolvedValue({
+      applied: 1, changes: view.suggestions, added: [], skipped: [],
+    })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /更新 1 个/ }))
+    await acceptConfirm()
+
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled())
+    expect(vi.mocked(toast)).not.toHaveBeenCalled()
   })
 })

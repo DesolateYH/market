@@ -25,6 +25,11 @@ import { formatAmount, formatMoney } from '@/lib/format-number'
  * Folded by default and fetched only on open: pricing a book costs upstream requests,
  * and this is not something the page needs in order to render.
  */
+/** Sums the deltas of a set of suggestions. */
+function sumDelta(rows: { delta: number }[]): number {
+  return rows.reduce((sum, row) => sum + row.delta, 0)
+}
+
 /** The confirm title names both halves, because they are different kinds of change. */
 function actionTitle(changed: number, missing: number): string {
   const parts = []
@@ -36,9 +41,7 @@ function actionTitle(changed: number, missing: number): string {
 function actionLabel(data: MarkToMarketView): string {
   const parts = []
   if (data.changed > 0) {
-    parts.push(`更新 ${data.changed} 个（合计 ${formatMoney(
-      data.suggestions.reduce((sum, s) => sum + s.delta, 0),
-    )}）`)
+    parts.push(`更新 ${data.changed} 个（合计 ${formatMoney(sumDelta(data.suggestions))}）`)
   }
   if (data.missing.length > 0) parts.push(`补上 ${data.missing.length} 个`)
   return parts.join(' · ')
@@ -64,11 +67,23 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
     mutationFn: () => applyMarkToMarket(portfolioId!),
     onSuccess: (result) => {
       const parts = []
-      if (result.applied) parts.push(`已按行情更新 ${result.applied} 个持仓的金额`)
+      if (result.applied) {
+        // The real total, not the previewed one. The apply re-prices, so what was
+        // written can differ from what the reader agreed to — reporting the number
+        // they saw would be reporting a number that is not in their book.
+        parts.push(`已按行情更新 ${result.applied} 个持仓（合计 ${formatMoney(sumDelta(result.changes))}）`)
+      }
       if (result.added.length) parts.push(`从流水补上 ${result.added.length} 个漏记的持仓`)
       if (!parts.length) parts.push('没有需要改的')
       if (result.skipped.length) parts.push(`${result.skipped.length} 个算不出来，保留原值`)
       toast.success(parts.join('；'))
+      // Prices move between the preview and the write. A silent difference would
+      // leave the reader believing a figure their book does not contain.
+      const previewed = sumDelta(preview.data?.suggestions ?? [])
+      const written = sumDelta(result.changes)
+      if (result.applied > 0 && Math.abs(written - previewed) > 0.01) {
+        toast(`价格在确认这段时间里动了：预览是 ${formatMoney(previewed)}，实际写入 ${formatMoney(written)}`)
+      }
       // The holdings changed, so everything that sums them has to refetch — not
       // just this panel.
       queryClient.invalidateQueries({ queryKey: ['portfolio', portfolioId] })
