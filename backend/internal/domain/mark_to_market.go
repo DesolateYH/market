@@ -1,0 +1,212 @@
+package domain
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// PriceBasis names which of a quote's several numbers a value was computed from,
+// and the day it belongs to.
+//
+// It exists because "按最新行情" is a claim the app cannot honestly make without
+// saying which price and when: a fund's published net value is yesterday's close,
+// its intraday estimate is a guess the fund company publishes and later revises,
+// and a share's last trade may be from Friday. A figure derived from any of them is
+// only as good as the reader's ability to see which.
+type PriceBasis struct {
+	Price float64 `json:"price"`
+	// Label is the Chinese name of the field the price came from.
+	Label string `json:"label"`
+	// Date is the day the price belongs to, empty when the quote did not say.
+	Date string `json:"date,omitempty"`
+	// Estimated marks an intraday estimate rather than a settled price. The fund
+	// company revises these after the close, so a value built on one will move
+	// again on its own.
+	Estimated bool `json:"estimated,omitempty"`
+}
+
+// QuotePriceBasis is QuotePrice with the provenance kept.
+//
+// The fallback order is identical, deliberately: two functions disagreeing about
+// which number is "the price" would put two different values on one screen.
+func QuotePriceBasis(q AssetQuote) (PriceBasis, bool) {
+	switch {
+	case q.Price != 0:
+		return PriceBasis{Price: q.Price, Label: "最新价", Date: firstNonEmpty(q.TradeDate, q.Date)}, true
+	case q.Close != 0:
+		return PriceBasis{Price: q.Close, Label: "收盘价", Date: firstNonEmpty(q.TradeDate, q.Date)}, true
+	}
+	if v, ok := parsePrice(q.NetValue); ok {
+		return PriceBasis{Price: v, Label: "净值", Date: q.Date}, true
+	}
+	if v, ok := parsePrice(q.EstimateValue); ok {
+		return PriceBasis{Price: v, Label: "盘中估值", Date: q.Date, Estimated: true}, true
+	}
+	return PriceBasis{}, false
+}
+
+func parsePrice(s string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || v == 0 {
+		return 0, false
+	}
+	return v, true
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// MarkSuggestion is what one holding would be worth at the current price.
+type MarkSuggestion struct {
+	Code string `json:"code"`
+	Name string `json:"name,omitempty"`
+	// CurrentAmount is what the user has recorded today.
+	CurrentAmount float64 `json:"current_amount"`
+	// Shares comes from the trade ledger, not from dividing the recorded amount by
+	// a price: deriving it that way would make the suggestion equal to the amount it
+	// is meant to replace.
+	Shares float64    `json:"shares"`
+	Basis  PriceBasis `json:"basis"`
+	Amount float64    `json:"amount"`
+	Delta  float64    `json:"delta"`
+	// CostAmount carries through so the caller can keep 持有收益 consistent.
+	CostAmount float64 `json:"-"`
+}
+
+// MarkSkip is a holding that cannot be marked, and why.
+//
+// Every holding lands in exactly one of the two lists. A holding silently missing
+// from both would leave the user with a book that is part fresh and part months old,
+// looking uniformly current.
+type MarkSkip struct {
+	Code   string `json:"code"`
+	Name   string `json:"name,omitempty"`
+	Reason string `json:"reason"`
+}
+
+// MarkToMarket works out what each holding is worth now.
+//
+// The amounts in a book are market values typed in by hand; nothing in the app
+// refreshes them, so a book goes stale the moment the market moves. Where the ledger
+// knows how many shares are held and a price is available, that is a multiplication
+// the app can do for the user — and where either is missing it says so rather than
+// guessing, because a wrong amount is worse than an old one the reader knows is old.
+//
+// sharesByCode comes from the ledger (CodeBasis.RemainingShares) and quoteByCode
+// from the market cache; both are keyed by normalized code.
+func MarkToMarket(
+	holdings []Holding,
+	sharesByCode map[string]float64,
+	quoteByCode map[string]AssetQuote,
+) ([]MarkSuggestion, []MarkSkip) {
+	suggestions := []MarkSuggestion{}
+	skipped := []MarkSkip{}
+
+	for _, h := range holdings {
+		code := NormalizeCode(h.Code)
+		name := strings.TrimSpace(h.Name)
+		skip := func(reason string) {
+			skipped = append(skipped, MarkSkip{Code: h.Code, Name: name, Reason: reason})
+		}
+
+		shares, known := sharesByCode[code]
+		switch {
+		case !known:
+			skip("流水里没有这个标的，算不出持有份额")
+			continue
+		case shares <= 0:
+			// Closed in the ledger but still carrying an amount: the two records
+			// disagree, and picking one silently would destroy the evidence.
+			skip("流水显示已清仓（份额 0），但持仓里还有金额，请先核对流水")
+			continue
+		}
+
+		quote, hasQuote := quoteByCode[code]
+		if !hasQuote {
+			skip("这次取不到行情")
+			continue
+		}
+		basis, priced := QuotePriceBasis(quote)
+		if !priced {
+			skip("行情里没有可用价格")
+			continue
+		}
+
+		amount := roundMoney(shares * basis.Price)
+		if name == "" {
+			name = strings.TrimSpace(quote.Name)
+		}
+		suggestions = append(suggestions, MarkSuggestion{
+			Code: h.Code, Name: name, CurrentAmount: h.Amount,
+			Shares: shares, Basis: basis,
+			Amount: amount, Delta: roundMoney(amount - h.Amount),
+			CostAmount: h.CostAmount,
+		})
+	}
+	return suggestions, skipped
+}
+
+// markMoveFloor is the fraction of a position an amount has to move by before it is
+// worth rewriting.
+//
+// Rewriting a row to a value a few cents away costs the reader a changed row, an
+// updated timestamp and nothing else — while making the book look freshly maintained.
+// The same 0.5% reasoning as the position-change floor: below it the difference is
+// rounding and price-basis noise rather than a market move.
+const markMoveFloor = 0.005
+
+// Material reports whether a suggestion is worth writing.
+func (m MarkSuggestion) Material() bool {
+	scale := math.Max(math.Abs(m.CurrentAmount), math.Abs(m.Amount))
+	// An absolute floor underneath, for a position rounding to nothing.
+	return math.Abs(m.Delta) > math.Max(0.01, scale*markMoveFloor)
+}
+
+// AsOfNote describes the prices a set of suggestions was built from.
+//
+// One sentence for the whole operation rather than a label per row: the dates are
+// almost always the same, and "按 2026-08-19 的净值" is the thing the reader has to
+// see before accepting the numbers.
+func AsOfNote(suggestions []MarkSuggestion) string {
+	if len(suggestions) == 0 {
+		return ""
+	}
+	labels := map[string]bool{}
+	dates := map[string]bool{}
+	estimated := 0
+	for _, s := range suggestions {
+		labels[s.Basis.Label] = true
+		if s.Basis.Date != "" {
+			dates[s.Basis.Date] = true
+		}
+		if s.Basis.Estimated {
+			estimated++
+		}
+	}
+	note := "按" + joinSorted(dates, "、") + "的" + joinSorted(labels, "/")
+	if len(dates) == 0 {
+		note = "按" + joinSorted(labels, "/")
+	}
+	if estimated > 0 {
+		note += fmt.Sprintf("；其中 %d 个用的是盘中估值，收盘后基金公司还会修正", estimated)
+	}
+	return note
+}
+
+func joinSorted(set map[string]bool, sep string) string {
+	out := make([]string, 0, len(set))
+	for v := range set {
+		out = append(out, v)
+	}
+	sort.Strings(out)
+	return strings.Join(out, sep)
+}

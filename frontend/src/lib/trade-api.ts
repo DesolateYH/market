@@ -112,6 +112,59 @@ export type CostBasisApplyResult = {
   not_held?: string[]
 }
 
+/** Which of a quote's several numbers a value was computed from, and for which day. */
+export type PriceBasis = {
+  price: number
+  /** 最新价 / 收盘价 / 净值 / 盘中估值. */
+  label: string
+  date?: string
+  /** An intraday estimate the fund company revises after the close. */
+  estimated?: boolean
+}
+
+export type MarkSuggestion = {
+  code: string
+  name?: string
+  current_amount: number
+  /** From the trade ledger, not from dividing the recorded amount by a price. */
+  shares: number
+  basis: PriceBasis
+  amount: number
+  delta: number
+}
+
+/** A holding that could not be valued, and why. */
+export type MarkSkip = { code: string; name?: string; reason: string }
+
+export type MarkToMarketView = {
+  suggestions: MarkSuggestion[]
+  /** Every holding appears in exactly one of the two lists. */
+  skipped: MarkSkip[]
+  /** e.g. 按2026-08-19的净值 — what the reader checks before accepting the numbers. */
+  as_of_note?: string
+  /** Suggestions that would actually move a number. */
+  changed: number
+  /** Why the result is empty, so "nothing to do" is not confused with "unavailable". */
+  note?: string
+}
+
+export type MarkToMarketResult = {
+  applied: number
+  changes: MarkSuggestion[]
+  skipped: MarkSkip[]
+  as_of_note?: string
+}
+
+/** What every holding in the book would be worth at current prices. Writes nothing. */
+export async function previewMarkToMarket(portfolioId: string): Promise<MarkToMarketView> {
+  return (await client.get<MarkToMarketView>(`/portfolios/${portfolioId}/mark-to-market`)).data
+}
+
+/** Writes those values onto the holdings. */
+export async function applyMarkToMarket(portfolioId: string): Promise<MarkToMarketResult> {
+  return (await client.post<MarkToMarketResult>(`/portfolios/${portfolioId}/mark-to-market`)).data
+}
+
 export async function applyCostBasis(portfolioId: string): Promise<CostBasisApplyResult> {
   return (await client.post<CostBasisApplyResult>(`/portfolios/${portfolioId}/trades/apply-cost`)).data
 }

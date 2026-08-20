@@ -19,6 +19,8 @@ type TradeUseCase interface {
 	Update(ctx context.Context, userID, id string, cmd application.TradeCommand) error
 	Delete(ctx context.Context, userID, id string) error
 	ApplyCostBasis(ctx context.Context, userID, portfolioID string) (application.CostBasisApplyResult, error)
+	MarkToMarketPreview(ctx context.Context, userID, portfolioID string) (application.MarkToMarketView, error)
+	ApplyMarkToMarket(ctx context.Context, userID, portfolioID string) (application.MarkToMarketResult, error)
 	ImportCSV(ctx context.Context, userID, portfolioID, raw string, dryRun bool) (application.TradeImportResult, error)
 	RealizedByPortfolio(ctx context.Context, userID string) ([]application.PortfolioRealized, error)
 	ExportAll(ctx context.Context, userID string) ([]application.TradeExportRow, error)
@@ -243,6 +245,29 @@ func (h TradeHandler) ImportCSV(c *gin.Context) {
 // ApplyCostBasis is a POST rather than part of the ledger read because it rewrites
 // the portfolio's holdings. The response says exactly what it touched, which the
 // UI shows instead of a bare "已完成".
+// MarkToMarketPreview reports what each holding would be worth at current prices.
+//
+// A GET because it writes nothing: this replaces numbers the user typed in, so they
+// see the before and after — and what could not be priced — before agreeing to it.
+func (h TradeHandler) MarkToMarketPreview(c *gin.Context) {
+	view, err := h.trades.MarkToMarketPreview(c.Request.Context(), currentUserID(c), c.Param("id"))
+	if err != nil {
+		writePortfolioError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, view)
+}
+
+// ApplyMarkToMarket writes those values onto the holdings.
+func (h TradeHandler) ApplyMarkToMarket(c *gin.Context) {
+	result, err := h.trades.ApplyMarkToMarket(c.Request.Context(), currentUserID(c), c.Param("id"))
+	if err != nil {
+		writePortfolioError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 func (h TradeHandler) ApplyCostBasis(c *gin.Context) {
 	result, err := h.trades.ApplyCostBasis(c.Request.Context(), currentUserID(c), c.Param("id"))
 	if err != nil {

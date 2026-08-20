@@ -15,6 +15,7 @@ import { PageHeader, ErrorState, EmptyState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { RecommendationTab } from '@/components/RecommendationTab'
 import { TradesTab } from '@/components/TradesTab'
+import { MarkToMarketPanel } from '@/components/MarkToMarketPanel'
 import { RebalancePanel } from '@/components/RebalancePanel'
 import { PositionChangesCard } from '@/components/PositionChangesCard'
 import { createPortfolio, deletePortfolio, deleteRun, getPortfolio, listRuns, portfolioExportUrl, setPortfolioArchived } from '@/lib/portfolio-api'
@@ -248,6 +249,9 @@ function OverviewTab({ holdings, cash, portfolioId }: { holdings: { code: string
       <HoldingsTab holdings={holdings} quoteByCode={quoteByCode} cash={cash} portfolioId={portfolioId} />
       <BookPnLCard portfolioId={portfolioId} />
       <PositionChangesCard portfolioId={portfolioId} />
+      {/* Above the rebalance panel on purpose: a rebalance computed from stale
+          amounts tells you to trade against numbers that are months old. */}
+      <MarkToMarketPanel portfolioId={portfolioId} />
       <RebalancePanel holdings={holdings} cash={cash} portfolioId={portfolioId} />
       <HoldingNews portfolioId={portfolioId} />
     </div>

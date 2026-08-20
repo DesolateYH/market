@@ -333,7 +333,9 @@ func main() {
 		Quotes:     quoteBatchService,
 	})
 
-	tradeService := application.NewTradeService(tradeRepo, portfolioRepo)
+	// WithQuotes enables 按行情更新金额: the ledger knows the shares, the quote source
+	// knows the price, and the amounts are otherwise typed in by hand.
+	tradeService := application.NewTradeService(tradeRepo, portfolioRepo).WithQuotes(quoteBatchService)
 
 	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo, nameResolver)
 	watchlistService := application.NewWatchlistService(watchlistRepo)

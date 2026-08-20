@@ -37,6 +37,10 @@ type fakeTradeUseCase struct {
 	lastDryRun   bool
 	realized     []application.PortfolioRealized
 	realizedErr  error
+	markView     application.MarkToMarketView
+	markResult   application.MarkToMarketResult
+	markErr      error
+	markApplied  bool
 }
 
 func (f *fakeTradeUseCase) RealizedByPortfolio(_ context.Context, _ string) ([]application.PortfolioRealized, error) {
@@ -86,6 +90,17 @@ func (f *fakeTradeUseCase) ImportCSV(_ context.Context, _, portfolioID, raw stri
 	f.lastCSV = raw
 	f.lastDryRun = dryRun
 	return f.importResult, f.importErr
+}
+
+func (f *fakeTradeUseCase) MarkToMarketPreview(_ context.Context, _, portfolioID string) (application.MarkToMarketView, error) {
+	f.portfolio = portfolioID
+	return f.markView, f.markErr
+}
+
+func (f *fakeTradeUseCase) ApplyMarkToMarket(_ context.Context, _, portfolioID string) (application.MarkToMarketResult, error) {
+	f.portfolio = portfolioID
+	f.markApplied = true
+	return f.markResult, f.markErr
 }
 
 func tradeRouter(uc *fakeTradeUseCase) http.Handler {

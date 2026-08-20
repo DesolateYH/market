@@ -1,0 +1,136 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MarkToMarketPanel } from './MarkToMarketPanel'
+import type { MarkToMarketView } from '@/lib/trade-api'
+
+vi.mock('@/lib/trade-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/trade-api')>('@/lib/trade-api')
+  return { ...actual, previewMarkToMarket: vi.fn(), applyMarkToMarket: vi.fn() }
+})
+import { applyMarkToMarket, previewMarkToMarket } from '@/lib/trade-api'
+import { acceptConfirm } from '@/test/confirm'
+
+const view: MarkToMarketView = {
+  suggestions: [{
+    code: '110022', name: '易方达消费', current_amount: 10000, shares: 5000,
+    basis: { price: 2.2, label: '净值', date: '2026-08-19' },
+    amount: 11000, delta: 1000,
+  }],
+  skipped: [{ code: '005827', name: '易方达蓝筹', reason: '流水里没有这个标的，算不出持有份额' }],
+  as_of_note: '按2026-08-19的净值',
+  changed: 1,
+}
+
+function renderPanel() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MarkToMarketPanel portfolioId="p1" />
+    </QueryClientProvider>,
+  )
+}
+
+async function open() {
+  renderPanel()
+  fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+}
+
+describe('MarkToMarketPanel', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Pricing a book costs upstream requests, and the page does not need it to render.
+  it('折叠时不请求行情', () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    renderPanel()
+    expect(previewMarkToMarket).not.toHaveBeenCalled()
+  })
+
+  it('展开后逐行给出现在记的和按行情算的', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    await open()
+
+    await waitFor(() => expect(screen.getByText('易方达消费')).toBeInTheDocument())
+    expect(screen.getByText('10,000')).toBeInTheDocument()
+    expect(screen.getByText('11,000')).toBeInTheDocument()
+  })
+
+  // A fund's 净值 is yesterday's close. Someone agreeing to overwrite their own
+  // figures is entitled to know which price this is.
+  it('先说清楚用的是哪天的什么价', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    await open()
+
+    expect(await screen.findByText('按2026-08-19的净值')).toBeInTheDocument()
+    expect(screen.getByText('净值')).toBeInTheDocument()
+  })
+
+  // An estimate gets revised after the close, so a value built on it will move again
+  // on its own.
+  it('盘中估值标出来', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue({
+      ...view,
+      suggestions: [{ ...view.suggestions[0], basis: { price: 2.1, label: '盘中估值', date: '2026-08-20', estimated: true } }],
+      as_of_note: '按2026-08-20的盘中估值；其中 1 个用的是盘中估值，收盘后基金公司还会修正',
+    })
+    await open()
+
+    expect(await screen.findByText(/收盘后基金公司还会修正/)).toBeInTheDocument()
+    expect(screen.getByText(/盘中估值\(估\)/)).toBeInTheDocument()
+  })
+
+  // A list of only what the app can do leaves the reader thinking the rest was
+  // already current.
+  it('逐个说明哪些不会动、为什么', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    await open()
+
+    expect(await screen.findByText(/这 1 个不会动/)).toBeInTheDocument()
+    expect(screen.getByText(/算不出持有份额/)).toBeInTheDocument()
+  })
+
+  it('确认之后才写入，并说明覆盖了什么', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    vi.mocked(applyMarkToMarket).mockResolvedValue({ applied: 1, changes: view.suggestions, skipped: [] })
+    await open()
+
+    fireEvent.click(await screen.findByRole('button', { name: /更新 1 个持仓/ }))
+    expect(await screen.findByText(/会覆盖你手填或截图导入的「金额」/)).toBeInTheDocument()
+    await acceptConfirm()
+    await waitFor(() => expect(applyMarkToMarket).toHaveBeenCalledWith('p1'))
+  })
+
+  // Nothing to change is its own answer, and the button would be a trap.
+  it('没有需要改的时候不给按钮', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue({
+      suggestions: view.suggestions, skipped: [], changed: 0,
+      note: '金额都已经是最新行情的价了，没有需要改的。',
+    })
+    await open()
+
+    expect(await screen.findByText(/没有需要改的/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /更新 .* 个持仓/ })).toBeNull()
+  })
+
+  // No ledger means no share count, which is a different thing from an empty book.
+  it('一个都算不出来时说明要先记流水', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue({
+      suggestions: [], skipped: [{ code: '110022', reason: '流水里没有这个标的，算不出持有份额' }],
+      changed: 0, note: '没有一个持仓能按行情估值——需要先在交易流水里记录买入份额。',
+    })
+    await open()
+
+    expect(await screen.findByText(/需要先在交易流水里记录买入份额/)).toBeInTheDocument()
+  })
+
+  it('取数失败时给重试而不是空白', async () => {
+    vi.mocked(previewMarkToMarket).mockRejectedValue(new Error('boom'))
+    await open()
+
+    expect(await screen.findByText(/未能按行情估值/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+})

@@ -33,6 +33,9 @@ type TradeService struct {
 	trades     TradeStore
 	portfolios TradePortfolios
 	now        func() time.Time
+	// markQuotes prices the holdings for the mark-to-market preview. Optional; see
+	// WithQuotes.
+	markQuotes MarkQuoteBatch
 }
 
 func NewTradeService(trades TradeStore, portfolios TradePortfolios) *TradeService {
