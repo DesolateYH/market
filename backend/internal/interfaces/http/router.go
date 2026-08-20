@@ -81,6 +81,13 @@ var trustedProxyCIDRs = []string{
 	"fc00::/7",
 }
 
+// loginAttemptsPerMinute bounds passphrase guesses from one address.
+//
+// Deliberately far below the global limit: a browsing user never hits this route more
+// than once or twice, so there is no reason for it to share the allowance that a
+// dashboard's dozen requests need.
+const loginAttemptsPerMinute = 10
+
 func NewRouter(args RouterArgs) *gin.Engine {
 	router := gin.New()
 	// The list is a compile-time constant; TestTrustedProxyCIDRsParse pins that
@@ -107,7 +114,13 @@ func NewRouter(args RouterArgs) *gin.Engine {
 	{
 		// 公开（无需登录）
 		api.GET("/health", handler.Health)
-		api.POST("/auth/login", requireJSONContentType(), args.AuthHandler.Login)
+		// A stricter limit than the global one, on this route only. Passphrases are
+		// bcrypt-hashed, so each guess costs the server real time — but the global 60
+		// a minute still allows thousands of attempts an hour against a weak one, and
+		// a fresh deployment ships with a known default. Ten a minute leaves a
+		// mistyping human unbothered and makes guessing pointless.
+		api.POST("/auth/login", simpleRateLimit(loginAttemptsPerMinute, time.Minute),
+			requireJSONContentType(), args.AuthHandler.Login)
 
 		// 以下所有路由都需要登录
 		api.Use(RequireAuth(args.Auth, args.Tickets))
