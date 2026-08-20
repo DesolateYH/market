@@ -33,6 +33,12 @@ type AssistantServiceArgs struct {
 	Extractors AssistantExtractors
 	Ask        AssistantAsk
 	Config     ConfigSource
+	// The four writers. Each is the same service the corresponding form calls, which
+	// is what makes 「the assistant has no write path of its own」 true.
+	Trades          AssistantTrades
+	BookWriter      AssistantBookWriter
+	WatchlistWriter AssistantWatchlistWriter
+	AlertWriter     AssistantAlertWriter
 	// Now is injectable so 「昨天」 resolves against a fixed date in tests.
 	Now func() time.Time
 }
@@ -47,7 +53,13 @@ type AssistantService struct {
 	extractors AssistantExtractors
 	ask        AssistantAsk
 	config     ConfigSource
-	now        func() time.Time
+
+	trades          AssistantTrades
+	bookWriter      AssistantBookWriter
+	watchlistWriter AssistantWatchlistWriter
+	alertWriter     AssistantAlertWriter
+
+	now func() time.Time
 }
 
 func NewAssistantService(args AssistantServiceArgs) *AssistantService {
@@ -63,7 +75,13 @@ func NewAssistantService(args AssistantServiceArgs) *AssistantService {
 		extractors: args.Extractors,
 		ask:        args.Ask,
 		config:     args.Config,
-		now:        now,
+
+		trades:          args.Trades,
+		bookWriter:      args.BookWriter,
+		watchlistWriter: args.WatchlistWriter,
+		alertWriter:     args.AlertWriter,
+
+		now: now,
 	}
 }
 
