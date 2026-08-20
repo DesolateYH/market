@@ -86,7 +86,7 @@ describe('performance-api', () => {
     expect(mockedAxios.post).toHaveBeenCalledWith('/portfolios/p1/snapshot')
   })
 
-  it('performanceExportUrl carries the range, the benchmark and the token', async () => {
+  it('performanceExportUrl carries the range and the benchmark, and no credential', async () => {
     const { setToken, clearToken } = await import('./auth-token')
     setToken('tok-123')
     const { performanceExportUrl } = await import('./performance-api')
@@ -95,8 +95,10 @@ describe('performance-api', () => {
     expect(url).toContain('/portfolios/p1/performance/export')
     expect(url).toContain('range=30d')
     expect(url).toContain('benchmark=sh000300')
-    // An <a> download cannot set an Authorization header.
-    expect(url).toContain('access_token=')
+    // The session token must never reach a URL: nginx writes the full request line
+    // into its access log. openDownload attaches a two-minute ticket at click time.
+    expect(url).not.toContain('tok-123')
+    expect(url).not.toContain('access_token')
   })
 
   it('performanceExportUrl omits the benchmark when none is chosen', async () => {

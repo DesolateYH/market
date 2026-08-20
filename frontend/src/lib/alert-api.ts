@@ -1,5 +1,4 @@
 import { createClient } from './http'
-import { withAccessToken } from './auth-token'
 
 const client = createClient(30_000)
 
@@ -179,6 +178,5 @@ export function alertEventsExportUrl(portfolioId?: string, severity?: string, ru
   if (severity) params.set('severity', severity)
   if (ruleId) params.set('rule_id', ruleId)
   const query = params.toString()
-  // 直链下载无法设请求头，token 走 access_token 查询参数（与流水导出一致）。
-  return withAccessToken(`${base}/alert-events/export${query ? `?${query}` : ''}`)
+  return `${base}/alert-events/export${query ? `?${query}` : ''}`
 }

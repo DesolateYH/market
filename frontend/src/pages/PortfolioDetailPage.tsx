@@ -32,6 +32,7 @@ import type { AssetQuote } from '@/types'
 import { formatDateTime } from '@/lib/format-date'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
+import { openDownload } from '@/lib/auth-token'
 
 const TABS = ['overview', 'look-through', 'trades', 'recommendations', 'performance', 'alerts', 'history'] as const
 type TabKey = (typeof TABS)[number]
@@ -620,8 +621,11 @@ export function PortfolioDetailPage() {
               <button type="button" className={menuItemClass} onClick={() => dup.mutate()} disabled={dup.isPending}>
                 复制为新组合
               </button>
-              <a className={menuItemClass} href={portfolioExportUrl(id!)} download>导出 JSON</a>
-              <a className={menuItemClass} href={portfolioExportUrl(id!, 'csv')} download>导出 CSV</a>
+              {/* A button rather than a link: the URL needs a short-lived ticket
+                  fetched first, because the session token must not travel in a query
+                  string that nginx logs. */}
+              <button type="button" className={menuItemClass} onClick={() => void openDownload(portfolioExportUrl(id!))}>导出 JSON</button>
+              <button type="button" className={menuItemClass} onClick={() => void openDownload(portfolioExportUrl(id!, 'csv'))}>导出 CSV</button>
               <div className="my-1 border-t border-border" />
               {data.archived_at ? (
                 <button type="button" className={menuItemClass} onClick={() => archive.mutate(false)} disabled={archive.isPending}>

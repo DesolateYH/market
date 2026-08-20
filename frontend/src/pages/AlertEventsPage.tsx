@@ -11,6 +11,7 @@ import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { ALERT_EXPORT_CAP, alertEventsExportUrl, listAlertEvents, listAlerts, type AlertEvent } from '@/lib/alert-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { formatDateTime } from '@/lib/format-date'
+import { openDownload } from '@/lib/auth-token'
 
 const severityLabels: Record<string, string> = { info: '信息', warning: '警告', critical: '严重' }
 
@@ -168,17 +169,16 @@ export function AlertEventsPage() {
                 behind the same filters, with the rule and 组合 names spelled out
                 instead of the ids the rows actually store. */}
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
-              <Button asChild variant="outline" size="sm">
-                <a
-                  href={alertEventsExportUrl(
-                    portfolioId || undefined,
-                    severity === 'all' ? undefined : severity,
-                    ruleId || undefined,
-                  )}
-                  download
-                >
-                  <Download className="h-4 w-4" /> 导出 CSV
-                </a>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void openDownload(alertEventsExportUrl(
+                  portfolioId || undefined,
+                  severity === 'all' ? undefined : severity,
+                  ruleId || undefined,
+                ))}
+              >
+                <Download className="h-4 w-4" /> 导出 CSV
               </Button>
               <span className="text-xs text-muted-foreground">
                 按当前筛选导出，最多 {ALERT_EXPORT_CAP.toLocaleString('zh-CN')} 条。

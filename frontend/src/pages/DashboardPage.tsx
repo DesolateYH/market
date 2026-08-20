@@ -18,6 +18,7 @@ import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusClass, runStatusLabel } from '@/lib/run-labels'
 import { formatAmount, formatMoney } from '@/lib/format-number'
+import { openDownload } from '@/lib/auth-token'
 
 /**
  * How old the holding amounts have to be before the dashboard calls it out.
@@ -601,7 +602,15 @@ export function DashboardPage() {
             {data.recent_reports.map((r) => (
               <div key={r.id} className="flex items-center justify-between border-b border-border pb-1">
                 <span className="text-foreground">{r.output_format.toUpperCase()} · {formatDateTime(r.generated_at)}</span>
-                {r.status === 'completed' && <a href={downloadUrl(r.id)} className="text-xs text-primary hover:underline">下载</a>}
+                {r.status === 'completed' && (
+                  <button
+                    type="button"
+                    className="text-xs text-primary hover:underline"
+                    onClick={() => void openDownload(downloadUrl(r.id))}
+                  >
+                    下载
+                  </button>
+                )}
               </div>
             ))}
             <Link to="/reports" className="text-xs text-primary hover:underline">报表中心 →</Link>

@@ -72,6 +72,13 @@ func main() {
 		Events:   loginEventRepo,
 		Flags:    settingsRepo,
 	})
+	// Short-lived credentials for requests that cannot set an Authorization header:
+	// browser downloads and EventSource. Without it those would need the session
+	// token in the query string, which nginx writes into its access log in full.
+	streamTickets, err := application.NewStreamTickets()
+	if err != nil {
+		log.Fatalf("stream tickets: %v", err)
+	}
 	userAIRepo := repository.NewUserAIConfigRepository(conn)
 	settingsService := application.NewSettingsService(settingsRepo, userAIRepo)
 
@@ -693,6 +700,8 @@ func main() {
 		PortfolioImportHandler: httpapi.NewPortfolioImportHandler(importService, importStore, taskRegistry),
 		TaskHandler:            httpapi.NewTaskHandler(taskRegistry, settingsService),
 		Auth:                   authService,
+		Tickets:                streamTickets,
+		StreamTicketHandler:    httpapi.NewStreamTicketHandler(streamTickets),
 		AuthHandler:            httpapi.NewAuthHandler(authService).WithFlags(settingsRepo),
 		Accounts:               accountService,
 		AccountHandler:         httpapi.NewAccountHandler(accountService),

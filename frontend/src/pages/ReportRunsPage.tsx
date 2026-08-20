@@ -13,6 +13,7 @@ import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { deleteReportRun, downloadUrl, listRuns, listTemplates, renderTemplate } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
+import { openDownload } from '@/lib/auth-token'
 
 // The states worth filtering by; the words come from the shared table so a
 // report run and an analysis run are not described differently.
@@ -93,9 +94,13 @@ export function ReportRunsPage() {
                     <TableCell>
                       <span className="flex items-center gap-3">
                         {run.status === 'completed' && (
-                          <a href={downloadUrl(run.id)} className="inline-flex items-center gap-1 text-primary hover:underline">
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-primary hover:underline"
+                            onClick={() => void openDownload(downloadUrl(run.id))}
+                          >
                             <Download className="h-4 w-4" /> 下载
-                          </a>
+                          </button>
                         )}
                         {/* A failed row offered only 删除: getting the report meant
                             finding the template on another page. A run swept after a

@@ -13,7 +13,7 @@ import {
   fetchTasks,
   retryTask,
 } from '@/lib/task-api'
-import { withAccessToken } from '@/lib/auth-token'
+import { ensureTicket, withTicket } from '@/lib/auth-token'
 import { TaskCenterContext } from './task-center-context'
 import { useAuthToken } from './auth-context'
 
@@ -64,7 +64,23 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
     }
     loadSnapshot()
 
-    const es = new EventSource(withAccessToken(`${API_BASE}/tasks/stream`))
+    // EventSource cannot set an Authorization header, so the stream carries a
+    // short-lived ticket. Fetching it is async, which means the connection is opened
+    // after this effect body returns — hence the mutable handle and the `closed`
+    // guard, so an unmount during the fetch still closes what it opened.
+    let es: EventSource | null = null
+    void ensureTicket()
+      .then((ticket) => {
+        if (closed) return
+        es = new EventSource(withTicket(`${API_BASE}/tasks/stream`, ticket))
+        attach(es)
+      })
+      .catch(() => {
+        // No ticket means no live stream; the polled snapshot above still populates
+        // the task centre, so this degrades rather than breaks.
+      })
+
+    function attach(es: EventSource) {
     es.addEventListener('snapshot', (e) => {
       dispatch({ type: 'snapshot', tasks: JSON.parse((e as MessageEvent).data).tasks ?? [] })
     })
@@ -81,10 +97,11 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'remove', id: JSON.parse((e as MessageEvent).data).id })
     })
     es.addEventListener('open', loadSnapshot) // resync after reconnect
+    }
 
     return () => {
       closed = true
-      es.close()
+      es?.close()
     }
   }, [token])
 

@@ -17,6 +17,7 @@ import { useQuotesByCode } from '@/lib/use-quotes'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { openDownload } from '@/lib/auth-token'
 
 export function PortfoliosPage() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
@@ -117,21 +118,17 @@ export function PortfoliosPage() {
                 several books. A backup nobody can enumerate is one nobody can
                 rely on, so the title names exactly what is in the file — and
                 what is not. */}
-            <Button asChild variant="outline">
-              <a
-                href={backupUrl()}
-                download
-                title="含组合与持仓、交易流水、观察名单、告警规则、报表模板、定时任务。不含已生成的报表文件、分析记录、快照与通知——那些可以重新跑出来。"
-              >
-                <Download className="h-4 w-4" /> 导出备份
-              </a>
+            <Button
+              variant="outline"
+              title="含组合与持仓、交易流水、观察名单、告警规则、报表模板、定时任务。不含已生成的报表文件、分析记录、快照与通知——那些可以重新跑出来。"
+              onClick={() => void openDownload(backupUrl())}
+            >
+              <Download className="h-4 w-4" /> 导出备份
             </Button>
             {/* The backup is JSON for restoring; this is a spreadsheet for
                 reading. Per book it was one download each. */}
-            <Button asChild variant="outline">
-              <a href={allTradesExportUrl()} download>
-                <Download className="h-4 w-4" /> 导出全部流水
-              </a>
+            <Button variant="outline" onClick={() => void openDownload(allTradesExportUrl())}>
+              <Download className="h-4 w-4" /> 导出全部流水
             </Button>
             <Button asChild variant="outline">
               {/* The input is sr-only, so its focus ring lands in a 1px clipped

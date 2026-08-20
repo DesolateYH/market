@@ -37,10 +37,17 @@ vi.mock('@/lib/trade-api', async (importOriginal) => ({
   // request out of jsdom.
   listRealizedByPortfolio: vi.fn().mockResolvedValue([]),
 }))
+// The download is a button that fetches a short-lived ticket first, so the URL is
+// never in the DOM — asserting on what it asks to download is the real contract.
+vi.mock('@/lib/auth-token', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth-token')>()),
+  openDownload: vi.fn(),
+}))
 import { getPortfolio, createPortfolio, listRuns, deleteRun, setPortfolioArchived } from '@/lib/portfolio-api'
 import { listRelevantNews } from '@/lib/news-api'
 import { listRealizedByPortfolio, listTrades } from '@/lib/trade-api'
 import { acceptConfirm, rejectConfirm } from '@/test/confirm'
+import { openDownload } from '@/lib/auth-token'
 
 const TODAY = (() => {
   const d = new Date()
@@ -99,14 +106,19 @@ describe('PortfolioDetailPage workbench', () => {
     )
   })
 
-  it('offers JSON and CSV export links', async () => {
+  // Buttons, not links: each URL needs a short-lived ticket fetched first, so the
+  // session token never reaches a query string nginx would log.
+  it('offers JSON and CSV exports', async () => {
     renderAt('/portfolios/p1')
     await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
-    const json = screen.getByRole('link', { name: /导出 JSON/ })
-    expect(json.getAttribute('href')).toContain('/portfolios/p1/export')
-    const csv = screen.getByRole('link', { name: /导出 CSV/ })
-    expect(csv.getAttribute('href')).toContain('format=csv')
+
+    fireEvent.click(screen.getByRole('button', { name: /导出 JSON/ }))
+    expect(vi.mocked(openDownload).mock.calls.at(-1)?.[0]).toContain('/portfolios/p1/export')
+
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
+    fireEvent.click(screen.getByRole('button', { name: /导出 CSV/ }))
+    expect(vi.mocked(openDownload).mock.calls.at(-1)?.[0]).toContain('format=csv')
   })
 
   // Six buttons in one row, with 删除 sitting immediately after 导出 CSV.

@@ -1,5 +1,4 @@
 import type { PortfolioAnalysis } from '@/types'
-import { withAccessToken } from './auth-token'
 import { createClient } from './http'
 
 const client = createClient(120_000)
@@ -116,10 +115,9 @@ export async function addHolding(portfolioId: string, holding: HoldingInput): Pr
 }
 // Direct browser download URL (served as a file attachment by the backend).
 export function portfolioExportUrl(id: string, format: 'json' | 'csv' = 'json'): string {
-  // <a> 直链下载无法设请求头，token 走 access_token 查询参数。
   const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
   const suffix = format === 'csv' ? '?format=csv' : ''
-  return withAccessToken(`${base}/portfolios/${id}/export${suffix}`)
+  return `${base}/portfolios/${id}/export${suffix}`
 }
 export type RestoreSummary = {
   portfolios: number
@@ -144,7 +142,7 @@ export async function restoreBackup(backup: unknown): Promise<RestoreSummary> {
 /** Everything the account owns (portfolios + watchlists + alert rules), one file. */
 export function backupUrl(): string {
   const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
-  return withAccessToken(`${base}/backup`)
+  return `${base}/backup`
 }
 export async function deletePortfolio(id: string): Promise<void> {
   await client.delete(`/portfolios/${id}`)

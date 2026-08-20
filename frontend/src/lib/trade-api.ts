@@ -1,4 +1,3 @@
-import { withAccessToken } from './auth-token'
 import { createClient } from './http'
 
 const client = createClient(30_000)
@@ -185,11 +184,14 @@ export async function applyCostBasis(portfolioId: string): Promise<CostBasisAppl
   return (await client.post<CostBasisApplyResult>(`/portfolios/${portfolioId}/trades/apply-cost`)).data
 }
 
-/** Direct browser download URL for the ledger as CSV (served as an attachment). */
+/**
+ * API path for the ledger as CSV. Pass it to openDownload, which attaches a
+ * short-lived ticket — the session token must not travel in a query string, because
+ * nginx logs the full request line.
+ */
 export function tradesExportUrl(portfolioId: string): string {
-  // 直链下载无法设请求头，token 走 access_token 查询参数（与组合导出一致）。
   const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
-  return withAccessToken(`${base}/portfolios/${portfolioId}/trades/export`)
+  return `${base}/portfolios/${portfolioId}/trades/export`
 }
 
 /**
@@ -200,7 +202,7 @@ export function tradesExportUrl(portfolioId: string): string {
  */
 export function allTradesExportUrl(): string {
   const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
-  return withAccessToken(`${base}/trades/export`)
+  return `${base}/trades/export`
 }
 
 export type TradeImportRowError = { line: number; reason: string }

@@ -42,22 +42,27 @@ type RouterArgs struct {
 	NewsDigestHandler      NewsDigestHandler
 	SecurityNameHandler    SecurityNameHandler
 	Auth                   AuthUseCase
-	AuthHandler            AuthHandler
-	Accounts               AccountUseCase
-	AccountHandler         AccountHandler
-	LoginEventHandler      LoginEventHandler
-	BackupHandler          BackupHandler
-	RestoreHandler         RestoreHandler
-	AccountAIHandler       AccountAIHandler
-	SnapshotHandler        SnapshotHandler
-	PositionChangeHandler  PositionChangeHandler
-	TradeHandler           TradeHandler
-	LookThroughHandler     LookThroughHandler
-	IndustryMixHandler     IndustryMixHandler
-	VerdictHandler         VerdictHandler
-	AskHandler             AskHandler
-	AssetDetailHandler     AssetDetailHandler
-	AllowedOrigins         []string
+	// Tickets authorizes requests that cannot set a header (browser downloads,
+	// EventSource). Optional: without it those requests simply need a session.
+	Tickets TicketVerifier
+	// StreamTicketHandler issues them.
+	StreamTicketHandler   StreamTicketHandler
+	AuthHandler           AuthHandler
+	Accounts              AccountUseCase
+	AccountHandler        AccountHandler
+	LoginEventHandler     LoginEventHandler
+	BackupHandler         BackupHandler
+	RestoreHandler        RestoreHandler
+	AccountAIHandler      AccountAIHandler
+	SnapshotHandler       SnapshotHandler
+	PositionChangeHandler PositionChangeHandler
+	TradeHandler          TradeHandler
+	LookThroughHandler    LookThroughHandler
+	IndustryMixHandler    IndustryMixHandler
+	VerdictHandler        VerdictHandler
+	AskHandler            AskHandler
+	AssetDetailHandler    AssetDetailHandler
+	AllowedOrigins        []string
 }
 
 // trustedProxyCIDRs are the networks a reverse proxy may sit on (loopback,
@@ -105,7 +110,10 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.POST("/auth/login", requireJSONContentType(), args.AuthHandler.Login)
 
 		// 以下所有路由都需要登录
-		api.Use(RequireAuth(args.Auth))
+		api.Use(RequireAuth(args.Auth, args.Tickets))
+		// A ticket exists so the session token stops travelling in query strings, and
+		// asking for one is the only thing a session is strictly needed for here.
+		api.POST("/stream-tickets", args.StreamTicketHandler.Issue)
 
 		api.GET("/auth/me", args.AuthHandler.Me)
 		api.GET("/me/ai-model", settings.MyAIModel)

@@ -10,8 +10,15 @@ vi.mock('@/lib/alert-api', async () => {
   return { ...actual, listAlertEvents: vi.fn(), listAlerts: vi.fn() }
 })
 vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
+// The download is a button that fetches a short-lived ticket first, so the URL is
+// never in the DOM — asserting on what it asks to download is the real contract.
+vi.mock('@/lib/auth-token', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth-token')>()),
+  openDownload: vi.fn(),
+}))
 import { listAlertEvents, listAlerts } from '@/lib/alert-api'
 import { listPortfolios } from '@/lib/portfolio-api'
+import { openDownload } from '@/lib/auth-token'
 
 const event: AlertEvent = {
   id: 'e1',
@@ -140,7 +147,8 @@ describe('AlertEventsPage', () => {
   it('carries the rule filter into the download too', async () => {
     renderPage('/alert-events?rule=a1')
     await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
-    expect(screen.getByRole('link', { name: /导出 CSV/ }).getAttribute('href')).toContain('rule_id=a1')
+    fireEvent.click(screen.getByRole('button', { name: /导出 CSV/ }))
+    expect(vi.mocked(openDownload).mock.calls.at(-1)?.[0]).toContain('rule_id=a1')
   })
 
   it('filters events by portfolio on the server', async () => {
@@ -229,9 +237,8 @@ describe('AlertEventsPage', () => {
   it('offers the history as a download', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
-    const link = screen.getByRole('link', { name: /导出 CSV/ })
-    expect(link).toHaveAttribute('download')
-    expect(link.getAttribute('href')).toContain('/alert-events/export')
+    fireEvent.click(screen.getByRole('button', { name: /导出 CSV/ }))
+    expect(vi.mocked(openDownload).mock.calls.at(-1)?.[0]).toContain('/alert-events/export')
   })
 
   // A download reached from a filtered page that ignores the filters gives back
@@ -240,18 +247,19 @@ describe('AlertEventsPage', () => {
     renderPage('/alert-events?portfolio=p2')
     await waitFor(() => expect(screen.getByLabelText('组合筛选')).toHaveValue('p2'))
     fireEvent.change(screen.getByLabelText('严重级别筛选'), { target: { value: 'warning' } })
-    await waitFor(() => {
-      const href = screen.getByRole('link', { name: /导出 CSV/ }).getAttribute('href') ?? ''
-      expect(href).toContain('portfolio_id=p2')
-      expect(href).toContain('severity=warning')
-    })
+    await waitFor(() => expect(screen.getByLabelText('严重级别筛选')).toHaveValue('warning'))
+    fireEvent.click(screen.getByRole('button', { name: /导出 CSV/ }))
+    const url = vi.mocked(openDownload).mock.calls.at(-1)?.[0] ?? ''
+    expect(url).toContain('portfolio_id=p2')
+    expect(url).toContain('severity=warning')
   })
 
   // 全部级别 is not a severity the API knows; sending it would 400 the download.
   it('leaves the severity out of the URL when no level is chosen', async () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
-    expect(screen.getByRole('link', { name: /导出 CSV/ }).getAttribute('href')).not.toContain('severity')
+    fireEvent.click(screen.getByRole('button', { name: /导出 CSV/ }))
+    expect(vi.mocked(openDownload).mock.calls.at(-1)?.[0]).not.toContain('severity')
   })
 
   // A cap nobody is told about turns "my alert history" into "some of it".

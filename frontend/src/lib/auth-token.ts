@@ -19,6 +19,9 @@ export function getToken(): string | null {
 
 export function setToken(next: string | null): void {
   token = next
+  // A ticket belongs to the session that minted it: keeping one across a token change
+  // would hand the next account the previous one's download credential.
+  clearTicket()
   try {
     if (next) localStorage.setItem(STORAGE_KEY, next)
     else localStorage.removeItem(STORAGE_KEY)
@@ -40,10 +43,75 @@ export function subscribeToken(listener: () => void): () => void {
   }
 }
 
-// SSE（EventSource 无法设请求头）与 <a> 直链下载只能把 token 放在查询参数里，
-// 后端 bearerToken() 支持从 access_token 查询参数读取。
-export function withAccessToken(url: string): string {
-  if (!token) return url
+/**
+ * A short-lived credential for requests that cannot set an Authorization header.
+ *
+ * EventSource cannot set headers, and a browser download has to be a plain URL. Those
+ * used to carry the session token as a query parameter — and nginx writes the full
+ * request line into its access log, so every export left a live thirty-day credential
+ * in a plaintext file. A ticket is good for two minutes and cannot administer
+ * anything.
+ */
+let ticket = ''
+let ticketExpiresAt = 0
+let inFlight: Promise<string> | null = null
+
+/** Renew this far before expiry, so a slow download does not start on a dead ticket. */
+const TICKET_RENEW_MS = 30_000
+
+/** Dropped on logout with the session, or the next account would inherit it. */
+export function clearTicket(): void {
+  ticket = ''
+  ticketExpiresAt = 0
+  inFlight = null
+}
+
+/**
+ * ensureTicket returns a usable ticket, fetching one if the current one is missing or
+ * nearly expired. Concurrent callers share one request.
+ */
+export async function ensureTicket(): Promise<string> {
+  if (ticket && Date.now() < ticketExpiresAt - TICKET_RENEW_MS) return ticket
+  if (inFlight) return inFlight
+  const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+  inFlight = (async () => {
+    try {
+      const res = await fetch(`${base}/stream-tickets`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+      if (!res.ok) throw new Error(String(res.status))
+      const body = (await res.json()) as { ticket: string; expires_at: string }
+      ticket = body.ticket
+      ticketExpiresAt = new Date(body.expires_at).getTime()
+      return ticket
+    } finally {
+      inFlight = null
+    }
+  })()
+  return inFlight
+}
+
+/** Appends a ticket to a URL. The ticket is already URL-safe by construction. */
+export function withTicket(url: string, value: string): string {
+  if (!value) return url
   const sep = url.includes('?') ? '&' : '?'
-  return `${url}${sep}access_token=${encodeURIComponent(token)}`
+  return `${url}${sep}ticket=${value}`
+}
+
+/**
+ * Starts a browser download for an API path, fetching a ticket first.
+ *
+ * A temporary anchor rather than location.assign: the latter navigates away if the
+ * response turns out not to be an attachment, which would lose whatever page the user
+ * was on.
+ */
+export async function openDownload(url: string): Promise<void> {
+  const value = await ensureTicket()
+  const a = document.createElement('a')
+  a.href = withTicket(url, value)
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
 }

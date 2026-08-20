@@ -4,6 +4,7 @@ import { Download, Loader2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { getApiErrorMessage } from '@/lib/api'
+import { openDownload } from '@/lib/auth-token'
 import {
   TRADE_IMPORT_MAX_BYTES,
   importTrades,
@@ -119,10 +120,10 @@ export function TradeImportCard({ portfolioId, onImported }: { portfolioId: stri
         <CardTitle className="text-base">批量导入 / 导出</CardTitle>
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <a href={tradesExportUrl(portfolioId)} download>
+            <button type="button" onClick={() => void openDownload(tradesExportUrl(portfolioId))}>
               <Download className="mr-1 h-4 w-4" />
               导出 CSV
-            </a>
+            </button>
           </Button>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-1.5 text-sm font-medium hover:bg-accent focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}

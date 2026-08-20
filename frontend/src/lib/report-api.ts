@@ -1,4 +1,3 @@
-import { withAccessToken } from './auth-token'
 import { createClient } from './http'
 
 const client = createClient(60_000)
@@ -55,7 +54,7 @@ const apiBase = import.meta.env.VITE_API_BASE_URL ?? '/api'
 // Direct browser download URL (served as a file attachment by the backend).
 export function downloadUrl(runId: string): string {
   // <a> 直链下载无法设请求头，token 走 access_token 查询参数。
-  return withAccessToken(`${apiBase}/report-runs/${runId}/download`)
+  return `${apiBase}/report-runs/${runId}/download`
 }
 
 export async function listTemplates(): Promise<ReportTemplate[]> {

@@ -17,10 +17,17 @@ vi.mock('@/lib/trade-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/trade-api')>()),
   listRealizedByPortfolio: vi.fn(),
 }))
+// The download is a button that fetches a short-lived ticket first, so the URL is
+// never in the DOM — asserting on what it asks to download is the real contract.
+vi.mock('@/lib/auth-token', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth-token')>()),
+  openDownload: vi.fn(),
+}))
 import { listPortfolios, restoreBackup } from '@/lib/portfolio-api'
 import { getQuotes } from '@/lib/quote-api'
 import { listRealizedByPortfolio } from '@/lib/trade-api'
 import { acceptConfirm } from '@/test/confirm'
+import { openDownload } from '@/lib/auth-token'
 
 const TODAY = (() => {
   const d = new Date()
@@ -243,9 +250,10 @@ describe('PortfoliosPage backup', () => {
 
   it('offers a whole-account backup download', async () => {
     renderPage()
-    const link = await screen.findByRole('link', { name: /导出备份/ })
-    expect(link.getAttribute('href')).toMatch(/\/backup/)
-    expect(link).toHaveAttribute('download')
+    fireEvent.click(await screen.findByRole('button', { name: /导出备份/ }))
+    // A button, not a link: the URL needs a short-lived ticket fetched first, so the
+    // session token never reaches a query string nginx would log.
+    expect(vi.mocked(openDownload).mock.calls.at(-1)?.[0]).toMatch(/\/backup/)
   })
 })
 
@@ -286,8 +294,8 @@ describe('PortfoliosPage restore', () => {
   // A backup nobody can enumerate is one nobody can rely on.
   it('names what the backup file contains, and what it does not', async () => {
     renderPage()
-    const link = await screen.findByRole('link', { name: /导出备份/ })
-    const title = link.getAttribute('title') ?? ''
+    const button = await screen.findByRole('button', { name: /导出备份/ })
+    const title = button.getAttribute('title') ?? ''
     for (const part of ['交易流水', '告警规则', '报表模板', '定时任务']) {
       expect(title).toContain(part)
     }
@@ -354,11 +362,10 @@ describe('PortfoliosPage 全账号流水导出', () => {
 
   // One download per book was the only way to answer "what did I trade last
   // year", and there was nothing to hand an accountant.
-  it('提供一个下载所有组合流水的链接', async () => {
+  it('提供一个下载所有组合流水的入口', async () => {
     renderPage()
-    const link = await screen.findByRole('link', { name: /导出全部流水/ })
-    expect(link).toHaveAttribute('href', expect.stringContaining('/trades/export'))
-    expect(link).toHaveAttribute('download')
+    fireEvent.click(await screen.findByRole('button', { name: /导出全部流水/ }))
+    expect(vi.mocked(openDownload).mock.calls.at(-1)?.[0]).toContain('/trades/export')
   })
 })
 

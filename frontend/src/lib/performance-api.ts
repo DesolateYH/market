@@ -1,4 +1,3 @@
-import { withAccessToken } from './auth-token'
 import { createClient } from './http'
 
 const client = createClient(30_000)
@@ -89,7 +88,7 @@ export function performanceExportUrl(portfolioId: string, range: PerfRange = 'al
   const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
   const params = new URLSearchParams({ range })
   if (benchmark) params.set('benchmark', benchmark)
-  return withAccessToken(`${base}/portfolios/${portfolioId}/performance/export?${params}`)
+  return `${base}/portfolios/${portfolioId}/performance/export?${params}`
 }
 
 export async function listBenchmarks(): Promise<Benchmark[]> {

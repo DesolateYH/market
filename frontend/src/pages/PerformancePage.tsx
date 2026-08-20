@@ -14,6 +14,7 @@ import { chartAxisProps, chartGridStroke, chartTooltipProps } from '@/lib/chart-
 import { getPerformance, listBenchmarks, performanceExportUrl, recordSnapshot, type PerfRange } from '@/lib/performance-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { formatMoney } from '@/lib/format-number'
+import { openDownload } from '@/lib/auth-token'
 
 const RANGES: { label: string; value: PerfRange }[] = [
   { label: '7天', value: '7d' },
@@ -119,8 +120,12 @@ export function PerformancePage() {
             >
               {snapshot.isPending ? '记录中…' : '记录今日市值'}
             </Button>
-            <Button asChild variant="outline" size="sm">
-              <a href={performanceExportUrl(id!, range, benchmark)} download>导出 CSV</a>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void openDownload(performanceExportUrl(id!, range, benchmark))}
+            >
+              导出 CSV
             </Button>
             <Button asChild variant="outline" size="sm"><Link to={`/portfolios/${id}`}>返回</Link></Button>
           </>
