@@ -1,0 +1,151 @@
+package ai
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"market-backend/internal/application"
+	"market-backend/internal/domain"
+)
+
+func extractRequest(message string) application.AssistantExtractRequest {
+	return application.AssistantExtractRequest{
+		Message: message,
+		Today:   "2026-08-20",
+		Book: domain.Portfolio{ID: "p1", Name: "主组合", CashAmount: 500, Holdings: []domain.Holding{
+			{Code: "110022", Name: "易方达消费", Amount: 10000, CostAmount: 9000},
+		}},
+		Index: application.AssistantIndex{Books: []application.AssistantBook{
+			{ID: "p1", Name: "主组合", Codes: []string{"110022"}},
+		}},
+	}
+}
+
+func TestTradeExtractorReadsTheFields(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"code":"110022","name":"易方达消费","side":"buy","trade_date":"2026-08-19","amount":1000,"shares":500,"fee":1.5,"note":"定投"}`}
+	got, err := NewAssistantExtractorsWithGenerator(gen).
+		Trade(context.Background(), extractRequest("昨天买了 1000 块 110022，500 份，手续费 1.5"), domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Trade: %v", err)
+	}
+	if got.Code != "110022" || got.Side != domain.TradeSideBuy || got.Amount != 1000 {
+		t.Fatalf("trade = %+v", got)
+	}
+	if got.Shares == nil || *got.Shares != 500 {
+		t.Fatalf("shares = %v", got.Shares)
+	}
+}
+
+// 份额没说就是「未记录」，不是 0——流水的摊销把 0 和未知当两件事。
+func TestTradeExtractorLeavesAnAbsentShareCountNil(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"code":"110022","side":"buy","trade_date":"2026-08-19","amount":1000}`}
+	got, _ := NewAssistantExtractorsWithGenerator(gen).
+		Trade(context.Background(), extractRequest("昨天买了 1000 块 110022"), domain.AIConfig{})
+	if got.Shares != nil {
+		t.Fatalf("shares = %v, want nil", *got.Shares)
+	}
+}
+
+// 模型不许自己猜今天几号，否则「昨天」会解析到别的日子上去。
+func TestTradeExtractorPromptCarriesTodayAndTheMessage(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"code":"110022","side":"buy","trade_date":"2026-08-19","amount":1000}`}
+	if _, err := NewAssistantExtractorsWithGenerator(gen).
+		Trade(context.Background(), extractRequest("昨天买了 1000 块 110022"), domain.AIConfig{}); err != nil {
+		t.Fatalf("Trade: %v", err)
+	}
+	for _, want := range []string{"2026-08-20", "昨天买了 1000 块 110022"} {
+		if !strings.Contains(gen.gotUser, want) {
+			t.Fatalf("prompt is missing %q:\n%s", want, gen.gotUser)
+		}
+	}
+}
+
+func TestTradeExtractorFailsOnUnparseableOutput(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: "买入 110022 一千块"}
+	if _, err := NewAssistantExtractorsWithGenerator(gen).
+		Trade(context.Background(), extractRequest("x"), domain.AIConfig{}); err == nil {
+		t.Fatal("expected an error for output that is not JSON")
+	}
+}
+
+func TestHoldingsExtractorReadsAPatch(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"patches":[{"code":"110022","amount":11000}]}`}
+	got, err := NewAssistantExtractorsWithGenerator(gen).
+		Holdings(context.Background(), extractRequest("把 110022 改成 11000"), domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Holdings: %v", err)
+	}
+	if len(got.Patches) != 1 || got.Patches[0].Amount == nil || *got.Patches[0].Amount != 11000 {
+		t.Fatalf("patches = %+v", got.Patches)
+	}
+	// 没提到成本就不许动它。
+	if got.Patches[0].CostAmount != nil {
+		t.Fatalf("cost was set without being asked: %v", *got.Patches[0].CostAmount)
+	}
+}
+
+// 改持仓要看得见这本账现在有什么，否则模型无从判断改的是哪一行。
+func TestHoldingsExtractorPromptCarriesTheBooksRows(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"patches":[]}`}
+	if _, err := NewAssistantExtractorsWithGenerator(gen).
+		Holdings(context.Background(), extractRequest("改一下"), domain.AIConfig{}); err != nil {
+		t.Fatalf("Holdings: %v", err)
+	}
+	for _, want := range []string{"110022", "10000"} {
+		if !strings.Contains(gen.gotUser, want) {
+			t.Fatalf("prompt is missing %q:\n%s", want, gen.gotUser)
+		}
+	}
+}
+
+func TestHoldingsExtractorReadsARemoval(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"patches":[{"code":"110022","remove":true}]}`}
+	got, _ := NewAssistantExtractorsWithGenerator(gen).
+		Holdings(context.Background(), extractRequest("把 110022 删掉"), domain.AIConfig{})
+	if len(got.Patches) != 1 || !got.Patches[0].Remove {
+		t.Fatalf("patches = %+v", got.Patches)
+	}
+}
+
+func TestWatchlistExtractorReadsTheItems(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"name":"候选池","items":[{"code":"600519","note":"等回调"}]}`}
+	got, err := NewAssistantExtractorsWithGenerator(gen).
+		Watchlist(context.Background(), extractRequest("把茅台加进候选池，等回调"), domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Watchlist: %v", err)
+	}
+	if got.Name != "候选池" || len(got.Items) != 1 || got.Items[0].Code != "600519" {
+		t.Fatalf("watchlist = %+v", got)
+	}
+}
+
+func TestAlertExtractorReadsTheRule(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"name":"茅台跌破 1600","metric":"holding_price_abs","comparator":"lt","threshold":1600,"code":"600519","severity":"warning"}`}
+	got, err := NewAssistantExtractorsWithGenerator(gen).
+		Alert(context.Background(), extractRequest("茅台跌破 1600 提醒我"), domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Alert: %v", err)
+	}
+	if got.Rule.Name != "茅台跌破 1600" || got.Rule.Metric != domain.MetricHoldingPriceAbs {
+		t.Fatalf("rule = %+v", got.Rule)
+	}
+	if got.Rule.Comparator != domain.ComparatorLT || got.Rule.Threshold != 1600 {
+		t.Fatalf("rule = %+v", got.Rule)
+	}
+}
+
+// 告警的可选指标是一份固定清单，prompt 必须把它列出来，否则模型会编一个指标名，
+// 而 ValidateAlertRule 只会给出一句「未知指标」，用户看不出该怎么改。
+func TestAlertExtractorPromptListsTheMetrics(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"name":"x","metric":"holding_price_abs","comparator":"lt","threshold":1}`}
+	if _, err := NewAssistantExtractorsWithGenerator(gen).
+		Alert(context.Background(), extractRequest("x"), domain.AIConfig{}); err != nil {
+		t.Fatalf("Alert: %v", err)
+	}
+	for _, want := range []string{"holding_price_abs", "holding_gain_pct", "portfolio_drawdown_pct"} {
+		if !strings.Contains(gen.gotUser, want) {
+			t.Fatalf("prompt does not list %q:\n%s", want, gen.gotUser)
+		}
+	}
+}

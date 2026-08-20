@@ -64,3 +64,28 @@ type AssistantRoute struct {
 type AssistantRouterPort interface {
 	Route(ctx context.Context, req AssistantRouteRequest, config domain.AIConfig) (AssistantRoute, error)
 }
+
+// AssistantExtractRequest is what a narrow extractor sees.
+//
+// Today comes from the server in market time. A model asked to resolve 「昨天」
+// against its own idea of the date lands on the wrong day, and a trade dated wrong
+// amortizes wrong.
+type AssistantExtractRequest struct {
+	Message string
+	// Book is the target book, needed by the holdings extractor to know which rows
+	// exist. Zero value for intents that do not touch holdings.
+	Book    domain.Portfolio
+	Index   AssistantIndex
+	History []AssistantTurnMessage
+	Today   string
+}
+
+// AssistantExtractors turns one classified turn into a payload
+// (ai.AssistantExtractors). Each method keeps its own narrow prompt: merging them
+// is what would cost the extraction accuracy this app relies on.
+type AssistantExtractors interface {
+	Trade(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.TradeProposal, error)
+	Holdings(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.HoldingsProposal, error)
+	Watchlist(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.WatchlistProposal, error)
+	Alert(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.AlertProposal, error)
+}

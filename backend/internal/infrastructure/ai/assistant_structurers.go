@@ -1,0 +1,246 @@
+package ai
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"market-backend/internal/application"
+	"market-backend/internal/domain"
+)
+
+// AssistantExtractors holds the four narrow extractors.
+//
+// One per intent, each with its own prompt saying one thing. This app's extraction
+// accuracy comes from prompts that stay narrow; a single prompt carrying five
+// schemas would trade that away for one fewer call.
+type AssistantExtractors struct {
+	generator TextGenerator
+}
+
+func NewAssistantExtractors() AssistantExtractors {
+	return NewAssistantExtractorsWithGenerator(NewAnalyzerDispatcher())
+}
+
+func NewAssistantExtractorsWithGenerator(generator TextGenerator) AssistantExtractors {
+	return AssistantExtractors{generator: generator}
+}
+
+const assistantExtractSystemPrompt = `你是一个严格的信息抽取器。只输出 JSON 对象，不输出 Markdown、解释或代码块。
+只使用用户明确给出的信息，不得推断、补全或编造任何数值、代码或日期。用户没说的字段一律省略。`
+
+// extractInto runs one extraction and decodes it. Every extractor shares this, so
+// a provider that wraps JSON in a code fence is handled in one place.
+func (s AssistantExtractors) extractInto(
+	ctx context.Context, prompt string, config domain.AIConfig, into any, what string,
+) error {
+	text, err := s.generator.GenerateText(ctx, assistantExtractSystemPrompt, prompt, config)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(extractJSONPayload(text)), into); err != nil {
+		return fmt.Errorf("parse assistant %s JSON: %w", what, err)
+	}
+	return nil
+}
+
+// promptHeader is the part every extractor repeats: today's date and the message.
+func promptHeader(req application.AssistantExtractRequest) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "今天是 %s（交易所时区）。相对日期（昨天、上周五）以此为准，不要自己推测今天几号。\n\n", req.Today)
+	for _, turn := range req.History {
+		fmt.Fprintf(&b, "%s：%s\n", turn.Role, turn.Content)
+	}
+	fmt.Fprintf(&b, "\n用户这句话：\n%s\n", req.Message)
+	return b.String()
+}
+
+// tradeReply mirrors domain.TradeProposal, with shares as a pointer so an absent
+// share count stays absent. The ledger treats a missing count as unknown, not as
+// zero shares, and that distinction is load-bearing for cost amortization.
+type tradeReply struct {
+	Code      string   `json:"code"`
+	Name      string   `json:"name"`
+	Side      string   `json:"side"`
+	TradeDate string   `json:"trade_date"`
+	Amount    float64  `json:"amount"`
+	Shares    *float64 `json:"shares"`
+	Fee       float64  `json:"fee"`
+	Note      string   `json:"note"`
+}
+
+// Trade reads one ledger row.
+func (s AssistantExtractors) Trade(
+	ctx context.Context, req application.AssistantExtractRequest, config domain.AIConfig,
+) (domain.TradeProposal, error) {
+	prompt := `从用户这句话里抽出一笔交易流水。
+
+输出格式：{"code": "", "name": "", "side": "", "trade_date": "YYYY-MM-DD", "amount": 0, "shares": 0, "fee": 0, "note": ""}
+
+字段要求：
+1. side 只能是 buy（买入）、sell（卖出）、dividend（分红）三者之一；
+2. amount 是这笔交易的金额，必须大于 0。买还是卖由 side 决定，不要用负数表示卖出；
+3. **shares（份额）用户没说就整个省略这个字段**，不要填 0——流水里「没记份额」和「份额是 0」是两件不同的事；
+4. fee 用户没说就省略；
+5. trade_date 用 YYYY-MM-DD。用户说「昨天」就按上面给的今天往前推一天；完全没提日期就填今天；
+6. code 用用户给的代码原文；用户只说了名字（如「茅台」）就把名字填进 name、code 留空。
+
+` + promptHeader(req)
+
+	var reply tradeReply
+	if err := s.extractInto(ctx, prompt, config, &reply, "trade"); err != nil {
+		return domain.TradeProposal{}, err
+	}
+	return domain.TradeProposal{
+		Code: strings.TrimSpace(reply.Code), Name: strings.TrimSpace(reply.Name),
+		Side: domain.TradeSide(strings.TrimSpace(reply.Side)), TradeDate: strings.TrimSpace(reply.TradeDate),
+		Amount: reply.Amount, Shares: reply.Shares, Fee: reply.Fee, Note: strings.TrimSpace(reply.Note),
+	}, nil
+}
+
+type holdingPatchReply struct {
+	Code       string   `json:"code"`
+	Remove     bool     `json:"remove"`
+	Amount     *float64 `json:"amount"`
+	CostAmount *float64 `json:"cost_amount"`
+}
+
+type holdingsReply struct {
+	Patches    []holdingPatchReply `json:"patches"`
+	CashAmount *float64            `json:"cash_amount"`
+}
+
+// Holdings reads a set of row changes against the book as it stands.
+func (s AssistantExtractors) Holdings(
+	ctx context.Context, req application.AssistantExtractRequest, config domain.AIConfig,
+) (domain.HoldingsProposal, error) {
+	var rows strings.Builder
+	for _, h := range req.Book.Holdings {
+		fmt.Fprintf(&rows, "- %s %s：金额 %.2f，成本 %.2f\n", h.Code, h.Name, h.Amount, h.CostAmount)
+	}
+	prompt := `从用户这句话里抽出对持仓的改动。
+
+输出格式：{"patches": [{"code": "", "remove": false, "amount": 0, "cost_amount": 0}], "cash_amount": 0}
+
+字段要求：
+1. 只能改下面「这本账现有的持仓」里列出的代码，不要新增代码；
+2. **用户没提到的字段整个省略**——省略表示「别动它」，填 0 表示「改成 0」，两者完全不同；
+3. remove 为 true 表示删掉这一行，此时不要同时给 amount 或 cost_amount；
+4. cash_amount 只在用户明确说了现金时才给；
+5. 用户这句话没有要求改任何东西，就返回 {"patches": []}。
+
+这本账现有的持仓：
+` + rows.String() + fmt.Sprintf("现金：%.2f\n\n", req.Book.CashAmount) + promptHeader(req)
+
+	var reply holdingsReply
+	if err := s.extractInto(ctx, prompt, config, &reply, "holdings"); err != nil {
+		return domain.HoldingsProposal{}, err
+	}
+	out := domain.HoldingsProposal{Patches: []domain.HoldingPatch{}, CashAmount: reply.CashAmount}
+	for _, patch := range reply.Patches {
+		out.Patches = append(out.Patches, domain.HoldingPatch{
+			Code: strings.TrimSpace(patch.Code), Remove: patch.Remove,
+			Amount: patch.Amount, CostAmount: patch.CostAmount,
+		})
+	}
+	return out, nil
+}
+
+type watchlistReply struct {
+	Name  string `json:"name"`
+	Items []struct {
+		Code string `json:"code"`
+		Note string `json:"note"`
+	} `json:"items"`
+}
+
+// Watchlist reads which codes to watch and where.
+func (s AssistantExtractors) Watchlist(
+	ctx context.Context, req application.AssistantExtractRequest, config domain.AIConfig,
+) (domain.WatchlistProposal, error) {
+	prompt := `从用户这句话里抽出要加入观察名单的标的。
+
+输出格式：{"name": "", "items": [{"code": "", "note": ""}]}
+
+字段要求：
+1. name 是目标名单的名字。用户点了名就用那个名字；没点名就用「观察名单」；
+2. items 里每个 code 用用户给的代码原文；用户只说了名字就把名字填进 code（后端会去解析）；
+3. note 是用户给这个标的写的备注，没有就省略。
+
+已有的名单：` + strings.Join(req.Index.Watchlists, "、") + `
+
+` + promptHeader(req)
+
+	var reply watchlistReply
+	if err := s.extractInto(ctx, prompt, config, &reply, "watchlist"); err != nil {
+		return domain.WatchlistProposal{}, err
+	}
+	out := domain.WatchlistProposal{Name: strings.TrimSpace(reply.Name), Items: []domain.WatchlistItem{}}
+	if out.Name == "" {
+		out.Name = "观察名单"
+	}
+	for _, item := range reply.Items {
+		out.Items = append(out.Items, domain.WatchlistItem{
+			Code: strings.TrimSpace(item.Code), Note: strings.TrimSpace(item.Note),
+		})
+	}
+	return out, nil
+}
+
+type alertReply struct {
+	Name       string  `json:"name"`
+	Metric     string  `json:"metric"`
+	Comparator string  `json:"comparator"`
+	Threshold  float64 `json:"threshold"`
+	Code       string  `json:"code"`
+	Severity   string  `json:"severity"`
+}
+
+// Alert reads one rule.
+func (s AssistantExtractors) Alert(
+	ctx context.Context, req application.AssistantExtractRequest, config domain.AIConfig,
+) (domain.AlertProposal, error) {
+	// The metric list is spelled out because ValidateAlertRule can only answer
+	// 「未知指标」 to an invented one, which tells the reader nothing about how to
+	// fix it.
+	prompt := `从用户这句话里抽出一条告警规则。
+
+输出格式：{"name": "", "metric": "", "comparator": "", "threshold": 0, "code": "", "severity": ""}
+
+metric 只能是以下之一：
+- holding_price_abs：某个持仓的最新价与阈值比（需要 code）
+- holding_price_pct：某个持仓今日涨跌幅（需要 code）
+- holding_gain_pct：某个持仓相对自身成本的累计盈亏，即止盈止损（需要 code）
+- portfolio_price_pct：整个组合按金额加权的今日涨跌幅
+- portfolio_gain_pct：整个组合相对总成本的累计盈亏
+- portfolio_drawdown_pct：组合当前距历史峰值的回撤（正数）
+- industry_top_weight_pct：穿透基金后单一行业占整本账的比例
+
+字段要求：
+1. comparator 只能是 lt（低于）或 gt（高于）；
+2. threshold 带符号：止损/下跌用负数（「跌 15% 提醒」→ -15），回撤用正数；
+3. code 只在 metric 需要它时给；
+4. severity 只能是 info、warning、critical，用户没说就填 warning；
+5. name 用一句能认出来的中文短语，如「茅台跌破 1600」。
+
+` + promptHeader(req)
+
+	var reply alertReply
+	if err := s.extractInto(ctx, prompt, config, &reply, "alert"); err != nil {
+		return domain.AlertProposal{}, err
+	}
+	severity := domain.AlertSeverity(strings.TrimSpace(reply.Severity))
+	if !severity.Valid() {
+		severity = domain.SeverityWarning
+	}
+	return domain.AlertProposal{Rule: domain.AlertRule{
+		Name:       strings.TrimSpace(reply.Name),
+		Metric:     domain.AlertMetric(strings.TrimSpace(reply.Metric)),
+		Comparator: domain.Comparator(strings.TrimSpace(reply.Comparator)),
+		Threshold:  reply.Threshold,
+		Code:       strings.TrimSpace(reply.Code),
+		Severity:   severity,
+		Enabled:    true,
+	}}, nil
+}
