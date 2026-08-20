@@ -1,10 +1,12 @@
 import { Suspense, useState } from 'react'
 import { NavLink, Outlet, useMatches } from 'react-router-dom'
-import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, Newspaper, Search, Settings as SettingsIcon, Target, TrendingUp, User, Users } from 'lucide-react'
+import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, MessageSquare, Newspaper, Search, Settings as SettingsIcon, Target, TrendingUp, User, Users } from 'lucide-react'
 import { useAuth } from '@/components/auth-context'
 import { BuildInfo } from '@/components/BuildInfo'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
+import { AssistantDrawer } from '@/components/assistant/AssistantDrawer'
 import { CommandPalette } from '@/components/CommandPalette'
+import { openAssistant } from '@/lib/assistant-open'
 import { openCommandPalette } from '@/lib/command-palette-open'
 import { pageTitleFrom } from '@/lib/page-title'
 import { ModelBadge } from '@/components/ModelBadge'
@@ -155,6 +157,20 @@ function AppSidebar() {
  * phone can produce. On the header it reads as a search field; below `sm` there
  * is only room for the icon.
  */
+/** Opens the assistant. Icon-only: the header is already five controls wide. */
+function AssistantTrigger() {
+  return (
+    <button
+      type="button"
+      aria-label="AI 助手"
+      onClick={openAssistant}
+      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+    >
+      <MessageSquare className="h-4 w-4" />
+    </button>
+  )
+}
+
 function SearchTrigger() {
   return (
     <>
@@ -299,6 +315,7 @@ export function AppLayout() {
           <CurrentPage />
           <div className="ml-auto flex items-center gap-1.5">
             <SearchTrigger />
+            <AssistantTrigger />
             <ThemeToggle />
             <NotificationBell />
             <UserMenu />
@@ -317,6 +334,7 @@ export function AppLayout() {
 
       <TaskCenter />
       <CommandPalette />
+      <AssistantDrawer />
     </SidebarProvider>
   )
 }
