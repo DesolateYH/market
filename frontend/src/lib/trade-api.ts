@@ -131,6 +131,11 @@ export type MarkSuggestion = {
   basis: PriceBasis
   amount: number
   delta: number
+  /**
+   * The share count behind this value may be low: the position has dividends in its
+   * ledger, and a reinvested dividend adds no shares in this model.
+   */
+  dividend_caveat?: boolean
 }
 
 /** A holding that could not be valued, and why. */
@@ -153,6 +158,8 @@ export type MarkToMarketView = {
   changed: number
   /** Why the result is empty, so "nothing to do" is not confused with "unavailable". */
   note?: string
+  /** How many valued positions carry the reinvested-dividend caveat. */
+  dividend_caveats: number
 }
 
 export type MarkToMarketResult = {

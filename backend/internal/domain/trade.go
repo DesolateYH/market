@@ -125,7 +125,10 @@ func NormalizeTrade(trade Trade, now time.Time) (Trade, error) {
 	}
 	if trade.Shares != nil {
 		if trade.Side == TradeSideDividend {
-			return Trade{}, fmt.Errorf("%w：现金分红不需要填份额", ErrInvalidTrade)
+			// Pointing the way matters: a reinvested dividend recorded as a cash one
+			// understates the share count, which now flows into the amount that
+			// mark-to-market writes onto the holding.
+			return Trade{}, fmt.Errorf("%w：分红按现金到账记账，不需要填份额；红利再投请改记为「买入」（金额填分红额，份额填再投得到的份额）", ErrInvalidTrade)
 		}
 		if *trade.Shares <= 0 || !withinMoneyRange(*trade.Shares) {
 			return Trade{}, fmt.Errorf("%w：份额必须大于 0", ErrInvalidTrade)

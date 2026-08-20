@@ -473,3 +473,39 @@ describe('TradesTab 年份筛选', () => {
     expect(screen.queryByLabelText('按年份筛选')).toBeNull()
   })
 })
+
+describe('TradesTab 分红的记账口径', () => {
+  // The form only renders once the ledger and the book have resolved, so this block
+  // needs the same fixtures as the others rather than inheriting them.
+  const setUp = () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '组合', holdings: [{ code: '005827', amount: 1000 }],
+    } as never)
+  }
+  afterEach(() => {
+    cleanup()
+    vi.mocked(listTrades).mockReset()
+    vi.mocked(getPortfolio).mockReset()
+  })
+
+  // A dividend adds no shares here, so recording a reinvested one understates the
+  // share count — which now flows into 按行情更新金额 as a low amount. The form has to
+  // say what to do instead, at the moment the choice is made.
+  it('选了分红就说明这是现金分红、红利再投该怎么记', async () => {
+    setUp()
+    renderTab()
+    fireEvent.change(await screen.findByLabelText('类型'), { target: { value: 'dividend' } })
+
+    expect(await screen.findByText(/请改选「买入」/)).toBeInTheDocument()
+    expect(screen.getByText(/不增加份额/)).toBeInTheDocument()
+  })
+
+  it('买入时不出现这段说明', async () => {
+    setUp()
+    renderTab()
+    await screen.findByLabelText('类型')
+
+    expect(screen.queryByText(/请改选「买入」/)).toBeNull()
+  })
+})

@@ -304,6 +304,16 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                 <Input id="trade-shares" inputMode="decimal" value={form.shares} onChange={(e) => setForm({ ...form, shares: e.target.value })} />
               </div>
             )}
+            {/* A dividend is modelled as cash and adds no shares. Recording a
+                reinvested one here understates the share count, which then flows
+                into 按行情更新金额 as a low amount — so the form has to say what to
+                do instead, at the moment the choice is made. */}
+            {form.side === 'dividend' && (
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                这里按<strong>现金分红</strong>记账，不增加份额。如果是<strong>红利再投</strong>，请改选「买入」：
+                金额填分红额、份额填再投得到的份额，否则份额会少算。
+              </p>
+            )}
             <div className="space-y-1">
               <Label htmlFor="trade-fee">费用（选填）</Label>
               <Input id="trade-fee" inputMode="decimal" value={form.fee} onChange={(e) => setForm({ ...form, fee: e.target.value })} />

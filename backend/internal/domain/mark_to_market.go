@@ -78,6 +78,9 @@ type MarkSuggestion struct {
 	Basis  PriceBasis `json:"basis"`
 	Amount float64    `json:"amount"`
 	Delta  float64    `json:"delta"`
+	// DividendCaveat marks a value whose share count may be understated because the
+	// position has dividends in its ledger and a reinvested one adds no shares here.
+	DividendCaveat bool `json:"dividend_caveat,omitempty"`
 	// CostAmount carries through so the caller can keep 持有收益 consistent.
 	CostAmount float64 `json:"-"`
 }
@@ -93,6 +96,13 @@ type LedgerPosition struct {
 	// it. Never 0 in that case: 0 would claim the position was free.
 	Cost *float64
 	Name string
+	// HasDividends marks a position whose ledger contains a dividend.
+	//
+	// The app models a dividend as cash: it never adds shares. A reinvested dividend
+	// recorded that way therefore understates the share count, and this figure is
+	// multiplied by a price to overwrite a real money number — so the caveat has to
+	// travel to the reader rather than be discovered from a wrong total.
+	HasDividends bool
 }
 
 // MarkSkip is a holding that cannot be marked, and why.
@@ -184,7 +194,7 @@ func MarkToMarket(
 			Code: h.Code, Name: name, CurrentAmount: h.Amount,
 			Shares: shares, Basis: basis,
 			Amount: amount, Delta: roundMoney(amount - h.Amount),
-			CostAmount: h.CostAmount,
+			CostAmount: h.CostAmount, DividendCaveat: position.HasDividends,
 		})
 	}
 
@@ -218,7 +228,7 @@ func MarkToMarket(
 		suggestion := MarkSuggestion{
 			Code: code, Name: position.Name, CurrentAmount: 0,
 			Shares: position.Shares, Basis: basis,
-			Amount: amount, Delta: amount,
+			Amount: amount, Delta: amount, DividendCaveat: position.HasDividends,
 		}
 		if position.Cost != nil {
 			suggestion.CostAmount = *position.Cost

@@ -47,6 +47,10 @@ type MarkToMarketView struct {
 	// Note explains an empty result, so "nothing to update" is never confused with
 	// "this feature is not available here".
 	Note string `json:"note,omitempty"`
+	// DividendCaveats counts the valued positions whose ledger has a dividend in it.
+	// A reinvested dividend adds no shares in this model, so those share counts may
+	// be low — and the reader is about to accept a money figure derived from them.
+	DividendCaveats int `json:"dividend_caveats"`
 }
 
 // MarkToMarketPreview works out what the book is worth at current prices.
@@ -69,6 +73,11 @@ func (s *TradeService) MarkToMarketPreview(ctx context.Context, userID, portfoli
 	for _, suggestion := range suggestions {
 		if suggestion.Material() {
 			view.Changed++
+		}
+	}
+	for _, suggestion := range append(append([]domain.MarkSuggestion{}, suggestions...), missing...) {
+		if suggestion.DividendCaveat {
+			view.DividendCaveats++
 		}
 	}
 	switch {
@@ -207,6 +216,7 @@ func (s *TradeService) markToMarket(
 		if code.RemainingShares != nil && code.Unknown == "" {
 			ledger[domain.NormalizeCode(code.Code)] = domain.LedgerPosition{
 				Shares: *code.RemainingShares, Cost: code.RemainingCost, Name: code.Name,
+				HasDividends: code.DividendAmount > 0,
 			}
 		}
 	}

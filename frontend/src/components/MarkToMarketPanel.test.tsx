@@ -22,6 +22,7 @@ const view: MarkToMarketView = {
   missing: [],
   as_of_note: '按2026-08-19的净值',
   changed: 1,
+  dividend_caveats: 0,
 }
 
 function renderPanel(entry = '/portfolios/p1') {
@@ -113,7 +114,7 @@ describe('MarkToMarketPanel', () => {
   it('没有需要改的时候不给按钮', async () => {
     vi.mocked(previewMarkToMarket).mockResolvedValue({
       suggestions: view.suggestions, skipped: [], missing: [], changed: 0,
-      note: '金额都已经是最新行情的价了，没有需要改的。',
+      dividend_caveats: 0, note: '金额都已经是最新行情的价了，没有需要改的。',
     })
     await open()
 
@@ -125,7 +126,7 @@ describe('MarkToMarketPanel', () => {
   it('一个都算不出来时说明要先记流水', async () => {
     vi.mocked(previewMarkToMarket).mockResolvedValue({
       suggestions: [], skipped: [{ code: '110022', reason: '流水里没有这个标的，算不出持有份额' }],
-      missing: [], changed: 0,
+      missing: [], changed: 0, dividend_caveats: 0,
       note: '没有一个持仓能按行情估值——需要先在交易流水里记录买入份额。',
     })
     await open()
@@ -163,6 +164,7 @@ describe('MarkToMarketPanel 流水里有、持仓表里没有', () => {
     }],
     as_of_note: '按2026-08-19的净值',
     changed: 0,
+    dividend_caveats: 0,
   }
   afterEach(() => {
     cleanup()
@@ -194,5 +196,34 @@ describe('MarkToMarketPanel 流水里有、持仓表里没有', () => {
     expect(await screen.findByText(/补上的持仓会带着流水算出的成本/)).toBeInTheDocument()
     await acceptConfirm()
     await waitFor(() => expect(applyMarkToMarket).toHaveBeenCalledWith('p1'))
+  })
+})
+
+describe('MarkToMarketPanel 红利再投的坑', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The share count is multiplied by a price to overwrite a real money figure, so a
+  // count that may be low has to be said before the button — not discovered later
+  // from a total that looks wrong.
+  it('流水里有分红时，先说明份额可能少算', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue({ ...view, dividend_caveats: 1 })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+
+    expect(await screen.findByText(/其中 1 个标的的流水里有分红记录/)).toBeInTheDocument()
+    expect(screen.getByText(/份额填再投得到的份额/)).toBeInTheDocument()
+  })
+
+  // A warning on every row would be noise and would stop meaning anything.
+  it('没有分红时不加这段警告', async () => {
+    vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /按行情更新金额/ }))
+
+    await waitFor(() => expect(screen.getByText('易方达消费')).toBeInTheDocument())
+    expect(screen.queryByText(/流水里有分红记录/)).toBeNull()
   })
 })

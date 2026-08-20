@@ -401,3 +401,44 @@ func TestMarkToMarketAsksForAMissingPositionsQuote(t *testing.T) {
 		t.Fatalf("asked for %q", asked)
 	}
 }
+
+// The app models a dividend as cash and never adds shares for it. A 红利再投 recorded
+// that way understates the share count — and that count is multiplied by a price to
+// overwrite a real money figure, so the caveat has to reach the reader rather than be
+// discovered from a total that looks low.
+func TestMarkToMarketFlagsAPositionWithDividendsInItsLedger(t *testing.T) {
+	svc, _ := markService(t,
+		[]domain.Holding{{Code: "110022", Amount: 10000}},
+		[]domain.Trade{
+			markTrade("110022", domain.TradeSideBuy, "2026-01-05", 9000, 5000),
+			{PortfolioID: "p1", Code: "110022", Side: domain.TradeSideDividend, TradeDate: "2026-06-01", Amount: 200},
+		},
+		&stubMarkQuotes{quotes: map[string]domain.AssetQuote{"110022": {NetValue: "2.2"}}},
+	)
+
+	view, err := svc.MarkToMarketPreview(context.Background(), "u1", "p1")
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if len(view.Suggestions) != 1 || !view.Suggestions[0].DividendCaveat {
+		t.Fatalf("suggestions = %+v", view.Suggestions)
+	}
+	if view.DividendCaveats != 1 {
+		t.Fatalf("caveats = %d", view.DividendCaveats)
+	}
+}
+
+// A position with no dividends carries no caveat: a warning on every row would be
+// noise and would stop meaning anything.
+func TestMarkToMarketDoesNotFlagAPositionWithoutDividends(t *testing.T) {
+	svc, _ := markService(t,
+		[]domain.Holding{{Code: "110022", Amount: 10000}},
+		[]domain.Trade{markTrade("110022", domain.TradeSideBuy, "2026-01-05", 9000, 5000)},
+		&stubMarkQuotes{quotes: map[string]domain.AssetQuote{"110022": {NetValue: "2.2"}}},
+	)
+
+	view, _ := svc.MarkToMarketPreview(context.Background(), "u1", "p1")
+	if view.DividendCaveats != 0 || view.Suggestions[0].DividendCaveat {
+		t.Fatalf("view = %+v", view)
+	}
+}

@@ -194,6 +194,17 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
                   </div>
                 ) : null}
 
+                {/* The share count is multiplied by a price to overwrite a real money
+                    figure, so a count that may be low has to be said before the
+                    button, not discovered from a total that looks wrong. */}
+                {data.dividend_caveats > 0 ? (
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    其中 {data.dividend_caveats} 个标的的流水里有分红记录。分红在这里按现金记账、不增加份额——
+                    如果那几笔其实是<strong>红利再投</strong>，份额会少算、这里算出的金额也会偏低。
+                    红利再投请记为「买入」（金额填分红额，份额填再投得到的份额）。
+                  </p>
+                ) : null}
+
                 {data.note ? <InlineEmpty hint={data.note} /> : null}
 
                 {data.changed > 0 || data.missing.length > 0 ? (
