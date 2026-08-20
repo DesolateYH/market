@@ -379,6 +379,15 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
               <CardContent>
                 <p className="text-2xl font-bold tabular-nums">{formatMoney(basis.net_invested, 2)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">买入 + 费用 − 卖出 − 分红。只看现金，不需要份额，所以永远算得出来。</p>
+                {/* Fees only ever showed up one row at a time. Saying they are already
+                    inside 已实现盈亏 matters: otherwise it reads as a number to
+                    subtract again. */}
+                {basis.fee_total > 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    其中累计费用 <span className="font-medium tabular-nums text-foreground">{formatMoney(basis.fee_total, 2)}</span>
+                    ——已经算进上面的净投入和已实现盈亏里了，这里单列只是让它别一直藏在每一行里。
+                  </p>
+                ) : null}
               </CardContent>
             </Card>
             <Card>

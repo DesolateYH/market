@@ -63,6 +63,14 @@ export type YearlyRealized = {
 }
 
 export type LedgerBasis = {
+  /**
+   * Every fee in the ledger.
+   *
+   * Already inside realized_pnl — a buy's fee raises the cost, a sale's lowers the
+   * proceeds — so it is not a further deduction. It is shown because fees are real
+   * money that only ever appeared one row at a time.
+   */
+  fee_total: number
   by_code: CodeBasis[]
   net_invested: number
   realized_pnl: number

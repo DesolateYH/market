@@ -24,7 +24,7 @@ vi.mock('@/lib/trade-api', async () => {
   }
 })
 
-const emptyLedger: TradeLedger = { trades: [], basis: { by_code: [], net_invested: 0, realized_pnl: 0 } }
+const emptyLedger: TradeLedger = { trades: [], basis: { by_code: [], net_invested: 0, realized_pnl: 0, fee_total: 0 } }
 
 const ledger: TradeLedger = {
   trades: [
@@ -45,6 +45,7 @@ const ledger: TradeLedger = {
       realized_pnl: 299.5, closed: false, trade_count: 2,
     }],
     net_invested: -799.5,
+    fee_total: 2.5,
     realized_pnl: 299.5,
   },
 }
@@ -507,5 +508,42 @@ describe('TradesTab 分红的记账口径', () => {
     await screen.findByLabelText('类型')
 
     expect(screen.queryByText(/请改选「买入」/)).toBeNull()
+  })
+})
+
+describe('TradesTab 累计费用', () => {
+  const setUp = () => {
+    vi.mocked(listTrades).mockResolvedValue(ledger)
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '组合', holdings: [{ code: '005827', amount: 1000 }],
+    } as never)
+  }
+  afterEach(() => {
+    cleanup()
+    vi.mocked(listTrades).mockReset()
+    vi.mocked(getPortfolio).mockReset()
+  })
+
+  // Fees only ever appeared one row at a time, and the total is the answer to "am I
+  // trading too much".
+  it('给出累计费用，并说明它已经算在上面的数里了', async () => {
+    setUp()
+    renderTab()
+
+    expect(await screen.findByText(/其中累计费用/)).toBeInTheDocument()
+    expect(screen.getByText('¥2.50')).toBeInTheDocument()
+    // Without this the number reads as something to subtract again.
+    expect(screen.getByText(/已经算进上面的净投入和已实现盈亏里了/)).toBeInTheDocument()
+  })
+
+  it('没有费用时不显示这一行', async () => {
+    vi.mocked(listTrades).mockResolvedValue({ ...ledger, basis: { ...ledger.basis, fee_total: 0 } })
+    vi.mocked(getPortfolio).mockResolvedValue({
+      id: 'p1', name: '组合', holdings: [{ code: '005827', amount: 1000 }],
+    } as never)
+    renderTab()
+
+    await waitFor(() => expect(screen.getByText('净投入')).toBeInTheDocument())
+    expect(screen.queryByText(/其中累计费用/)).toBeNull()
   })
 })

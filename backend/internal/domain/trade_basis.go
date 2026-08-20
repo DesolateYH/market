@@ -39,6 +39,15 @@ type LedgerBasis struct {
 	// the rest: a total that silently drops them reads as complete.
 	RealizedPnL  float64  `json:"realized_pnl"`
 	SkippedCodes []string `json:"skipped_codes,omitempty"`
+	// FeeTotal is every fee recorded in the ledger.
+	//
+	// It is already inside RealizedPnL — a buy's fee raises the cost and a sale's
+	// lowers the proceeds — so this is not a further deduction. It is here because
+	// fees are real money that only ever appeared one row at a time, and the total is
+	// the answer to "am I trading too much". Codes whose cost could not be amortized
+	// still paid theirs, so they count: dropping them would understate the figure for
+	// exactly the book most worth looking at.
+	FeeTotal float64 `json:"fee_total"`
 	// ByYear decomposes RealizedPnL by the year the money was banked in, newest
 	// first. Years with no realizing event are absent rather than zero.
 	ByYear []YearlyRealized `json:"by_year,omitempty"`
@@ -228,6 +237,7 @@ func BuildLedgerBasis(trades []Trade) LedgerBasis {
 		basis.ByCode = append(basis.ByCode, out)
 
 		basis.NetInvested += out.BuyAmount + out.FeeAmount - out.SellAmount - out.DividendAmount
+		basis.FeeTotal += out.FeeAmount
 		if out.RealizedPnL != nil {
 			basis.RealizedPnL += *out.RealizedPnL
 			amortizable[out.Code] = true
@@ -239,6 +249,7 @@ func BuildLedgerBasis(trades []Trade) LedgerBasis {
 	sort.Slice(basis.ByCode, func(i, j int) bool { return basis.ByCode[i].Code < basis.ByCode[j].Code })
 	sort.Strings(basis.SkippedCodes)
 	basis.NetInvested = round2(basis.NetInvested)
+	basis.FeeTotal = round2(basis.FeeTotal)
 	basis.RealizedPnL = round2(basis.RealizedPnL)
 	return basis
 }
