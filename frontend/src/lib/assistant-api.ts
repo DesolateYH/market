@@ -1,0 +1,109 @@
+import { createClient } from './http'
+import type { AlertMetric, AlertSeverity, Comparator } from './alert-api'
+import type { ChatMessage } from './assistant-history'
+
+// A turn is at least two model calls, so it needs more room than the default.
+const client = createClient(120_000)
+
+export type ProposalKind =
+  | 'add_trade'
+  | 'patch_holdings'
+  | 'watchlist_add'
+  | 'create_alert'
+  | 'import_holdings'
+
+export type TradeProposal = {
+  code: string
+  name?: string
+  side: 'buy' | 'sell' | 'dividend'
+  trade_date: string
+  amount: number
+  /** Absent means the share count was not recorded — which is not the same as zero. */
+  shares?: number
+  fee?: number
+  note?: string
+}
+
+export type HoldingPatch = {
+  code: string
+  remove?: boolean
+  /** Absent means leave it alone; 0 means change it to zero. */
+  amount?: number
+  cost_amount?: number
+}
+
+export type HoldingsProposal = { patches: HoldingPatch[]; cash_amount?: number }
+
+export type WatchlistProposal = {
+  watchlist_id?: string
+  name: string
+  items: { code: string; note?: string }[]
+}
+
+/**
+ * Every field domain.AlertRule carries at the proposal boundary, not just the ones
+ * the card renders. The proposal is echoed back to apply, so a field named here and
+ * dropped there would arrive at ValidateAlertRule as a zero — a cooldown the
+ * extractor set would silently become 0 minutes.
+ */
+export type AlertRuleDraft = {
+  name: string
+  metric: AlertMetric
+  comparator: Comparator
+  threshold: number
+  code?: string
+  severity: AlertSeverity
+  enabled: boolean
+  portfolio_id?: string
+  channels?: string[]
+  cooldown_minutes?: number
+  /** "HH:MM"; both absent = no quiet window. */
+  quiet_from?: string
+  quiet_to?: string
+}
+
+export type AlertProposal = { rule: AlertRuleDraft }
+
+/** `warnings` is the import preview's own segmented report, passed through verbatim. */
+export type ImportProposal = { import_id: string; recognized: number; warnings?: string[] }
+
+/**
+ * One write the assistant is asking permission for.
+ *
+ * Editable before confirming, and echoed back to apply — which revalidates, so a
+ * corrected figure is honoured and a bad edit is caught server-side.
+ */
+export type Proposal = {
+  kind: ProposalKind
+  summary: string
+  /** Empty means the server could not tell which book; the card must ask. */
+  portfolio_id?: string
+  trade?: TradeProposal
+  holdings?: HoldingsProposal
+  watchlist?: WatchlistProposal
+  alert?: AlertProposal
+  import?: ImportProposal
+  /** Why this cannot be applied yet, in the domain's own words. */
+  problems?: string[]
+}
+
+export type AssistantTurnResult = {
+  reply: string
+  proposals: Proposal[]
+  /** Set when the turn started a recognition task; subscribe to the task centre. */
+  task_id?: string
+}
+
+export type AssistantApplyResult = { applied?: string; problems?: string[] }
+
+export async function assistantTurn(body: {
+  message: string
+  portfolio_id?: string
+  history: ChatMessage[]
+}): Promise<AssistantTurnResult> {
+  return (await client.post<AssistantTurnResult>('/assistant/turn', body)).data
+}
+
+export async function assistantApply(proposal: Proposal): Promise<AssistantApplyResult> {
+  return (await client.post<AssistantApplyResult>('/assistant/apply', { proposal })).data
+}
