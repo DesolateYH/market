@@ -1,0 +1,87 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"market-backend/internal/application"
+	"market-backend/internal/domain"
+	"market-backend/internal/infrastructure/repository"
+
+	"github.com/gin-gonic/gin"
+)
+
+// AssistantUseCase is the chat drawer's two operations (application.AssistantService).
+type AssistantUseCase interface {
+	Turn(ctx context.Context, userID string, cmd application.AssistantTurnCommand) (application.AssistantTurnResult, error)
+	Apply(ctx context.Context, userID string, p domain.Proposal) (application.AssistantApplyResult, error)
+}
+
+type AssistantHandler struct {
+	assistant AssistantUseCase
+}
+
+func NewAssistantHandler(a AssistantUseCase) AssistantHandler {
+	return AssistantHandler{assistant: a}
+}
+
+// Turn classifies one message and answers with whatever it proposes.
+func (h AssistantHandler) Turn(c *gin.Context) {
+	if h.assistant == nil {
+		writeError(c, http.StatusServiceUnavailable, "UNAVAILABLE", "本服务未启用 AI 助手")
+		return
+	}
+	var cmd application.AssistantTurnCommand
+	if err := c.ShouldBindJSON(&cmd); err != nil {
+		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "请求格式不正确")
+		return
+	}
+	result, err := h.assistant.Turn(c.Request.Context(), currentUserID(c), cmd)
+	if err != nil {
+		writeAssistantError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+// assistantApplyBody wraps the echoed proposal.
+type assistantApplyBody struct {
+	Proposal domain.Proposal `json:"proposal"`
+}
+
+// Apply performs one confirmed proposal.
+//
+// Problems come back as a 200: nothing was written, but that is a normal answer to a
+// proposal the user edited into an invalid state, not a failed request.
+func (h AssistantHandler) Apply(c *gin.Context) {
+	if h.assistant == nil {
+		writeError(c, http.StatusServiceUnavailable, "UNAVAILABLE", "本服务未启用 AI 助手")
+		return
+	}
+	var body assistantApplyBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "请求格式不正确")
+		return
+	}
+	result, err := h.assistant.Apply(c.Request.Context(), currentUserID(c), body.Proposal)
+	if err != nil {
+		writeAssistantError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+// writeAssistantError keeps 「你的输入有问题」 apart from 「上游挂了」, which is the
+// distinction the whole failure taxonomy rests on.
+func writeAssistantError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+		writeError(c, http.StatusNotFound, "NOT_FOUND", "组合不存在")
+	case errors.Is(err, domain.ErrInvalidPortfolio), errors.Is(err, domain.ErrInvalidAIConfig),
+		errors.Is(err, domain.ErrInvalidTrade), errors.Is(err, domain.ErrInvalidAlert):
+		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+	default:
+		writeInternalError(c, err)
+	}
+}

@@ -181,7 +181,17 @@ func (s *AssistantService) aiConfig(ctx context.Context, userID string) (domain.
 	if s.config == nil {
 		return domain.AIConfig{}, fmt.Errorf("%w：本服务未启用 AI 助手", domain.ErrInvalidPortfolio)
 	}
-	return s.config.GetAIConfig(ctx, userID)
+	config, err := s.config.GetAIConfig(ctx, userID)
+	if err != nil {
+		return domain.AIConfig{}, err
+	}
+	// Validated here, as AskService does, so an account with no AI configured gets
+	// 「AI 配置无效：缺少 API Key」 rather than a 500 from the first provider call. A
+	// generic server error reads as a bug in the app rather than a setting to fill in.
+	if err := config.Validate(); err != nil {
+		return domain.AIConfig{}, err
+	}
+	return config, nil
 }
 
 // today is the exchange calendar day, so 「昨天」 resolves against the market's

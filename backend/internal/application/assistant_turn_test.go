@@ -65,7 +65,12 @@ func (s *stubAssistantAsk) Ask(_ context.Context, _ string, cmd AskCommand) (Ask
 type stubAssistantConfig struct{}
 
 func (stubAssistantConfig) GetAIConfig(context.Context, string) (domain.AIConfig, error) {
-	return domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, APIKey: "k", ModelName: "m"}, nil
+	return domain.AIConfig{
+		Provider:  domain.AIProviderOpenAICompatible,
+		BaseURL:   "https://example.invalid/v1",
+		APIKey:    "k",
+		ModelName: "m",
+	}, nil
 }
 
 func (stubAssistantConfig) GetSourceConfig(context.Context) (domain.SourceConfig, error) {
@@ -241,5 +246,37 @@ func TestTurnRejectsAnEmptyMessage(t *testing.T) {
 	if _, err := turnService(router, &stubExtractors{}, nil, mainBook()).
 		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "   "}); err == nil {
 		t.Fatal("expected an empty message to be refused")
+	}
+}
+
+// 没配 AI 时要给出「AI 配置无效」那条哨兵，好让 handler 答 400 加 domain 原话——
+// 一个 500 读起来像 app 有 bug，而不是像一个待填的设置。
+type stubUnconfiguredAI struct{}
+
+func (stubUnconfiguredAI) GetAIConfig(context.Context, string) (domain.AIConfig, error) {
+	return domain.AIConfig{}, nil
+}
+
+func (stubUnconfiguredAI) GetSourceConfig(context.Context) (domain.SourceConfig, error) {
+	return domain.DefaultSourceConfig(), nil
+}
+
+func TestTurnSaysTheAIIsNotConfiguredRatherThanFailingLater(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentUnknown}}
+	svc := NewAssistantService(AssistantServiceArgs{
+		Portfolios: stubAssistantPortfolios{books: mainBook()},
+		Router:     router,
+		Extractors: &stubExtractors{},
+		Config:     stubUnconfiguredAI{},
+		Now:        func() time.Time { return time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC) },
+	})
+
+	_, err := svc.Turn(context.Background(), "u1", AssistantTurnCommand{Message: "记一笔"})
+	if !errors.Is(err, domain.ErrInvalidAIConfig) {
+		t.Fatalf("err = %v, want it to wrap ErrInvalidAIConfig", err)
+	}
+	// 没配就别去打 provider。
+	if router.calls != 0 {
+		t.Fatalf("routed %d times with no AI configured", router.calls)
 	}
 }

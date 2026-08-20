@@ -62,6 +62,7 @@ type RouterArgs struct {
 	VerdictHandler        VerdictHandler
 	AskHandler            AskHandler
 	AssetDetailHandler    AssetDetailHandler
+	AssistantHandler      AssistantHandler
 	AllowedOrigins        []string
 }
 
@@ -87,6 +88,13 @@ var trustedProxyCIDRs = []string{
 // than once or twice, so there is no reason for it to share the allowance that a
 // dashboard's dozen requests need.
 const loginAttemptsPerMinute = 10
+
+// assistantTurnsPerMinute bounds chat turns from one address.
+//
+// Each turn is at least two model calls, and the drawer is global — a stray Enter is
+// a call. The global 60 a minute is far too loose for something that may be spending a
+// paid API's quota.
+const assistantTurnsPerMinute = 12
 
 func NewRouter(args RouterArgs) *gin.Engine {
 	router := gin.New()
@@ -195,6 +203,9 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/portfolios/:id/industry-mix", args.IndustryMixHandler.Get)
 		api.GET("/industry-mix", args.IndustryMixHandler.Account)
 		api.POST("/portfolios/:id/ask", requireJSONContentType(), args.AskHandler.Ask)
+		api.POST("/assistant/turn", simpleRateLimit(assistantTurnsPerMinute, time.Minute),
+			requireJSONContentType(), args.AssistantHandler.Turn)
+		api.POST("/assistant/apply", requireJSONContentType(), args.AssistantHandler.Apply)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
 		api.GET("/portfolios/:id/export", args.PortfolioHandler.Export)
 		api.GET("/portfolios/:id/trades", args.TradeHandler.List)
