@@ -14,13 +14,14 @@ import (
 )
 
 type fakeAssistantUC struct {
-	turnResult  application.AssistantTurnResult
-	turnErr     error
-	applyResult application.AssistantApplyResult
-	applyErr    error
-	gotTurn     application.AssistantTurnCommand
-	gotProposal domain.Proposal
-	turns       int
+	turnResult   application.AssistantTurnResult
+	turnErr      error
+	applyResult  application.AssistantApplyResult
+	applyErr     error
+	gotTurn      application.AssistantTurnCommand
+	gotImageTurn application.AssistantTurnImageCommand
+	gotProposal  domain.Proposal
+	turns        int
 }
 
 func (f *fakeAssistantUC) Turn(_ context.Context, _ string, cmd application.AssistantTurnCommand) (application.AssistantTurnResult, error) {

@@ -30,6 +30,53 @@ func NewPortfolioImportHandler(importer PortfolioImportUseCase, store *applicati
 	return PortfolioImportHandler{importer: importer, store: store, tasks: tasks}
 }
 
+// maxUploadedImageBytes is the ceiling for one screenshot. It matches the route's
+// requestSizeLimit, so an oversized file is refused with a sentence rather than a
+// truncated read.
+const maxUploadedImageBytes = 8 << 20
+
+// readUploadedImage pulls the "image" part out of a multipart request and answers
+// with it, or writes the error and returns false.
+//
+// Shared by the import endpoint and the assistant's turn: the same limit, the same
+// format check and the same wording, because to the user it is the same act.
+func readUploadedImage(c *gin.Context) (application.ImportImage, bool) {
+	file, err := c.FormFile("image")
+	if err != nil {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请先选择要识别的截图")
+		return application.ImportImage{}, false
+	}
+	contentType := file.Header.Get("Content-Type")
+	if contentType == "" || contentType == "application/octet-stream" {
+		contentType = detectImageContentTypeFromFilename(file.Filename)
+	}
+	opened, err := file.Open()
+	if err != nil {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return application.ImportImage{}, false
+	}
+	defer opened.Close()
+
+	bytes, err := io.ReadAll(io.LimitReader(opened, maxUploadedImageBytes+1))
+	if err != nil {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return application.ImportImage{}, false
+	}
+	if len(bytes) > maxUploadedImageBytes {
+		writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 8MB 上限，请压缩后重试")
+		return application.ImportImage{}, false
+	}
+
+	image := application.ImportImage{Filename: file.Filename, ContentType: contentType, Bytes: bytes}
+	// Checked here rather than left to the worker: a wrong format is the user's to
+	// fix, and a failed task is a slower, vaguer way of telling them so.
+	if err := application.ValidateImportImage(image); err != nil {
+		writePortfolioImportError(c, err)
+		return application.ImportImage{}, false
+	}
+	return image, true
+}
+
 // UploadScreenshot parks the picture and queues the recognition, answering with
 // the task id.
 //
@@ -42,30 +89,8 @@ func NewPortfolioImportHandler(importer PortfolioImportUseCase, store *applicati
 // progress arrives over the task stream, and the preview is collected by id —
 // which is also what lets a reload pick the same import back up.
 func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
-	file, err := c.FormFile("image")
-	if err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请先选择要识别的截图")
-		return
-	}
-	contentType := file.Header.Get("Content-Type")
-	if contentType == "" || contentType == "application/octet-stream" {
-		contentType = detectImageContentTypeFromFilename(file.Filename)
-	}
-	opened, err := file.Open()
-	if err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
-		return
-	}
-	defer opened.Close()
-
-	const maxImageBytes = 8 << 20
-	bytes, err := io.ReadAll(io.LimitReader(opened, maxImageBytes+1))
-	if err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
-		return
-	}
-	if len(bytes) > maxImageBytes {
-		writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 8MB 上限，请压缩后重试")
+	image, ok := readUploadedImage(c)
+	if !ok {
 		return
 	}
 	totalAmount := 0.0
@@ -78,13 +103,6 @@ func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
 		totalAmount = parsed
 	}
 
-	image := application.ImportImage{Filename: file.Filename, ContentType: contentType, Bytes: bytes}
-	// Checked here rather than left to the worker: a wrong format is the user's
-	// to fix, and a failed task is a slower, vaguer way of telling them so.
-	if err := application.ValidateImportImage(image); err != nil {
-		writePortfolioImportError(c, err)
-		return
-	}
 	if h.store == nil || h.tasks == nil {
 		writeError(c, http.StatusServiceUnavailable, "IMPORT_UNAVAILABLE", "截图导入未启用")
 		return

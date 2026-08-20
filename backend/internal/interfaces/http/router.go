@@ -203,8 +203,11 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/portfolios/:id/industry-mix", args.IndustryMixHandler.Get)
 		api.GET("/industry-mix", args.IndustryMixHandler.Account)
 		api.POST("/portfolios/:id/ask", requireJSONContentType(), args.AskHandler.Ask)
+		// No requireJSONContentType here: a screenshot arrives as multipart, and the
+		// handler branches on the content type itself. The size limit is the guard
+		// that matters for an upload route.
 		api.POST("/assistant/turn", simpleRateLimit(assistantTurnsPerMinute, time.Minute),
-			requireJSONContentType(), args.AssistantHandler.Turn)
+			requestSizeLimit(8<<20), args.AssistantHandler.Turn)
 		api.POST("/assistant/apply", requireJSONContentType(), args.AssistantHandler.Apply)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
 		api.GET("/portfolios/:id/export", args.PortfolioHandler.Export)

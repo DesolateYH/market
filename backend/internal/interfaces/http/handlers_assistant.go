@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -15,6 +17,7 @@ import (
 // AssistantUseCase is the chat drawer's two operations (application.AssistantService).
 type AssistantUseCase interface {
 	Turn(ctx context.Context, userID string, cmd application.AssistantTurnCommand) (application.AssistantTurnResult, error)
+	TurnWithImage(ctx context.Context, userID string, cmd application.AssistantTurnImageCommand) (application.AssistantTurnResult, error)
 	Apply(ctx context.Context, userID string, p domain.Proposal) (application.AssistantApplyResult, error)
 }
 
@@ -32,12 +35,45 @@ func (h AssistantHandler) Turn(c *gin.Context) {
 		writeError(c, http.StatusServiceUnavailable, "UNAVAILABLE", "本服务未启用 AI 助手")
 		return
 	}
+	// A picture arrives as multipart; everything else is JSON. One route rather than
+	// two, because to the drawer it is the same act — send what I have.
+	if strings.HasPrefix(c.ContentType(), "multipart/form-data") {
+		h.turnWithImage(c)
+		return
+	}
 	var cmd application.AssistantTurnCommand
 	if err := c.ShouldBindJSON(&cmd); err != nil {
 		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "请求格式不正确")
 		return
 	}
 	result, err := h.assistant.Turn(c.Request.Context(), currentUserID(c), cmd)
+	if err != nil {
+		writeAssistantError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+// turnWithImage is the same turn with a picture attached.
+func (h AssistantHandler) turnWithImage(c *gin.Context) {
+	image, ok := readUploadedImage(c)
+	if !ok {
+		return
+	}
+	var history []application.AssistantTurnMessage
+	if raw := strings.TrimSpace(c.PostForm("history")); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &history); err != nil {
+			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "对话历史格式不正确")
+			return
+		}
+	}
+	result, err := h.assistant.TurnWithImage(c.Request.Context(), currentUserID(c), application.AssistantTurnImageCommand{
+		Message:            c.PostForm("message"),
+		CurrentPortfolioID: c.PostForm("portfolio_id"),
+		Intent:             c.PostForm("intent"),
+		History:            history,
+		Image:              image,
+	})
 	if err != nil {
 		writeAssistantError(c, err)
 		return

@@ -374,22 +374,6 @@ func main() {
 	portfolioMgmt := application.NewPortfolioManagementService(portfolioRepo, nameResolver).
 		WithSnapshots(snapshotService)
 	watchlistService := application.NewWatchlistService(watchlistRepo)
-
-	// The assistant proposes; it never writes. Every writer below is the same service
-	// the corresponding form calls, so the guards those services carry keep applying.
-	assistantService := application.NewAssistantService(application.AssistantServiceArgs{
-		Portfolios:      portfolioRepo,
-		Watchlists:      watchlistService,
-		Alerts:          alertService,
-		Router:          ai.NewAssistantRouter(),
-		Extractors:      ai.NewAssistantExtractors(),
-		Ask:             askService,
-		Config:          settingsService,
-		Trades:          tradeService,
-		BookWriter:      portfolioMgmt,
-		WatchlistWriter: watchlistService,
-		AlertWriter:     alertService,
-	})
 	orchestrator := application.NewAnalysisOrchestrator(application.AnalysisOrchestratorArgs{
 		Portfolios:     portfolioRepo,
 		Runs:           runRepo,
@@ -462,6 +446,24 @@ func main() {
 			},
 		},
 	})
+	// The assistant proposes; it never writes. Every writer below is the same service
+	// the corresponding form calls, so the guards those services carry keep applying.
+	assistantService := application.NewAssistantService(application.AssistantServiceArgs{
+		Portfolios:      portfolioRepo,
+		Watchlists:      watchlistService,
+		Alerts:          alertService,
+		Router:          ai.NewAssistantRouter(),
+		Extractors:      ai.NewAssistantExtractors(),
+		Ask:             askService,
+		Config:          settingsService,
+		Trades:          tradeService,
+		BookWriter:      portfolioMgmt,
+		WatchlistWriter: watchlistService,
+		AlertWriter:     alertService,
+		Screenshots:     application.NewScreenshotQueue(importStore, taskRegistry),
+		Vision:          ai.NewAssistantVision(),
+	})
+
 	taskRegistry.Start()
 	scheduleService := application.NewScheduleService(application.ScheduleServiceArgs{
 		Schedules:     scheduleRepo,

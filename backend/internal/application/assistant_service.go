@@ -39,6 +39,10 @@ type AssistantServiceArgs struct {
 	BookWriter      AssistantBookWriter
 	WatchlistWriter AssistantWatchlistWriter
 	AlertWriter     AssistantAlertWriter
+	// The image path. Screenshots reuse the recognition that already exists; Vision
+	// reads a settlement note, which is a different picture entirely.
+	Screenshots AssistantScreenshotQueue
+	Vision      AssistantVisionPort
 	// Now is injectable so 「昨天」 resolves against a fixed date in tests.
 	Now func() time.Time
 }
@@ -58,6 +62,9 @@ type AssistantService struct {
 	bookWriter      AssistantBookWriter
 	watchlistWriter AssistantWatchlistWriter
 	alertWriter     AssistantAlertWriter
+
+	screenshots AssistantScreenshotQueue
+	vision      AssistantVisionPort
 
 	now func() time.Time
 }
@@ -81,6 +88,9 @@ func NewAssistantService(args AssistantServiceArgs) *AssistantService {
 		watchlistWriter: args.WatchlistWriter,
 		alertWriter:     args.AlertWriter,
 
+		screenshots: args.Screenshots,
+		vision:      args.Vision,
+
 		now: now,
 	}
 }
@@ -100,6 +110,8 @@ type AssistantTurnResult struct {
 	Proposals []domain.Proposal `json:"proposals"`
 	// TaskID is set when the turn started a recognition task.
 	TaskID string `json:"task_id,omitempty"`
+	// ImportID is the recognition the drawer collects once TaskID succeeds.
+	ImportID string `json:"import_id,omitempty"`
 }
 
 // Turn classifies one message and produces whatever it is asking for.
@@ -298,4 +310,170 @@ func (s *AssistantService) book(ctx context.Context, userID, portfolioID string)
 		}
 	}
 	return domain.Portfolio{}
+}
+
+// AssistantVisionPort reads a trade confirmation screenshot. Holdings screenshots
+// go through the existing import task instead — see AssistantScreenshotQueue.
+type AssistantVisionPort interface {
+	TradesFromImage(ctx context.Context, req AssistantImageRequest, config domain.AIConfig) ([]domain.TradeProposal, error)
+}
+
+// AssistantImageRequest is one picture plus whatever was said with it.
+type AssistantImageRequest struct {
+	Image ImportImage
+	// Note is the user's own words, which are the strongest hint available.
+	Note string
+	// Today comes from the server: a model left to guess the date resolves
+	// 「今天」 to whenever it thinks it is.
+	Today string
+}
+
+// AssistantTurnImageCommand is one message that came with a picture.
+type AssistantTurnImageCommand struct {
+	Message            string
+	CurrentPortfolioID string
+	// Intent, when set, is the user pressing 「这是交易记录」 — an explicit answer
+	// that overrides the guess, so nothing needs routing.
+	Intent  string
+	History []AssistantTurnMessage
+	Image   ImportImage
+}
+
+// TurnWithImage handles a turn that came with a picture.
+//
+// The router never sees the bytes: it is told there is an image and decides on the
+// text alone, which keeps it a cheap text call. With no text there is nothing to
+// route, so the picture is taken as a holdings screenshot — far more common than a
+// settlement note — and the reply says so, with a switch on the client for the
+// other reading. A wrong guess costs one recognition and writes nothing.
+func (s *AssistantService) TurnWithImage(
+	ctx context.Context, userID string, cmd AssistantTurnImageCommand,
+) (AssistantTurnResult, error) {
+	if err := ValidateImportImage(cmd.Image); err != nil {
+		return AssistantTurnResult{}, err
+	}
+	message := strings.TrimSpace(cmd.Message)
+
+	// The explicit switch. Nothing to route: the user has answered the question.
+	if cmd.Intent == string(IntentAddTrade) {
+		return s.tradesFromImage(ctx, userID, cmd, message)
+	}
+
+	// No text and no override: take it as a holdings screenshot. Deliberately before
+	// the AI config read — parking a picture for the existing recognition task needs
+	// no chat model at all.
+	if message == "" {
+		return s.queueScreenshot(userID, cmd.Image)
+	}
+
+	aiConfig, err := s.aiConfig(ctx, userID)
+	if err != nil {
+		return AssistantTurnResult{}, err
+	}
+	if s.router == nil {
+		return AssistantTurnResult{}, fmt.Errorf("%w：本服务未启用 AI 助手", domain.ErrInvalidPortfolio)
+	}
+	route, err := s.router.Route(ctx, AssistantRouteRequest{
+		Message:            message,
+		CurrentPortfolioID: cmd.CurrentPortfolioID,
+		Index:              s.buildIndex(ctx, userID),
+		History:            s.trimHistory(cmd.History),
+		HasImage:           true,
+	}, aiConfig)
+	if err != nil {
+		return AssistantTurnResult{}, err
+	}
+
+	switch route.Intent {
+	case IntentAddTrade:
+		return s.tradesFromImage(ctx, userID, cmd, message)
+	case IntentImportHoldings, IntentUnknown:
+		return s.queueScreenshot(userID, cmd.Image)
+	}
+
+	// Any other intent is about the words, not the picture. Run the ordinary turn
+	// and say the image went unused, rather than silently dropping it.
+	result, err := s.Turn(ctx, userID, AssistantTurnCommand{
+		Message:            message,
+		CurrentPortfolioID: cmd.CurrentPortfolioID,
+		History:            cmd.History,
+	})
+	if err != nil {
+		return AssistantTurnResult{}, err
+	}
+	result.Reply = strings.TrimSpace(result.Reply + " 这张图我没用上——它看起来和这句话要做的事无关。")
+	return result, nil
+}
+
+// queueScreenshot hands the picture to the recognition that already exists.
+func (s *AssistantService) queueScreenshot(userID string, image ImportImage) (AssistantTurnResult, error) {
+	if s.screenshots == nil {
+		return AssistantTurnResult{}, errImportUnavailable
+	}
+	taskID, importID, err := s.screenshots.QueueScreenshot(userID, image)
+	if err != nil {
+		// A fake task id would leave the drawer waiting on a task that does not exist.
+		return AssistantTurnResult{}, err
+	}
+	return AssistantTurnResult{
+		// Says the assumption out loud, because it is a guess: the client offers
+		// 「这是交易记录」 next to it.
+		Reply:     "我理解成：持仓截图，正在识别，识别完把结果给你。",
+		Proposals: []domain.Proposal{},
+		TaskID:    taskID,
+		ImportID:  importID,
+	}, nil
+}
+
+// tradesFromImage reads a settlement screenshot into one proposal per row.
+func (s *AssistantService) tradesFromImage(
+	ctx context.Context, userID string, cmd AssistantTurnImageCommand, message string,
+) (AssistantTurnResult, error) {
+	if s.vision == nil {
+		return AssistantTurnResult{
+			Reply:     "这张图我读不出成交记录：当前没有可用的读图模型。可以按持仓截图导入，或者直接说一句「昨天买了 1000 块 110022」。",
+			Proposals: []domain.Proposal{},
+		}, nil
+	}
+	aiConfig, err := s.aiConfig(ctx, userID)
+	if err != nil {
+		return AssistantTurnResult{}, err
+	}
+	trades, err := s.vision.TradesFromImage(ctx, AssistantImageRequest{
+		Image: cmd.Image,
+		Note:  message,
+		Today: s.today(),
+	}, aiConfig)
+	if err != nil {
+		// 「读不出这张图」 and 「没听懂你说什么」 are different failures. Saying the
+		// second sends the user off to rephrase a message that was fine.
+		return AssistantTurnResult{
+			Reply:     "这张图我读不出成交记录，换一张清楚点的，或者直接说一句也行。",
+			Proposals: []domain.Proposal{},
+		}, nil
+	}
+	if len(trades) == 0 {
+		return AssistantTurnResult{
+			Reply:     "这张图上我一笔成交都没认出来。要是持仓截图，直接发过来我按导入走。",
+			Proposals: []domain.Proposal{},
+		}, nil
+	}
+
+	book := s.book(ctx, userID, cmd.CurrentPortfolioID)
+	proposals := make([]domain.Proposal, 0, len(trades))
+	for i := range trades {
+		trade := trades[i]
+		proposal := domain.Proposal{
+			Kind:        domain.ProposalAddTrade,
+			PortfolioID: cmd.CurrentPortfolioID,
+			Trade:       &trade,
+		}
+		proposal.Summary = "我理解成：" + proposal.Kind.Label()
+		proposal.Problems = domain.ValidateProposal(proposal, book, s.now())
+		proposals = append(proposals, proposal)
+	}
+	return AssistantTurnResult{
+		Reply:     fmt.Sprintf("从这张图上读到 %d 笔，逐笔确认一下。", len(proposals)),
+		Proposals: proposals,
+	}, nil
 }
