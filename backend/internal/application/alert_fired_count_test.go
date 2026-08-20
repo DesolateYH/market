@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"testing"
+	"time"
 
 	"market-backend/internal/domain"
 )
@@ -209,5 +210,54 @@ func TestListEventsRefusesARuleFilterItCannotHonour(t *testing.T) {
 
 	if _, err := svc.ListEvents(context.Background(), "u1", AlertEventFilter{RuleID: "r1"}, 10); err == nil {
 		t.Fatal("expected a refusal rather than a silently widened result")
+	}
+}
+
+// A rule two days old cannot have fired last month, so 近 30 天没有触发过 is a claim
+// about a window that did not exist. The window has to come from the server: the
+// client computing it meant calling Date.now() during render, which the React lint
+// rule rejects for exactly the right reason — an impure read that re-runs on every
+// re-render and can disagree with itself.
+func TestListRulesReportsTheWindowEachCountCovers(t *testing.T) {
+	now := time.Date(2026, 8, 20, 6, 0, 0, 0, time.UTC)
+	repo := &countingAlerts{rules: []domain.AlertRule{
+		{ID: "old", PortfolioID: "p1", CreatedAt: now.AddDate(0, 0, -200)},
+		{ID: "young", PortfolioID: "p1", CreatedAt: now.AddDate(0, 0, -2)},
+		{ID: "today", PortfolioID: "p1", CreatedAt: now.Add(-3 * time.Hour)},
+	}}
+	svc := countingService(repo).WithClock(func() time.Time { return now })
+
+	rules, err := svc.ListRules(context.Background(), "u1", "")
+	if err != nil {
+		t.Fatalf("ListRules: %v", err)
+	}
+	byID := map[string]domain.AlertRule{}
+	for _, r := range rules {
+		byID[r.ID] = r
+	}
+	// Older than the window: the full window is what the count covers.
+	if byID["old"].FiredWindowDays != AlertFiredWindowDays {
+		t.Fatalf("old rule window = %d, want %d", byID["old"].FiredWindowDays, AlertFiredWindowDays)
+	}
+	// Younger: its own age, because it could not have fired before it existed.
+	if byID["young"].FiredWindowDays != 2 {
+		t.Fatalf("young rule window = %d, want 2", byID["young"].FiredWindowDays)
+	}
+	// Created today rounds to zero days, which the UI reads as "no window to judge by
+	// yet" rather than as an empty 30-day record.
+	if byID["today"].FiredWindowDays != 0 {
+		t.Fatalf("today's rule window = %d, want 0", byID["today"].FiredWindowDays)
+	}
+}
+
+// A rule with no creation timestamp cannot have its age computed, and guessing would
+// put a fabricated window in front of the reader. The full window is the honest
+// fallback: it is what the count actually covers.
+func TestListRulesFallsBackToTheFullWindowWithoutACreationTime(t *testing.T) {
+	repo := &countingAlerts{rules: []domain.AlertRule{{ID: "a", PortfolioID: "p1"}}}
+
+	rules, _ := countingService(repo).ListRules(context.Background(), "u1", "")
+	if rules[0].FiredWindowDays != AlertFiredWindowDays {
+		t.Fatalf("window = %d, want the full %d", rules[0].FiredWindowDays, AlertFiredWindowDays)
 	}
 }

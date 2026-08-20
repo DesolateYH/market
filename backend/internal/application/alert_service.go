@@ -79,6 +79,8 @@ type AlertIndustryPort interface {
 }
 
 type AlertService struct {
+	// now is injectable so a rule's age is testable without waiting.
+	now           func() time.Time
 	alerts        AlertRepo
 	prices        PriceSource
 	notifications Dispatcher
@@ -162,6 +164,7 @@ func (s *AlertService) refreshQuotes(ctx context.Context, item repository.OwnedP
 
 func NewAlertService(args AlertServiceArgs) *AlertService {
 	return &AlertService{
+		now:    time.Now,
 		alerts: args.Alerts, prices: args.Prices, notifications: args.Notifications,
 		portfolios: args.Portfolios, quotes: args.Quotes, cacheWriter: args.CacheWriter,
 		config: args.Config, performance: args.Performance, industry: args.Industry,
@@ -226,7 +229,7 @@ func (s *AlertService) ListRules(ctx context.Context, userID, portfolioID string
 	if err != nil {
 		return nil, err
 	}
-	return s.markFiredCounts(ctx, userID, s.markArchivedBooks(ctx, userID, rules)), nil
+	return s.markFiredWindows(s.markFiredCounts(ctx, userID, s.markArchivedBooks(ctx, userID, rules))), nil
 }
 
 // AlertFiredWindowDays is the window RecentFiredCount covers.
@@ -266,6 +269,39 @@ func (s *AlertService) markFiredCounts(ctx context.Context, userID string, rules
 	}
 	for i := range rules {
 		rules[i].RecentFiredCount = counts[rules[i].ID]
+	}
+	return rules
+}
+
+// WithClock replaces the clock a rule's age is measured against.
+func (s *AlertService) WithClock(now func() time.Time) *AlertService {
+	if now != nil {
+		s.now = now
+	}
+	return s
+}
+
+// markFiredWindows records the window each count actually covers.
+//
+// A rule younger than the standard window gets its own age: it could not have fired
+// before it existed, so the shorter window is the truthful denominator and the UI
+// stops asking why a two-day-old rule has been quiet for a month.
+func (s *AlertService) markFiredWindows(rules []domain.AlertRule) []domain.AlertRule {
+	now := s.now()
+	for i := range rules {
+		window := AlertFiredWindowDays
+		if !rules[i].CreatedAt.IsZero() {
+			// A rule with no creation time keeps the full window: guessing an age
+			// would put a fabricated denominator in front of the reader.
+			if age := int(now.Sub(rules[i].CreatedAt).Hours() / 24); age < window {
+				if age < 0 {
+					// Clock skew between writer and reader is not a negative age.
+					age = 0
+				}
+				window = age
+			}
+		}
+		rules[i].FiredWindowDays = window
 	}
 	return rules
 }

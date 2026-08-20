@@ -44,6 +44,14 @@ export type AlertRule = {
    */
   recent_fired_count?: number
   fired_count_unknown?: boolean
+  /**
+   * The window recent_fired_count actually covers: the standard window, or the
+   * rule's own age when it is younger.
+   *
+   * From the server because it needs a clock, and reading one during render is an
+   * impure call that re-runs on every re-render and can disagree with itself.
+   */
+  fired_window_days?: number
   last_triggered_at?: string
   created_at: string
   updated_at: string

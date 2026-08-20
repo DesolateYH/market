@@ -262,15 +262,29 @@ describe('AlertsPage 触发频率', () => {
     expect(screen.getByText(/检查一下阈值和标的代码/)).toBeInTheDocument()
   })
 
-  // A rule created yesterday has not had time to fire, which is not the same as a
-  // threshold that cannot be reached.
+  // A rule created two days ago has not had time to fire, which is not the same as a
+  // threshold that cannot be reached. The window comes from the server, which has a
+  // clock — deriving it here would be an impure read during render.
   it('新建的规则不因为没响过就被质疑', async () => {
-    const created = new Date(Date.now() - 2 * 86_400_000).toISOString()
-    vi.mocked(listAlerts).mockResolvedValue([{ ...base, created_at: created, recent_fired_count: 0 }] as never)
+    vi.mocked(listAlerts).mockResolvedValue([
+      { ...base, fired_window_days: 2, recent_fired_count: 0 },
+    ] as never)
     renderPage()
 
     expect(await screen.findByText(/建规则以来的 2 天内没有触发过/)).toBeInTheDocument()
     expect(screen.queryByText(/检查一下阈值/)).toBeNull()
+  })
+
+  // A rule created today has no window to be judged by, and 「0 天内没有触发过」 would
+  // be a sentence about nothing.
+  it('当天建的规则说自己还没有可比的时间窗', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      { ...base, fired_window_days: 0, recent_fired_count: 0 },
+    ] as never)
+    renderPage()
+
+    expect(await screen.findByText(/刚建好，还没有可比的时间窗/)).toBeInTheDocument()
+    expect(screen.queryByText(/没有触发过/)).toBeNull()
   })
 
   // A count that could not be read is not a rule that has never gone off.

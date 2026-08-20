@@ -223,11 +223,12 @@ func TestRestoreAcceptsABackupWithNoTradesKey(t *testing.T) {
 // the check above only if it were also absent from the fixture. Comparing field
 // counts makes that a failure rather than a silent gap.
 //
-// A count going up is not automatically a bug. Three of AlertRule's fields are
+// A count going up is not automatically a bug. Four of AlertRule's fields are
 // derived at read time and never stored, so they are correctly absent from the
 // backup: PortfolioArchived (from the owning book), RecentFiredCount and
-// FiredCountUnknown (counted from the event history). What the guard buys is that
-// the question gets asked.
+// FiredCountUnknown (counted from the event history), and FiredWindowDays (the
+// rule's age against the counting window). What the guard buys is that the question
+// gets asked.
 func TestBackupFixtureCoversEveryPersistedField(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -236,7 +237,7 @@ func TestBackupFixtureCoversEveryPersistedField(t *testing.T) {
 	}{
 		{"Holding", reflect.TypeOf(domain.Holding{}), 6},
 		{"WatchlistItem", reflect.TypeOf(domain.WatchlistItem{}), 2},
-		{"AlertRule", reflect.TypeOf(domain.AlertRule{}), 19},
+		{"AlertRule", reflect.TypeOf(domain.AlertRule{}), 20},
 		{"Trade", reflect.TypeOf(domain.Trade{}), 11},
 	} {
 		if n := tc.typ.NumField(); n != tc.known {

@@ -45,12 +45,18 @@ function FiredCount({ rule }: { rule: AlertRule }) {
     return <p className="text-xs text-muted-foreground">近 {ALERT_FIRED_WINDOW_DAYS} 天的触发次数这次没读出来。</p>
   }
   const count = rule.recent_fired_count ?? 0
-  // An unparseable created_at leaves the age unknown, which must fall through to the
-  // plain window rather than to a made-up "建规则以来的 NaN 天".
-  const createdMs = new Date(rule.created_at).getTime()
-  const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : null
-  const younger = ageDays != null && ageDays < ALERT_FIRED_WINDOW_DAYS
-  const window = younger ? `建规则以来的 ${Math.max(1, Math.round(ageDays))} 天` : `近 ${ALERT_FIRED_WINDOW_DAYS} 天`
+  // The window comes from the server, which has a clock. Deriving it here meant
+  // calling Date.now() during render — an impure read that re-runs on every
+  // re-render and can disagree with itself.
+  const windowDays = rule.fired_window_days ?? ALERT_FIRED_WINDOW_DAYS
+  const younger = windowDays < ALERT_FIRED_WINDOW_DAYS
+  const window = younger ? `建规则以来的 ${windowDays} 天` : `近 ${ALERT_FIRED_WINDOW_DAYS} 天`
+
+  // Created today: there is no window to judge it by yet, and 「0 天内没有触发过」
+  // would be a sentence about nothing.
+  if (windowDays === 0) {
+    return <p className="text-xs text-muted-foreground">刚建好，还没有可比的时间窗。</p>
+  }
 
   if (count === 0) {
     return (

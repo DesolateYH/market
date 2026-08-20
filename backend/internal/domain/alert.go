@@ -110,11 +110,20 @@ type AlertRule struct {
 	// A real 0 is the signal for "this threshold may never be reachable", which is
 	// why FiredCountUnknown exists: a count that could not be read must not be
 	// published as a rule that has never gone off.
-	RecentFiredCount  int        `json:"recent_fired_count,omitempty"`
-	FiredCountUnknown bool       `json:"fired_count_unknown,omitempty"`
-	LastTriggeredAt   *time.Time `json:"last_triggered_at,omitempty"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	RecentFiredCount  int  `json:"recent_fired_count,omitempty"`
+	FiredCountUnknown bool `json:"fired_count_unknown,omitempty"`
+	// FiredWindowDays is the window RecentFiredCount actually covers: the standard
+	// window, or the rule's own age when it is younger. A rule two days old cannot
+	// have fired last month, so "近 30 天没有触发过" would be a claim about a window
+	// that did not exist.
+	//
+	// Computed on the server rather than in the browser because it needs a clock,
+	// and reading one during render is an impure call that re-runs on every
+	// re-render and can disagree with itself.
+	FiredWindowDays int        `json:"fired_window_days,omitempty"`
+	LastTriggeredAt *time.Time `json:"last_triggered_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 // AlertEvent is a record of a rule firing.
