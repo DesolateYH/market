@@ -1,0 +1,245 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"market-backend/internal/domain"
+)
+
+type stubRouter struct {
+	route  AssistantRoute
+	err    error
+	gotReq AssistantRouteRequest
+	calls  int
+}
+
+func (s *stubRouter) Route(_ context.Context, req AssistantRouteRequest, _ domain.AIConfig) (AssistantRoute, error) {
+	s.calls++
+	s.gotReq = req
+	return s.route, s.err
+}
+
+type stubExtractors struct {
+	trade     domain.TradeProposal
+	holdings  domain.HoldingsProposal
+	watchlist domain.WatchlistProposal
+	alert     domain.AlertProposal
+	err       error
+	gotReq    AssistantExtractRequest
+}
+
+func (s *stubExtractors) Trade(_ context.Context, req AssistantExtractRequest, _ domain.AIConfig) (domain.TradeProposal, error) {
+	s.gotReq = req
+	return s.trade, s.err
+}
+func (s *stubExtractors) Holdings(_ context.Context, req AssistantExtractRequest, _ domain.AIConfig) (domain.HoldingsProposal, error) {
+	s.gotReq = req
+	return s.holdings, s.err
+}
+func (s *stubExtractors) Watchlist(_ context.Context, req AssistantExtractRequest, _ domain.AIConfig) (domain.WatchlistProposal, error) {
+	s.gotReq = req
+	return s.watchlist, s.err
+}
+func (s *stubExtractors) Alert(_ context.Context, req AssistantExtractRequest, _ domain.AIConfig) (domain.AlertProposal, error) {
+	s.gotReq = req
+	return s.alert, s.err
+}
+
+type stubAssistantAsk struct {
+	result AskResult
+	err    error
+	gotCmd AskCommand
+}
+
+func (s *stubAssistantAsk) Ask(_ context.Context, _ string, cmd AskCommand) (AskResult, error) {
+	s.gotCmd = cmd
+	return s.result, s.err
+}
+
+// stubAssistantConfig is the AI config the turn runs against. Per-user, like every
+// other caller of ConfigSource: this app configures AI per account.
+type stubAssistantConfig struct{}
+
+func (stubAssistantConfig) GetAIConfig(context.Context, string) (domain.AIConfig, error) {
+	return domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, APIKey: "k", ModelName: "m"}, nil
+}
+
+func (stubAssistantConfig) GetSourceConfig(context.Context) (domain.SourceConfig, error) {
+	return domain.DefaultSourceConfig(), nil
+}
+
+func turnService(router *stubRouter, ex *stubExtractors, ask *stubAssistantAsk, books []domain.Portfolio) *AssistantService {
+	args := AssistantServiceArgs{
+		Portfolios: stubAssistantPortfolios{books: books},
+		Router:     router,
+		Extractors: ex,
+		Config:     stubAssistantConfig{},
+		Now:        func() time.Time { return time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC) },
+	}
+	// A nil *stubAssistantAsk in an interface field is not nil, and the service
+	// checks for an unwired port — so only set it when there is one.
+	if ask != nil {
+		args.Ask = ask
+	}
+	return NewAssistantService(args)
+}
+
+func mainBook() []domain.Portfolio {
+	return []domain.Portfolio{{ID: "p1", Name: "主组合", Holdings: []domain.Holding{
+		{Code: "110022", Name: "易方达消费", Amount: 10000, CostAmount: 9000},
+	}}}
+}
+
+func TestTurnProducesATradeProposal(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{trade: domain.TradeProposal{
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000,
+	}}
+	got, err := turnService(router, ex, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "昨天买了 1000 块 110022"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if len(got.Proposals) != 1 {
+		t.Fatalf("proposals = %+v", got.Proposals)
+	}
+	p := got.Proposals[0]
+	if p.Kind != domain.ProposalAddTrade || p.PortfolioID != "p1" || len(p.Problems) != 0 {
+		t.Fatalf("proposal = %+v", p)
+	}
+	// 卡片要能一眼看出它理解成了什么。
+	if !strings.Contains(p.Summary, domain.ProposalAddTrade.Label()) {
+		t.Fatalf("summary = %q", p.Summary)
+	}
+}
+
+// 校验在 turn 时就跑，好让卡片立刻显示问题——而不是等用户点了确认才说不行。
+func TestTurnAttachesProblemsWithoutRefusingTheTurn(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{trade: domain.TradeProposal{
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 0,
+	}}
+	got, err := turnService(router, ex, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "买了 110022"})
+	if err != nil {
+		t.Fatalf("a proposal with problems must still come back: %v", err)
+	}
+	if len(got.Proposals) != 1 || len(got.Proposals[0].Problems) == 0 {
+		t.Fatalf("proposals = %+v", got.Proposals)
+	}
+}
+
+// 账本不明确时留空，让前端出选择器。模型猜错账本会把钱记到别人身上。
+func TestTurnLeavesTheBookEmptyWhenTheRouterCouldNotTell(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade}}
+	ex := &stubExtractors{trade: domain.TradeProposal{
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000,
+	}}
+	got, _ := turnService(router, ex, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "买了 1000 块 110022"})
+	if got.Proposals[0].PortfolioID != "" {
+		t.Fatalf("portfolio id = %q, want it left for the UI to ask", got.Proposals[0].PortfolioID)
+	}
+}
+
+// provider 挂了是 error（handler 转 5xx）；这和「没读懂」必须能分开。
+func TestTurnReturnsAnErrorWhenTheProviderFails(t *testing.T) {
+	router := &stubRouter{err: errors.New("upstream down")}
+	if _, err := turnService(router, &stubExtractors{}, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "x"}); err == nil {
+		t.Fatal("expected a provider failure to be an error")
+	}
+}
+
+// 解析不出来是一次正常的回复：对话继续，只是没有提案。
+func TestTurnRepliesRatherThanFailingWhenExtractionCannotBeParsed(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{err: errors.New("parse assistant trade JSON: unexpected end of input")}
+	got, err := turnService(router, ex, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "x"})
+	if err != nil {
+		t.Fatalf("an unparseable extraction must not fail the turn: %v", err)
+	}
+	if len(got.Proposals) != 0 || got.Reply == "" {
+		t.Fatalf("result = %+v", got)
+	}
+}
+
+func TestTurnRoutesAskToTheAskService(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAsk, PortfolioID: "p1"}}
+	ask := &stubAssistantAsk{result: AskResult{Answer: "最危险的是 110022"}}
+	got, err := turnService(router, &stubExtractors{}, ask, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "哪个持仓最危险"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if got.Reply != "最危险的是 110022" || len(got.Proposals) != 0 {
+		t.Fatalf("result = %+v", got)
+	}
+	if ask.gotCmd.PortfolioID != "p1" {
+		t.Fatalf("ask went to book %q", ask.gotCmd.PortfolioID)
+	}
+}
+
+// 问答仍是单本账的。说不出是哪本时要明说，而不是拿一本账去答。
+func TestTurnAsksWhichBookBeforeAnswering(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAsk}}
+	ask := &stubAssistantAsk{}
+	got, _ := turnService(router, &stubExtractors{}, ask, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "我一共交了多少手续费"})
+	if ask.gotCmd.Question != "" {
+		t.Fatal("answered without knowing which book")
+	}
+	if !strings.Contains(got.Reply, "哪本") {
+		t.Fatalf("reply = %q", got.Reply)
+	}
+}
+
+func TestTurnPassesTheRouterReplyThroughForUnknown(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentUnknown, Reply: "没说是哪只标的"}}
+	got, _ := turnService(router, &stubExtractors{}, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "买了点"})
+	if got.Reply != "没说是哪只标的" || len(got.Proposals) != 0 {
+		t.Fatalf("result = %+v", got)
+	}
+}
+
+// 抽取器要拿到今天的日期和目标账本的行，否则「昨天」和「改哪一行」都无从判断。
+func TestTurnGivesTheExtractorTodayAndTheTargetBook(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentPatchHoldings, PortfolioID: "p1"}}
+	ex := &stubExtractors{holdings: domain.HoldingsProposal{}}
+	if _, err := turnService(router, ex, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "改一下"}); err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if ex.gotReq.Today != "2026-08-20" {
+		t.Fatalf("today = %q", ex.gotReq.Today)
+	}
+	if len(ex.gotReq.Book.Holdings) != 1 || ex.gotReq.Book.Holdings[0].Code != "110022" {
+		t.Fatalf("book = %+v", ex.gotReq.Book)
+	}
+}
+
+// 路由要看得到索引和当前账本。
+func TestTurnGivesTheRouterTheIndex(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentUnknown}}
+	if _, err := turnService(router, &stubExtractors{}, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "x", CurrentPortfolioID: "p1"}); err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if len(router.gotReq.Index.Books) != 1 || router.gotReq.CurrentPortfolioID != "p1" {
+		t.Fatalf("route request = %+v", router.gotReq)
+	}
+}
+
+func TestTurnRejectsAnEmptyMessage(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentUnknown}}
+	if _, err := turnService(router, &stubExtractors{}, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "   "}); err == nil {
+		t.Fatal("expected an empty message to be refused")
+	}
+}

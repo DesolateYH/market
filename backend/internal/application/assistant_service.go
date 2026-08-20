@@ -1,11 +1,40 @@
 package application
 
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"market-backend/internal/domain"
+)
+
+// MaxAssistantMessageRunes bounds one message, for the same reason the ask panel
+// bounds a question: anything longer is a pasted document, and it would displace the
+// index that makes the routing decision possible.
+const MaxAssistantMessageRunes = 500
+
+// MaxAssistantHistoryTurns is how much conversation rides along. Same figure as the
+// ask panel it replaces.
+const MaxAssistantHistoryTurns = 6
+
+// AssistantAsk answers a read-only question about one book (AskService).
+type AssistantAsk interface {
+	Ask(ctx context.Context, userID string, cmd AskCommand) (AskResult, error)
+}
+
 // AssistantServiceArgs wires the assistant. Every port is optional: a service
 // missing one degrades that capability rather than refusing to start.
 type AssistantServiceArgs struct {
 	Portfolios AssistantPortfolios
 	Watchlists AssistantWatchlists
 	Alerts     AssistantAlerts
+	Router     AssistantRouterPort
+	Extractors AssistantExtractors
+	Ask        AssistantAsk
+	Config     ConfigSource
+	// Now is injectable so 「昨天」 resolves against a fixed date in tests.
+	Now func() time.Time
 }
 
 // AssistantService turns a message into proposals, and applies the ones the user
@@ -14,12 +43,231 @@ type AssistantService struct {
 	portfolios AssistantPortfolios
 	watchlists AssistantWatchlists
 	alerts     AssistantAlerts
+	router     AssistantRouterPort
+	extractors AssistantExtractors
+	ask        AssistantAsk
+	config     ConfigSource
+	now        func() time.Time
 }
 
 func NewAssistantService(args AssistantServiceArgs) *AssistantService {
+	now := args.Now
+	if now == nil {
+		now = time.Now
+	}
 	return &AssistantService{
 		portfolios: args.Portfolios,
 		watchlists: args.Watchlists,
 		alerts:     args.Alerts,
+		router:     args.Router,
+		extractors: args.Extractors,
+		ask:        args.Ask,
+		config:     args.Config,
+		now:        now,
 	}
+}
+
+// AssistantTurnCommand is one message from the drawer.
+type AssistantTurnCommand struct {
+	Message string `json:"message"`
+	// CurrentPortfolioID is the book the user is looking at, which is the best
+	// available guess and still only a hint — the router may override or clear it.
+	CurrentPortfolioID string                 `json:"portfolio_id"`
+	History            []AssistantTurnMessage `json:"history"`
+}
+
+// AssistantTurnResult is what the drawer renders.
+type AssistantTurnResult struct {
+	Reply     string            `json:"reply"`
+	Proposals []domain.Proposal `json:"proposals"`
+	// TaskID is set when the turn started a recognition task.
+	TaskID string `json:"task_id,omitempty"`
+}
+
+// Turn classifies one message and produces whatever it is asking for.
+//
+// The failure taxonomy is the point. A provider that is down returns an error, which
+// the handler turns into an upstream failure the user can retry; output that cannot be
+// parsed returns a normal result carrying an explanation, because the conversation is
+// still fine and only this turn was wasted. Collapsing the two would make a dead
+// provider look like a user who cannot express themselves.
+func (s *AssistantService) Turn(
+	ctx context.Context, userID string, cmd AssistantTurnCommand,
+) (AssistantTurnResult, error) {
+	message := strings.TrimSpace(cmd.Message)
+	if message == "" {
+		return AssistantTurnResult{}, fmt.Errorf("%w：请输入内容", domain.ErrInvalidPortfolio)
+	}
+	if len([]rune(message)) > MaxAssistantMessageRunes {
+		return AssistantTurnResult{}, fmt.Errorf("%w：一次最多 %d 个字符",
+			domain.ErrInvalidPortfolio, MaxAssistantMessageRunes)
+	}
+	if s.router == nil {
+		return AssistantTurnResult{}, fmt.Errorf("%w：本服务未启用 AI 助手", domain.ErrInvalidPortfolio)
+	}
+
+	aiConfig, err := s.aiConfig(ctx, userID)
+	if err != nil {
+		return AssistantTurnResult{}, err
+	}
+	index := s.buildIndex(ctx, userID)
+	history := s.trimHistory(cmd.History)
+
+	route, err := s.router.Route(ctx, AssistantRouteRequest{
+		Message:            message,
+		CurrentPortfolioID: cmd.CurrentPortfolioID,
+		Index:              index,
+		History:            history,
+	}, aiConfig)
+	if err != nil {
+		return AssistantTurnResult{}, err
+	}
+
+	if route.Intent == IntentAsk {
+		return s.answer(ctx, userID, message, route, history)
+	}
+	if route.Intent == IntentUnknown || route.Intent == IntentImportHoldings {
+		reply := route.Reply
+		if reply == "" {
+			reply = "没读懂这句话想做什么，能说得再具体一点吗？"
+		}
+		if route.Intent == IntentImportHoldings {
+			reply = "要从截图导入持仓的话，用下面的图片按钮把截图发给我。"
+		}
+		return AssistantTurnResult{Reply: reply, Proposals: []domain.Proposal{}}, nil
+	}
+
+	book := s.book(ctx, userID, route.PortfolioID)
+	extractReq := AssistantExtractRequest{
+		Message: message, Book: book, Index: index, History: history,
+		Today: s.today(),
+	}
+	proposal, err := s.extract(ctx, route.Intent, extractReq, aiConfig)
+	if err != nil {
+		// Extraction failed to parse or the model answered something unusable. The
+		// conversation is fine; only this turn was wasted.
+		return AssistantTurnResult{
+			Reply:     "这句话我没读成一条能确认的改动，换个说法再试试？",
+			Proposals: []domain.Proposal{},
+		}, nil
+	}
+	proposal.PortfolioID = route.PortfolioID
+	proposal.Summary = "我理解成：" + proposal.Kind.Label()
+	proposal.Problems = domain.ValidateProposal(proposal, book, s.now())
+	return AssistantTurnResult{Proposals: []domain.Proposal{proposal}}, nil
+}
+
+// aiConfig reads the account's own AI configuration. Per-user, because that is how
+// this app stores it: a shared one would let one account spend another's quota.
+func (s *AssistantService) aiConfig(ctx context.Context, userID string) (domain.AIConfig, error) {
+	if s.config == nil {
+		return domain.AIConfig{}, fmt.Errorf("%w：本服务未启用 AI 助手", domain.ErrInvalidPortfolio)
+	}
+	return s.config.GetAIConfig(ctx, userID)
+}
+
+// today is the exchange calendar day, so 「昨天」 resolves against the market's
+// clock rather than the container's.
+func (s *AssistantService) today() string {
+	return s.now().In(marketLocation()).Format("2006-01-02")
+}
+
+// trimHistory keeps the most recent exchanges. Older ones would push the account
+// index out of the front of the prompt, which is what the routing decision needs.
+func (s *AssistantService) trimHistory(history []AssistantTurnMessage) []AssistantTurnMessage {
+	if len(history) > MaxAssistantHistoryTurns*2 {
+		return history[len(history)-MaxAssistantHistoryTurns*2:]
+	}
+	return history
+}
+
+// extract dispatches to the intent's own extractor and wraps the payload.
+func (s *AssistantService) extract(
+	ctx context.Context, intent AssistantIntent, req AssistantExtractRequest, config domain.AIConfig,
+) (domain.Proposal, error) {
+	if s.extractors == nil {
+		return domain.Proposal{}, fmt.Errorf("assistant: no extractors wired")
+	}
+	switch intent {
+	case IntentAddTrade:
+		payload, err := s.extractors.Trade(ctx, req, config)
+		if err != nil {
+			return domain.Proposal{}, err
+		}
+		return domain.Proposal{Kind: domain.ProposalAddTrade, Trade: &payload}, nil
+	case IntentPatchHoldings:
+		payload, err := s.extractors.Holdings(ctx, req, config)
+		if err != nil {
+			return domain.Proposal{}, err
+		}
+		return domain.Proposal{Kind: domain.ProposalPatchHoldings, Holdings: &payload}, nil
+	case IntentWatchlistAdd:
+		payload, err := s.extractors.Watchlist(ctx, req, config)
+		if err != nil {
+			return domain.Proposal{}, err
+		}
+		return domain.Proposal{Kind: domain.ProposalWatchlistAdd, Watchlist: &payload}, nil
+	case IntentCreateAlert:
+		payload, err := s.extractors.Alert(ctx, req, config)
+		if err != nil {
+			return domain.Proposal{}, err
+		}
+		// The rule needs its book before ValidateAlertRule will accept it.
+		payload.Rule.PortfolioID = req.Book.ID
+		return domain.Proposal{Kind: domain.ProposalCreateAlert, Alert: &payload}, nil
+	}
+	return domain.Proposal{}, fmt.Errorf("assistant: no extractor for intent %q", intent)
+}
+
+// answer routes a question to the existing per-book ask service.
+//
+// Still one book at a time: AskService builds its context per portfolio, so an
+// account-wide question has nothing to be answered from. Saying so beats answering
+// from whichever book happened to be open.
+func (s *AssistantService) answer(
+	ctx context.Context, userID, message string, route AssistantRoute, history []AssistantTurnMessage,
+) (AssistantTurnResult, error) {
+	if s.ask == nil {
+		return AssistantTurnResult{Reply: "本服务没有开启问答。", Proposals: []domain.Proposal{}}, nil
+	}
+	if route.PortfolioID == "" {
+		return AssistantTurnResult{
+			Reply:     "这个问题要针对某一本账才能答——先打开那本账，或者告诉我是哪本。",
+			Proposals: []domain.Proposal{},
+		}, nil
+	}
+	turns := make([]AskTurn, 0, len(history)/2)
+	for i := 0; i+1 < len(history); i += 2 {
+		turns = append(turns, AskTurn{Question: history[i].Content, Answer: history[i+1].Content})
+	}
+	result, err := s.ask.Ask(ctx, userID, AskCommand{
+		PortfolioID: route.PortfolioID, Question: message, History: turns,
+	})
+	if err != nil {
+		return AssistantTurnResult{}, err
+	}
+	reply := result.Answer
+	if len(result.ContextNotes) > 0 {
+		reply += "\n\n（" + strings.Join(result.ContextNotes, "；") + "）"
+	}
+	return AssistantTurnResult{Reply: reply, Proposals: []domain.Proposal{}}, nil
+}
+
+// book reads one book, or the zero value. A proposal validated against a zero book
+// simply reports that the code is not held, which is the right answer when the book
+// could not be read.
+func (s *AssistantService) book(ctx context.Context, userID, portfolioID string) domain.Portfolio {
+	if portfolioID == "" || s.portfolios == nil {
+		return domain.Portfolio{}
+	}
+	books, err := s.portfolios.List(ctx, userID)
+	if err != nil {
+		return domain.Portfolio{}
+	}
+	for _, book := range books {
+		if book.ID == portfolioID {
+			return book
+		}
+	}
+	return domain.Portfolio{}
 }
