@@ -12,7 +12,16 @@ export type DashAlertEvent = {
   rule_id?: string
   rule_name?: string
 }
-export type DashJob = { id: string; name: string; cron_expr: string; next_run_at?: string }
+export type DashJob = {
+  id: string
+  name: string
+  cron_expr: string
+  next_run_at?: string
+  /** How the last finished run went; absent when the job has never run. */
+  last_run_status?: string
+  /** Consecutive runs ending in that status. Capped server-side. */
+  last_run_streak?: number
+}
 export type DashReport = { id: string; status: string; output_format: string; generated_at: string }
 
 export type Overview = {

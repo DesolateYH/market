@@ -301,7 +301,11 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 	if err != nil {
 		return ov, err
 	}
-	ov.UpcomingJobs = jobs
+	// Filled in here rather than added as a new Overview field: the jobs are already
+	// in the payload, and a schedule that has failed every night for a month is
+	// exactly what 需要关注 exists for — nothing on a page anyone visits routinely
+	// would otherwise say so.
+	ov.UpcomingJobs = s.markJobRunHealth(ctx, userID, jobs)
 
 	if s.reports != nil {
 		reports, err := s.reports.ListRecentRuns(ctx, userID, 5)
@@ -370,4 +374,28 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string) (Over
 		ov.UpcomingJobs = []domain.ScheduledJob{}
 	}
 	return ov, nil
+}
+
+// markJobRunHealth fills in how each enabled job has been doing.
+//
+// Context on one card, so a failed lookup leaves the jobs listed without it rather
+// than failing the whole overview. Absent is also the honest answer: a job reported
+// with no outcome reads as "never run", which the UI already distinguishes, while a
+// fabricated success would be a claim.
+func (s *DashboardService) markJobRunHealth(ctx context.Context, userID string, jobs []domain.ScheduledJob) []domain.ScheduledJob {
+	reader, ok := s.schedules.(JobRunHealthReader)
+	if !ok {
+		return jobs
+	}
+	health, err := reader.RecentRunHealthByJob(ctx, userID)
+	if err != nil {
+		log.Printf("dashboard: job run health for %s: %v", userID, err)
+		return jobs
+	}
+	for i := range jobs {
+		if h, found := health[jobs[i].ID]; found {
+			jobs[i].LastRunStatus, jobs[i].LastRunStreak = h.Status, h.Streak
+		}
+	}
+	return jobs
 }

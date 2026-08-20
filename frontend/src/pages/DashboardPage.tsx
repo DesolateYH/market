@@ -16,6 +16,7 @@ import { describeCron } from '@/lib/cron-describe'
 import { getNewsDigest, listRelevantNews } from '@/lib/news-api'
 import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
+import { runStatusClass, runStatusLabel } from '@/lib/run-labels'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 
 /**
@@ -258,8 +259,19 @@ export function DashboardPage() {
   // by hand and nothing refreshes them from a quote, so going stale is the normal
   // state of an account nobody has touched — and the one thing no other card says.
   const staleHoldings = (data.holdings_age_days ?? 0) >= STALE_HOLDINGS_DAYS
+  // Two consecutive failures, not one: a job that failed once and runs again tonight
+  // is not something to act on, and a card that nags about it teaches people to
+  // ignore the card. A run of them means it will not fix itself.
+  const brokenJobs = data.upcoming_jobs.filter(
+    (j) => j.last_run_status === 'failed' && (j.last_run_streak ?? 0) >= 2,
+  )
   const attention =
-    data.unread_notifications + failedReports + freshAlerts + deadAlerts + (staleHoldings ? 1 : 0)
+    data.unread_notifications +
+    failedReports +
+    freshAlerts +
+    deadAlerts +
+    (staleHoldings ? 1 : 0) +
+    brokenJobs.length
   const totalCost = data.total_cost ?? 0
 
   const archivedCount = data.archived_count ?? 0
@@ -428,6 +440,14 @@ export function DashboardPage() {
               {freshAlerts > 0 && <li>· <Link className="text-primary hover:underline" to="/alert-events">核对近 48 小时的 {previewCount(freshAlerts)} 条告警</Link></li>}
               {failedReports > 0 && <li>· <Link className="text-primary hover:underline" to="/report-runs">排查 {previewCount(failedReports)} 份报表生成失败</Link></li>}
               {deadAlerts > 0 && <li>· <Link className="text-primary hover:underline" to="/alerts">{deadAlerts} 条告警规则所属组合已归档，不会再触发</Link></li>}
+              {brokenJobs.map((j) => (
+                <li key={j.id}>
+                  ·{' '}
+                  <Link className="text-primary hover:underline" to={`/schedules/${j.id}`}>
+                    定时任务「{j.name}」已连续 {j.last_run_streak} 次失败
+                  </Link>
+                </li>
+              ))}
               {staleHoldings && (
                 <li>
                   ·{' '}
@@ -540,7 +560,17 @@ export function DashboardPage() {
             {data.upcoming_jobs.map((j) => (
               <div key={j.id} className="border-b border-border pb-1">
                 <p className="text-foreground">{j.name}</p>
-                <p className="text-xs text-muted-foreground"><span title={j.cron_expr}>{describeCron(j.cron_expr) ?? j.cron_expr}</span>{j.next_run_at ? ` · 下次 ${formatDateTime(j.next_run_at)}` : ''}</p>
+                <p className="text-xs text-muted-foreground">
+                  <span title={j.cron_expr}>{describeCron(j.cron_expr) ?? j.cron_expr}</span>
+                  {j.next_run_at ? ` · 下次 ${formatDateTime(j.next_run_at)}` : ''}
+                  {/* 下次 without 上次结果 reads as a promise the job has not been
+                      keeping. */}
+                  {j.last_run_status && j.last_run_status !== 'completed' ? (
+                    <span className={runStatusClass(j.last_run_status) || undefined}>
+                      {` · 上次${runStatusLabel(j.last_run_status)}`}
+                    </span>
+                  ) : null}
+                </p>
               </div>
             ))}
             <Link to="/schedules" className="text-xs text-primary hover:underline">查看全部 →</Link>

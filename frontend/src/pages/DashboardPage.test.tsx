@@ -729,3 +729,97 @@ describe('DashboardPage 持仓金额的新鲜度', () => {
     expect(screen.queryByText(/没更新/)).toBeNull()
   })
 })
+
+describe('DashboardPage 坏掉的定时任务', () => {
+  const base = {
+    portfolio_count: 1, total_invested: 6000, total_cash: 1000, recent_analysis_count: 0,
+    unread_notifications: 0, latest_notifications: [], active_alert_count: 0,
+    recent_alert_events: [], recent_reports: [],
+  }
+  beforeEach(() => {
+    vi.mocked(listPortfolios).mockResolvedValue([])
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(getNewsDigest).mockResolvedValue(null)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The run history lives on a detail page nobody opens for a job they believe is
+  // fine, so a nightly failure was invisible everywhere anyone actually looks.
+  it('连续失败的任务进「需要关注」并链到它自己', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      ...base,
+      upcoming_jobs: [{
+        id: 'j1', name: '每日分析', cron_expr: '0 9 * * *',
+        last_run_status: 'failed', last_run_streak: 12,
+      }],
+    } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    const link = within(card).getByRole('link', { name: /每日分析.*已连续 12 次失败/ })
+    expect(link).toHaveAttribute('href', '/schedules/j1')
+  })
+
+  // A job that failed once and runs again tonight is not something to act on, and a
+  // card that nags about it teaches people to ignore the card.
+  it('只失败一次不算待办', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      ...base,
+      upcoming_jobs: [{
+        id: 'j1', name: '每日分析', cron_expr: '0 9 * * *',
+        last_run_status: 'failed', last_run_streak: 1,
+      }],
+    } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByText(/暂无待办/)).toBeInTheDocument()
+  })
+
+  // 已跳过 is a schedule whose target is archived; the dead-alert item already
+  // covers that story and calling it a failure would be wrong.
+  it('跳过的任务不算失败', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      ...base,
+      upcoming_jobs: [{
+        id: 'j1', name: '归档账上的分析', cron_expr: '0 9 * * *',
+        last_run_status: 'skipped', last_run_streak: 30,
+      }],
+    } as never)
+    renderPage()
+
+    const card = await screen.findByTestId('attention-card')
+    expect(within(card).getByText(/暂无待办/)).toBeInTheDocument()
+  })
+
+  // 下次 without 上次结果 reads as a promise the job has not been keeping.
+  it('即将执行那张卡也标出上次的结果', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      ...base,
+      upcoming_jobs: [{
+        id: 'j1', name: '每日分析', cron_expr: '0 9 * * *',
+        next_run_at: '2026-08-20T01:00:00Z', last_run_status: 'failed', last_run_streak: 3,
+      }],
+    } as never)
+    renderPage()
+
+    expect(await screen.findByText(/上次失败/)).toBeInTheDocument()
+  })
+
+  it('一切正常时即将执行不提上次结果', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      ...base,
+      upcoming_jobs: [{
+        id: 'j1', name: '每日分析', cron_expr: '0 9 * * *',
+        next_run_at: '2026-08-20T01:00:00Z', last_run_status: 'completed', last_run_streak: 9,
+      }],
+    } as never)
+    renderPage()
+
+    await waitFor(() => expect(screen.getByText('每日分析')).toBeInTheDocument())
+    expect(screen.queryByText(/上次已完成/)).toBeNull()
+  })
+})
