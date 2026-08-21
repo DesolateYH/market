@@ -319,4 +319,27 @@ describe('PortfolioScreenshotImport', () => {
     expect(screen.getByRole('button', { name: '追加到当前持仓' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '覆盖当前持仓' })).toBeDisabled()
   })
+
+  // 助手给的链接把 import id 带到了这里。这个组件没发起过这次识别，但结果是同一个。
+  it('adopts an import handed to it by a link', async () => {
+    vi.mocked(getPortfolioImportPreview).mockResolvedValueOnce(screenshotPreview)
+    render(<PortfolioScreenshotImport mode="create" adoptImportId="import-1" onApply={vi.fn()} />)
+
+    await waitFor(() => expect(getPortfolioImportPreview).toHaveBeenCalledWith('import-1'))
+    expect(await screen.findByDisplayValue('016067')).toBeTruthy()
+  })
+
+  // 认领一次就够：重复认领会把用户已经在表单里改过的行盖回去。
+  it('adopts it only once', async () => {
+    vi.mocked(getPortfolioImportPreview).mockResolvedValue(screenshotPreview)
+    const { rerender } = render(
+      <PortfolioScreenshotImport mode="create" adoptImportId="import-1" onApply={vi.fn()} />,
+    )
+    await waitFor(() => expect(getPortfolioImportPreview).toHaveBeenCalledTimes(1))
+
+    // 页面把 URL 上的参数消掉之后，prop 会变空。
+    rerender(<PortfolioScreenshotImport mode="create" adoptImportId="" onApply={vi.fn()} />)
+    expect(getPortfolioImportPreview).toHaveBeenCalledTimes(1)
+    expect(await screen.findByDisplayValue('016067')).toBeTruthy()
+  })
 })

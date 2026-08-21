@@ -20,6 +20,11 @@ type Props = {
   mode: 'create' | 'edit'
   /** Scopes the remembered import, so two forms do not adopt each other's. */
   portfolioId?: string
+  /**
+   * An import id handed over by a link (the assistant's card). Adopted once: this
+   * form did not start that recognition, but the result is the same result.
+   */
+  adoptImportId?: string
   onApply: (holdings: HoldingInput[], mode: ApplyMode) => void
 }
 
@@ -36,8 +41,10 @@ function readFollowed(key: string): FollowedImport | null {
     const raw = sessionStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<FollowedImport>
-    if (!parsed?.taskId || !parsed?.importId) return null
-    return { taskId: parsed.taskId, importId: parsed.importId }
+    // An import adopted from a link has no task to watch — the recognition had
+    // already finished when the link was offered.
+    if (!parsed?.importId) return null
+    return { taskId: parsed.taskId ?? '', importId: parsed.importId }
   } catch {
     return null
   }
@@ -47,7 +54,7 @@ function httpStatus(err: unknown): number | undefined {
   return (err as { response?: { status?: number } } | undefined)?.response?.status
 }
 
-export function PortfolioScreenshotImport({ mode, portfolioId, onApply }: Props) {
+export function PortfolioScreenshotImport({ mode, portfolioId, adoptImportId, onApply }: Props) {
   const { getTask, cancel, retry } = useTaskCenter()
   const key = storageKey(mode, portfolioId)
 
@@ -82,6 +89,19 @@ export function PortfolioScreenshotImport({ mode, portfolioId, onApply }: Props)
       // ignore
     }
   }
+
+  // Adopted once, tracked by id: re-adopting would restore the recognised rows over
+  // a form the user has since edited.
+  const adoptedRef = useRef<string>('')
+  useEffect(() => {
+    if (!adoptImportId || adoptedRef.current === adoptImportId) return
+    adoptedRef.current = adoptImportId
+    // No task id: the recognition is already done by the time a link is offered, and
+    // the collect effect below asks for the preview whenever there is no task to
+    // wait on.
+    remember({ taskId: '', importId: adoptImportId })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adoptImportId])
 
   // Pasted rows are appended: they exist to fill the gaps recognition left, so
   // replacing the preview would undo the work they are meant to complete.

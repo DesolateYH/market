@@ -92,6 +92,8 @@ export type AssistantTurnResult = {
   proposals: Proposal[]
   /** Set when the turn started a recognition task; subscribe to the task centre. */
   task_id?: string
+  /** Where the recognition's preview will be readable once task_id succeeds. */
+  import_id?: string
 }
 
 export type AssistantApplyResult = { applied?: string; problems?: string[] }
@@ -106,4 +108,29 @@ export async function assistantTurn(body: {
 
 export async function assistantApply(proposal: Proposal): Promise<AssistantApplyResult> {
   return (await client.post<AssistantApplyResult>('/assistant/apply', { proposal })).data
+}
+
+/**
+ * The same turn, with a picture.
+ *
+ * multipart rather than a base64 field: an 8MB screenshot inflates by a third in
+ * base64, and the server already has one multipart image reader with the size limit
+ * and the format check in it.
+ */
+export async function assistantTurnWithImage(body: {
+  message: string
+  portfolio_id?: string
+  /** Set to 'add_trade' when the user presses 「这是交易记录」. */
+  intent?: string
+  history: ChatMessage[]
+  image: File
+}): Promise<AssistantTurnResult> {
+  const form = new FormData()
+  form.append('image', body.image)
+  form.append('message', body.message)
+  if (body.portfolio_id) form.append('portfolio_id', body.portfolio_id)
+  if (body.intent) form.append('intent', body.intent)
+  form.append('history', JSON.stringify(body.history))
+  // No Content-Type header on purpose: the browser has to set the boundary.
+  return (await client.post<AssistantTurnResult>('/assistant/turn', form)).data
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useBlocker, useNavigate, useParams } from 'react-router-dom'
+import { useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -86,6 +86,18 @@ interface FormProps {
 }
 
 export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
+  const [params, setParams] = useSearchParams()
+  // The assistant's import card links here with ?import=<id>.
+  const adoptImportId = params.get('import') ?? ''
+  useEffect(() => {
+    if (!adoptImportId) return
+    // Consumed once. Left in the URL it would re-adopt the import over a form the
+    // user has since edited, on every reload.
+    const next = new URLSearchParams(params)
+    next.delete('import')
+    setParams(next, { replace: true })
+  }, [adoptImportId, params, setParams])
+
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -301,6 +313,7 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
           <PortfolioScreenshotImport
             mode={isEdit ? 'edit' : 'create'}
             portfolioId={portfolioId}
+            adoptImportId={adoptImportId}
             onApply={applyImportedHoldings}
           />
 

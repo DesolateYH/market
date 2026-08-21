@@ -10,6 +10,11 @@ vi.mock('@/lib/assistant-api', async () => {
 })
 vi.mock('@/lib/me-api', () => ({ getMyAIModel: vi.fn() }))
 vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn(), getPortfolio: vi.fn() }))
+// 抽屉现在要用任务中心，缺了它这一整个文件会抛
+// useTaskCenter must be used within TaskCenterProvider。
+vi.mock('@/components/task-center-context', () => ({
+  useTaskCenter: () => ({ getTask: () => undefined }),
+}))
 vi.mock('@/components/auth-context', () => ({ useAuth: () => ({ user: { role: 'admin' }, status: 'authenticated' }) }))
 
 import { AssistantDrawer } from './AssistantDrawer'

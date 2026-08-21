@@ -1,17 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Send } from 'lucide-react'
+import { ImagePlus, Send } from 'lucide-react'
 import { useAuth } from '@/components/auth-context'
+import { useTaskCenter } from '@/components/task-center-context'
 import { AIDisclaimer } from '@/components/AIDisclaimer'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { getApiErrorMessage } from '@/lib/api'
-import { assistantTurn, type Proposal } from '@/lib/assistant-api'
+import { assistantTurn, assistantTurnWithImage, type Proposal } from '@/lib/assistant-api'
 import { clearHistory, loadHistory, saveHistory, type ChatMessage } from '@/lib/assistant-history'
 import { OPEN_ASSISTANT } from '@/lib/assistant-open'
 import { getMyAIModel } from '@/lib/me-api'
+import { getPortfolioImportPreview } from '@/lib/portfolio-import-api'
 import { ProposalCard } from './ProposalCard'
 
 /**
@@ -21,6 +23,9 @@ import { ProposalCard } from './ProposalCard'
  * can still see the reasoning for.
  */
 type Bubble = { role: 'user' | 'assistant'; content: string; proposals?: Proposal[] }
+
+/** A recognition this drawer is waiting on. Not persisted: it belongs to this tab. */
+type PendingImport = { taskId: string; importId: string; portfolioId: string }
 
 /** Which book the user is looking at, as the URL says it. */
 function portfolioIdFromPath(pathname: string): string {
@@ -42,6 +47,14 @@ export function AssistantDrawer() {
   const [text, setText] = useState('')
   const [failure, setFailure] = useState('')
   const [lastAsked, setLastAsked] = useState('')
+  const [pending, setPending] = useState<PendingImport | null>(null)
+  // Kept so 「这是交易记录」 can re-read the same picture without asking for the file
+  // again. Lost on reload, which is why the switch disappears then.
+  const [picture, setPicture] = useState<File | null>(null)
+  // One collect per import: a second fetch would replace rows the user has since
+  // typed codes into.
+  const collected = useRef<Set<string>>(new Set())
+  const { getTask } = useTaskCenter()
   const { pathname } = useLocation()
   const { user } = useAuth()
 
@@ -49,6 +62,7 @@ export function AssistantDrawer() {
   // Configured until the query settles, so the warning does not flash at users who
   // are in fact configured.
   const aiConfigured = aiLoaded ? aiModel.ready : true
+  const importTask = getTask(pending?.taskId)
 
   useEffect(() => {
     const onOpen = () => setOpen(true)
@@ -88,6 +102,94 @@ export function AssistantDrawer() {
     setBubbles((current) => [...current, { role: 'user', content: message }])
     turn.mutate({ message, history })
   }
+
+  const upload = useMutation({
+    mutationFn: (args: { file: File; message: string; history: ChatMessage[]; intent?: string }) =>
+      assistantTurnWithImage({
+        message: args.message,
+        portfolio_id: portfolioIdFromPath(pathname) || undefined,
+        intent: args.intent,
+        history: args.history,
+        image: args.file,
+      }),
+    onSuccess: (result) => {
+      setBubbles((current) => [
+        ...current,
+        { role: 'assistant', content: result.reply, proposals: result.proposals },
+      ])
+      // Only a queued recognition gives both ids; a trade reading answers inline.
+      if (result.task_id && result.import_id) {
+        setPending({
+          taskId: result.task_id,
+          importId: result.import_id,
+          portfolioId: portfolioIdFromPath(pathname),
+        })
+      } else {
+        setPending(null)
+      }
+    },
+    onError: (err) => setFailure(getApiErrorMessage(err)),
+  })
+
+  const sendPicture = (file: File, intent?: string) => {
+    setFailure('')
+    setPicture(file)
+    setPending(null)
+    const said = text.trim()
+    const history = bubbles.map(({ role, content }) => ({ role, content }))
+    setBubbles((current) => [
+      ...current,
+      { role: 'user', content: said === '' ? '（发了一张截图）' : said },
+    ])
+    setText('')
+    upload.mutate({ file, message: said, history, intent })
+  }
+
+  // Recognition finishes in the task centre, so this is the drawer noticing rather
+  // than the drawer waiting: the same thing that lets a reload pick it back up.
+  useEffect(() => {
+    if (!pending || !importTask) return
+    // A failed recognition is rendered from the task itself rather than appended
+    // here: it is a view of the task's status, not a separate event, and setting
+    // state synchronously in an effect body is the cascading-render smell eslint
+    // rejects. Only the success path sets state, and it does so in a callback.
+    if (importTask.status !== 'succeeded' || collected.current.has(pending.importId)) return
+
+    collected.current.add(pending.importId)
+    const { importId, portfolioId } = pending
+    let alive = true
+    getPortfolioImportPreview(importId)
+      .then((preview) => {
+        if (!alive) return
+        setBubbles((current) => [
+          ...current,
+          {
+            role: 'assistant',
+            content: '识别完了，去导入预览里确认代码就行。',
+            proposals: [{
+              kind: 'import_holdings',
+              summary: '我理解成：持仓截图',
+              portfolio_id: portfolioId || undefined,
+              // The count comes from the preview: when the turn answered, recognition
+              // had not run yet, so the server could not have known it.
+              import: { import_id: importId, recognized: preview.items.length, warnings: preview.warnings },
+            }],
+          },
+        ])
+        setPending(null)
+      })
+      .catch((err: unknown) => {
+        if (!alive) return
+        setBubbles((current) => [
+          ...current,
+          { role: 'assistant', content: `识别结果取不回来了：${getApiErrorMessage(err)}` },
+        ])
+        setPending(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [pending, importTask])
 
   const submit = () => {
     const message = text.trim()
@@ -165,6 +267,32 @@ export function AssistantDrawer() {
           ))}
 
           {turn.isPending && <p className="text-xs text-muted-foreground">正在想…</p>}
+          {upload.isPending && <p className="text-xs text-muted-foreground">正在上传截图…</p>}
+
+          {pending && (
+            <div role="status" className="space-y-2 rounded-md border border-border p-2">
+              {importTask?.status === 'failed' || importTask?.status === 'canceled' ? (
+                <p className="text-sm text-destructive">
+                  这张截图没识别出来：{importTask.error || '未记录原因'}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {importTask?.stage_message || '正在识别截图…'}
+                </p>
+              )}
+              {/* 带图而文字沉默时只能猜，所以把另一种读法摆在旁边。猜错只损失一次识别。 */}
+              {picture && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => sendPicture(picture, 'add_trade')}
+                >
+                  这是交易记录
+                </Button>
+              )}
+            </div>
+          )}
 
           {failure && (
             <div role="status" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 p-2">
@@ -186,6 +314,22 @@ export function AssistantDrawer() {
             submit()
           }}
         >
+          <label className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-input px-2 text-sm hover:bg-accent focus-within:ring-2 focus-within:ring-ring">
+            <ImagePlus className="h-4 w-4" />
+            <input
+              aria-label="上传截图"
+              type="file"
+              accept="image/png,image/jpeg"
+              className="sr-only"
+              disabled={!aiConfigured || upload.isPending}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                // Cleared so picking the same file twice fires again.
+                event.target.value = ''
+                if (file) sendPicture(file)
+              }}
+            />
+          </label>
           <Input
             aria-label="跟助手说"
             placeholder="记一笔、改个数、加进观察名单…"
