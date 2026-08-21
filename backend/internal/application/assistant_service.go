@@ -539,21 +539,31 @@ func (s *AssistantService) tradesFromImage(
 		}, nil
 	}
 
+	// The drawer sends whichever book the user is looking at, and this path fills it
+	// in rather than routing. An archived book filled in here produces a card that
+	// cannot be confirmed and has no picker — a dead end — so it is left for the UI
+	// to ask, and the reply says why.
 	book := s.book(ctx, userID, cmd.CurrentPortfolioID)
+	target, archived := cmd.CurrentPortfolioID, ""
+	if book.Archived() {
+		target, archived, book = "", book.Name, domain.Portfolio{}
+	}
+
 	proposals := make([]domain.Proposal, 0, len(trades))
 	for i := range trades {
 		trade := trades[i]
 		proposal := domain.Proposal{
 			Kind:        domain.ProposalAddTrade,
-			PortfolioID: cmd.CurrentPortfolioID,
+			PortfolioID: target,
 			Trade:       &trade,
 		}
 		proposal.Summary = "我理解成：" + proposal.Kind.Label()
 		proposal.Problems = domain.ValidateProposal(proposal, book, s.now())
 		proposals = append(proposals, proposal)
 	}
-	return AssistantTurnResult{
-		Reply:     fmt.Sprintf("从这张图上读到 %d 笔，逐笔确认一下。", len(proposals)),
-		Proposals: proposals,
-	}, nil
+	reply := fmt.Sprintf("从这张图上读到 %d 笔，逐笔确认一下。", len(proposals))
+	if archived != "" {
+		reply += fmt.Sprintf("「%s」已归档、不接受新的写入，所以要选一本在用的组合。", archived)
+	}
+	return AssistantTurnResult{Reply: reply, Proposals: proposals}, nil
 }

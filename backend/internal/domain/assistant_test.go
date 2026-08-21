@@ -159,3 +159,61 @@ func TestValidateProposalRejectsAnUnknownKind(t *testing.T) {
 		t.Fatal("an unknown kind was accepted")
 	}
 }
+
+func retiredBook(holdings ...Holding) Portfolio {
+	at := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	return Portfolio{ID: "old", Name: "退役账户", Holdings: holdings, ArchivedAt: &at}
+}
+
+// 归档的账退出了每一处「现在持有」的统计、它的告警永不触发、它的定时任务被跳过。
+// 往里写等于把钱记到一个没有任何页面会报出来的地方。
+func TestValidateProposalRefusesToWriteIntoAnArchivedBook(t *testing.T) {
+	trade := Proposal{
+		Kind:        ProposalAddTrade,
+		PortfolioID: "old",
+		Trade: &TradeProposal{
+			Code: "110022", Side: TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500),
+		},
+	}
+	problems := ValidateProposal(trade, retiredBook(), testNow())
+	if len(problems) != 1 {
+		t.Fatalf("problems = %v", problems)
+	}
+	if !strings.Contains(problems[0], "已归档") || !strings.Contains(problems[0], "取消归档") {
+		t.Fatalf("拒绝的理由要说清楚是哪本账、以及怎么办：%v", problems)
+	}
+
+	patch := Proposal{
+		Kind:        ProposalPatchHoldings,
+		PortfolioID: "old",
+		Holdings:    &HoldingsProposal{Patches: []HoldingPatch{{Code: "110022", Amount: amount(4000)}}},
+	}
+	if problems := ValidateProposal(patch, retiredBook(Holding{Code: "110022", Amount: 10000}), testNow()); len(problems) != 1 {
+		t.Fatalf("改持仓也要拒：%v", problems)
+	}
+
+	alert := Proposal{
+		Kind:        ProposalCreateAlert,
+		PortfolioID: "old",
+		Alert: &AlertProposal{Rule: AlertRule{
+			Name: "回撤", PortfolioID: "old", Metric: MetricPortfolioDrawdownPct,
+			Comparator: ComparatorGT, Threshold: 5, Severity: SeverityWarning,
+		}},
+	}
+	// 挂在归档账上的规则读起来是「已启用」却永远不会响——这条路第十一批就点名过。
+	if problems := ValidateProposal(alert, retiredBook(), testNow()); len(problems) != 1 {
+		t.Fatalf("建告警也要拒：%v", problems)
+	}
+}
+
+// 观察名单是账户级的，和某一本账无关，所以不受这条规矩影响。
+func TestValidateProposalStillAllowsAWatchlistAddAlongsideAnArchivedBook(t *testing.T) {
+	p := Proposal{
+		Kind:        ProposalWatchlistAdd,
+		PortfolioID: "old",
+		Watchlist:   &WatchlistProposal{Name: "候选池", Items: []WatchlistItem{{Code: "600519"}}},
+	}
+	if problems := ValidateProposal(p, retiredBook(), testNow()); len(problems) != 0 {
+		t.Fatalf("problems = %v", problems)
+	}
+}

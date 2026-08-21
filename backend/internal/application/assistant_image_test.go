@@ -184,3 +184,58 @@ func imageService(t *testing.T, router *stubRouter, queue *stubQueue, vision *st
 // svcTodayMissing keeps the date assertion in one place: a blank date means the
 // model was left to guess what day it is.
 func svcTodayMissing(today string) bool { return strings.TrimSpace(today) == "" }
+
+// 抽屉发来的是「用户正在看哪本账」。如果那本账是归档的，把它填进提案会得到一张
+// 确认不了、又没有选择器的卡片——一条死路。留空，让界面问。
+func TestTradesFromImageDoesNotPrefillAnArchivedBook(t *testing.T) {
+	at := assistantArchivedAt()
+	router := &stubRouter{}
+	vision := &stubVision{trades: []domain.TradeProposal{{
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500),
+	}}}
+	svc := turnService(router, &stubExtractors{}, nil, []domain.Portfolio{
+		{ID: "p1", Name: "主组合"},
+		{ID: "old", Name: "退役账户", ArchivedAt: &at},
+	})
+	svc.vision = vision
+
+	result, err := svc.TurnWithImage(context.Background(), "u1", AssistantTurnImageCommand{
+		Image: screenshot(), Intent: string(IntentAddTrade), CurrentPortfolioID: "old",
+	})
+	if err != nil {
+		t.Fatalf("TurnWithImage: %v", err)
+	}
+	if len(result.Proposals) != 1 {
+		t.Fatalf("proposals = %+v", result.Proposals)
+	}
+	if result.Proposals[0].PortfolioID != "" {
+		t.Fatalf("portfolio id = %q, want it left for the UI to ask",
+			result.Proposals[0].PortfolioID)
+	}
+	if len(result.Proposals[0].Problems) != 0 {
+		t.Fatalf("problems = %v, want none — the book is simply not chosen yet",
+			result.Proposals[0].Problems)
+	}
+	// 归档这件事要说出来，否则「怎么没填我正在看的这本账」没有答案。
+	if !strings.Contains(result.Reply, "已归档") {
+		t.Fatalf("reply = %q", result.Reply)
+	}
+}
+
+// 在用的账照常预填——这条路的价值就在于不用每笔都选一次。
+func TestTradesFromImagePrefillsALiveBook(t *testing.T) {
+	vision := &stubVision{trades: []domain.TradeProposal{{
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500),
+	}}}
+	svc := imageService(t, &stubRouter{}, &stubQueue{}, vision)
+
+	result, err := svc.TurnWithImage(context.Background(), "u1", AssistantTurnImageCommand{
+		Image: screenshot(), Intent: string(IntentAddTrade), CurrentPortfolioID: "p1",
+	})
+	if err != nil {
+		t.Fatalf("TurnWithImage: %v", err)
+	}
+	if result.Proposals[0].PortfolioID != "p1" {
+		t.Fatalf("portfolio id = %q", result.Proposals[0].PortfolioID)
+	}
+}

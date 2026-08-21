@@ -132,6 +132,19 @@ func ValidateProposal(p Proposal, book Portfolio, now time.Time) []string {
 		return []string{"这条提案同时带了多种内容，无法确认"}
 	}
 
+	// A retired book takes no new writes. It is out of every 「现在持有」 figure the
+	// app shows, alert rules hung on it read as enabled and never fire, and its
+	// scheduled jobs are skipped — so money recorded here lands somewhere no page
+	// reports on. The account index already hides archived books from the model for
+	// this reason, but the target book also arrives from the client (the drawer sends
+	// whichever book the user is looking at), so hiding them is not the guard.
+	//
+	// A watchlist is account-wide and has nothing to do with the book, so it passes.
+	if book.Archived() && p.Kind != ProposalWatchlistAdd {
+		return []string{fmt.Sprintf(
+			"「%s」已归档，不接受新的写入。要记进这本账，先在组合页取消归档。", book.Name)}
+	}
+
 	switch p.Kind {
 	case ProposalAddTrade:
 		if p.Trade == nil {

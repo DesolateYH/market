@@ -304,3 +304,49 @@ func TestApplyRefusesWhenThePortIsNotWired(t *testing.T) {
 		t.Fatalf("result = %+v", got)
 	}
 }
+
+// 归档账被抽屉挡在索引之外，但目标账本是客户端送来的——抽屉发的就是「用户正在看
+// 哪本账」。所以拦在 apply 上才算拦住了。
+func TestApplyRefusesToWriteIntoAnArchivedBook(t *testing.T) {
+	at := assistantArchivedAt()
+	trades := &spyTrades{}
+	alerts := &spyAlerts{}
+	svc := NewAssistantService(AssistantServiceArgs{
+		Portfolios: stubAssistantPortfolios{books: []domain.Portfolio{
+			richBook(),
+			{ID: "old", Name: "退役账户", ArchivedAt: &at},
+		}},
+		Trades:      trades,
+		AlertWriter: alerts,
+		Now:         func() time.Time { return time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC) },
+	})
+
+	p := tradeProposal()
+	p.PortfolioID = "old"
+	p.Problems = nil // 客户端「清干净了」
+
+	got, err := svc.Apply(context.Background(), "u1", p)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(got.Problems) != 1 || !strings.Contains(got.Problems[0], "已归档") {
+		t.Fatalf("problems = %v", got.Problems)
+	}
+	if trades.calls != 0 {
+		t.Fatal("a trade was recorded into an archived book")
+	}
+
+	rule := domain.Proposal{
+		Kind: domain.ProposalCreateAlert, PortfolioID: "old",
+		Alert: &domain.AlertProposal{Rule: domain.AlertRule{
+			Name: "回撤", PortfolioID: "old", Metric: domain.MetricPortfolioDrawdownPct,
+			Comparator: domain.ComparatorGT, Threshold: 5, Severity: domain.SeverityWarning,
+		}},
+	}
+	if got, _ := svc.Apply(context.Background(), "u1", rule); len(got.Problems) != 1 {
+		t.Fatalf("problems = %v", got.Problems)
+	}
+	if len(alerts.created) != 0 {
+		t.Fatal("a rule that can never fire was created on an archived book")
+	}
+}
