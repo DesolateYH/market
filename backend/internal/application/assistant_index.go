@@ -38,6 +38,18 @@ type AssistantBook struct {
 	Codes []string `json:"codes,omitempty"`
 }
 
+// AssistantRule is one alert rule as the model sees it.
+//
+// Carries its id for the same reason a book does: 「把那条回撤提醒关掉」 has to
+// resolve to something the server can look up, and matching on the name would have
+// to guess between 「回撤」 and 「回撤提醒」. Enabled rides along so the model is not
+// asked to turn off something already off.
+type AssistantRule struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+}
+
 // AssistantIndex is the entire context a turn hands to the model.
 //
 // Names and ids, not figures. The router needs to resolve 「加进主组合」 to an id;
@@ -46,7 +58,7 @@ type AssistantBook struct {
 type AssistantIndex struct {
 	Books      []AssistantBook `json:"books"`
 	Watchlists []string        `json:"watchlists,omitempty"`
-	AlertRules []string        `json:"alert_rules,omitempty"`
+	AlertRules []AssistantRule `json:"alert_rules,omitempty"`
 	// Truncated says the code lists stop short of the truth.
 	Truncated bool `json:"truncated,omitempty"`
 }
@@ -101,7 +113,11 @@ func (s *AssistantService) buildIndex(ctx context.Context, userID string) Assist
 			log.Printf("assistant index: alert rules for %s: %v", userID, err)
 		}
 		for _, rule := range rules {
-			index.AlertRules = append(index.AlertRules, rule.Name)
+			// A rule on an archived book cannot fire however enabled it says it is, so
+			// it is offered as it reads: disabled. Adjusting one is not the fix for it.
+			index.AlertRules = append(index.AlertRules, AssistantRule{
+				ID: rule.ID, Name: rule.Name, Enabled: rule.Enabled && !rule.PortfolioArchived,
+			})
 		}
 	}
 	return index

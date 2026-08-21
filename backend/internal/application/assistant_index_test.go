@@ -64,7 +64,7 @@ func TestBuildIndexNamesTheBooksAndWhatTheyHold(t *testing.T) {
 	if len(idx.Watchlists) != 1 || idx.Watchlists[0] != "候选池" {
 		t.Fatalf("watchlists = %+v", idx.Watchlists)
 	}
-	if len(idx.AlertRules) != 1 || idx.AlertRules[0] != "止损 -15%" {
+	if len(idx.AlertRules) != 1 || idx.AlertRules[0].Name != "止损 -15%" {
 		t.Fatalf("rules = %+v", idx.AlertRules)
 	}
 }

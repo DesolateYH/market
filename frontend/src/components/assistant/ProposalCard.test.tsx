@@ -186,6 +186,36 @@ describe('ProposalCard', () => {
     expect(screen.getByRole('button', { name: '确认' }).hasAttribute('disabled')).toBe(false)
   })
 
+  // 改一条已有的告警要看得见 before → after，那是这个 app 每一处写入的样子。
+  it('shows an alert patch as before → after and applies it', async () => {
+    renderCard({
+      kind: 'patch_alert',
+      summary: '我理解成：改一条已有的告警',
+      alert_patch: {
+        rule_id: 'r1', rule_name: '回撤提醒',
+        enabled: false, before_enabled: true,
+        threshold: 3, before_threshold: 5,
+      },
+    })
+    expect(await screen.findByText('回撤提醒')).toBeTruthy()
+    expect(screen.getByText(/开启 →/)).toBeTruthy()
+    expect(screen.getByText(/阈值：5 →/)).toBeTruthy()
+
+    await userEvent.click(screen.getByRole('button', { name: '确认' }))
+    await waitFor(() => expect(mockedApply).toHaveBeenCalledTimes(1))
+    expect(mockedApply.mock.calls[0][0].alert_patch?.rule_id).toBe('r1')
+  })
+
+  // 读不到规则当前状态时给一个破折号。写「关闭」或 0 是在替这条规则说话。
+  it('shows a dash rather than a state it does not know', async () => {
+    renderCard({
+      kind: 'patch_alert',
+      summary: '我理解成：改一条已有的告警',
+      alert_patch: { rule_id: 'r1', rule_name: '回撤提醒', enabled: false },
+    })
+    expect(await screen.findByText(/— →/)).toBeTruthy()
+  })
+
   // 名称→代码的匹配有候选、有置信度、能手填，气泡里重做一遍只会更差。
   it('hands a screenshot import off to the preview instead of confirming inline', () => {
     renderCard({

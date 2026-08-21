@@ -236,3 +236,51 @@ func TestHoldingsExtractorPromptExplainsWhenToAdd(t *testing.T) {
 		}
 	}
 }
+
+// 「关掉」不能被读成「删掉」，也不能在没提开关时把 enabled 填成 false——那会把它
+// 碰到的每条规则都关掉。
+func TestAlertPatchExtractorReadsTheSwitchAndTheThreshold(t *testing.T) {
+	req := extractRequest("把回撤提醒关掉，阈值改成 3")
+	req.Index.AlertRules = []application.AssistantRule{{ID: "r1", Name: "回撤提醒", Enabled: true}}
+	gen := &fakeRouterGenerator{reply: `{"rule_id":"r1","rule_name":"回撤提醒","enabled":false,"threshold":3}`}
+
+	got, err := NewAssistantExtractorsWithGenerator(gen).AlertPatch(context.Background(), req, domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("AlertPatch: %v", err)
+	}
+	if got.RuleID != "r1" || got.Enabled == nil || *got.Enabled {
+		t.Fatalf("patch = %+v", got)
+	}
+	if got.Threshold == nil || *got.Threshold != 3 {
+		t.Fatalf("threshold = %v", got.Threshold)
+	}
+	// 规则清单要带 id 和当前状态进 prompt，否则模型只能猜是哪一条。
+	for _, want := range []string{"id=r1", "名称=回撤提醒", "已开启"} {
+		if !strings.Contains(gen.gotUser, want) {
+			t.Fatalf("prompt is missing %q:\n%s", want, gen.gotUser)
+		}
+	}
+}
+
+func TestAlertPatchExtractorLeavesAnUnmentionedSwitchNil(t *testing.T) {
+	req := extractRequest("把回撤提醒的阈值改成 3")
+	req.Index.AlertRules = []application.AssistantRule{{ID: "r1", Name: "回撤提醒", Enabled: true}}
+	gen := &fakeRouterGenerator{reply: `{"rule_id":"r1","threshold":3}`}
+
+	got, _ := NewAssistantExtractorsWithGenerator(gen).AlertPatch(context.Background(), req, domain.AIConfig{})
+	if got.Enabled != nil {
+		t.Fatalf("enabled = %v, want nil — a false here would switch the rule off", *got.Enabled)
+	}
+}
+
+// 编出来的 rule id 指向的是一条不存在的规则，或者别人的规则。丢掉，让界面去问。
+func TestAlertPatchExtractorClearsARuleIDTheIndexDoesNotContain(t *testing.T) {
+	req := extractRequest("把那个提醒关掉")
+	req.Index.AlertRules = []application.AssistantRule{{ID: "r1", Name: "回撤提醒", Enabled: true}}
+	gen := &fakeRouterGenerator{reply: `{"rule_id":"r-made-up","enabled":false}`}
+
+	got, _ := NewAssistantExtractorsWithGenerator(gen).AlertPatch(context.Background(), req, domain.AIConfig{})
+	if got.RuleID != "" {
+		t.Fatalf("rule id = %q, want it cleared", got.RuleID)
+	}
+}

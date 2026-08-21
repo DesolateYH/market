@@ -22,6 +22,11 @@ const (
 	IntentPatchHoldings  AssistantIntent = "patch_holdings"
 	IntentWatchlistAdd   AssistantIntent = "watchlist_add"
 	IntentCreateAlert    AssistantIntent = "create_alert"
+	// IntentPatchAlert changes a rule that already exists. Separate from
+	// IntentCreateAlert because the two need different things from the sentence: one
+	// needs a whole rule, the other needs to know which existing rule and what about
+	// it changes.
+	IntentPatchAlert AssistantIntent = "patch_alert"
 	// IntentUnknown is a legitimate answer. A router that guesses rather than
 	// admitting it cannot tell produces a card the user has to notice is wrong.
 	IntentUnknown AssistantIntent = "unknown"
@@ -32,7 +37,8 @@ const (
 func (i AssistantIntent) Valid() bool {
 	switch i {
 	case IntentAsk, IntentAskAccount, IntentImportHoldings, IntentAddTrade,
-		IntentPatchHoldings, IntentWatchlistAdd, IntentCreateAlert, IntentUnknown:
+		IntentPatchHoldings, IntentWatchlistAdd, IntentCreateAlert, IntentPatchAlert,
+		IntentUnknown:
 		return true
 	}
 	return false
@@ -78,6 +84,9 @@ type AssistantRouterPort interface {
 // amortizes wrong.
 type AssistantExtractRequest struct {
 	Message string
+	// UserID is needed by the extractors that have to read something back — the
+	// alert patch reads the rule it is changing so the card can show before/after.
+	UserID string
 	// Book is the target book, needed by the holdings extractor to know which rows
 	// exist. Zero value for intents that do not touch holdings.
 	Book    domain.Portfolio
@@ -95,4 +104,5 @@ type AssistantExtractors interface {
 	Holdings(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.HoldingsProposal, error)
 	Watchlist(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.WatchlistProposal, error)
 	Alert(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.AlertProposal, error)
+	AlertPatch(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.AlertPatchProposal, error)
 }

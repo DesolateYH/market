@@ -10,6 +10,7 @@ export type ProposalKind =
   | 'patch_holdings'
   | 'watchlist_add'
   | 'create_alert'
+  | 'patch_alert'
   | 'import_holdings'
 
 export type TradeProposal = {
@@ -70,6 +71,23 @@ export type AlertRuleDraft = {
 
 export type AlertProposal = { rule: AlertRuleDraft }
 
+/**
+ * A change to a rule that already exists.
+ *
+ * Two fields only — the switch and the threshold — because those are what anyone
+ * says in a sentence. `before_*` is filled by the server so the card can show
+ * before/after without a second lookup; absent means the rule could not be read,
+ * not that it is off or at zero.
+ */
+export type AlertPatchProposal = {
+  rule_id: string
+  rule_name?: string
+  enabled?: boolean
+  threshold?: number
+  before_enabled?: boolean
+  before_threshold?: number
+}
+
 /** `warnings` is the import preview's own segmented report, passed through verbatim. */
 export type ImportProposal = { import_id: string; recognized: number; warnings?: string[] }
 
@@ -88,6 +106,7 @@ export type Proposal = {
   holdings?: HoldingsProposal
   watchlist?: WatchlistProposal
   alert?: AlertProposal
+  alert_patch?: AlertPatchProposal
   import?: ImportProposal
   /** Why this cannot be applied yet, in the domain's own words. */
   problems?: string[]

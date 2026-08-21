@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -16,6 +17,7 @@ const (
 	ProposalPatchHoldings  ProposalKind = "patch_holdings"
 	ProposalWatchlistAdd   ProposalKind = "watchlist_add"
 	ProposalCreateAlert    ProposalKind = "create_alert"
+	ProposalPatchAlert     ProposalKind = "patch_alert"
 	ProposalImportHoldings ProposalKind = "import_holdings"
 )
 
@@ -24,6 +26,7 @@ var proposalKindLabels = map[ProposalKind]string{
 	ProposalPatchHoldings:  "改持仓里的数",
 	ProposalWatchlistAdd:   "加进观察名单",
 	ProposalCreateAlert:    "建一条告警",
+	ProposalPatchAlert:     "改一条已有的告警",
 	ProposalImportHoldings: "从截图导入持仓",
 }
 
@@ -88,6 +91,33 @@ type AlertProposal struct {
 	Rule AlertRule `json:"rule"`
 }
 
+// AlertPatchProposal changes an alert rule that already exists.
+//
+// It exists because the app kept telling people to do it: refusing a duplicate rule
+// says 「改那条就行」, and 「把那条回撤提醒关掉」 was the one thing the drawer could
+// not do about an alert it could create.
+//
+// Narrow on purpose. Switching a rule off and moving its threshold are what anyone
+// asks for in a sentence; renaming, re-channelling and re-scoping are form work,
+// and widening this would trade the extraction accuracy that comes from a narrow
+// prompt for cases nobody says out loud.
+type AlertPatchProposal struct {
+	// RuleID must be one the account index offered. A model inventing one would be
+	// pointing at a rule that is not there — or worse, at somebody else's.
+	RuleID string `json:"rule_id"`
+	// RuleName is carried for the card only, so it can say which rule this is
+	// without a second lookup. Never used to identify one.
+	RuleName string `json:"rule_name,omitempty"`
+	// Enabled and Threshold are nil when the sentence did not ask to change them.
+	// A bool that defaults to false would switch off every rule it touched.
+	Enabled   *bool    `json:"enabled,omitempty"`
+	Threshold *float64 `json:"threshold,omitempty"`
+	// Before is what the rule says now, filled in by the server so the card can show
+	// before/after like every other write in this app.
+	BeforeEnabled   *bool    `json:"before_enabled,omitempty"`
+	BeforeThreshold *float64 `json:"before_threshold,omitempty"`
+}
+
 // ImportProposal is a pointer into the existing import preview, not an inline
 // diff: name-to-code matching has candidates, confidence and a manual override,
 // and redoing that in a chat bubble would be a worse version of a UI that works.
@@ -110,12 +140,13 @@ type Proposal struct {
 	Summary string       `json:"summary"`
 	// PortfolioID empty means the turn could not tell which book, and the UI must
 	// ask. A model guessing here would write money into the wrong account.
-	PortfolioID string             `json:"portfolio_id,omitempty"`
-	Trade       *TradeProposal     `json:"trade,omitempty"`
-	Holdings    *HoldingsProposal  `json:"holdings,omitempty"`
-	Watchlist   *WatchlistProposal `json:"watchlist,omitempty"`
-	Alert       *AlertProposal     `json:"alert,omitempty"`
-	Import      *ImportProposal    `json:"import,omitempty"`
+	PortfolioID string              `json:"portfolio_id,omitempty"`
+	Trade       *TradeProposal      `json:"trade,omitempty"`
+	Holdings    *HoldingsProposal   `json:"holdings,omitempty"`
+	Watchlist   *WatchlistProposal  `json:"watchlist,omitempty"`
+	Alert       *AlertProposal      `json:"alert,omitempty"`
+	AlertPatch  *AlertPatchProposal `json:"alert_patch,omitempty"`
+	Import      *ImportProposal     `json:"import,omitempty"`
 	// Problems are why this cannot be applied yet, in the domain's own words.
 	// Never auto-corrected: the assistant does not get to decide what the user
 	// meant, and a friendlier rewording would be a claim the domain did not make.
@@ -137,7 +168,8 @@ func ValidateProposal(p Proposal, book Portfolio, now time.Time) []string {
 
 	payloads := 0
 	for _, present := range []bool{
-		p.Trade != nil, p.Holdings != nil, p.Watchlist != nil, p.Alert != nil, p.Import != nil,
+		p.Trade != nil, p.Holdings != nil, p.Watchlist != nil, p.Alert != nil,
+		p.AlertPatch != nil, p.Import != nil,
 	} {
 		if present {
 			payloads++
@@ -154,8 +186,10 @@ func ValidateProposal(p Proposal, book Portfolio, now time.Time) []string {
 	// this reason, but the target book also arrives from the client (the drawer sends
 	// whichever book the user is looking at), so hiding them is not the guard.
 	//
-	// A watchlist is account-wide and has nothing to do with the book, so it passes.
-	if book.Archived() && p.Kind != ProposalWatchlistAdd {
+	// A watchlist is account-wide, and an alert patch writes to a rule rather than
+	// into the book — switching off a rule that can no longer fire is exactly what
+	// someone would want to do about an archived book. Both pass.
+	if book.Archived() && p.Kind != ProposalWatchlistAdd && p.Kind != ProposalPatchAlert {
 		return []string{fmt.Sprintf(
 			"「%s」已归档，不接受新的写入。要记进这本账，先在组合页取消归档。", book.Name)}
 	}
@@ -198,6 +232,11 @@ func ValidateProposal(p Proposal, book Portfolio, now time.Time) []string {
 		if err := ValidateAlertRule(p.Alert.Rule); err != nil {
 			problems = append(problems, err.Error())
 		}
+	case ProposalPatchAlert:
+		if p.AlertPatch == nil {
+			return []string{fmt.Sprintf("这条提案说要「%s」，但没有带改动内容", p.Kind.Label())}
+		}
+		problems = append(problems, validateAlertPatch(*p.AlertPatch)...)
 	case ProposalImportHoldings:
 		if p.Import == nil || p.Import.ImportID == "" {
 			return []string{"这条导入提案没有对应的识别结果"}
@@ -286,6 +325,43 @@ func validateHoldingPatches(proposal HoldingsProposal, book Portfolio) []string 
 		if patch.CostAmount != nil && *patch.CostAmount < 0 {
 			problems = append(problems, fmt.Sprintf("%s 的成本不能为负", patch.Code))
 		}
+	}
+	return problems
+}
+
+// validateAlertPatch checks a change to an existing rule.
+//
+// A patch that changes nothing is refused rather than applied as a no-op: the card
+// would offer a confirm button that does nothing, which reads as a change being
+// made. Refusing it also catches the commonest misread — 「那条提醒怎么样」 being
+// taken as a request to alter it.
+func validateAlertPatch(patch AlertPatchProposal) []string {
+	problems := []string{}
+	if patch.RuleID == "" {
+		problems = append(problems, "没认出要改哪一条告警——说一下它的名字")
+		return problems
+	}
+	if patch.Enabled == nil && patch.Threshold == nil {
+		return []string{"这条提案没有说要把这条告警改成什么（可以说开启/关闭，或换一个阈值）"}
+	}
+	// ValidateAlertRule places no bound on a threshold — the metrics range from a
+	// price to a percentage — so the only thing to reject is a number that is not
+	// one. A NaN would make every comparison false and the rule would go quiet
+	// without ever looking broken.
+	if patch.Threshold != nil && (math.IsNaN(*patch.Threshold) || math.IsInf(*patch.Threshold, 0)) {
+		problems = append(problems, "阈值不是一个有效的数字")
+	}
+	// An enable/disable that matches what the rule already says would report a
+	// change nobody made.
+	if patch.Enabled != nil && patch.BeforeEnabled != nil && *patch.Enabled == *patch.BeforeEnabled {
+		state := "关闭"
+		if *patch.Enabled {
+			state = "开启"
+		}
+		problems = append(problems, "这条告警已经是"+state+"状态了")
+	}
+	if patch.Threshold != nil && patch.BeforeThreshold != nil && *patch.Threshold == *patch.BeforeThreshold {
+		problems = append(problems, "阈值和现在一样，没有要改的")
 	}
 	return problems
 }

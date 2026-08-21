@@ -6,6 +6,7 @@ import { Select } from '@/components/ui/select'
 import { getApiErrorMessage } from '@/lib/api'
 import { assistantApply, type Proposal } from '@/lib/assistant-api'
 import { getPortfolio, listPortfolios } from '@/lib/portfolio-api'
+import { AlertPatchFields } from './AlertPatchFields'
 import { HoldingsProposalFields } from './HoldingsProposalFields'
 import { SimpleProposalFields } from './SimpleProposalFields'
 import { TradeProposalFields } from './TradeProposalFields'
@@ -15,6 +16,7 @@ const KIND_LABEL: Record<Proposal['kind'], string> = {
   patch_holdings: '改持仓里的数',
   watchlist_add: '加进观察名单',
   create_alert: '建一条告警规则',
+  patch_alert: '改一条已有的告警',
   import_holdings: '从截图导入持仓',
 }
 
@@ -25,7 +27,7 @@ function needsBook(kind: Proposal['kind']): boolean {
 
 // The same keys the corresponding forms invalidate. The assistant writes through
 // those services, so it has to refresh the same screens.
-const INVALIDATED = [['portfolio'], ['portfolios'], ['overview'], ['trades']]
+const INVALIDATED = [['portfolio'], ['portfolios'], ['overview'], ['trades'], ['alerts']]
 
 /**
  * One proposal, editable, with a single confirm.
@@ -122,6 +124,12 @@ export function ProposalCard({
           holdings={draft.holdings}
           current={book.data?.holdings}
           onChange={(holdings) => edit({ ...draft, holdings })}
+        />
+      ) : null}
+      {draft.kind === 'patch_alert' && draft.alert_patch ? (
+        <AlertPatchFields
+          patch={draft.alert_patch}
+          onChange={(alert_patch) => edit({ ...draft, alert_patch })}
         />
       ) : null}
       {draft.kind === 'watchlist_add' || draft.kind === 'create_alert' || draft.kind === 'import_holdings' ? (

@@ -189,7 +189,7 @@ func (s *AssistantService) Turn(
 
 	book := s.book(ctx, userID, route.PortfolioID)
 	extractReq := AssistantExtractRequest{
-		Message: message, Book: book, Index: index, History: history,
+		Message: message, UserID: userID, Book: book, Index: index, History: history,
 		Today: s.today(),
 	}
 	proposals, err := s.extract(ctx, route.Intent, extractReq, aiConfig)
@@ -294,6 +294,16 @@ func (s *AssistantService) extract(
 		// The rule needs its book before ValidateAlertRule will accept it.
 		payload.Rule.PortfolioID = req.Book.ID
 		return []domain.Proposal{{Kind: domain.ProposalCreateAlert, Alert: &payload}}, nil
+	case IntentPatchAlert:
+		payload, err := s.extractors.AlertPatch(ctx, req, config)
+		if err != nil {
+			return nil, err
+		}
+		// Before/after comes from the server, not the model: the card shows what the
+		// rule says now, and a model asked to recall that would state it from the
+		// index at best and invent it at worst.
+		s.fillAlertPatchBefore(ctx, req, &payload)
+		return []domain.Proposal{{Kind: domain.ProposalPatchAlert, AlertPatch: &payload}}, nil
 	}
 	return nil, fmt.Errorf("assistant: no extractor for intent %q", intent)
 }
@@ -342,6 +352,46 @@ func (s *AssistantService) answer(
 		reply += "\n\n（" + strings.Join(notes, "；") + "）"
 	}
 	return AssistantTurnResult{Reply: reply, Proposals: []domain.Proposal{}}, nil
+}
+
+// fillAlertPatchBefore reads the rule as it stands so the card can show
+// before/after, the way every other write in this app does.
+//
+// Best effort: a rule that cannot be read leaves the before fields empty, and the
+// card then shows only what it is changing to. Apply re-reads the rule anyway, so
+// nothing here is load-bearing for correctness.
+func (s *AssistantService) fillAlertPatchBefore(
+	ctx context.Context, req AssistantExtractRequest, patch *domain.AlertPatchProposal,
+) {
+	if patch.RuleID == "" {
+		return
+	}
+	for _, rule := range req.Index.AlertRules {
+		if rule.ID != patch.RuleID {
+			continue
+		}
+		enabled := rule.Enabled
+		patch.BeforeEnabled = &enabled
+		if patch.RuleName == "" {
+			patch.RuleName = rule.Name
+		}
+		break
+	}
+	if s.alerts == nil || patch.Threshold == nil {
+		return
+	}
+	// Only the threshold needs the rule itself; the index carries the rest.
+	rules, err := s.alerts.ListRules(ctx, req.UserID, "")
+	if err != nil {
+		return
+	}
+	for _, rule := range rules {
+		if rule.ID == patch.RuleID {
+			before := rule.Threshold
+			patch.BeforeThreshold = &before
+			return
+		}
+	}
 }
 
 // AssistantLedgerReader reads one book's ledger (repository.TradeRepository).

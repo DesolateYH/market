@@ -281,3 +281,69 @@ metric 只能是以下之一：
 		Enabled:    true,
 	}}, nil
 }
+
+type alertPatchReply struct {
+	RuleID    string   `json:"rule_id"`
+	RuleName  string   `json:"rule_name"`
+	Enabled   *bool    `json:"enabled"`
+	Threshold *float64 `json:"threshold"`
+}
+
+// AlertPatch reads which existing rule to change, and what about it.
+//
+// Narrow to two fields on purpose: switching a rule off and moving its threshold
+// are what people say in a sentence. Renaming and re-channelling are form work, and
+// carrying them here would cost the accuracy that comes from a prompt this short.
+func (s AssistantExtractors) AlertPatch(
+	ctx context.Context, req application.AssistantExtractRequest, config domain.AIConfig,
+) (domain.AlertPatchProposal, error) {
+	var rules strings.Builder
+	for _, rule := range req.Index.AlertRules {
+		state := "已关闭"
+		if rule.Enabled {
+			state = "已开启"
+		}
+		fmt.Fprintf(&rules, "- id=%s 名称=%s 当前状态=%s\n", rule.ID, rule.Name, state)
+	}
+	prompt := `从用户这句话里抽出「要把哪一条已有的告警改成什么」。
+
+输出格式：{"rule_id": "", "rule_name": "", "enabled": true, "threshold": 0}
+
+字段要求：
+1. rule_id **只能填下面「这个账户已有的告警规则」里出现过的 id**。认不出是哪一条就留空字符串——留空会让界面问用户，而填错会改掉另一条规则；
+2. rule_name 填你认定的那条规则的名字，只用于显示；
+3. enabled：用户说「关掉/停用/别再提醒」填 false，说「打开/启用」填 true；**没提到开关就整个省略这个字段**，不要填 false；
+4. threshold：用户说了新的阈值就填那个数字（只填数字，不带 % 或元）；没提到就整个省略；
+5. 用户想**新建**一条告警而不是改已有的，就把 rule_id 留空并且 enabled/threshold 都省略。
+
+这个账户已有的告警规则：
+` + rules.String() + `
+` + promptHeader(req)
+
+	var reply alertPatchReply
+	if err := s.extractInto(ctx, prompt, config, &reply, "alert patch"); err != nil {
+		return domain.AlertPatchProposal{}, err
+	}
+	patch := domain.AlertPatchProposal{
+		RuleID:    strings.TrimSpace(reply.RuleID),
+		RuleName:  strings.TrimSpace(reply.RuleName),
+		Enabled:   reply.Enabled,
+		Threshold: reply.Threshold,
+	}
+	// A rule id the index never offered points at a rule that is not there, or at
+	// somebody else's. Dropped, so the card asks instead of changing the wrong one.
+	if patch.RuleID != "" && !knownRule(req.Index, patch.RuleID) {
+		patch.RuleID = ""
+	}
+	return patch, nil
+}
+
+// knownRule reports whether an id is one the index actually offered.
+func knownRule(index application.AssistantIndex, id string) bool {
+	for _, rule := range index.AlertRules {
+		if rule.ID == id {
+			return true
+		}
+	}
+	return false
+}

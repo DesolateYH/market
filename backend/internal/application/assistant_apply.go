@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"market-backend/internal/domain"
 )
@@ -26,9 +27,15 @@ type AssistantWatchlistWriter interface {
 	Update(ctx context.Context, userID, id string, cmd WatchlistCommand) error
 }
 
-// AssistantAlertWriter creates a rule (AlertService).
+// AssistantAlertWriter creates and adjusts a rule (AlertService).
+//
+// GetRule is here because a patch changes two fields of a rule and UpdateRule takes
+// the whole thing: sending only what changed would blank the name, the channels, the
+// cooldown and the quiet window.
 type AssistantAlertWriter interface {
 	CreateRule(ctx context.Context, userID string, rule domain.AlertRule) (string, error)
+	GetRule(ctx context.Context, userID, id string) (domain.AlertRule, error)
+	UpdateRule(ctx context.Context, userID, id string, rule domain.AlertRule) error
 }
 
 // AssistantApplyResult is what an apply did, or why it did nothing.
@@ -127,6 +134,12 @@ func (s *AssistantService) Apply(
 			return AssistantApplyResult{}, err
 		}
 		return AssistantApplyResult{Applied: "已建告警：" + rule.Name}, nil
+
+	case domain.ProposalPatchAlert:
+		if s.alertWriter == nil {
+			return AssistantApplyResult{Problems: []string{"本服务未启用告警"}}, nil
+		}
+		return s.applyAlertPatch(ctx, userID, *p.AlertPatch)
 	}
 	return AssistantApplyResult{Problems: []string{
 		fmt.Sprintf("不认识的提案类型 %q", p.Kind),
@@ -254,4 +267,49 @@ func (s *AssistantService) applyWatchlist(
 	}
 	return AssistantApplyResult{Applied: fmt.Sprintf("已新建观察名单「%s」，含 %d 个标的",
 		proposal.Name, len(proposal.Items))}, nil
+}
+
+// applyAlertPatch changes the two fields a sentence can ask for, on the rule as it
+// stands right now.
+//
+// Read-modify-write rather than a targeted update: UpdateRule takes the whole rule,
+// so sending only the changed fields would blank the name, channels, cooldown and
+// quiet window. Re-read at apply time, not carried from the turn — the card may have
+// sat in the drawer while the rule was edited elsewhere, and the confirm is for the
+// change, not for a stale copy.
+func (s *AssistantService) applyAlertPatch(
+	ctx context.Context, userID string, patch domain.AlertPatchProposal,
+) (AssistantApplyResult, error) {
+	rule, err := s.alertWriter.GetRule(ctx, userID, patch.RuleID)
+	if err != nil {
+		// The rule is gone. The service's own error says so, and nothing is written.
+		return AssistantApplyResult{}, err
+	}
+	changes := []string{}
+	if patch.Enabled != nil && *patch.Enabled != rule.Enabled {
+		rule.Enabled = *patch.Enabled
+		state := "关闭"
+		if rule.Enabled {
+			state = "开启"
+		}
+		changes = append(changes, "已"+state)
+	}
+	if patch.Threshold != nil && *patch.Threshold != rule.Threshold {
+		changes = append(changes, fmt.Sprintf("阈值 %g → %g", rule.Threshold, *patch.Threshold))
+		rule.Threshold = *patch.Threshold
+	}
+	if len(changes) == 0 {
+		// Between the turn and the confirm somebody already made this change. Saying
+		// 「done」 would claim this apply did it.
+		return AssistantApplyResult{Problems: []string{"这条告警现在已经是这样了，没有要改的"}}, nil
+	}
+	if err := s.alertWriter.UpdateRule(ctx, userID, patch.RuleID, rule); err != nil {
+		if errors.Is(err, ErrDuplicateAlertRule) {
+			return AssistantApplyResult{Problems: []string{err.Error()}}, nil
+		}
+		return AssistantApplyResult{}, err
+	}
+	return AssistantApplyResult{
+		Applied: fmt.Sprintf("已改「%s」：%s", rule.Name, strings.Join(changes, "、")),
+	}, nil
 }

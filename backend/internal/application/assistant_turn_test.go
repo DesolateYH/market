@@ -24,13 +24,19 @@ func (s *stubRouter) Route(_ context.Context, req AssistantRouteRequest, _ domai
 }
 
 type stubExtractors struct {
-	trade     domain.TradeProposal
-	trades    []domain.TradeProposal
-	holdings  domain.HoldingsProposal
-	watchlist domain.WatchlistProposal
-	alert     domain.AlertProposal
-	err       error
-	gotReq    AssistantExtractRequest
+	trade      domain.TradeProposal
+	trades     []domain.TradeProposal
+	holdings   domain.HoldingsProposal
+	watchlist  domain.WatchlistProposal
+	alert      domain.AlertProposal
+	alertPatch domain.AlertPatchProposal
+	err        error
+	gotReq     AssistantExtractRequest
+}
+
+func (s *stubExtractors) AlertPatch(_ context.Context, req AssistantExtractRequest, _ domain.AIConfig) (domain.AlertPatchProposal, error) {
+	s.gotReq = req
+	return s.alertPatch, s.err
 }
 
 func (s *stubExtractors) Trade(_ context.Context, req AssistantExtractRequest, _ domain.AIConfig) ([]domain.TradeProposal, error) {
@@ -638,5 +644,67 @@ func TestTurnSkipsTheDuplicateCheckWithoutABook(t *testing.T) {
 		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "买了 1000 块 110022"})
 	if ledger.calls != 0 {
 		t.Fatalf("read the ledger %d times with no book chosen", ledger.calls)
+	}
+}
+
+// 第八批拒绝重复规则时说的是「改那条就行」，而抽屉当时改不了——它只能建、不能关也
+// 不能调。
+func TestTurnProducesAnAlertPatchWithBeforeAndAfter(t *testing.T) {
+	off := false
+	newThreshold := 3.0
+	router := &stubRouter{route: AssistantRoute{Intent: IntentPatchAlert}}
+	ex := &stubExtractors{alertPatch: domain.AlertPatchProposal{
+		RuleID: "r1", RuleName: "回撤提醒", Enabled: &off, Threshold: &newThreshold,
+	}}
+	svc := NewAssistantService(AssistantServiceArgs{
+		Portfolios: stubAssistantPortfolios{books: mainBook()},
+		Alerts: stubAssistantAlerts{rules: []domain.AlertRule{
+			{ID: "r1", Name: "回撤提醒", Enabled: true, Threshold: 5},
+		}},
+		Router: router, Extractors: ex, Config: stubAssistantConfig{},
+		Now: func() time.Time { return time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC) },
+	})
+
+	got, err := svc.Turn(context.Background(), "u1",
+		AssistantTurnCommand{Message: "把回撤提醒关掉，阈值也改成 3"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if len(got.Proposals) != 1 {
+		t.Fatalf("proposals = %+v", got.Proposals)
+	}
+	p := got.Proposals[0]
+	if p.Kind != domain.ProposalPatchAlert || p.AlertPatch == nil {
+		t.Fatalf("proposal = %+v", p)
+	}
+	if len(p.Problems) != 0 {
+		t.Fatalf("problems = %v", p.Problems)
+	}
+	// before/after 由服务端填，不问模型——它最多只能从索引里念一遍，最糟会编。
+	if p.AlertPatch.BeforeEnabled == nil || *p.AlertPatch.BeforeEnabled != true {
+		t.Fatalf("before enabled = %v, want true", p.AlertPatch.BeforeEnabled)
+	}
+	if p.AlertPatch.BeforeThreshold == nil || *p.AlertPatch.BeforeThreshold != 5 {
+		t.Fatalf("before threshold = %v, want 5", p.AlertPatch.BeforeThreshold)
+	}
+}
+
+// 认不出是哪一条就留空，让界面去问——改错一条规则等于把另一个提醒悄悄关掉。
+func TestTurnLeavesTheRuleUnresolvedWhenItCannotTell(t *testing.T) {
+	off := false
+	router := &stubRouter{route: AssistantRoute{Intent: IntentPatchAlert}}
+	ex := &stubExtractors{alertPatch: domain.AlertPatchProposal{Enabled: &off}}
+	svc := NewAssistantService(AssistantServiceArgs{
+		Portfolios: stubAssistantPortfolios{books: mainBook()},
+		Router:     router, Extractors: ex, Config: stubAssistantConfig{},
+		Now: func() time.Time { return time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC) },
+	})
+
+	got, _ := svc.Turn(context.Background(), "u1", AssistantTurnCommand{Message: "把那个提醒关掉"})
+	if len(got.Proposals) != 1 {
+		t.Fatalf("proposals = %+v", got.Proposals)
+	}
+	if len(got.Proposals[0].Problems) == 0 {
+		t.Fatal("a patch that does not know which rule was accepted")
 	}
 }

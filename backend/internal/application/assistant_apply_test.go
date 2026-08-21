@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,11 @@ func (s *spyWatchlists) Update(_ context.Context, _, id string, cmd WatchlistCom
 type spyAlerts struct {
 	created []domain.AlertRule
 	err     error
+	// stored is the rule GetRule answers with, and updated is what UpdateRule got.
+	stored    domain.AlertRule
+	getErr    error
+	updateErr error
+	updated   []domain.AlertRule
 }
 
 func (s *spyAlerts) CreateRule(_ context.Context, _ string, rule domain.AlertRule) (string, error) {
@@ -64,6 +70,23 @@ func (s *spyAlerts) CreateRule(_ context.Context, _ string, rule domain.AlertRul
 	}
 	s.created = append(s.created, rule)
 	return "a1", nil
+}
+
+func (s *spyAlerts) GetRule(_ context.Context, _, id string) (domain.AlertRule, error) {
+	if s.getErr != nil {
+		return domain.AlertRule{}, s.getErr
+	}
+	rule := s.stored
+	rule.ID = id
+	return rule, nil
+}
+
+func (s *spyAlerts) UpdateRule(_ context.Context, _, _ string, rule domain.AlertRule) error {
+	if s.updateErr != nil {
+		return s.updateErr
+	}
+	s.updated = append(s.updated, rule)
+	return nil
 }
 
 // richBook has every field Update could wipe if the apply forgets to carry it.
@@ -432,3 +455,84 @@ func TestApplySurfacesADuplicateRuleAsAProblemNotAFailure(t *testing.T) {
 		t.Fatalf("applied = %q, want nothing written", got.Applied)
 	}
 }
+
+// UpdateRule 收的是整条规则，所以必须读回来再改：只送改动的两个字段会把名称、渠道、
+// 冷却和免打扰时段一起清空。
+func TestApplyAlertPatchKeepsEverythingItDidNotChange(t *testing.T) {
+	alerts := &spyAlerts{stored: domain.AlertRule{
+		Name: "回撤提醒", PortfolioID: "p1", Metric: domain.MetricPortfolioDrawdownPct,
+		Comparator: domain.ComparatorGT, Threshold: 5, Severity: domain.SeverityWarning,
+		Channels: []string{"inapp", "email"}, CooldownMinutes: 30,
+		QuietFrom: "23:00", QuietTo: "07:00", Enabled: true,
+	}}
+	off := false
+	newThreshold := 3.0
+	p := domain.Proposal{
+		Kind: domain.ProposalPatchAlert,
+		AlertPatch: &domain.AlertPatchProposal{
+			RuleID: "r1", RuleName: "回撤提醒", Enabled: &off, Threshold: &newThreshold,
+		},
+	}
+	got, err := applyService(nil, nil, nil, alerts).Apply(context.Background(), "u1", p)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(alerts.updated) != 1 {
+		t.Fatalf("updated = %+v", alerts.updated)
+	}
+	wrote := alerts.updated[0]
+	if wrote.Enabled || wrote.Threshold != 3 {
+		t.Fatalf("the change did not land: %+v", wrote)
+	}
+	if wrote.Name != "回撤提醒" || wrote.CooldownMinutes != 30 || wrote.QuietFrom != "23:00" {
+		t.Fatalf("the rest of the rule was blanked: %+v", wrote)
+	}
+	if len(wrote.Channels) != 2 {
+		t.Fatalf("channels = %v", wrote.Channels)
+	}
+	// 说清楚改了什么，而不是一句「已保存」。
+	if !strings.Contains(got.Applied, "已关闭") || !strings.Contains(got.Applied, "5 → 3") {
+		t.Fatalf("applied = %q", got.Applied)
+	}
+}
+
+// 卡片可能在抽屉里放了十分钟，期间规则已被别处改成同样的样子。这时报「已改」是在
+// 宣称这次操作做了它没做的事。
+func TestApplyAlertPatchSaysNothingChangedWhenItAlreadyMatches(t *testing.T) {
+	alerts := &spyAlerts{stored: domain.AlertRule{
+		Name: "回撤提醒", PortfolioID: "p1", Threshold: 5, Enabled: false,
+	}}
+	off := false
+	p := domain.Proposal{
+		Kind:       domain.ProposalPatchAlert,
+		AlertPatch: &domain.AlertPatchProposal{RuleID: "r1", Enabled: &off},
+	}
+	got, err := applyService(nil, nil, nil, alerts).Apply(context.Background(), "u1", p)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(got.Problems) != 1 {
+		t.Fatalf("problems = %v", got.Problems)
+	}
+	if len(alerts.updated) != 0 {
+		t.Fatal("wrote a rule that needed no change")
+	}
+}
+
+// 规则在确认之前被删了：走 service 原错误，什么都不半写。
+func TestApplyAlertPatchPropagatesAMissingRule(t *testing.T) {
+	wanted := ErrAlertNotFound
+	alerts := &spyAlerts{getErr: wanted}
+	p := domain.Proposal{
+		Kind:       domain.ProposalPatchAlert,
+		AlertPatch: &domain.AlertPatchProposal{RuleID: "gone", Threshold: amountPtr(3)},
+	}
+	if _, err := applyService(nil, nil, nil, alerts).Apply(context.Background(), "u1", p); !errors.Is(err, wanted) {
+		t.Fatalf("err = %v, want %v", err, wanted)
+	}
+	if len(alerts.updated) != 0 {
+		t.Fatal("wrote something for a rule that is gone")
+	}
+}
+
+func amountPtr(v float64) *float64 { return &v }
