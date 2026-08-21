@@ -49,7 +49,7 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 		sheet := "Performance"
 		_, _ = f.NewSheet(sheet)
 		used = true
-		f.SetSheetRow(sheet, "A1", &[]any{"组合", "累计收益率%", "年化收益%", "年化波动%", "最大回撤%", "观测点", "对比基准", "基准同期%", "超额收益%"})
+		f.SetSheetRow(sheet, "A1", &[]any{"组合", "累计收益率%", "年化收益%", "年化波动%", "最大回撤%", "观测点", "对比基准", "基准同期%", "超额收益%", "口径提醒"})
 		row := 2
 		for _, p := range data.Portfolios {
 			// Blank rather than 0 when there is no benchmark: a 0 in a return
@@ -72,9 +72,16 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 			if hasCurve(p) {
 				cumulative, drawdown = p.CumulativeReturnPct, p.MaxDrawdownPct
 			}
+			// The caveat sits in the same row as the number it qualifies: a
+			// spreadsheet reader sorts by 累计收益率% and never sees a note kept
+			// somewhere else.
+			var caveat any
+			if len(p.SuspectSplitNotes) > 0 {
+				caveat = strings.Join(p.SuspectSplitNotes, "；")
+			}
 			f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
 				p.Name, cumulative, annualized, volatility, drawdown, len(p.ValuePoints),
-				p.BenchmarkName, benchReturn, excess,
+				p.BenchmarkName, benchReturn, excess, caveat,
 			})
 			row++
 		}

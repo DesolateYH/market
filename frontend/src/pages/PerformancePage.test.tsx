@@ -266,6 +266,35 @@ describe('PerformancePage 年化', () => {
     expect(screen.getByText(/16.20%/)).toBeInTheDocument()
   })
 
+  // 常挂在页面上的那句「拆分会被记为下跌」谁都学会跳过。这条是带日期、带标的的，
+  // 而且就贴在它所削弱的那个数旁边。
+  it('把疑似份额折算的那一天点出来', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints, cumulative_return_pct: -50, max_drawdown_pct: 50,
+      start_value: 10000, end_value: 10000, count: 2, source: 'daily',
+      suspect_splits: [{
+        date: '2026-03-03', code: '110022', name: '易方达消费', ratio: 2,
+        note: '2026-03-03 这天 易方达消费（110022）的份额变成了原来的 2 倍，而金额几乎没动——这是份额拆分的样子。',
+      }],
+    } as never)
+    renderAt('/portfolios/p1/performance')
+
+    expect(await screen.findByText('下面的收益率可能不准')).toBeInTheDocument()
+    expect(screen.getByText(/2026-03-03 这天 易方达消费/)).toBeInTheDocument()
+  })
+
+  // 没有可疑区间时不要挂一个空横幅——一个永远在的警告等于没有警告。
+  it('没有可疑区间就不出这条横幅', async () => {
+    vi.mocked(getPerformance).mockResolvedValue({
+      points: twoPoints, cumulative_return_pct: 2, max_drawdown_pct: 0,
+      start_value: 1000, end_value: 1020, count: 2, source: 'daily',
+    } as never)
+    renderAt('/portfolios/p1/performance')
+
+    expect(await screen.findByText('累计收益')).toBeInTheDocument()
+    expect(screen.queryByText('下面的收益率可能不准')).toBeNull()
+  })
+
   // A withheld figure explains itself. A blank card would read as an outage, and
   // a 0 would read as a portfolio that never moves.
   it('算不出来时给出服务端的原因，而不是 0', async () => {

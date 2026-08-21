@@ -70,6 +70,9 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 			if p.AnnualizedNote != "" {
 				fmt.Fprintf(&b, "- %s\n", p.AnnualizedNote)
 			}
+			for _, note := range p.SuspectSplitNotes {
+				fmt.Fprintf(&b, "- ⚠️ %s\n", note)
+			}
 			if p.BenchmarkName != "" {
 				fmt.Fprintf(&b, "- %s 同期: %.2f%%\n- 超额收益: %.2f%%\n", p.BenchmarkName, p.BenchmarkReturnPct, p.ExcessReturnPct)
 			}

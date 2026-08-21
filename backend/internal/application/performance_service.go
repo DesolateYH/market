@@ -128,7 +128,47 @@ type Performance struct {
 	// nothing to compare, or the fetch failed — BenchmarkError explains the last.
 	Benchmark      *BenchmarkSeries `json:"benchmark,omitempty"`
 	BenchmarkError string           `json:"benchmark_error,omitempty"`
+	// SuspectSplits are the periods this engine is known to attribute wrongly: a
+	// position whose implied share count moved a long way while its value barely
+	// moved at all. That is what a share split or consolidation looks like from
+	// here, and the engine reads the extra shares as a deposit and the halved price
+	// as a loss — a 2:1 split shows as −50%.
+	//
+	// Reported, not corrected. Telling a split from a genuinely large price move
+	// needs corporate-action data this app does not have, and a heuristic that draws
+	// that line wrong would silently corrupt real returns. But a −50% that nothing
+	// explains is indistinguishable from a real halving, which is the part worth
+	// fixing.
+	SuspectSplits []SuspectSplit `json:"suspect_splits,omitempty"`
 }
+
+// SuspectSplit is one period where the return figure above may be wrong.
+type SuspectSplit struct {
+	// Date is the observation the jump was seen at, i.e. the later of the pair.
+	Date string `json:"date"`
+	Code string `json:"code"`
+	Name string `json:"name,omitempty"`
+	// Ratio is shares after ÷ shares before: 2 for a 2:1 split, 0.1 for a 1:10
+	// consolidation.
+	Ratio float64 `json:"ratio"`
+	// Note is the sentence to show. Built here so every surface says the same
+	// thing about the same event.
+	Note string `json:"note"`
+}
+
+// suspectSplitShareRatio is how far the implied share count has to move before a
+// period is flagged.
+//
+// Implied shares are Amount ÷ price, and the price is an intraday estimate one day
+// and a published NAV the next, so the count wobbles by fractions of a percent with
+// nobody trading — the same wobble DiffPositions had to grow a relative epsilon
+// for. The line sits far above it: a real split is 2:1 or 1:10, never 1.4.
+const suspectSplitShareRatio = 1.4
+
+// suspectSplitValueTolerancePct is how flat the position's value has to stay for the
+// share move to be unexplained. A split moves no money, so the value only carries
+// that day's ordinary return. A top-up moves both together and is not flagged.
+const suspectSplitValueTolerancePct = 3.0
 
 // annualizeMinDays is the shortest window worth restating as a yearly rate.
 // Below a month the compounding exponent is large enough that a normal week's
@@ -466,8 +506,10 @@ func computePerformance(snaps []repository.HoldingsSnapshot) Performance {
 		amount float64
 		price  float64
 		priced bool
+		name   string
 	}
 
+	suspects := []SuspectSplit{}
 	points := make([]PerfPoint, 0, len(snaps))
 	prev := map[string]position{}
 	prevValue := 0.0
@@ -483,7 +525,7 @@ func computePerformance(snaps []repository.HoldingsSnapshot) Performance {
 		for _, h := range snap.Holdings {
 			value += h.Amount
 			price, ok := domain.QuotePrice(h.Quote)
-			pos := position{amount: h.Amount, price: price, priced: ok && price > 0}
+			pos := position{amount: h.Amount, price: price, priced: ok && price > 0, name: h.Quote.Name}
 			current[h.Code] = pos
 
 			before := prev[h.Code]
@@ -491,6 +533,10 @@ func computePerformance(snaps []repository.HoldingsSnapshot) Performance {
 			case pos.priced && before.priced:
 				// Both priced: the share delta is the contribution.
 				cashFlow += (pos.amount/pos.price - before.amount/before.price) * pos.price
+				if s, found := suspectSplit(snap.StartedAt, h.Code, pos.name,
+					before.amount, before.price, pos.amount, pos.price); found {
+					suspects = append(suspects, s)
+				}
 			case pos.priced && before.amount == 0:
 				// A position that wasn't there before is entirely a purchase.
 				cashFlow += pos.amount
@@ -549,7 +595,51 @@ func computePerformance(snaps []repository.HoldingsSnapshot) Performance {
 		EndValue:            end,
 		Count:               len(points),
 		MonthlyReturns:      monthlyReturns(points),
+		SuspectSplits:       suspects,
 	}
+}
+
+// suspectSplit reports whether one position's move between two observations has the
+// shape this engine attributes wrongly: implied shares a long way off, value where
+// it was. See SuspectSplit for why this is reported rather than corrected.
+func suspectSplit(
+	at time.Time, code, name string, beforeAmount, beforePrice, afterAmount, afterPrice float64,
+) (SuspectSplit, bool) {
+	if beforeAmount <= 0 || afterAmount <= 0 || beforePrice <= 0 || afterPrice <= 0 {
+		return SuspectSplit{}, false
+	}
+	sharesBefore, sharesAfter := beforeAmount/beforePrice, afterAmount/afterPrice
+	ratio := sharesAfter / sharesBefore
+	if ratio < suspectSplitShareRatio && ratio > 1/suspectSplitShareRatio {
+		return SuspectSplit{}, false
+	}
+	// Measured against the larger side, so a position that shrank is judged on the
+	// same footing as one that grew.
+	larger := math.Max(beforeAmount, afterAmount)
+	if math.Abs(afterAmount-beforeAmount)/larger*100 > suspectSplitValueTolerancePct {
+		// The money moved too, so this is a purchase or a sale — the attribution is
+		// right and there is nothing to warn about.
+		return SuspectSplit{}, false
+	}
+
+	label := code
+	if name != "" {
+		label = name + "（" + code + "）"
+	}
+	what := "份额拆分"
+	if ratio < 1 {
+		what = "份额折算/合并"
+	}
+	return SuspectSplit{
+		Date:  at.In(marketLocation()).Format("2006-01-02"),
+		Code:  code,
+		Name:  name,
+		Ratio: math.Round(ratio*1000) / 1000,
+		Note: fmt.Sprintf(
+			"%s 这天 %s 的份额变成了原来的 %.3g 倍，而金额几乎没动——这是%s的样子。"+
+				"本引擎会把多出来的份额当成加仓、把变化的价格当成收益，所以这段区间的收益率很可能是错的。",
+			at.In(marketLocation()).Format("2006-01-02"), label, ratio, what),
+	}, true
 }
 
 // monthlyReturns splits the chained return index by Shanghai calendar month. Each

@@ -53,6 +53,11 @@ type PortfolioSection struct {
 	AnnualizedReturnPct     *float64
 	AnnualizedVolatilityPct *float64
 	AnnualizedNote          string
+	// SuspectSplitNotes are periods the return engine is known to attribute
+	// wrongly — a share split reads as a price collapse. They ride into the file
+	// because this is the archived copy: months later there is nothing beside a
+	// −50% to say it was a 2:1 split rather than a halving.
+	SuspectSplitNotes []string
 	// Ledger is nil when the portfolio has no trades recorded. A zero-valued
 	// struct would render as "已实现盈亏 0.00", telling the reader their selling
 	// made them nothing rather than that nothing was recorded.

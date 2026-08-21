@@ -280,6 +280,9 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 		if perf, err := s.perf.Series(ctx, userID, pid, "all", domain.DefaultBenchmarkCode); err == nil {
 			sec.CumulativeReturnPct = perf.CumulativeReturnPct
 			sec.MaxDrawdownPct = perf.MaxDrawdownPct
+			for _, suspect := range perf.SuspectSplits {
+				sec.SuspectSplitNotes = append(sec.SuspectSplitNotes, suspect.Note)
+			}
 			for _, p := range perf.Points {
 				sec.ValuePoints = append(sec.ValuePoints, reportgen.ValuePoint{T: p.T, Value: p.Value})
 			}

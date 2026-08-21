@@ -54,6 +54,22 @@ export type Performance = {
   volatility_note?: string
   benchmark?: BenchmarkSeries
   benchmark_error?: string
+  /**
+   * Periods the engine is known to attribute wrongly — implied shares moved a long
+   * way while the position's value did not, which is what a split looks like from
+   * here. Reported rather than corrected, so the page has to say so next to the
+   * return it undermines.
+   */
+  suspect_splits?: SuspectSplit[]
+}
+
+export type SuspectSplit = {
+  date: string
+  code: string
+  name?: string
+  /** Shares after ÷ before: 2 for a 2:1 split, 0.1 for a 1:10 consolidation. */
+  ratio: number
+  note: string
 }
 
 export type Benchmark = { code: string; name: string }

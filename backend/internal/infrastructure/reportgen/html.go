@@ -80,6 +80,9 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 			if p.AnnualizedVolatilityPct != nil {
 				fmt.Fprintf(&b, "<li>年化波动: %.2f%%</li>", *p.AnnualizedVolatilityPct)
 			}
+			for _, note := range p.SuspectSplitNotes {
+				fmt.Fprintf(&b, "<li class=\"sev\">⚠️ %s</li>", html.EscapeString(note))
+			}
 			if p.AnnualizedNote != "" {
 				fmt.Fprintf(&b, "<li class=\"muted\">%s</li>", html.EscapeString(p.AnnualizedNote))
 			}

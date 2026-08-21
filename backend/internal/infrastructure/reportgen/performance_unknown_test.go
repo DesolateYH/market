@@ -81,3 +81,37 @@ func TestXLSXLeavesTheReturnCellsEmptyWithoutObservations(t *testing.T) {
 		t.Fatalf("expected empty return cells:\n%s", body)
 	}
 }
+
+// 归档的报告是几个月后被读的那一份，旁边没有任何东西能说明那个 −50% 是一次 2:1
+// 拆分而不是真的腰斩。所以提醒要跟着数字一起进文件。
+func TestPerformanceSectionCarriesTheSuspectSplitNote(t *testing.T) {
+	note := "2026-03-03 这天 某基金（110022）的份额变成了原来的 2 倍，而金额几乎没动——这是份额拆分的样子。"
+	sections := []string{string(domain.SectionPerformance)}
+	data := ReportData{
+		GeneratedAt: time.Unix(1700000000, 0).UTC(),
+		Title:       "月报",
+		Portfolios: []PortfolioSection{{
+			Name:                "主组合",
+			CumulativeReturnPct: -50,
+			ValuePoints: []ValuePoint{
+				{T: time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC), Value: 10000},
+				{T: time.Date(2026, 3, 3, 0, 0, 0, 0, time.UTC), Value: 10000},
+			},
+			SuspectSplitNotes: []string{note},
+		}},
+	}
+
+	for _, tc := range []struct {
+		name     string
+		renderer Renderer
+		ext      string
+	}{
+		{"markdown", MarkdownRenderer{}, "md"},
+		{"html", HTMLRenderer{}, "html"},
+	} {
+		body := renderSections(t, tc.renderer, data, sections, tc.ext)
+		if !strings.Contains(body, "份额拆分的样子") {
+			t.Fatalf("%s report dropped the caveat next to a -50%%:\n%s", tc.name, body)
+		}
+	}
+}

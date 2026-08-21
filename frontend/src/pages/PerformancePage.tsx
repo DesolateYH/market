@@ -156,6 +156,24 @@ export function PerformancePage() {
         </p>
       )}
 
+      {/* The standing caveat above says a split can be misread; this says it looks
+          like one did, on which day and which holding. A permanent disclaimer is
+          something everyone learns to skip — the dated one is next to the number it
+          undermines. */}
+      {data && (data.suspect_splits?.length ?? 0) > 0 && (
+        <div
+          role="status"
+          className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          <p className="font-medium">下面的收益率可能不准</p>
+          <ul className="space-y-1">
+            {data.suspect_splits?.map((suspect) => (
+              <li key={`${suspect.date}-${suspect.code}`} className="text-xs">{suspect.note}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {data && data.count > 1 && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
