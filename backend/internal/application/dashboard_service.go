@@ -165,6 +165,21 @@ type Overview struct {
 	// LedgerPortfolios is how many portfolios have any trades at all. Zero means
 	// "no ledger yet", which the card shows instead of asserting a confident 0.
 	LedgerPortfolios int `json:"ledger_portfolios"`
+	// FeeTotal is every fee the account's ledger records, and TradeCount is how
+	// many rows paid them.
+	//
+	// Fees are real money that only ever appeared one row at a time; the total is
+	// the answer to "am I trading too much", and it existed only inside reports and
+	// the assistant. It is already inside RealizedPnL — a buy's fee raises the cost
+	// and a sale's lowers the proceeds — so it is a disclosure, not a further
+	// deduction, and the card has to say so or a reader will subtract it twice.
+	//
+	// Codes whose cost could not be amortized still paid theirs, so they count:
+	// dropping them would understate the figure for exactly the book most worth
+	// looking at. Both stay at zero when LedgerError is set, which is the same
+	// signal every other ledger-derived figure here is guarded by.
+	FeeTotal   float64 `json:"fee_total"`
+	TradeCount int     `json:"trade_count"`
 	// LedgerError is set when the ledger could not be read. Without it a failed
 	// read is indistinguishable from having no trades: LedgerPortfolios stays 0,
 	// every ledger-derived card hides itself, and someone whose books are full of
@@ -200,15 +215,19 @@ func (s *DashboardService) fillRealized(ov *Overview, trades []domain.Trade) {
 		byPortfolio[trade.PortfolioID] = append(byPortfolio[trade.PortfolioID], trade)
 	}
 	skipped := map[string]bool{}
+	fees := 0.0
 	for _, portfolioID := range order {
 		basis := domain.BuildLedgerBasis(byPortfolio[portfolioID])
 		ov.RealizedPnL += basis.RealizedPnL
+		fees += basis.FeeTotal
 		for _, code := range basis.SkippedCodes {
 			skipped[code] = true
 		}
 	}
 	ov.LedgerPortfolios = len(order)
 	ov.RealizedPnL = math.Round(ov.RealizedPnL*100) / 100
+	ov.FeeTotal = math.Round(fees*100) / 100
+	ov.TradeCount = len(trades)
 	for code := range skipped {
 		ov.RealizedSkippedCodes = append(ov.RealizedSkippedCodes, code)
 	}

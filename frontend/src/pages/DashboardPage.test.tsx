@@ -233,6 +233,30 @@ describe('DashboardPage', () => {
     expect(within(card).getByText(/不含 1 个无法摊销成本的标的（110022）/)).toBeInTheDocument()
   })
 
+  // 手续费一直只一行一行地出现过。合计是「我是不是交易太频繁」的答案，而提示必须
+  // 说明它已经在已实现盈亏里面了——否则读起来像又扣了一笔。
+  it('shows the fee total with its row count and says it is already inside the banked figure', async () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, total_invested: 1200, total_cash: 0,
+      realized_pnl: 400, fee_total: 42.5, trade_count: 12, ledger_portfolios: 2,
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    renderPage()
+    const card = await screen.findByTestId('stat-手续费合计')
+    expect(within(card).getByText('42.50')).toBeInTheDocument()
+    expect(within(card).getByText(/12 笔流水/)).toBeInTheDocument()
+    expect(within(card).getByText(/相当于已实现盈亏的 10.6%/)).toBeInTheDocument()
+    expect(within(card).getByText(/已包含在已实现盈亏里/)).toBeInTheDocument()
+  })
+
+  // 没有流水时不要报「手续费 0」——那读起来像「你从来没付过费用」。
+  it('hides the fee card until some portfolio has a ledger', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('仪表盘')).toBeInTheDocument())
+    expect(screen.queryByTestId('stat-手续费合计')).toBeNull()
+  })
+
   // No ledger is not "you have banked 0". Showing a confident zero would tell a
   // user who has never recorded a trade that their selling made them nothing.
   it('hides the realized card until some portfolio has a ledger', async () => {

@@ -144,6 +144,21 @@ function totalPnLHint(data: {
   return parts.join(' · ')
 }
 
+// A fee total on its own says nothing: 42 元 is either two trades or two hundred.
+// The row count is the denominator, and the share of banked profit is the number
+// that answers 「is the churn eating the gains」 — only when there is profit to
+// compare against, since a share of a loss reads backwards.
+function feeHint(data: { trade_count?: number; fee_total?: number; realized_pnl?: number }): string {
+  const parts = ['已包含在已实现盈亏里，不是另外一笔扣减']
+  if (data.trade_count) parts.unshift(`${data.trade_count} 笔流水`)
+  const fee = data.fee_total ?? 0
+  const realized = data.realized_pnl ?? 0
+  if (fee > 0 && realized > 0) {
+    parts.splice(1, 0, `相当于已实现盈亏的 ${((fee / realized) * 100).toFixed(1)}%`)
+  }
+  return parts.join(' · ')
+}
+
 const signed = (value: number) => `${value >= 0 ? '+' : '−'}${formatAmount(Math.abs(value))}`
 
 // A bare 「—」 meant "still loading", "the quote source is down" and "nothing
@@ -368,6 +383,16 @@ export function DashboardPage() {
         {data.total_pnl != null && (
           <StatCard title="累计总盈亏" hint={totalPnLHint(data)}>
             <Delta value={data.total_pnl} digits={0} />
+          </StatCard>
+        )}
+        {/* Fees only ever appeared one row at a time. The total is the answer to
+            「am I trading too much」, and the hint has to say it is already inside
+            已实现盈亏 — otherwise it reads as another deduction. */}
+        {(data.ledger_portfolios ?? 0) > 0 && (
+          <StatCard title="手续费合计" hint={feeHint(data)}>
+            <span className="text-2xl font-bold tabular-nums text-foreground">
+              {(data.fee_total ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
           </StatCard>
         )}
       </div>

@@ -97,6 +97,14 @@ export type Overview = {
   /** Held positions total_pnl could not cover (no cost recorded), and how much money that is. */
   uncosted_codes?: string[]
   uncosted_amount?: number
+  /**
+   * Every fee the ledger records, and how many rows paid them. Already inside
+   * realized_pnl — a buy's fee raises the cost, a sale's lowers the proceeds — so
+   * the card has to say so, or a reader subtracts it twice. Guarded by
+   * ledger_portfolios / ledger_error like every other ledger figure here.
+   */
+  fee_total?: number
+  trade_count?: number
 }
 
 export type DashAssetPoint = {
