@@ -85,13 +85,13 @@ describe('ProposalCard', () => {
 
   // 服务端 200 带 problems：什么都没写，不能显示成写成功了。
   it('treats problems from apply as not applied', async () => {
-    mockedApply.mockResolvedValueOnce({ problems: ['这本账里没有 110022 这一行'] })
+    mockedApply.mockResolvedValueOnce({ problems: ['这个组合里没有 110022 这一行'] })
     const onApplied = vi.fn()
     renderCard(tradeProposal(), onApplied)
 
     await userEvent.click(screen.getByRole('button', { name: '确认' }))
 
-    expect(await screen.findByText('这本账里没有 110022 这一行')).toBeTruthy()
+    expect(await screen.findByText('这个组合里没有 110022 这一行')).toBeTruthy()
     expect(onApplied).not.toHaveBeenCalled()
   })
 
@@ -108,7 +108,7 @@ describe('ProposalCard', () => {
     expect(keys).toContain(JSON.stringify(['portfolios']))
   })
 
-  // 模型猜错账本会把钱记到别人身上；选择器不会。
+  // 模型猜错组合会把钱记到别人身上；选择器不会。
   it('asks which book instead of guessing, and will not confirm until told', async () => {
     mockedList.mockResolvedValueOnce([
       { id: 'p1', name: '主组合', description: '', cash_amount: 0, risk_profile: 'balanced', holdings_count: 1, invested_amount: 1, holdings: [], created_at: 1, updated_at: 1 },
@@ -120,17 +120,17 @@ describe('ProposalCard', () => {
     expect(screen.getByRole('button', { name: '确认' })).toBeDisabled()
     // 等的是「出现了」，不是「不存在」：对 null 的断言会立刻通过，等于没等。
     expect(await screen.findByRole('option', { name: '主组合' })).toBeTruthy()
-    // 归档的账本不进选项：往退休的账里记钱正是首页那条警告在说的事。
+    // 归档的组合不进选项：往退休的组合里记钱正是首页那条警告在说的事。
     expect(screen.queryByRole('option', { name: '已退休的' })).toBeNull()
 
-    await userEvent.selectOptions(screen.getByLabelText('加进哪本账'), 'p1')
+    await userEvent.selectOptions(screen.getByLabelText('加进哪个组合'), 'p1')
     await userEvent.click(screen.getByRole('button', { name: '确认' }))
 
     await waitFor(() => expect(mockedApply).toHaveBeenCalledTimes(1))
     expect(mockedApply.mock.calls[0][0].portfolio_id).toBe('p1')
   })
 
-  // 「现在多少」现读当前账本；读不到就是读不到，不能拿 0 顶上。
+  // 「现在多少」现读当前组合；读不到就是读不到，不能拿 0 顶上。
   it('shows what a holdings change is changing from, and a dash when the book is unread', async () => {
     mockedGet.mockRejectedValueOnce(new Error('offline'))
     renderCard({

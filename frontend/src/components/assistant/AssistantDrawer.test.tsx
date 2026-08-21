@@ -59,7 +59,7 @@ describe('AssistantDrawer', () => {
     expect(await screen.findByLabelText('跟助手说')).toBeTruthy()
   })
 
-  // 当前在看哪本账是「加进哪本账」最好的线索，所以要跟着消息一起送上去。
+  // 当前在看哪个组合是「加进哪个组合」最好的线索，所以要跟着消息一起送上去。
   it('tells the server which book the user is looking at', async () => {
     mockedModel.mockResolvedValue({ provider: 'openai', model_label: 'gpt', ready: true })
     mockedTurn.mockResolvedValueOnce({ reply: '好', proposals: [] })

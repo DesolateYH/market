@@ -190,16 +190,75 @@ func TestTurnRoutesAskToTheAskService(t *testing.T) {
 	}
 }
 
-// 问答仍是单本账的。说不出是哪本时要明说，而不是拿一本账去答。
-func TestTurnAsksWhichBookBeforeAnswering(t *testing.T) {
+// 问答仍是按单个组合答的。有好几个组合而说不出是哪个时要明说，而不是挑一个去答。
+func TestTurnAsksWhichPortfolioWhenThereIsMoreThanOne(t *testing.T) {
 	router := &stubRouter{route: AssistantRoute{Intent: IntentAsk}}
 	ask := &stubAssistantAsk{}
-	got, _ := turnService(router, &stubExtractors{}, ask, mainBook()).
+	books := []domain.Portfolio{
+		{ID: "p1", Name: "主组合"},
+		{ID: "p2", Name: "卫星组合"},
+	}
+	got, _ := turnService(router, &stubExtractors{}, ask, books).
 		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "我一共交了多少手续费"})
 	if ask.gotCmd.Question != "" {
-		t.Fatal("answered without knowing which book")
+		t.Fatal("answered without knowing which portfolio")
 	}
-	if !strings.Contains(got.Reply, "哪本") {
+	if !strings.Contains(got.Reply, "哪个组合") {
+		t.Fatalf("reply = %q", got.Reply)
+	}
+	// 「买什么」是这条分支最常撞上的问题，而打开一个组合并不能答它。指错路比拒答更糟。
+	if !strings.Contains(got.Reply, "调仓建议") {
+		t.Fatalf("reply does not point at the feature that answers 「买什么」: %q", got.Reply)
+	}
+}
+
+// 只有一个在用的组合时，「哪一个」没有歧义，服务端手里就有答案。拒答等于问一个
+// 自己已经知道答案的问题。
+func TestTurnAnswersFromTheOnlyPortfolioThereIs(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAsk}}
+	ask := &stubAssistantAsk{result: AskResult{Answer: "最危险的是 110022"}}
+	got, err := turnService(router, &stubExtractors{}, ask, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "哪个持仓最危险"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if ask.gotCmd.PortfolioID != "p1" {
+		t.Fatalf("ask went to %q, want the only portfolio", ask.gotCmd.PortfolioID)
+	}
+	// 用了哪一个要说出来——这是补全，不是静默猜测。
+	if !strings.Contains(got.Reply, "主组合") {
+		t.Fatalf("reply does not disclose which portfolio it used: %q", got.Reply)
+	}
+}
+
+// 归档的组合不算「在用」，所以只剩一个在用的时候仍然走上面那条补全。
+func TestTurnIgnoresArchivedPortfoliosWhenThereIsOnlyOneLive(t *testing.T) {
+	at := assistantArchivedAt()
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAsk}}
+	ask := &stubAssistantAsk{result: AskResult{Answer: "还行"}}
+	books := []domain.Portfolio{
+		{ID: "p1", Name: "主组合"},
+		{ID: "done", Name: "退役", ArchivedAt: &at},
+	}
+	if _, err := turnService(router, &stubExtractors{}, ask, books).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "怎么样"}); err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if ask.gotCmd.PortfolioID != "p1" {
+		t.Fatalf("ask went to %q", ask.gotCmd.PortfolioID)
+	}
+}
+
+// 一个组合都没有时说的是「先建一个」，不是「告诉我是哪个」——后者无从回答。
+func TestTurnSaysThereIsNoPortfolioYet(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAsk}}
+	ask := &stubAssistantAsk{}
+	got, _ := turnService(router, &stubExtractors{}, ask, nil).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "我持仓怎么样"})
+	if ask.gotCmd.Question != "" {
+		t.Fatal("answered with no portfolio at all")
+	}
+	if !strings.Contains(got.Reply, "还没有建过组合") {
 		t.Fatalf("reply = %q", got.Reply)
 	}
 }

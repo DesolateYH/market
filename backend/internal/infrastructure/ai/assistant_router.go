@@ -56,7 +56,7 @@ intent 只能是以下之一：
 - unknown：以上都不像，或者信息不足以判断
 
 规则：
-1. portfolio_id 只能填下面「账户索引」里出现过的 id。**判断不出是哪本账就留空字符串**——留空会让界面问用户，而填错会把钱记到别的账上；
+1. portfolio_id 只能填下面「账户索引」里出现过的 id。**判断不出是哪个组合就留空字符串**——留空会让界面问用户，而填错会把钱记到别的组合上；
 2. reply 只在 intent 为 unknown 时填，用一句中文说明还缺什么信息；其余情况留空；
 3. 不要输出任何金额、代码或日期——那是下一步的事，你只负责分类；
 4. 分不出来就回 unknown。硬猜一个意图会让用户看到一张莫名其妙的卡片。
@@ -66,7 +66,7 @@ intent 只能是以下之一：
 		b.WriteString("这一轮**有一张图片**（你看不到内容）。持仓列表截图对应 import_holdings；交易确认单截图对应 add_trade。\n\n")
 	}
 	if req.CurrentPortfolioID != "" {
-		fmt.Fprintf(&b, "用户当前正在看的账本 id：%s\n\n", req.CurrentPortfolioID)
+		fmt.Fprintf(&b, "用户当前正在看的组合 id：%s\n\n", req.CurrentPortfolioID)
 	}
 	for _, turn := range req.History {
 		fmt.Fprintf(&b, "%s：%s\n", turn.Role, turn.Content)

@@ -18,7 +18,7 @@ export function HoldingsProposalFields({ holdings, current, onChange }: Props) {
   const before = (code: string): string => {
     if (!current) return '—'
     const row = current.find((holding) => holding.code === code)
-    return row ? row.amount.toFixed(2) : '不在账本里'
+    return row ? row.amount.toFixed(2) : '不在这个组合里'
   }
 
   const setPatch = (idx: number, patch: Partial<HoldingPatch>) =>

@@ -154,7 +154,7 @@ func (s *AssistantService) Turn(
 	}
 
 	if route.Intent == IntentAsk {
-		return s.answer(ctx, userID, message, route, history)
+		return s.answer(ctx, userID, message, route, index, history)
 	}
 	if route.Intent == IntentUnknown || route.Intent == IntentImportHoldings {
 		reply := route.Reply
@@ -259,38 +259,69 @@ func (s *AssistantService) extract(
 	return domain.Proposal{}, fmt.Errorf("assistant: no extractor for intent %q", intent)
 }
 
-// answer routes a question to the existing per-book ask service.
+// answer routes a question to the existing per-portfolio ask service.
 //
-// Still one book at a time: AskService builds its context per portfolio, so an
-// account-wide question has nothing to be answered from. Saying so beats answering
-// from whichever book happened to be open.
+// Still one portfolio at a time: AskService builds its context per portfolio, so an
+// account-wide question has nothing to be answered from.
 func (s *AssistantService) answer(
-	ctx context.Context, userID, message string, route AssistantRoute, history []AssistantTurnMessage,
+	ctx context.Context, userID, message string, route AssistantRoute,
+	index AssistantIndex, history []AssistantTurnMessage,
 ) (AssistantTurnResult, error) {
 	if s.ask == nil {
 		return AssistantTurnResult{Reply: "本服务没有开启问答。", Proposals: []domain.Proposal{}}, nil
 	}
-	if route.PortfolioID == "" {
-		return AssistantTurnResult{
-			Reply:     "这个问题要针对某一本账才能答——先打开那本账，或者告诉我是哪本。",
-			Proposals: []domain.Proposal{},
-		}, nil
+
+	portfolioID := route.PortfolioID
+	// One live portfolio means there is nothing to guess at, and the server is
+	// already holding the answer. The rule that a model must not pick a portfolio
+	// exists to protect writes — money recorded against the wrong account — and
+	// this is a read. Refusing here would be asking a question we know the answer
+	// to. Which one was used is disclosed below rather than assumed silently.
+	usedOnly := ""
+	if portfolioID == "" && len(index.Books) == 1 {
+		portfolioID = index.Books[0].ID
+		usedOnly = index.Books[0].Name
 	}
+	if portfolioID == "" {
+		return AssistantTurnResult{Reply: whichPortfolioReply(len(index.Books)), Proposals: []domain.Proposal{}}, nil
+	}
+
 	turns := make([]AskTurn, 0, len(history)/2)
 	for i := 0; i+1 < len(history); i += 2 {
 		turns = append(turns, AskTurn{Question: history[i].Content, Answer: history[i+1].Content})
 	}
 	result, err := s.ask.Ask(ctx, userID, AskCommand{
-		PortfolioID: route.PortfolioID, Question: message, History: turns,
+		PortfolioID: portfolioID, Question: message, History: turns,
 	})
 	if err != nil {
 		return AssistantTurnResult{}, err
 	}
 	reply := result.Answer
-	if len(result.ContextNotes) > 0 {
-		reply += "\n\n（" + strings.Join(result.ContextNotes, "；") + "）"
+	notes := result.ContextNotes
+	if usedOnly != "" {
+		// Rides the same channel the snapshot's caveats use, because it is the same
+		// kind of fact: what this answer rests on.
+		notes = append([]string{"按「" + usedOnly + "」回答，这是你唯一在用的组合"}, notes...)
+	}
+	if len(notes) > 0 {
+		reply += "\n\n（" + strings.Join(notes, "；") + "）"
 	}
 	return AssistantTurnResult{Reply: reply, Proposals: []domain.Proposal{}}, nil
+}
+
+// whichPortfolioReply explains what is missing without pointing at a dead end.
+//
+// 「先打开那个组合」 alone was wrong for the commonest question this hits: 「今天适合
+// 买什么」 is not a question about a portfolio at all, and opening one would produce
+// 「这个我没有数据」 after a detour. So the reply names both the requirement and the
+// feature that actually answers that.
+func whichPortfolioReply(liveBooks int) string {
+	if liveBooks == 0 {
+		return "你还没有建过组合，我这边没有可看的东西。先在「组合」页建一个，再回来问。"
+	}
+	return "我的问答是按单个组合答的——看它的持仓、行情、穿透结果和最近判断。" +
+		"所以先告诉我是哪个组合，或者打开那个组合再问。\n\n" +
+		"要是想问「买什么、怎么调」，那不是我这里能答好的：组合详情页的「调仓建议」才是干这个的。"
 }
 
 // book reads one book, or the zero value. A proposal validated against a zero book

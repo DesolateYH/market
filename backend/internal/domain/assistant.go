@@ -195,7 +195,7 @@ func validateHoldingPatches(proposal HoldingsProposal, book Portfolio) []string 
 		code := NormalizeCode(patch.Code)
 		switch {
 		case rows[code] == 0:
-			problems = append(problems, fmt.Sprintf("这本账里没有 %s，改不了", patch.Code))
+			problems = append(problems, fmt.Sprintf("这个组合里没有 %s，改不了", patch.Code))
 			continue
 		case rows[code] > 1:
 			problems = append(problems, fmt.Sprintf("%s 在持仓里有多行，改动没法对应到某一行——请先把它们合并", patch.Code))

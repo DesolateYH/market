@@ -124,13 +124,13 @@ func (s AssistantExtractors) Holdings(
 输出格式：{"patches": [{"code": "", "remove": false, "amount": 0, "cost_amount": 0}], "cash_amount": 0}
 
 字段要求：
-1. 只能改下面「这本账现有的持仓」里列出的代码，不要新增代码；
+1. 只能改下面「这个组合现有的持仓」里列出的代码，不要新增代码；
 2. **用户没提到的字段整个省略**——省略表示「别动它」，填 0 表示「改成 0」，两者完全不同；
 3. remove 为 true 表示删掉这一行，此时不要同时给 amount 或 cost_amount；
 4. cash_amount 只在用户明确说了现金时才给；
 5. 用户这句话没有要求改任何东西，就返回 {"patches": []}。
 
-这本账现有的持仓：
+这个组合现有的持仓：
 ` + rows.String() + fmt.Sprintf("现金：%.2f\n\n", req.Book.CashAmount) + promptHeader(req)
 
 	var reply holdingsReply
@@ -215,7 +215,7 @@ metric 只能是以下之一：
 - portfolio_price_pct：整个组合按金额加权的今日涨跌幅
 - portfolio_gain_pct：整个组合相对总成本的累计盈亏
 - portfolio_drawdown_pct：组合当前距历史峰值的回撤（正数）
-- industry_top_weight_pct：穿透基金后单一行业占整本账的比例
+- industry_top_weight_pct：穿透基金后单一行业占整个组合的比例
 
 字段要求：
 1. comparator 只能是 lt（低于）或 gt（高于）；

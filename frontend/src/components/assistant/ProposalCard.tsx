@@ -130,9 +130,9 @@ export function ProposalCard({
 
       {mustAsk && (
         <label className="block text-xs text-muted-foreground">
-          加进哪本账
+          加进哪个组合
           <Select
-            aria-label="加进哪本账"
+            aria-label="加进哪个组合"
             className="mt-1"
             size="sm"
             value={draft.portfolio_id ?? ''}

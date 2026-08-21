@@ -65,7 +65,7 @@ func (s *AssistantService) Apply(
 	switch p.Kind {
 	case domain.ProposalAddTrade:
 		if p.PortfolioID == "" {
-			return AssistantApplyResult{Problems: []string{"还没有选择要记到哪本账"}}, nil
+			return AssistantApplyResult{Problems: []string{"还没有选择要记到哪个组合"}}, nil
 		}
 		if s.trades == nil {
 			return AssistantApplyResult{Problems: []string{"本服务未启用交易流水"}}, nil
@@ -82,7 +82,7 @@ func (s *AssistantService) Apply(
 
 	case domain.ProposalPatchHoldings:
 		if p.PortfolioID == "" {
-			return AssistantApplyResult{Problems: []string{"还没有选择要改哪本账"}}, nil
+			return AssistantApplyResult{Problems: []string{"还没有选择要改哪个组合"}}, nil
 		}
 		if s.bookWriter == nil {
 			return AssistantApplyResult{Problems: []string{"本服务未启用组合编辑"}}, nil
@@ -104,7 +104,7 @@ func (s *AssistantService) Apply(
 
 	case domain.ProposalCreateAlert:
 		if p.PortfolioID == "" {
-			return AssistantApplyResult{Problems: []string{"还没有选择这条告警属于哪本账"}}, nil
+			return AssistantApplyResult{Problems: []string{"还没有选择这条告警属于哪个组合"}}, nil
 		}
 		if s.alertWriter == nil {
 			return AssistantApplyResult{Problems: []string{"本服务未启用告警"}}, nil

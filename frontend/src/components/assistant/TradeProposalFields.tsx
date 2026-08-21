@@ -53,7 +53,7 @@ export function TradeProposalFields({
         />
       </label>
       <NumField label="金额" value={trade.amount} onChange={(amount) => set({ amount: amount ?? 0 })} />
-      {/* 留空不是 0：账本把「没记份额」当未知处理，填 0 会变成真的 0 份。 */}
+      {/* 留空不是 0：流水把「没记份额」当未知处理，填 0 会变成真的 0 份。 */}
       <NumField label="份额" value={trade.shares} placeholder="没记就留空" onChange={(shares) => set({ shares })} />
       <NumField label="费用" value={trade.fee} placeholder="没有就留空" onChange={(fee) => set({ fee })} />
       <label className="col-span-2 block text-xs text-muted-foreground">
