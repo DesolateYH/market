@@ -431,10 +431,12 @@ func TestEvaluatePortfolioCountsRulesThatCouldNotBeEvaluated(t *testing.T) {
 	svc, alerts, prices, _, pRepo := newAlertServiceForTest()
 	ctx := context.Background()
 	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}}})
-	for _, name := range []string{"r1", "r2"} {
+	// Two rules, distinct thresholds: two rules watching the same code at the same
+	// threshold are refused as duplicates, and that is not what this case is about.
+	for i, name := range []string{"r1", "r2"} {
 		if _, err := svc.CreateRule(ctx, testUserID, domain.AlertRule{
 			PortfolioID: pid, Name: name, Metric: domain.MetricHoldingPriceAbs,
-			Comparator: domain.ComparatorLT, Code: "AAPL", Threshold: 100, Enabled: true,
+			Comparator: domain.ComparatorLT, Code: "AAPL", Threshold: float64(100 + i), Enabled: true,
 		}); err != nil {
 			t.Fatalf("CreateRule: %v", err)
 		}
@@ -484,5 +486,110 @@ func TestEvaluatePortfolioUsesTheQuotesOwnChangePct(t *testing.T) {
 	}
 	if len(disp.dispatched) != 1 || !strings.Contains(disp.dispatched[0].BodyMD, "-4.20%") {
 		t.Fatalf("expected a notification quoting the reported move, got %+v", disp.dispatched)
+	}
+}
+
+// 两条一模一样的规则会在同一件事上各发一次通知、各写一条事件，而每张卡上的「近 30 天
+// 触发 N 次」都只报一半。重复的告警没有任何合理用途——想多一个渠道就改那条规则——所以
+// 这一条是硬拒，不像流水那样是个可以越过的提问。
+func TestAlertServiceRefusesADuplicateRule(t *testing.T) {
+	svc, alerts, _, _, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}},
+	})
+	rule := domain.AlertRule{
+		PortfolioID: pid, Name: "跌破 150", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+	}
+	if _, err := svc.CreateRule(ctx, testUserID, rule); err != nil {
+		t.Fatalf("first CreateRule: %v", err)
+	}
+
+	// 换个名字、换个渠道、换个冷却——盯的是同一件事、同一个阈值，所以还是同一条告警。
+	second := rule
+	second.Name = "苹果跌了"
+	second.Channels = []string{"inapp", "email"}
+	second.CooldownMinutes = 5
+	_, err := svc.CreateRule(ctx, testUserID, second)
+	if !errors.Is(err, ErrDuplicateAlertRule) {
+		t.Fatalf("second CreateRule: %v, want ErrDuplicateAlertRule", err)
+	}
+	// 拒绝的话要指出已有的那条叫什么，否则用户不知道去哪里找它。
+	if !strings.Contains(err.Error(), "跌破 150") {
+		t.Fatalf("error does not name the existing rule: %v", err)
+	}
+	if len(alerts.rules) != 1 {
+		t.Fatalf("rules = %d, want the duplicate refused", len(alerts.rules))
+	}
+}
+
+// 阈值不同就是不同的告警——「跌破 150」和「跌破 120」是两件事。
+func TestAlertServiceAllowsADifferentThreshold(t *testing.T) {
+	svc, _, _, _, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}},
+	})
+	rule := domain.AlertRule{
+		PortfolioID: pid, Name: "跌破 150", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+	}
+	if _, err := svc.CreateRule(ctx, testUserID, rule); err != nil {
+		t.Fatalf("first CreateRule: %v", err)
+	}
+	rule.Threshold = 120
+	rule.Name = "跌破 120"
+	if _, err := svc.CreateRule(ctx, testUserID, rule); err != nil {
+		t.Fatalf("a different threshold was refused: %v", err)
+	}
+}
+
+// 改一条规则不能被它自己拦住——只改个名字必须能保存。
+func TestAlertServiceUpdateIsNotBlockedByItself(t *testing.T) {
+	svc, _, _, _, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}},
+	})
+	rule := domain.AlertRule{
+		PortfolioID: pid, Name: "跌破 150", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+	}
+	id, err := svc.CreateRule(ctx, testUserID, rule)
+	if err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+	rule.Name = "苹果 150"
+	if err := svc.UpdateRule(ctx, testUserID, id, rule); err != nil {
+		t.Fatalf("UpdateRule: %v", err)
+	}
+}
+
+// 把一条规则改成另一条的副本，和建两条一样会让通知发两遍。
+func TestAlertServiceUpdateRefusesTurningARuleIntoACopy(t *testing.T) {
+	svc, _, _, _, pRepo := newAlertServiceForTest()
+	ctx := context.Background()
+	pid, _ := pRepo.Create(ctx, testUserID, domain.Portfolio{
+		Name: "P", Holdings: []domain.Holding{{Code: "AAPL", Amount: 100}},
+	})
+	first := domain.AlertRule{
+		PortfolioID: pid, Name: "跌破 150", Metric: domain.MetricHoldingPriceAbs,
+		Comparator: domain.ComparatorLT, Threshold: 150, Code: "AAPL", Enabled: true,
+	}
+	if _, err := svc.CreateRule(ctx, testUserID, first); err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+	second := first
+	second.Threshold = 120
+	second.Name = "跌破 120"
+	id, err := svc.CreateRule(ctx, testUserID, second)
+	if err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+
+	second.Threshold = 150
+	if err := svc.UpdateRule(ctx, testUserID, id, second); !errors.Is(err, ErrDuplicateAlertRule) {
+		t.Fatalf("UpdateRule: %v, want ErrDuplicateAlertRule", err)
 	}
 }

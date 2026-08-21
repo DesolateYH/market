@@ -55,9 +55,13 @@ func (s *spyWatchlists) Update(_ context.Context, _, id string, cmd WatchlistCom
 
 type spyAlerts struct {
 	created []domain.AlertRule
+	err     error
 }
 
 func (s *spyAlerts) CreateRule(_ context.Context, _ string, rule domain.AlertRule) (string, error) {
+	if s.err != nil {
+		return "", s.err
+	}
 	s.created = append(s.created, rule)
 	return "a1", nil
 }
@@ -402,5 +406,29 @@ func TestApplyCountsChangedRowsNotChangedFields(t *testing.T) {
 	}
 	if !strings.Contains(got.Applied, "1 处") {
 		t.Fatalf("applied = %q, want one row", got.Applied)
+	}
+}
+
+// 「这条告警已经有了」是用户能处理的事，不是服务器故障。走 problems 那条通道，卡片
+// 留在原地并说明理由——回一个 5xx 会让它读起来像 app 出了 bug。
+func TestApplySurfacesADuplicateRuleAsAProblemNotAFailure(t *testing.T) {
+	alerts := &spyAlerts{err: ErrDuplicateAlertRule}
+	svc := applyService(nil, nil, nil, alerts)
+	p := domain.Proposal{
+		Kind: domain.ProposalCreateAlert, PortfolioID: "p1",
+		Alert: &domain.AlertProposal{Rule: domain.AlertRule{
+			Name: "回撤", PortfolioID: "p1", Metric: domain.MetricPortfolioDrawdownPct,
+			Comparator: domain.ComparatorGT, Threshold: 5, Severity: domain.SeverityWarning,
+		}},
+	}
+	got, err := svc.Apply(context.Background(), "u1", p)
+	if err != nil {
+		t.Fatalf("Apply must not fail the request: %v", err)
+	}
+	if len(got.Problems) != 1 || !strings.Contains(got.Problems[0], "一模一样") {
+		t.Fatalf("problems = %v", got.Problems)
+	}
+	if got.Applied != "" {
+		t.Fatalf("applied = %q, want nothing written", got.Applied)
 	}
 }

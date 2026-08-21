@@ -256,3 +256,15 @@ func QuotePrice(q AssetQuote) (float64, bool) {
 	}
 	return 0, false
 }
+
+// AlertRuleIdentity is what makes two rules the same alert.
+//
+// What it watches and when it goes off: the book, the code, the metric, the
+// comparison and the threshold. Deliberately not the name, severity, channels or
+// cooldown — those decide how it tells you, not what it watches, and a second rule
+// that differs only in those adds nothing but a second notification for the same
+// event. Wanting another channel is an edit to the rule that exists.
+func AlertRuleIdentity(r AlertRule) string {
+	return fmt.Sprintf("%s|%s|%s|%s|%.6f",
+		r.PortfolioID, NormalizeCode(r.Code), r.Metric, r.Comparator, r.Threshold)
+}

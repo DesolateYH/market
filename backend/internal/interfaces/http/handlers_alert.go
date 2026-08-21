@@ -198,6 +198,10 @@ func writeAlertError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, application.ErrAlertNotFound), errors.Is(err, repository.ErrNotFound):
 		writeError(c, http.StatusNotFound, "NOT_FOUND", err.Error())
+	case errors.Is(err, application.ErrDuplicateAlertRule):
+		// A conflict with something that already exists, not a malformed request:
+		// the payload was fine and names the rule to go edit instead.
+		writeError(c, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, domain.ErrInvalidAlert):
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:

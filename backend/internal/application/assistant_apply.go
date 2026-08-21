@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 
@@ -116,6 +117,13 @@ func (s *AssistantService) Apply(
 		rule := p.Alert.Rule
 		rule.PortfolioID = p.PortfolioID
 		if _, err := s.alertWriter.CreateRule(ctx, userID, rule); err != nil {
+			// 「there is already one of these」 is something the user can act on, not
+			// a server fault. Through the problems channel the card stays put with the
+			// reason on it; an error would surface as a 5xx and read like a bug in the
+			// app.
+			if errors.Is(err, ErrDuplicateAlertRule) {
+				return AssistantApplyResult{Problems: []string{err.Error()}}, nil
+			}
 			return AssistantApplyResult{}, err
 		}
 		return AssistantApplyResult{Applied: "已建告警：" + rule.Name}, nil

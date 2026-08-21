@@ -17,6 +17,12 @@ import (
 // ErrAlertNotFound mirrors the repository not-found at the application layer.
 var ErrAlertNotFound = errors.New("告警规则不存在或已被删除")
 
+// ErrDuplicateAlertRule means another rule already watches exactly this.
+//
+// Not overridable, unlike the ledger's duplicate: a second identical rule has no
+// use — it only sends the same notification twice.
+var ErrDuplicateAlertRule = errors.New("这条告警和已有的一条一模一样")
+
 type AlertRepo interface {
 	CreateRule(ctx context.Context, userID string, r domain.AlertRule) (string, error)
 	GetRule(ctx context.Context, userID, id string) (domain.AlertRule, error)
@@ -200,12 +206,45 @@ func (s *AlertService) CreateRule(ctx context.Context, userID string, rule domai
 	if err := domain.ValidateAlertRule(rule); err != nil {
 		return "", err
 	}
+	if err := s.refuseDuplicateRule(ctx, userID, rule); err != nil {
+		return "", err
+	}
 	rule.Channels = defaultChannels(rule.Channels)
 	rule.Severity = defaultSeverity(rule.Severity)
 	if rule.CooldownMinutes <= 0 {
 		rule.CooldownMinutes = 60
 	}
 	return s.alerts.CreateRule(ctx, userID, rule)
+}
+
+// refuseDuplicateRule stops a second rule watching exactly what an existing one
+// watches, at the same threshold.
+//
+// A hard refusal, unlike the ledger's duplicate question. Two buys of the same
+// amount on the same day are a real thing that happens; two identical alert rules
+// are not — they can only produce two notifications for one event, two rows in the
+// event history, and a 「近 30 天触发 N 次」 on each card that reports half the
+// truth. Wanting a second channel or a different wording is an edit to the rule
+// that already exists.
+//
+// The existing rule is named, because 「已经有一条了」 without saying which leaves
+// the user hunting through a list for something they cannot identify.
+//
+// A failed read lets the write through: this guard is worth refusing a duplicate,
+// not worth blocking someone from creating an alert because a list query failed.
+func (s *AlertService) refuseDuplicateRule(ctx context.Context, userID string, rule domain.AlertRule) error {
+	existing, err := s.alerts.ListRules(ctx, userID)
+	if err != nil {
+		return nil
+	}
+	identity := domain.AlertRuleIdentity(rule)
+	for _, other := range existing {
+		if other.ID != rule.ID && domain.AlertRuleIdentity(other) == identity {
+			return fmt.Errorf("%w：已经有一条「%s」在盯同一件事（同一组合、同一标的、同一指标、同一阈值），改那条就行",
+				ErrDuplicateAlertRule, other.Name)
+		}
+	}
+	return nil
 }
 
 func (s *AlertService) GetRule(ctx context.Context, userID, id string) (domain.AlertRule, error) {
@@ -331,6 +370,12 @@ func (s *AlertService) markArchivedBooks(ctx context.Context, userID string, rul
 func (s *AlertService) UpdateRule(ctx context.Context, userID, id string, rule domain.AlertRule) error {
 	rule.ID = id
 	if err := domain.ValidateAlertRule(rule); err != nil {
+		return err
+	}
+	// Editing a rule into a copy of another doubles the notifications just as
+	// surely as creating it twice would. Its own id is excluded, so saving an
+	// otherwise-unchanged rule works.
+	if err := s.refuseDuplicateRule(ctx, userID, rule); err != nil {
 		return err
 	}
 	rule.Channels = defaultChannels(rule.Channels)
