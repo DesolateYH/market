@@ -90,7 +90,8 @@ type AssistantExtractRequest struct {
 // (ai.AssistantExtractors). Each method keeps its own narrow prompt: merging them
 // is what would cost the extraction accuracy this app relies on.
 type AssistantExtractors interface {
-	Trade(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.TradeProposal, error)
+	// Trade returns every row in the message. One sentence routinely carries two.
+	Trade(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) ([]domain.TradeProposal, error)
 	Holdings(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.HoldingsProposal, error)
 	Watchlist(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.WatchlistProposal, error)
 	Alert(ctx context.Context, req AssistantExtractRequest, config domain.AIConfig) (domain.AlertProposal, error)

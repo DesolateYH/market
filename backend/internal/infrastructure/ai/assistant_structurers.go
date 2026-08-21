@@ -70,13 +70,31 @@ type tradeReply struct {
 	Note      string   `json:"note"`
 }
 
-// Trade reads one ledger row.
+// MaxAssistantTradesPerTurn bounds how many rows one sentence can produce.
+//
+// A sentence naming more trades than this is a pasted statement, and that has its
+// own path — the settlement screenshot. The cap is in the prompt as well as here so
+// the model stops rather than being truncated silently.
+const MaxAssistantTradesPerTurn = 20
+
+// tradesReply is the wrapper the model answers in. A list because one sentence
+// routinely carries two rows (「昨天买了 1000 块 110022，前天卖了 500 块 005827」),
+// and the single-object shape dropped everything after the first without saying so.
+type tradesReply struct {
+	Trades []tradeReply `json:"trades"`
+	// tradeReply is embedded flat as well, so a model that ignores the wrapper and
+	// answers with a bare trade object is still understood rather than wasting the
+	// turn. Only read when Trades is empty.
+	tradeReply
+}
+
+// Trade reads every ledger row in one message.
 func (s AssistantExtractors) Trade(
 	ctx context.Context, req application.AssistantExtractRequest, config domain.AIConfig,
-) (domain.TradeProposal, error) {
-	prompt := `从用户这句话里抽出一笔交易流水。
+) ([]domain.TradeProposal, error) {
+	prompt := fmt.Sprintf(`从用户这句话里抽出交易流水。**一句话里可能有好几笔，每一笔都要抽出来。**
 
-输出格式：{"code": "", "name": "", "side": "", "trade_date": "YYYY-MM-DD", "amount": 0, "shares": 0, "fee": 0, "note": ""}
+输出格式：{"trades": [{"code": "", "name": "", "side": "", "trade_date": "YYYY-MM-DD", "amount": 0, "shares": 0, "fee": 0, "note": ""}]}
 
 字段要求：
 1. side 只能是 buy（买入）、sell（卖出）、dividend（分红）三者之一；
@@ -84,19 +102,32 @@ func (s AssistantExtractors) Trade(
 3. **shares（份额）用户没说就整个省略这个字段**，不要填 0——流水里「没记份额」和「份额是 0」是两件不同的事；
 4. fee 用户没说就省略；
 5. trade_date 用 YYYY-MM-DD。用户说「昨天」就按上面给的今天往前推一天；完全没提日期就填今天；
-6. code 用用户给的代码原文；用户只说了名字（如「茅台」）就把名字填进 name、code 留空。
+6. code 用用户给的代码原文；用户只说了名字（如「茅台」）就把名字填进 name、code 留空；
+7. **一笔就给一个元素，不要把两笔合成一笔、也不要把一笔拆成两笔**；最多 %d 笔，更多的请用交易记录截图；
+8. 这句话里一笔都没有就返回 {"trades": []}，不要编一笔出来。
 
-` + promptHeader(req)
+`, MaxAssistantTradesPerTurn) + promptHeader(req)
 
-	var reply tradeReply
+	var reply tradesReply
 	if err := s.extractInto(ctx, prompt, config, &reply, "trade"); err != nil {
-		return domain.TradeProposal{}, err
+		return nil, err
 	}
-	return domain.TradeProposal{
-		Code: strings.TrimSpace(reply.Code), Name: strings.TrimSpace(reply.Name),
-		Side: domain.TradeSide(strings.TrimSpace(reply.Side)), TradeDate: strings.TrimSpace(reply.TradeDate),
-		Amount: reply.Amount, Shares: reply.Shares, Fee: reply.Fee, Note: strings.TrimSpace(reply.Note),
-	}, nil
+	rows := reply.Trades
+	if len(rows) == 0 && strings.TrimSpace(reply.Side) != "" {
+		rows = []tradeReply{reply.tradeReply}
+	}
+	if len(rows) > MaxAssistantTradesPerTurn {
+		rows = rows[:MaxAssistantTradesPerTurn]
+	}
+	trades := make([]domain.TradeProposal, 0, len(rows))
+	for _, row := range rows {
+		trades = append(trades, domain.TradeProposal{
+			Code: strings.TrimSpace(row.Code), Name: strings.TrimSpace(row.Name),
+			Side: domain.TradeSide(strings.TrimSpace(row.Side)), TradeDate: strings.TrimSpace(row.TradeDate),
+			Amount: row.Amount, Shares: row.Shares, Fee: row.Fee, Note: strings.TrimSpace(row.Note),
+		})
+	}
+	return trades, nil
 }
 
 type holdingPatchReply struct {

@@ -23,17 +23,71 @@ func extractRequest(message string) application.AssistantExtractRequest {
 }
 
 func TestTradeExtractorReadsTheFields(t *testing.T) {
-	gen := &fakeRouterGenerator{reply: `{"code":"110022","name":"易方达消费","side":"buy","trade_date":"2026-08-19","amount":1000,"shares":500,"fee":1.5,"note":"定投"}`}
+	gen := &fakeRouterGenerator{reply: `{"trades":[{"code":"110022","name":"易方达消费","side":"buy","trade_date":"2026-08-19","amount":1000,"shares":500,"fee":1.5,"note":"定投"}]}`}
 	got, err := NewAssistantExtractorsWithGenerator(gen).
 		Trade(context.Background(), extractRequest("昨天买了 1000 块 110022，500 份，手续费 1.5"), domain.AIConfig{})
 	if err != nil {
 		t.Fatalf("Trade: %v", err)
 	}
-	if got.Code != "110022" || got.Side != domain.TradeSideBuy || got.Amount != 1000 {
-		t.Fatalf("trade = %+v", got)
+	if len(got) != 1 {
+		t.Fatalf("trades = %+v", got)
 	}
-	if got.Shares == nil || *got.Shares != 500 {
-		t.Fatalf("shares = %v", got.Shares)
+	if got[0].Code != "110022" || got[0].Side != domain.TradeSideBuy || got[0].Amount != 1000 {
+		t.Fatalf("trade = %+v", got[0])
+	}
+	if got[0].Shares == nil || *got[0].Shares != 500 {
+		t.Fatalf("shares = %v", got[0].Shares)
+	}
+}
+
+// 一句话里可以有好几笔。以前抽取器只返回一笔，另一笔**静默消失**——用户确认完那张卡，
+// 以为两笔都记上了。
+func TestTradeExtractorReadsEveryTradeInOneSentence(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"trades":[
+		{"code":"110022","side":"buy","trade_date":"2026-08-19","amount":1000},
+		{"code":"005827","side":"sell","trade_date":"2026-08-18","amount":500}
+	]}`}
+	got, err := NewAssistantExtractorsWithGenerator(gen).Trade(context.Background(),
+		extractRequest("昨天买了 1000 块 110022，前天卖了 500 块 005827"), domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Trade: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("trades = %+v, want both", got)
+	}
+	if got[1].Code != "005827" || got[1].Side != domain.TradeSideSell {
+		t.Fatalf("second trade = %+v", got[1])
+	}
+}
+
+// 模型忽略了外层包装、直接吐一个流水对象时，照样读得出来——否则一次格式漂移就等于
+// 整轮作废。
+func TestTradeExtractorAcceptsABareTradeObject(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"code":"110022","side":"buy","trade_date":"2026-08-19","amount":1000}`}
+	got, err := NewAssistantExtractorsWithGenerator(gen).
+		Trade(context.Background(), extractRequest("昨天买了 1000 块 110022"), domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Trade: %v", err)
+	}
+	if len(got) != 1 || got[0].Code != "110022" {
+		t.Fatalf("trades = %+v", got)
+	}
+}
+
+// 上限印在提示词里，超了就截断并说明——一份看起来完整的截断清单比一份短清单更糟。
+func TestTradeExtractorStopsAtTheCap(t *testing.T) {
+	rows := make([]string, 0, MaxAssistantTradesPerTurn+3)
+	for i := 0; i < MaxAssistantTradesPerTurn+3; i++ {
+		rows = append(rows, `{"code":"110022","side":"buy","trade_date":"2026-08-19","amount":100}`)
+	}
+	gen := &fakeRouterGenerator{reply: `{"trades":[` + strings.Join(rows, ",") + `]}`}
+	got, err := NewAssistantExtractorsWithGenerator(gen).
+		Trade(context.Background(), extractRequest("买了很多笔"), domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Trade: %v", err)
+	}
+	if len(got) != MaxAssistantTradesPerTurn {
+		t.Fatalf("trades = %d, want %d", len(got), MaxAssistantTradesPerTurn)
 	}
 }
 
@@ -42,8 +96,11 @@ func TestTradeExtractorLeavesAnAbsentShareCountNil(t *testing.T) {
 	gen := &fakeRouterGenerator{reply: `{"code":"110022","side":"buy","trade_date":"2026-08-19","amount":1000}`}
 	got, _ := NewAssistantExtractorsWithGenerator(gen).
 		Trade(context.Background(), extractRequest("昨天买了 1000 块 110022"), domain.AIConfig{})
-	if got.Shares != nil {
-		t.Fatalf("shares = %v, want nil", *got.Shares)
+	if len(got) != 1 {
+		t.Fatalf("trades = %+v", got)
+	}
+	if got[0].Shares != nil {
+		t.Fatalf("shares = %v, want nil", *got[0].Shares)
 	}
 }
 

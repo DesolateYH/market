@@ -25,6 +25,7 @@ func (s *stubRouter) Route(_ context.Context, req AssistantRouteRequest, _ domai
 
 type stubExtractors struct {
 	trade     domain.TradeProposal
+	trades    []domain.TradeProposal
 	holdings  domain.HoldingsProposal
 	watchlist domain.WatchlistProposal
 	alert     domain.AlertProposal
@@ -32,9 +33,18 @@ type stubExtractors struct {
 	gotReq    AssistantExtractRequest
 }
 
-func (s *stubExtractors) Trade(_ context.Context, req AssistantExtractRequest, _ domain.AIConfig) (domain.TradeProposal, error) {
+func (s *stubExtractors) Trade(_ context.Context, req AssistantExtractRequest, _ domain.AIConfig) ([]domain.TradeProposal, error) {
 	s.gotReq = req
-	return s.trade, s.err
+	if s.err != nil {
+		return nil, s.err
+	}
+	if len(s.trades) > 0 {
+		return s.trades, nil
+	}
+	if s.trade.Side == "" && s.trade.Code == "" {
+		return nil, nil
+	}
+	return []domain.TradeProposal{s.trade}, nil
 }
 func (s *stubExtractors) Holdings(_ context.Context, req AssistantExtractRequest, _ domain.AIConfig) (domain.HoldingsProposal, error) {
 	s.gotReq = req
@@ -433,5 +443,71 @@ func TestTurnSaysAccountScopeIsUnavailableWhenNotWired(t *testing.T) {
 	}
 	if len(got.Proposals) != 0 {
 		t.Fatalf("proposals = %+v", got.Proposals)
+	}
+}
+
+// 一句话里两笔，以前只回一张卡——另一笔静默消失，而用户确认完那张卡会以为两笔都记上了。
+func TestTurnProducesOneProposalPerTradeInTheSentence(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{trades: []domain.TradeProposal{
+		{Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500)},
+		{Code: "005827", Side: domain.TradeSideSell, TradeDate: "2026-08-18", Amount: 500, Shares: shares(200)},
+	}}
+	got, err := turnService(router, ex, nil, mainBook()).Turn(context.Background(), "u1",
+		AssistantTurnCommand{Message: "昨天买了 1000 块 110022，前天卖了 500 块 005827"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if len(got.Proposals) != 2 {
+		t.Fatalf("proposals = %+v, want one per trade", got.Proposals)
+	}
+	for i, p := range got.Proposals {
+		if p.PortfolioID != "p1" {
+			t.Fatalf("proposal %d went to book %q", i, p.PortfolioID)
+		}
+		if len(p.Problems) != 0 {
+			t.Fatalf("proposal %d problems = %v", i, p.Problems)
+		}
+	}
+	if got.Proposals[1].Trade.Code != "005827" {
+		t.Fatalf("second proposal = %+v", got.Proposals[1].Trade)
+	}
+	// 多张卡时要说一句，否则三张卡就这么出现，没有东西说它们都来自那一句话。
+	if !strings.Contains(got.Reply, "2 笔") {
+		t.Fatalf("reply = %q", got.Reply)
+	}
+}
+
+// 每一笔各自校验：一笔写错了不该把另一笔一起挡掉。
+func TestTurnValidatesEachTradeOnItsOwn(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{trades: []domain.TradeProposal{
+		{Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500)},
+		{Code: "005827", Side: domain.TradeSideSell, TradeDate: "2026-08-18", Amount: 0},
+	}}
+	got, _ := turnService(router, ex, nil, mainBook()).Turn(context.Background(), "u1",
+		AssistantTurnCommand{Message: "买了 1000 块 110022，还卖了点 005827"})
+	if len(got.Proposals) != 2 {
+		t.Fatalf("proposals = %+v", got.Proposals)
+	}
+	if len(got.Proposals[0].Problems) != 0 {
+		t.Fatalf("the good row got blocked: %v", got.Proposals[0].Problems)
+	}
+	if len(got.Proposals[1].Problems) == 0 {
+		t.Fatal("the bad row was accepted")
+	}
+}
+
+// 一笔都没抽出来时说没读懂，而不是给一张空卡。
+func TestTurnRepliesWhenNoTradeWasFound(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{trades: []domain.TradeProposal{}}
+	got, err := turnService(router, ex, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "记一下"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if len(got.Proposals) != 0 || got.Reply == "" {
+		t.Fatalf("result = %+v", got)
 	}
 }

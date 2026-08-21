@@ -186,19 +186,27 @@ func (s *AssistantService) Turn(
 		Message: message, Book: book, Index: index, History: history,
 		Today: s.today(),
 	}
-	proposal, err := s.extract(ctx, route.Intent, extractReq, aiConfig)
-	if err != nil {
-		// Extraction failed to parse or the model answered something unusable. The
+	proposals, err := s.extract(ctx, route.Intent, extractReq, aiConfig)
+	if err != nil || len(proposals) == 0 {
+		// Extraction failed to parse, or the model found nothing to propose. The
 		// conversation is fine; only this turn was wasted.
 		return AssistantTurnResult{
 			Reply:     "这句话我没读成一条能确认的改动，换个说法再试试？",
 			Proposals: []domain.Proposal{},
 		}, nil
 	}
-	proposal.PortfolioID = route.PortfolioID
-	proposal.Summary = "我理解成：" + proposal.Kind.Label()
-	proposal.Problems = domain.ValidateProposal(proposal, book, s.now())
-	return AssistantTurnResult{Proposals: []domain.Proposal{proposal}}, nil
+	for i := range proposals {
+		proposals[i].PortfolioID = route.PortfolioID
+		proposals[i].Summary = "我理解成：" + proposals[i].Kind.Label()
+		proposals[i].Problems = domain.ValidateProposal(proposals[i], book, s.now())
+	}
+	reply := ""
+	if len(proposals) > 1 {
+		// Otherwise a sentence naming three trades comes back as three cards with
+		// nothing saying that all three came from it.
+		reply = fmt.Sprintf("从这句话里读到 %d 笔，逐笔确认一下。", len(proposals))
+	}
+	return AssistantTurnResult{Reply: reply, Proposals: proposals}, nil
 }
 
 // aiConfig reads the account's own AI configuration. Per-user, because that is how
@@ -235,42 +243,52 @@ func (s *AssistantService) trimHistory(history []AssistantTurnMessage) []Assista
 	return history
 }
 
-// extract dispatches to the intent's own extractor and wraps the payload.
+// extract dispatches to the intent's own extractor and wraps the payloads.
+//
+// A slice because one sentence can name several trades, and dropping the ones after
+// the first was silent: the user confirmed a card believing both rows were recorded.
+// The other three intents each carry their own list inside one payload, so they stay
+// one proposal.
 func (s *AssistantService) extract(
 	ctx context.Context, intent AssistantIntent, req AssistantExtractRequest, config domain.AIConfig,
-) (domain.Proposal, error) {
+) ([]domain.Proposal, error) {
 	if s.extractors == nil {
-		return domain.Proposal{}, fmt.Errorf("assistant: no extractors wired")
+		return nil, fmt.Errorf("assistant: no extractors wired")
 	}
 	switch intent {
 	case IntentAddTrade:
-		payload, err := s.extractors.Trade(ctx, req, config)
+		payloads, err := s.extractors.Trade(ctx, req, config)
 		if err != nil {
-			return domain.Proposal{}, err
+			return nil, err
 		}
-		return domain.Proposal{Kind: domain.ProposalAddTrade, Trade: &payload}, nil
+		proposals := make([]domain.Proposal, 0, len(payloads))
+		for i := range payloads {
+			trade := payloads[i]
+			proposals = append(proposals, domain.Proposal{Kind: domain.ProposalAddTrade, Trade: &trade})
+		}
+		return proposals, nil
 	case IntentPatchHoldings:
 		payload, err := s.extractors.Holdings(ctx, req, config)
 		if err != nil {
-			return domain.Proposal{}, err
+			return nil, err
 		}
-		return domain.Proposal{Kind: domain.ProposalPatchHoldings, Holdings: &payload}, nil
+		return []domain.Proposal{{Kind: domain.ProposalPatchHoldings, Holdings: &payload}}, nil
 	case IntentWatchlistAdd:
 		payload, err := s.extractors.Watchlist(ctx, req, config)
 		if err != nil {
-			return domain.Proposal{}, err
+			return nil, err
 		}
-		return domain.Proposal{Kind: domain.ProposalWatchlistAdd, Watchlist: &payload}, nil
+		return []domain.Proposal{{Kind: domain.ProposalWatchlistAdd, Watchlist: &payload}}, nil
 	case IntentCreateAlert:
 		payload, err := s.extractors.Alert(ctx, req, config)
 		if err != nil {
-			return domain.Proposal{}, err
+			return nil, err
 		}
 		// The rule needs its book before ValidateAlertRule will accept it.
 		payload.Rule.PortfolioID = req.Book.ID
-		return domain.Proposal{Kind: domain.ProposalCreateAlert, Alert: &payload}, nil
+		return []domain.Proposal{{Kind: domain.ProposalCreateAlert, Alert: &payload}}, nil
 	}
-	return domain.Proposal{}, fmt.Errorf("assistant: no extractor for intent %q", intent)
+	return nil, fmt.Errorf("assistant: no extractor for intent %q", intent)
 }
 
 // answer routes a question to the existing per-portfolio ask service.
