@@ -91,6 +91,11 @@ export type Proposal = {
   import?: ImportProposal
   /** Why this cannot be applied yet, in the domain's own words. */
   problems?: string[]
+  /**
+   * Worth knowing before confirming, but not a reason to refuse — must never
+   * disable the button. Two buys of the same amount on the same day are legitimate.
+   */
+  warnings?: string[]
 }
 
 export type AssistantTurnResult = {

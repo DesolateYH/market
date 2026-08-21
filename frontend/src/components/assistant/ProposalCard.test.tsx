@@ -173,6 +173,19 @@ describe('ProposalCard', () => {
     expect(screen.getByLabelText('161725 金额').getAttribute('placeholder')).toBe('必填')
   })
 
+  // 重复提醒不是拒绝：同一天同一金额买两笔是合法的，挡住它会挡住真实操作。
+  it('shows a duplicate warning without disabling the confirm', async () => {
+    renderCard({
+      kind: 'add_trade',
+      summary: '我理解成：记一笔流水',
+      portfolio_id: 'p1',
+      trade: { code: '110022', side: 'buy', trade_date: '2026-08-19', amount: 1000 },
+      warnings: ['这本账里已经有一笔一模一样的记录（同一天、同一只、同金额同份额）。'],
+    })
+    expect(await screen.findByText(/已经有一笔一模一样的记录/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '确认' }).hasAttribute('disabled')).toBe(false)
+  })
+
   // 名称→代码的匹配有候选、有置信度、能手填，气泡里重做一遍只会更差。
   it('hands a screenshot import off to the preview instead of confirming inline', () => {
     renderCard({

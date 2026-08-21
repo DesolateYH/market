@@ -94,10 +94,10 @@ func (s *TradeService) ImportCSV(ctx context.Context, userID, portfolioID, raw s
 	}
 	seen := make(map[string]bool, len(existing))
 	for _, trade := range existing {
-		seen[tradeIdentity(trade)] = true
+		seen[domain.TradeIdentity(trade)] = true
 	}
 	for i, trade := range normalized {
-		if seen[tradeIdentity(trade)] {
+		if seen[domain.TradeIdentity(trade)] {
 			result.DuplicateLines = append(result.DuplicateLines, parsed[i].Line)
 		}
 	}
@@ -127,17 +127,6 @@ func (s *TradeService) ImportCSV(ctx context.Context, userID, portfolioID, raw s
 		result.Imported++
 	}
 	return result, nil
-}
-
-// tradeIdentity is what makes two rows "the same trade" for the duplicate warning.
-// The note is deliberately out: re-exporting and re-importing must still match,
-// and a user who retyped a note has not made it a different trade.
-func tradeIdentity(t domain.Trade) string {
-	shares := "-"
-	if t.Shares != nil {
-		shares = fmt.Sprintf("%.6f", *t.Shares)
-	}
-	return fmt.Sprintf("%s|%s|%s|%.4f|%s|%.4f", t.TradeDate, t.Side, t.Code, t.Amount, shares, t.Fee)
 }
 
 // trimTradeErrPrefix drops the "交易流水无效：" sentinel wording. Each message is

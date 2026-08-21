@@ -157,6 +157,19 @@ export function ProposalCard({
           ))}
         </ul>
       )}
+      {/* Amber and outside `blocked`: a duplicate is worth seeing before confirming
+          and is never a reason to refuse. Read from the proposal as it arrived, not
+          the draft — an edit answers a problem but says nothing about the ledger. */}
+      {(proposal.warnings?.length ?? 0) > 0 && (
+        <ul
+          role="status"
+          className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 dark:border-amber-500/40 dark:bg-amber-950/40"
+        >
+          {proposal.warnings?.map((warning) => (
+            <li key={warning} className="text-xs text-amber-800 dark:text-amber-200">{warning}</li>
+          ))}
+        </ul>
+      )}
       {error && <p className="text-xs text-destructive">{error}</p>}
 
       {/* An import has no confirm: the deep link is its confirmation face, and a

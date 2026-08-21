@@ -511,3 +511,132 @@ func TestTurnRepliesWhenNoTradeWasFound(t *testing.T) {
 		t.Fatalf("result = %+v", got)
 	}
 }
+
+type stubAssistantLedger struct {
+	byBook map[string][]domain.Trade
+	err    error
+	calls  int
+}
+
+func (s *stubAssistantLedger) ListByPortfolio(_ context.Context, _, portfolioID string) ([]domain.Trade, error) {
+	s.calls++
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.byBook[portfolioID], nil
+}
+
+func duplicateReadyService(ledger *stubAssistantLedger, router *stubRouter, ex *stubExtractors) *AssistantService {
+	return NewAssistantService(AssistantServiceArgs{
+		Portfolios: stubAssistantPortfolios{books: mainBook()},
+		Router:     router, Extractors: ex, Config: stubAssistantConfig{},
+		Ledger: ledger,
+		Now:    func() time.Time { return time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC) },
+	})
+}
+
+// CSV 导入会说「这几行账里已经有了」，单笔记流水却不会——而同一句话说两遍、同一张
+// 成交截图发两次，比重复上传一个文件还容易。翻倍之后的账本内部完全自洽，屏幕上没有
+// 任何东西不对。
+func TestTurnWarnsWhenTheLedgerAlreadyHasThisTrade(t *testing.T) {
+	existing := domain.Trade{
+		PortfolioID: "p1", Code: "110022", Side: domain.TradeSideBuy,
+		TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500),
+	}
+	ledger := &stubAssistantLedger{byBook: map[string][]domain.Trade{"p1": {existing}}}
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{trade: domain.TradeProposal{
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500),
+	}}
+
+	got, err := duplicateReadyService(ledger, router, ex).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "昨天买了 1000 块 110022，500 份"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if len(got.Proposals) != 1 {
+		t.Fatalf("proposals = %+v", got.Proposals)
+	}
+	p := got.Proposals[0]
+	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "已经有") {
+		t.Fatalf("warnings = %v", p.Warnings)
+	}
+	// 提醒不是拒绝：同一天同一金额买两笔是合法的，挡住它会挡住真实操作。
+	if len(p.Problems) != 0 {
+		t.Fatalf("a duplicate must not block the button: %v", p.Problems)
+	}
+}
+
+// 一笔和账里已有的都不一样，就不要挂提醒——一个永远在的提醒等于没有提醒。
+func TestTurnDoesNotWarnAboutADifferentTrade(t *testing.T) {
+	ledger := &stubAssistantLedger{byBook: map[string][]domain.Trade{"p1": {{
+		PortfolioID: "p1", Code: "110022", Side: domain.TradeSideBuy,
+		TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500),
+	}}}}
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{trade: domain.TradeProposal{
+		// 同一天同一只，金额不同。
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 2000, Shares: shares(1000),
+	}}
+
+	got, _ := duplicateReadyService(ledger, router, ex).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "又买了 2000"})
+	if len(got.Proposals[0].Warnings) != 0 {
+		t.Fatalf("warnings = %v", got.Proposals[0].Warnings)
+	}
+}
+
+// 一次读出两笔一模一样的，多半是同一行被读了两遍。这一次里就要说，而不是等到写完。
+func TestTurnWarnsAboutTwoIdenticalRowsInTheSameTurn(t *testing.T) {
+	row := domain.TradeProposal{
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500),
+	}
+	ledger := &stubAssistantLedger{byBook: map[string][]domain.Trade{}}
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{trades: []domain.TradeProposal{row, row}}
+
+	got, _ := duplicateReadyService(ledger, router, ex).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "买了两次一样的"})
+	if len(got.Proposals) != 2 {
+		t.Fatalf("proposals = %+v", got.Proposals)
+	}
+	if len(got.Proposals[0].Warnings) != 0 {
+		t.Fatalf("the first row is not a duplicate of anything: %v", got.Proposals[0].Warnings)
+	}
+	if len(got.Proposals[1].Warnings) == 0 {
+		t.Fatal("the second identical row went unremarked")
+	}
+}
+
+// 流水读不到就不提醒，也不因此毁掉这一轮：提醒是加分项，记这一笔才是目的。
+func TestTurnStillProposesWhenTheLedgerCannotBeRead(t *testing.T) {
+	ledger := &stubAssistantLedger{err: errors.New("数据库超时")}
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade, PortfolioID: "p1"}}
+	ex := &stubExtractors{trade: domain.TradeProposal{
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500),
+	}}
+
+	got, err := duplicateReadyService(ledger, router, ex).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "昨天买了 1000 块 110022"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if len(got.Proposals) != 1 || len(got.Proposals[0].Warnings) != 0 {
+		t.Fatalf("result = %+v", got)
+	}
+}
+
+// 账本没定下来时不去读流水：读哪一本都不对，而且那是一次白花的查询。
+func TestTurnSkipsTheDuplicateCheckWithoutABook(t *testing.T) {
+	ledger := &stubAssistantLedger{byBook: map[string][]domain.Trade{}}
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAddTrade}}
+	ex := &stubExtractors{trade: domain.TradeProposal{
+		Code: "110022", Side: domain.TradeSideBuy, TradeDate: "2026-08-19", Amount: 1000, Shares: shares(500),
+	}}
+
+	duplicateReadyService(ledger, router, ex).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "买了 1000 块 110022"})
+	if ledger.calls != 0 {
+		t.Fatalf("read the ledger %d times with no book chosen", ledger.calls)
+	}
+}

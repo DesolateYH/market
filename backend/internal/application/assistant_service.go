@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -42,6 +43,9 @@ type AssistantServiceArgs struct {
 	Ask        AssistantAsk
 	AskAccount AssistantAskAccount
 	Config     ConfigSource
+	// Ledger is read-only, for the duplicate warning. Optional: without it a
+	// proposal simply carries no warning.
+	Ledger AssistantLedgerReader
 	// The four writers. Each is the same service the corresponding form calls, which
 	// is what makes 「the assistant has no write path of its own」 true.
 	Trades          AssistantTrades
@@ -68,6 +72,7 @@ type AssistantService struct {
 	askAccount AssistantAskAccount
 	config     ConfigSource
 
+	ledger          AssistantLedgerReader
 	trades          AssistantTrades
 	bookWriter      AssistantBookWriter
 	watchlistWriter AssistantWatchlistWriter
@@ -94,6 +99,7 @@ func NewAssistantService(args AssistantServiceArgs) *AssistantService {
 		askAccount: args.AskAccount,
 		config:     args.Config,
 
+		ledger:          args.Ledger,
 		trades:          args.Trades,
 		bookWriter:      args.BookWriter,
 		watchlistWriter: args.WatchlistWriter,
@@ -200,6 +206,7 @@ func (s *AssistantService) Turn(
 		proposals[i].Summary = "我理解成：" + proposals[i].Kind.Label()
 		proposals[i].Problems = domain.ValidateProposal(proposals[i], book, s.now())
 	}
+	s.markDuplicateTrades(ctx, userID, route.PortfolioID, proposals)
 	reply := ""
 	if len(proposals) > 1 {
 		// Otherwise a sentence naming three trades comes back as three cards with
@@ -335,6 +342,76 @@ func (s *AssistantService) answer(
 		reply += "\n\n（" + strings.Join(notes, "；") + "）"
 	}
 	return AssistantTurnResult{Reply: reply, Proposals: []domain.Proposal{}}, nil
+}
+
+// AssistantLedgerReader reads one book's ledger (repository.TradeRepository).
+//
+// Read-only and separate from AssistantTrades: every write still goes through the
+// service a form calls, and this port exists only so a proposal can say 「this book
+// already has a row exactly like it」 before anyone confirms.
+type AssistantLedgerReader interface {
+	ListByPortfolio(ctx context.Context, userID, portfolioID string) ([]domain.Trade, error)
+}
+
+// markDuplicateTrades warns about rows the ledger already has, and about two
+// identical rows in the same turn.
+//
+// The CSV importer has warned about this since it shipped, on the grounds that
+// re-uploading a file is the easiest mistake to make and a doubled ledger still
+// looks internally consistent. Saying the same sentence twice, or sending the same
+// settlement screenshot twice, is easier still — and the assistant had nothing.
+//
+// A warning, never a problem: two buys of the same amount on the same day are
+// legitimate, and refusing them would refuse a real operation.
+func (s *AssistantService) markDuplicateTrades(
+	ctx context.Context, userID, portfolioID string, proposals []domain.Proposal,
+) {
+	if s.ledger == nil || portfolioID == "" {
+		// With no book settled there is nothing to compare against, and reading some
+		// other book's ledger would answer a different question.
+		return
+	}
+	wanted := false
+	for i := range proposals {
+		if proposals[i].Kind == domain.ProposalAddTrade && proposals[i].Trade != nil {
+			wanted = true
+			break
+		}
+	}
+	if !wanted {
+		return
+	}
+
+	existing, err := s.ledger.ListByPortfolio(ctx, userID, portfolioID)
+	if err != nil {
+		// The warning is a bonus; recording the trade is the point. A failed read
+		// leaves it off rather than failing the turn.
+		log.Printf("assistant: ledger for duplicate check %s/%s: %v", userID, portfolioID, err)
+		return
+	}
+	seen := make(map[string]bool, len(existing))
+	for _, trade := range existing {
+		seen[domain.TradeIdentity(trade)] = true
+	}
+	for i := range proposals {
+		if proposals[i].Kind != domain.ProposalAddTrade || proposals[i].Trade == nil {
+			continue
+		}
+		row := *proposals[i].Trade
+		key := domain.TradeIdentity(domain.Trade{
+			Code: row.Code, Side: row.Side, TradeDate: row.TradeDate,
+			Amount: row.Amount, Shares: row.Shares, Fee: row.Fee,
+		})
+		if seen[key] {
+			proposals[i].Warnings = append(proposals[i].Warnings,
+				"这本账里已经有一笔一模一样的记录（同一天、同一只、同金额同份额）。"+
+					"如果这笔本来就是重复说的，确认会让流水多一条，落袋盈亏也会跟着变。")
+			continue
+		}
+		// Marked as seen so a second identical row in this same turn is caught too:
+		// one settlement row read twice is a real recognition failure.
+		seen[key] = true
+	}
 }
 
 // answerAccount answers a question about the account as a whole.
@@ -579,6 +656,8 @@ func (s *AssistantService) tradesFromImage(
 		proposal.Problems = domain.ValidateProposal(proposal, book, s.now())
 		proposals = append(proposals, proposal)
 	}
+	// The same screenshot sent twice is the commonest way this path doubles a ledger.
+	s.markDuplicateTrades(ctx, userID, target, proposals)
 	reply := fmt.Sprintf("从这张图上读到 %d 笔，逐笔确认一下。", len(proposals))
 	if archived != "" {
 		reply += fmt.Sprintf("「%s」已归档、不接受新的写入，所以要选一本在用的组合。", archived)

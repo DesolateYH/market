@@ -120,6 +120,11 @@ type Proposal struct {
 	// Never auto-corrected: the assistant does not get to decide what the user
 	// meant, and a friendlier rewording would be a claim the domain did not make.
 	Problems []string `json:"problems,omitempty"`
+	// Warnings are things worth knowing before confirming that are not reasons to
+	// refuse. Separate from Problems because they must not disable the button: two
+	// buys of the same amount on the same day are legitimate, so a duplicate can
+	// only be pointed out, never blocked.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // ValidateProposal returns every reason a proposal cannot be applied.

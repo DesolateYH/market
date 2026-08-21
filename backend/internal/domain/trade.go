@@ -161,3 +161,21 @@ func normalizeTradeDate(value string, now time.Time) (string, error) {
 	}
 	return parsed.Format(tradeDateLayout), nil
 }
+
+// TradeIdentity is what makes two rows "the same trade".
+//
+// One definition, because two places need to agree on it: the CSV importer warns
+// about rows the ledger already has, and the assistant warns about a proposal that
+// matches one. Two copies of this rule would drift, and the drift would show up as
+// a warning on one path and silence on the other for the same pair of rows.
+//
+// The note is deliberately out: re-exporting and re-importing must still match, and
+// a user who retyped a note has not made it a different trade. Shares are formatted
+// rather than compared as floats so a nil count and a 0 count stay distinguishable.
+func TradeIdentity(t Trade) string {
+	shares := "-"
+	if t.Shares != nil {
+		shares = fmt.Sprintf("%.6f", *t.Shares)
+	}
+	return fmt.Sprintf("%s|%s|%s|%.4f|%s|%.4f", t.TradeDate, t.Side, t.Code, t.Amount, shares, t.Fee)
+}

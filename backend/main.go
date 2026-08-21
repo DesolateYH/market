@@ -455,14 +455,16 @@ func main() {
 	// The assistant proposes; it never writes. Every writer below is the same service
 	// the corresponding form calls, so the guards those services carry keep applying.
 	assistantService := application.NewAssistantService(application.AssistantServiceArgs{
-		Portfolios:      portfolioRepo,
-		Watchlists:      watchlistService,
-		Alerts:          alertService,
-		Router:          ai.NewAssistantRouter(),
-		Extractors:      ai.NewAssistantExtractors(),
-		Ask:             askService,
-		AskAccount:      askService,
-		Config:          settingsService,
+		Portfolios: portfolioRepo,
+		Watchlists: watchlistService,
+		Alerts:     alertService,
+		Router:     ai.NewAssistantRouter(),
+		Extractors: ai.NewAssistantExtractors(),
+		Ask:        askService,
+		AskAccount: askService,
+		Config:     settingsService,
+		// Read-only, for the duplicate warning. Writes still go through tradeService.
+		Ledger:          tradeRepo,
 		Trades:          tradeService,
 		BookWriter:      portfolioMgmt,
 		WatchlistWriter: watchlistService,
