@@ -8,7 +8,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { LookThroughTab } from '@/components/LookThroughTab'
-import { AskPanel } from '@/components/AskPanel'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { PageHeader, ErrorState, EmptyState } from '@/components/states'
@@ -664,7 +663,7 @@ export function PortfolioDetailPage() {
         <TabsList>
           {TABS.map((t) => <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>)}
         </TabsList>
-        <TabsContent value="overview" className="space-y-4"><OverviewTab holdings={data.holdings} cash={data.cash_amount} portfolioId={id!} /><AskPanel portfolioId={id!} /></TabsContent>
+        <TabsContent value="overview" className="space-y-4"><OverviewTab holdings={data.holdings} cash={data.cash_amount} portfolioId={id!} /></TabsContent>
         <TabsContent value="look-through">{tab === 'look-through' && <LookThroughTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="trades">{tab === 'trades' && <TradesTab portfolioId={id!} />}</TabsContent>
         <TabsContent value="recommendations">{tab === 'recommendations' && <RecommendationTab portfolioId={id!} />}</TabsContent>
