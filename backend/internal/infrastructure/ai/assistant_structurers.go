@@ -132,9 +132,11 @@ func (s AssistantExtractors) Trade(
 
 type holdingPatchReply struct {
 	Code       string   `json:"code"`
+	Add        bool     `json:"add"`
 	Remove     bool     `json:"remove"`
 	Amount     *float64 `json:"amount"`
 	CostAmount *float64 `json:"cost_amount"`
+	Name       string   `json:"name"`
 }
 
 type holdingsReply struct {
@@ -152,14 +154,18 @@ func (s AssistantExtractors) Holdings(
 	}
 	prompt := `从用户这句话里抽出对持仓的改动。
 
-输出格式：{"patches": [{"code": "", "remove": false, "amount": 0, "cost_amount": 0}], "cash_amount": 0}
+输出格式：{"patches": [{"code": "", "add": false, "remove": false, "amount": 0, "cost_amount": 0, "name": ""}], "cash_amount": 0}
 
 字段要求：
-1. 只能改下面「这个组合现有的持仓」里列出的代码，不要新增代码；
-2. **用户没提到的字段整个省略**——省略表示「别动它」，填 0 表示「改成 0」，两者完全不同；
-3. remove 为 true 表示删掉这一行，此时不要同时给 amount 或 cost_amount；
-4. cash_amount 只在用户明确说了现金时才给；
-5. 用户这句话没有要求改任何东西，就返回 {"patches": []}。
+1. **改已有的行**：code 必须是下面「这个组合现有的持仓」里列出的代码，add 留 false；
+2. **加一行新的**：用户说「加进来 / 新增 / 买了一只之前没有的」时 add 填 true，
+   此时 code 是这个组合里**没有**的代码、amount 必填，name 是用户说的名字（没说就省略）；
+   已经在持仓里的代码**不要**用 add——那会让同一个代码占两行；
+3. **用户没提到的字段整个省略**——省略表示「别动它」，填 0 表示「改成 0」，两者完全不同；
+4. remove 为 true 表示删掉这一行，此时不要同时给 amount 或 cost_amount；
+5. 同一个代码只能出现一条改动；
+6. cash_amount 只在用户明确说了现金时才给；
+7. 用户这句话没有要求改任何东西，就返回 {"patches": []}。
 
 这个组合现有的持仓：
 ` + rows.String() + fmt.Sprintf("现金：%.2f\n\n", req.Book.CashAmount) + promptHeader(req)
@@ -171,8 +177,8 @@ func (s AssistantExtractors) Holdings(
 	out := domain.HoldingsProposal{Patches: []domain.HoldingPatch{}, CashAmount: reply.CashAmount}
 	for _, patch := range reply.Patches {
 		out.Patches = append(out.Patches, domain.HoldingPatch{
-			Code: strings.TrimSpace(patch.Code), Remove: patch.Remove,
-			Amount: patch.Amount, CostAmount: patch.CostAmount,
+			Code: strings.TrimSpace(patch.Code), Add: patch.Add, Remove: patch.Remove,
+			Amount: patch.Amount, CostAmount: patch.CostAmount, Name: strings.TrimSpace(patch.Name),
 		})
 	}
 	return out, nil

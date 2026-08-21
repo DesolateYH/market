@@ -72,7 +72,7 @@ func TestValidateProposalAcceptsAGoodTrade(t *testing.T) {
 // 它把「加一行」说成了「改一行」——两种都得让人看见。
 func TestValidateProposalRejectsAPatchForACodeTheBookDoesNotHold(t *testing.T) {
 	p := Proposal{
-		Kind:     ProposalPatchHoldings,
+		Kind: ProposalPatchHoldings, PortfolioID: "p1",
 		Holdings: &HoldingsProposal{Patches: []HoldingPatch{{Code: "005827", Amount: amount(4000)}}},
 	}
 	problems := ValidateProposal(p, bookWith(Holding{Code: "110022", Amount: 10000}), testNow())
@@ -89,7 +89,7 @@ func TestValidateProposalRejectsAPatchOnADuplicatedCode(t *testing.T) {
 		Holding{Code: "110022", Amount: 4000},
 	)
 	p := Proposal{
-		Kind:     ProposalPatchHoldings,
+		Kind: ProposalPatchHoldings, PortfolioID: "p1",
 		Holdings: &HoldingsProposal{Patches: []HoldingPatch{{Code: "110022", Amount: amount(11000)}}},
 	}
 	problems := ValidateProposal(p, book, testNow())
@@ -214,6 +214,100 @@ func TestValidateProposalStillAllowsAWatchlistAddAlongsideAnArchivedBook(t *test
 		Watchlist:   &WatchlistProposal{Name: "候选池", Items: []WatchlistItem{{Code: "600519"}}},
 	}
 	if problems := ValidateProposal(p, retiredBook(), testNow()); len(problems) != 0 {
+		t.Fatalf("problems = %v", problems)
+	}
+}
+
+// 「把 005827 加进主组合，4000」以前只能得到「这个组合里没有它，改不了」——加一行是
+// 最常见的动作之一，而助手一条路都没有。
+func TestValidateProposalAcceptsAddingARowTheBookDoesNotHold(t *testing.T) {
+	p := Proposal{
+		Kind: ProposalPatchHoldings, PortfolioID: "p1",
+		Holdings: &HoldingsProposal{Patches: []HoldingPatch{
+			{Code: "005827", Add: true, Amount: amount(4000), CostAmount: amount(3800)},
+		}},
+	}
+	if problems := ValidateProposal(p, bookWith(Holding{Code: "110022", Amount: 10000}), testNow()); len(problems) != 0 {
+		t.Fatalf("problems = %v", problems)
+	}
+}
+
+// 已经持有还说「加」，多半是把「改成」说成了「加」。建成第二行会让同一个代码占两行，
+// 而那正是 MarkToMarket 与摊销都过不去的形状。
+func TestValidateProposalRejectsAddingACodeAlreadyHeld(t *testing.T) {
+	p := Proposal{
+		Kind: ProposalPatchHoldings, PortfolioID: "p1",
+		Holdings: &HoldingsProposal{Patches: []HoldingPatch{
+			{Code: "110022", Add: true, Amount: amount(4000)},
+		}},
+	}
+	problems := ValidateProposal(p, bookWith(Holding{Code: "110022", Amount: 10000}), testNow())
+	if len(problems) != 1 || !strings.Contains(problems[0], "已经在持仓里") {
+		t.Fatalf("problems = %v", problems)
+	}
+}
+
+func TestValidateProposalRejectsAnAddWithoutAnAmount(t *testing.T) {
+	p := Proposal{
+		Kind: ProposalPatchHoldings, PortfolioID: "p1",
+		Holdings: &HoldingsProposal{Patches: []HoldingPatch{{Code: "005827", Add: true}}},
+	}
+	problems := ValidateProposal(p, bookWith(Holding{Code: "110022", Amount: 10000}), testNow())
+	if len(problems) != 1 || !strings.Contains(problems[0], "金额") {
+		t.Fatalf("problems = %v", problems)
+	}
+}
+
+func TestValidateProposalRejectsAnAddThatIsAlsoARemoval(t *testing.T) {
+	p := Proposal{
+		Kind: ProposalPatchHoldings, PortfolioID: "p1",
+		Holdings: &HoldingsProposal{Patches: []HoldingPatch{
+			{Code: "005827", Add: true, Remove: true},
+		}},
+	}
+	if problems := ValidateProposal(p, bookWith(), testNow()); len(problems) != 1 {
+		t.Fatalf("problems = %v", problems)
+	}
+}
+
+// 金额 0 会被 NormalizeHolding 拒掉，所以卡片上就得说出来——原先卡片显示可确认，
+// 点下去才在写入时报错。清空一行的正确说法是删除。
+func TestValidateProposalRejectsAZeroAmount(t *testing.T) {
+	p := Proposal{
+		Kind: ProposalPatchHoldings, PortfolioID: "p1",
+		Holdings: &HoldingsProposal{Patches: []HoldingPatch{{Code: "110022", Amount: amount(0)}}},
+	}
+	problems := ValidateProposal(p, bookWith(Holding{Code: "110022", Amount: 10000}), testNow())
+	if len(problems) != 1 || !strings.Contains(problems[0], "删除") {
+		t.Fatalf("problems = %v", problems)
+	}
+}
+
+// 没选组合时，逐行「这个组合里没有 X」是一句假话——它把一个还没问的问题说成了
+// 关于持仓的事实。
+func TestValidateProposalSaysNoBookChosenInsteadOfBlamingTheRows(t *testing.T) {
+	p := Proposal{
+		Kind:     ProposalPatchHoldings,
+		Holdings: &HoldingsProposal{Patches: []HoldingPatch{{Code: "110022", Amount: amount(4000)}}},
+	}
+	problems := ValidateProposal(p, Portfolio{}, testNow())
+	if len(problems) != 1 || !strings.Contains(problems[0], "哪个组合") {
+		t.Fatalf("problems = %v", problems)
+	}
+}
+
+// 同一个代码来两条改动，谁说了算没有答案——patchBook 是按代码建索引的，后一条会
+// 静默盖掉前一条。
+func TestValidateProposalRejectsTwoPatchesForTheSameCode(t *testing.T) {
+	p := Proposal{
+		Kind: ProposalPatchHoldings, PortfolioID: "p1",
+		Holdings: &HoldingsProposal{Patches: []HoldingPatch{
+			{Code: "110022", Amount: amount(4000)},
+			{Code: "110022", Remove: true},
+		}},
+	}
+	problems := ValidateProposal(p, bookWith(Holding{Code: "110022", Amount: 10000}), testNow())
+	if len(problems) == 0 || !strings.Contains(strings.Join(problems, " "), "两条") {
 		t.Fatalf("problems = %v", problems)
 	}
 }

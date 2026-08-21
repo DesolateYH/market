@@ -206,3 +206,33 @@ func TestAlertExtractorPromptListsTheMetrics(t *testing.T) {
 		}
 	}
 }
+
+// 加一行和改一行必须由句子决定，不能由「这个代码在不在持仓里」推断——代码打错就会
+// 悄悄变成一个新仓位，而不是报错。
+func TestHoldingsExtractorReadsAnAddedRow(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"patches":[{"code":"161725","add":true,"amount":4000,"name":"招商中证白酒"}]}`}
+	got, err := NewAssistantExtractorsWithGenerator(gen).
+		Holdings(context.Background(), extractRequest("把 161725 加进来，4000 块"), domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Holdings: %v", err)
+	}
+	if len(got.Patches) != 1 {
+		t.Fatalf("patches = %+v", got.Patches)
+	}
+	if !got.Patches[0].Add || got.Patches[0].Name != "招商中证白酒" {
+		t.Fatalf("patch = %+v", got.Patches[0])
+	}
+}
+
+func TestHoldingsExtractorPromptExplainsWhenToAdd(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"patches":[]}`}
+	if _, err := NewAssistantExtractorsWithGenerator(gen).
+		Holdings(context.Background(), extractRequest("x"), domain.AIConfig{}); err != nil {
+		t.Fatalf("Holdings: %v", err)
+	}
+	for _, want := range []string{"加一行新的", "已经在持仓里的代码**不要**用 add"} {
+		if !strings.Contains(gen.gotUser, want) {
+			t.Fatalf("prompt is missing %q:\n%s", want, gen.gotUser)
+		}
+	}
+}

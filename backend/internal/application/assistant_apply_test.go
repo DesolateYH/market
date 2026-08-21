@@ -350,3 +350,57 @@ func TestApplyRefusesToWriteIntoAnArchivedBook(t *testing.T) {
 		t.Fatal("a rule that can never fire was created on an archived book")
 	}
 }
+
+// 加一行走的是同一个 Update，所以其余字段照样要带回去，而且新行的持有收益要算出来。
+func TestApplyAddingARowAppendsItAndKeepsTheRest(t *testing.T) {
+	books := &spyBookWriter{}
+	amount, cost := 4000.0, 3800.0
+	p := domain.Proposal{
+		Kind: domain.ProposalPatchHoldings, PortfolioID: "p1",
+		Holdings: &domain.HoldingsProposal{Patches: []domain.HoldingPatch{
+			{Code: "161725", Name: "招商中证白酒", Add: true, Amount: &amount, CostAmount: &cost},
+		}},
+	}
+	got, err := applyService(nil, books, nil, nil).Apply(context.Background(), "u1", p)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if books.calls != 1 {
+		t.Fatalf("calls = %d", books.calls)
+	}
+	if books.gotCmd.Name != "主组合" || books.gotCmd.CashAmount != 500 {
+		t.Fatalf("cmd dropped the rest of the book: %+v", books.gotCmd)
+	}
+	if len(books.gotCmd.Holdings) != len(richBook().Holdings)+1 {
+		t.Fatalf("holdings = %+v", books.gotCmd.Holdings)
+	}
+	added := books.gotCmd.Holdings[len(books.gotCmd.Holdings)-1]
+	if added.Code != "161725" || added.Name != "招商中证白酒" || added.Amount != 4000 {
+		t.Fatalf("added row = %+v", added)
+	}
+	if added.HoldingGain != 200 {
+		t.Fatalf("holding gain = %v, want 200", added.HoldingGain)
+	}
+	if !strings.Contains(got.Applied, "1") {
+		t.Fatalf("applied = %q", got.Applied)
+	}
+}
+
+// 一行同时改金额和成本，是一处改动而不是两处——「已改动 2 处持仓」会指向一行不存在的持仓。
+func TestApplyCountsChangedRowsNotChangedFields(t *testing.T) {
+	books := &spyBookWriter{}
+	newAmount, newCost := 11000.0, 9500.0
+	p := domain.Proposal{
+		Kind: domain.ProposalPatchHoldings, PortfolioID: "p1",
+		Holdings: &domain.HoldingsProposal{Patches: []domain.HoldingPatch{
+			{Code: "110022", Amount: &newAmount, CostAmount: &newCost},
+		}},
+	}
+	got, err := applyService(nil, books, nil, nil).Apply(context.Background(), "u1", p)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if !strings.Contains(got.Applied, "1 处") {
+		t.Fatalf("applied = %q, want one row", got.Applied)
+	}
+}

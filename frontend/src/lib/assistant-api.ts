@@ -27,9 +27,15 @@ export type TradeProposal = {
 export type HoldingPatch = {
   code: string
   remove?: boolean
+  /** Opens a new row for a code the book does not hold yet. Never inferred from
+   *  "this code is absent": a mistyped code would become a position instead of an
+   *  error. */
+  add?: boolean
   /** Absent means leave it alone; 0 means change it to zero. */
   amount?: number
   cost_amount?: number
+  /** Only meaningful on an added row — an existing row keeps its resolved name. */
+  name?: string
 }
 
 export type HoldingsProposal = { patches: HoldingPatch[]; cash_amount?: number }

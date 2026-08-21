@@ -155,6 +155,24 @@ describe('ProposalCard', () => {
     expect(await screen.findByText('现在 6000.00')).toBeTruthy()
   })
 
+  // 新增一行没有「之前」可显示，而「不在这个组合里」读起来像抱怨，而不是这一行的本意。
+  it('shows an added row as an addition, not as a code the book is missing', async () => {
+    mockedGet.mockResolvedValueOnce({
+      id: 'p1', name: '主组合', description: '', cash_amount: 0, risk_profile: 'balanced',
+      holdings: [{ code: '110022', amount: 6000 }], created_at: '', updated_at: '',
+    })
+    renderCard({
+      kind: 'patch_holdings',
+      summary: '我理解成：改持仓里的数',
+      portfolio_id: 'p1',
+      holdings: { patches: [{ code: '161725', add: true, amount: 4000, name: '招商中证白酒' }] },
+    })
+    expect(await screen.findByText('新增一行：招商中证白酒')).toBeTruthy()
+    expect(screen.queryByText('现在 不在这个组合里')).toBeNull()
+    // 新增的行金额是必填的，占位文字要说出来。
+    expect(screen.getByLabelText('161725 金额').getAttribute('placeholder')).toBe('必填')
+  })
+
   // 名称→代码的匹配有候选、有置信度、能手填，气泡里重做一遍只会更差。
   it('hands a screenshot import off to the preview instead of confirming inline', () => {
     renderCard({

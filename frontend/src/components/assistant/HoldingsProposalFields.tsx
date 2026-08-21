@@ -40,21 +40,25 @@ export function HoldingsProposalFields({ holdings, current, onChange }: Props) {
               不改这行
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">现在 {before(patch.code)}</p>
+          {/* An added row has no "before", and 「不在这个组合里」 would read as a
+              complaint rather than the point of the row. */}
+          <p className="text-xs text-muted-foreground">
+            {patch.add ? `新增一行${patch.name ? `：${patch.name}` : ''}` : `现在 ${before(patch.code)}`}
+          </p>
           {patch.remove ? (
             <p className="text-xs text-destructive">要删掉这一行</p>
           ) : (
             <div className="grid grid-cols-2 gap-2">
               <NumField
-                label={`${patch.code} 改成`}
+                label={patch.add ? `${patch.code} 金额` : `${patch.code} 改成`}
                 value={patch.amount}
-                placeholder="不改就留空"
+                placeholder={patch.add ? '必填' : '不改就留空'}
                 onChange={(amount) => setPatch(idx, { amount })}
               />
               <NumField
                 label={`${patch.code} 成本`}
                 value={patch.cost_amount}
-                placeholder="不改就留空"
+                placeholder={patch.add ? '没有就留空' : '不改就留空'}
                 onChange={(cost_amount) => setPatch(idx, { cost_amount })}
               />
             </div>

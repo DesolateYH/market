@@ -56,9 +56,19 @@ type TradeProposal struct {
 type HoldingPatch struct {
 	Code string `json:"code"`
 	// Remove drops the row. Mutually exclusive with the value fields.
-	Remove     bool     `json:"remove,omitempty"`
+	Remove bool `json:"remove,omitempty"`
+	// Add opens a new row for a code the book does not hold yet.
+	//
+	// Declared rather than inferred from 「this code is not in the book」: a mistyped
+	// code would then quietly become a new position instead of an error, and the
+	// difference between 「加进来」 and 「改成」 is exactly what the sentence says.
+	Add        bool     `json:"add,omitempty"`
 	Amount     *float64 `json:"amount,omitempty"`
 	CostAmount *float64 `json:"cost_amount,omitempty"`
+	// Name rides along on an added row, because a new position with no name reads as
+	// a bare code in every table. Ignored when changing an existing row — that row
+	// already has whatever name the app resolved for it.
+	Name string `json:"name,omitempty"`
 }
 
 type HoldingsProposal struct {
@@ -162,6 +172,12 @@ func ValidateProposal(p Proposal, book Portfolio, now time.Time) []string {
 		if p.Holdings == nil {
 			return []string{fmt.Sprintf("这条提案说要「%s」，但没有带改动内容", p.Kind.Label())}
 		}
+		if p.PortfolioID == "" || book.ID == "" {
+			// Every per-row check below asks 「is this code in the book」, and with no
+			// book the answer is 「no」 for all of them — which reads as a fact about
+			// the holdings rather than a question the UI still has to ask.
+			return []string{"还没有选择要改哪个组合"}
+		}
 		problems = append(problems, validateHoldingPatches(*p.Holdings, book)...)
 	case ProposalWatchlistAdd:
 		if p.Watchlist == nil {
@@ -204,28 +220,63 @@ func validateHoldingPatches(proposal HoldingsProposal, book Portfolio) []string 
 	for _, h := range book.Holdings {
 		rows[NormalizeCode(h.Code)]++
 	}
+	// Two patches for one code have no answer to 「which wins」: the apply indexes
+	// patches by code, so the later one silently overwrites the earlier.
+	patched := map[string]bool{}
+
 	for _, patch := range proposal.Patches {
 		code := NormalizeCode(patch.Code)
-		switch {
-		case rows[code] == 0:
-			problems = append(problems, fmt.Sprintf("这个组合里没有 %s，改不了", patch.Code))
-			continue
-		case rows[code] > 1:
-			problems = append(problems, fmt.Sprintf("%s 在持仓里有多行，改动没法对应到某一行——请先把它们合并", patch.Code))
+		if code == "" {
+			problems = append(problems, "有一行改动没有代码，无法确认")
 			continue
 		}
-		if patch.Remove {
-			if patch.Amount != nil || patch.CostAmount != nil {
-				problems = append(problems, fmt.Sprintf("%s 既要删除又要改数值，无法确认", patch.Code))
+		if patched[code] {
+			problems = append(problems, fmt.Sprintf("%s 有两条改动，说不清哪一条算——请只留一条", patch.Code))
+			continue
+		}
+		patched[code] = true
+
+		if patch.Add && patch.Remove {
+			problems = append(problems, fmt.Sprintf("%s 既要新增又要删除，无法确认", patch.Code))
+			continue
+		}
+		if patch.Add {
+			if rows[code] > 0 {
+				// A second row for the same code is the shape amortization and
+				// mark-to-market both refuse to work on.
+				problems = append(problems, fmt.Sprintf(
+					"%s 已经在持仓里了——要改它的数就说「改成多少」，新增会让同一个代码占两行", patch.Code))
+				continue
 			}
-			continue
+			if patch.Amount == nil {
+				problems = append(problems, fmt.Sprintf("%s 是新增的一行，必须给金额", patch.Code))
+				continue
+			}
+		} else {
+			switch {
+			case rows[code] == 0:
+				problems = append(problems, fmt.Sprintf("这个组合里没有 %s，改不了——要新增一行就说「加进来」", patch.Code))
+				continue
+			case rows[code] > 1:
+				problems = append(problems, fmt.Sprintf("%s 在持仓里有多行，改动没法对应到某一行——请先把它们合并", patch.Code))
+				continue
+			}
+			if patch.Remove {
+				if patch.Amount != nil || patch.CostAmount != nil {
+					problems = append(problems, fmt.Sprintf("%s 既要删除又要改数值，无法确认", patch.Code))
+				}
+				continue
+			}
+			if patch.Amount == nil && patch.CostAmount == nil {
+				problems = append(problems, fmt.Sprintf("%s 没有任何要改的数值", patch.Code))
+				continue
+			}
 		}
-		if patch.Amount == nil && patch.CostAmount == nil {
-			problems = append(problems, fmt.Sprintf("%s 没有任何要改的数值", patch.Code))
-			continue
-		}
-		if patch.Amount != nil && *patch.Amount < 0 {
-			problems = append(problems, fmt.Sprintf("%s 的金额不能为负", patch.Code))
+		// A holding of 0 is rejected by NormalizeHolding, so the card has to say so
+		// here. Otherwise it reads as confirmable and the write fails on click.
+		if patch.Amount != nil && *patch.Amount <= 0 {
+			problems = append(problems, fmt.Sprintf(
+				"%s 的金额必须大于 0——要清掉这一行请用删除", patch.Code))
 		}
 		if patch.CostAmount != nil && *patch.CostAmount < 0 {
 			problems = append(problems, fmt.Sprintf("%s 的成本不能为负", patch.Code))

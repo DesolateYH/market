@@ -135,10 +135,10 @@ func patchBook(book domain.Portfolio, proposal domain.HoldingsProposal) (UpdateP
 	}
 
 	changed := 0
-	holdings := make([]domain.Holding, 0, len(book.Holdings))
+	holdings := make([]domain.Holding, 0, len(book.Holdings)+len(proposal.Patches))
 	for _, holding := range book.Holdings {
 		patch, found := byCode[domain.NormalizeCode(holding.Code)]
-		if !found {
+		if !found || patch.Add {
 			holdings = append(holdings, holding)
 			continue
 		}
@@ -146,13 +146,15 @@ func patchBook(book domain.Portfolio, proposal domain.HoldingsProposal) (UpdateP
 			changed++
 			continue
 		}
+		// Counted per row, not per field: one row with both a new amount and a new
+		// cost is one change, and 「已改动 2 处持仓」 would name a row that does not
+		// exist.
+		changed++
 		if patch.Amount != nil {
 			holding.Amount = *patch.Amount
-			changed++
 		}
 		if patch.CostAmount != nil {
 			holding.CostAmount = *patch.CostAmount
-			changed++
 		}
 		if holding.CostAmount > 0 {
 			// Only where a cost exists: a gain against a zero cost would report the
@@ -160,6 +162,24 @@ func patchBook(book domain.Portfolio, proposal domain.HoldingsProposal) (UpdateP
 			holding.HoldingGain = math.Round((holding.Amount-holding.CostAmount)*100) / 100
 		}
 		holdings = append(holdings, holding)
+	}
+
+	// New rows go on the end, in the order the sentence named them. Validation has
+	// already refused an add for a code the book holds, so nothing here can produce
+	// a second row for one code.
+	for _, patch := range proposal.Patches {
+		if !patch.Add || patch.Amount == nil {
+			continue
+		}
+		row := domain.Holding{
+			Code: domain.NormalizeCode(patch.Code), Name: patch.Name, Amount: *patch.Amount,
+		}
+		if patch.CostAmount != nil {
+			row.CostAmount = *patch.CostAmount
+			row.HoldingGain = math.Round((row.Amount-row.CostAmount)*100) / 100
+		}
+		holdings = append(holdings, row)
+		changed++
 	}
 
 	cash := book.CashAmount
