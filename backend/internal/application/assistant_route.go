@@ -10,7 +10,13 @@ import (
 type AssistantIntent string
 
 const (
-	IntentAsk            AssistantIntent = "ask"
+	IntentAsk AssistantIntent = "ask"
+	// IntentAskAccount is a question about the account as a whole. Separate from
+	// IntentAsk because the two are answered from different snapshots: one book with
+	// its quotes and look-through, or every book's money with neither. Inferring it
+	// from a missing portfolio_id instead would misread 「这只基金怎么样」 asked
+	// outside a book as an account-wide question.
+	IntentAskAccount     AssistantIntent = "ask_account"
 	IntentImportHoldings AssistantIntent = "import_holdings"
 	IntentAddTrade       AssistantIntent = "add_trade"
 	IntentPatchHoldings  AssistantIntent = "patch_holdings"
@@ -25,8 +31,8 @@ const (
 // downgraded to IntentUnknown rather than carried forward.
 func (i AssistantIntent) Valid() bool {
 	switch i {
-	case IntentAsk, IntentImportHoldings, IntentAddTrade, IntentPatchHoldings,
-		IntentWatchlistAdd, IntentCreateAlert, IntentUnknown:
+	case IntentAsk, IntentAskAccount, IntentImportHoldings, IntentAddTrade,
+		IntentPatchHoldings, IntentWatchlistAdd, IntentCreateAlert, IntentUnknown:
 		return true
 	}
 	return false

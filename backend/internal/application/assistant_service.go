@@ -23,6 +23,14 @@ type AssistantAsk interface {
 	Ask(ctx context.Context, userID string, cmd AskCommand) (AskResult, error)
 }
 
+// AssistantAskAccount answers a read-only question about the whole account
+// (AskService). A port of its own rather than a second method on AssistantAsk, so a
+// build without it degrades this one capability instead of failing to compile every
+// double that implements the first.
+type AssistantAskAccount interface {
+	AskAccount(ctx context.Context, userID string, cmd AskCommand) (AskResult, error)
+}
+
 // AssistantServiceArgs wires the assistant. Every port is optional: a service
 // missing one degrades that capability rather than refusing to start.
 type AssistantServiceArgs struct {
@@ -32,6 +40,7 @@ type AssistantServiceArgs struct {
 	Router     AssistantRouterPort
 	Extractors AssistantExtractors
 	Ask        AssistantAsk
+	AskAccount AssistantAskAccount
 	Config     ConfigSource
 	// The four writers. Each is the same service the corresponding form calls, which
 	// is what makes 「the assistant has no write path of its own」 true.
@@ -56,6 +65,7 @@ type AssistantService struct {
 	router     AssistantRouterPort
 	extractors AssistantExtractors
 	ask        AssistantAsk
+	askAccount AssistantAskAccount
 	config     ConfigSource
 
 	trades          AssistantTrades
@@ -81,6 +91,7 @@ func NewAssistantService(args AssistantServiceArgs) *AssistantService {
 		router:     args.Router,
 		extractors: args.Extractors,
 		ask:        args.Ask,
+		askAccount: args.AskAccount,
 		config:     args.Config,
 
 		trades:          args.Trades,
@@ -155,6 +166,9 @@ func (s *AssistantService) Turn(
 
 	if route.Intent == IntentAsk {
 		return s.answer(ctx, userID, message, route, index, history)
+	}
+	if route.Intent == IntentAskAccount {
+		return s.answerAccount(ctx, userID, message, history)
 	}
 	if route.Intent == IntentUnknown || route.Intent == IntentImportHoldings {
 		reply := route.Reply
@@ -286,12 +300,8 @@ func (s *AssistantService) answer(
 		return AssistantTurnResult{Reply: whichPortfolioReply(len(index.Books)), Proposals: []domain.Proposal{}}, nil
 	}
 
-	turns := make([]AskTurn, 0, len(history)/2)
-	for i := 0; i+1 < len(history); i += 2 {
-		turns = append(turns, AskTurn{Question: history[i].Content, Answer: history[i+1].Content})
-	}
 	result, err := s.ask.Ask(ctx, userID, AskCommand{
-		PortfolioID: portfolioID, Question: message, History: turns,
+		PortfolioID: portfolioID, Question: message, History: askTurnsFrom(history),
 	})
 	if err != nil {
 		return AssistantTurnResult{}, err
@@ -309,6 +319,44 @@ func (s *AssistantService) answer(
 	return AssistantTurnResult{Reply: reply, Proposals: []domain.Proposal{}}, nil
 }
 
+// answerAccount answers a question about the account as a whole.
+//
+// No portfolio to resolve, which is the whole point: 「我一共交了多少手续费」 is not
+// a question about a book, and sending it to the per-book path produced 「先告诉我
+// 是哪个组合」 — a demand the question cannot satisfy.
+func (s *AssistantService) answerAccount(
+	ctx context.Context, userID, message string, history []AssistantTurnMessage,
+) (AssistantTurnResult, error) {
+	if s.askAccount == nil {
+		return AssistantTurnResult{
+			Reply:     "整个账户的合计问题这个版本还答不了，单个组合的可以问。",
+			Proposals: []domain.Proposal{},
+		}, nil
+	}
+	result, err := s.askAccount.AskAccount(ctx, userID, AskCommand{
+		Question: message, History: askTurnsFrom(history),
+	})
+	if err != nil {
+		return AssistantTurnResult{}, err
+	}
+	reply := result.Answer
+	if len(result.ContextNotes) > 0 {
+		// Same channel the per-book answer uses: what this answer rests on.
+		reply += "\n\n（" + strings.Join(result.ContextNotes, "；") + "）"
+	}
+	return AssistantTurnResult{Reply: reply, Proposals: []domain.Proposal{}}, nil
+}
+
+// askTurnsFrom pairs the drawer's flat message list back into exchanges. A trailing
+// unanswered message is dropped rather than paired with the next question.
+func askTurnsFrom(history []AssistantTurnMessage) []AskTurn {
+	turns := make([]AskTurn, 0, len(history)/2)
+	for i := 0; i+1 < len(history); i += 2 {
+		turns = append(turns, AskTurn{Question: history[i].Content, Answer: history[i+1].Content})
+	}
+	return turns
+}
+
 // whichPortfolioReply explains what is missing without pointing at a dead end.
 //
 // 「先打开那个组合」 alone was wrong for the commonest question this hits: 「今天适合
@@ -319,8 +367,9 @@ func whichPortfolioReply(liveBooks int) string {
 	if liveBooks == 0 {
 		return "你还没有建过组合，我这边没有可看的东西。先在「组合」页建一个，再回来问。"
 	}
-	return "我的问答是按单个组合答的——看它的持仓、行情、穿透结果和最近判断。" +
+	return "这个问题是按单个组合答的——看它的持仓、行情、穿透结果和最近判断。" +
 		"所以先告诉我是哪个组合，或者打开那个组合再问。\n\n" +
+		"要是想问整个账户的合计（一共赚了多少、手续费多少、哪本账赚最多），直接那样问就行，不用指定组合。\n\n" +
 		"要是想问「买什么、怎么调」，那不是我这里能答好的：组合详情页的「调仓建议」才是干这个的。"
 }
 

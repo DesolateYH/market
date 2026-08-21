@@ -44,6 +44,11 @@ type AskServiceArgs struct {
 	Generator   AskGenerator
 	News        AskNews
 	Verdicts    AskVerdicts
+	// The account scope. Optional: a build without them answers per book and says
+	// so, rather than refusing to start.
+	AccountGenerator AskAccountGenerator
+	AllPortfolios    AskAccountPortfolios
+	AccountTrades    AskAccountTrades
 }
 
 // AskService answers questions about one portfolio from a server-assembled
@@ -56,6 +61,10 @@ type AskService struct {
 	generator   AskGenerator
 	news        AskNews
 	verdicts    AskVerdicts
+
+	accountGenerator AskAccountGenerator
+	allPortfolios    AskAccountPortfolios
+	accountTrades    AskAccountTrades
 }
 
 func NewAskService(args AskServiceArgs) *AskService {
@@ -67,6 +76,10 @@ func NewAskService(args AskServiceArgs) *AskService {
 		generator:   args.Generator,
 		news:        args.News,
 		verdicts:    args.Verdicts,
+
+		accountGenerator: args.AccountGenerator,
+		allPortfolios:    args.AllPortfolios,
+		accountTrades:    args.AccountTrades,
 	}
 }
 
@@ -93,14 +106,24 @@ type AskResult struct {
 	ContextNotes []string `json:"context_notes"`
 }
 
-// Ask assembles the snapshot and answers.
-func (s *AskService) Ask(ctx context.Context, userID string, command AskCommand) (AskResult, error) {
-	question := strings.TrimSpace(command.Question)
+// validateAskQuestion bounds one question, whatever its scope. Shared so the two
+// entry points cannot drift into different limits for the same input box.
+func validateAskQuestion(raw string) (string, error) {
+	question := strings.TrimSpace(raw)
 	if question == "" {
-		return AskResult{}, fmt.Errorf("%w：请输入问题", domain.ErrInvalidPortfolio)
+		return "", fmt.Errorf("%w：请输入问题", domain.ErrInvalidPortfolio)
 	}
 	if len([]rune(question)) > MaxAskQuestionRunes {
-		return AskResult{}, fmt.Errorf("%w：问题不能超过 %d 个字符", domain.ErrInvalidPortfolio, MaxAskQuestionRunes)
+		return "", fmt.Errorf("%w：问题不能超过 %d 个字符", domain.ErrInvalidPortfolio, MaxAskQuestionRunes)
+	}
+	return question, nil
+}
+
+// Ask assembles the snapshot and answers.
+func (s *AskService) Ask(ctx context.Context, userID string, command AskCommand) (AskResult, error) {
+	question, err := validateAskQuestion(command.Question)
+	if err != nil {
+		return AskResult{}, err
 	}
 
 	portfolio, err := s.portfolios.Get(ctx, userID, command.PortfolioID)

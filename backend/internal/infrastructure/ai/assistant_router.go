@@ -47,7 +47,10 @@ func buildRouterUserPrompt(req application.AssistantRouteRequest) (string, error
 输出格式：{"intent": "", "portfolio_id": "", "reply": ""}
 
 intent 只能是以下之一：
-- ask：在问问题，不要求改任何数据
+- ask：在问**某一个组合**的事（它的持仓、行情、穿透、上次分析），不要求改任何数据
+- ask_account：在问**整个账户合计**的事——一共赚了多少、一共交了多少手续费、
+  有几本账、哪本账赚最多、总资产多少。判断依据是"要把多本账加起来才能答"，
+  而不是句子里有没有"一共"两个字
 - import_holdings：想从截图导入持仓
 - add_trade：想记一笔买入/卖出/分红
 - patch_holdings：想改某个持仓的金额或成本、删掉某一行、或改现金
@@ -56,7 +59,7 @@ intent 只能是以下之一：
 - unknown：以上都不像，或者信息不足以判断
 
 规则：
-1. portfolio_id 只能填下面「账户索引」里出现过的 id。**判断不出是哪个组合就留空字符串**——留空会让界面问用户，而填错会把钱记到别的组合上；
+1. portfolio_id 只能填下面「账户索引」里出现过的 id。**判断不出是哪个组合就留空字符串**——留空会让界面问用户，而填错会把钱记到别的组合上；ask_account 不需要 portfolio_id，留空；
 2. reply 只在 intent 为 unknown 时填，用一句中文说明还缺什么信息；其余情况留空；
 3. 不要输出任何金额、代码或日期——那是下一步的事，你只负责分类；
 4. 分不出来就回 unknown。硬猜一个意图会让用户看到一张莫名其妙的卡片。

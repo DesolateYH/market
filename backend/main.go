@@ -303,14 +303,20 @@ func main() {
 
 	// Answers questions from a snapshot the server assembles, so the model is
 	// held to data it was actually given rather than what it can recall.
+	askAnswerer := ai.NewAskAnswerer()
 	askService := application.NewAskService(application.AskServiceArgs{
 		Portfolios:  portfolioRepo,
 		Quotes:      marketProvider,
 		LookThrough: lookThroughService,
 		Config:      settingsService,
-		Generator:   ai.NewAskAnswerer(),
+		Generator:   askAnswerer,
 		News:        newsService,
 		Verdicts:    verdictRepo,
+		// The account scope reads every book and the whole ledger, and needs neither
+		// quotes nor look-through: it answers questions about money already recorded.
+		AccountGenerator: askAnswerer,
+		AllPortfolios:    portfolioRepo,
+		AccountTrades:    tradeRepo,
 	})
 
 	newsDigestService := application.NewNewsDigestService(application.NewsDigestServiceArgs{
@@ -455,6 +461,7 @@ func main() {
 		Router:          ai.NewAssistantRouter(),
 		Extractors:      ai.NewAssistantExtractors(),
 		Ask:             askService,
+		AskAccount:      askService,
 		Config:          settingsService,
 		Trades:          tradeService,
 		BookWriter:      portfolioMgmt,

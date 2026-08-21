@@ -124,3 +124,32 @@ func TestRoutePromptCarriesTheIndexTheMessageAndTheImageFlag(t *testing.T) {
 		t.Fatalf("calls = %d", gen.calls)
 	}
 }
+
+// 账户级问题必须能被路由出来。以前它们全落在 ask 上，然后被「先告诉我是哪个组合」
+// 挡掉——而那个要求这类问题本来就满足不了。
+func TestRouteRecognizesAnAccountWideQuestion(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"intent":"ask_account","portfolio_id":""}`}
+	got, err := NewAssistantRouterWithGenerator(gen).Route(context.Background(), routeRequest(), domain.AIConfig{})
+	if err != nil {
+		t.Fatalf("Route: %v", err)
+	}
+	if got.Intent != application.IntentAskAccount {
+		t.Fatalf("intent = %q, want ask_account", got.Intent)
+	}
+}
+
+// 判据是「要把多本账加起来才能答」，不是句子里有没有「一共」。提示词必须把这句写出来，
+// 否则「这个组合一共赚了多少」会被读成账户级。
+func TestRouterPromptDistinguishesTheTwoAskScopes(t *testing.T) {
+	gen := &fakeRouterGenerator{reply: `{"intent":"ask"}`}
+	if _, err := NewAssistantRouterWithGenerator(gen).
+		Route(context.Background(), routeRequest(), domain.AIConfig{}); err != nil {
+		t.Fatalf("Route: %v", err)
+	}
+	if !strings.Contains(gen.gotUser, "ask_account") {
+		t.Fatalf("prompt must offer the account scope: %q", gen.gotUser)
+	}
+	if !strings.Contains(gen.gotUser, "把多本账加起来") {
+		t.Fatalf("prompt must state the test for the account scope: %q", gen.gotUser)
+	}
+}

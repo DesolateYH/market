@@ -199,12 +199,16 @@ func TestTurnAsksWhichPortfolioWhenThereIsMoreThanOne(t *testing.T) {
 		{ID: "p2", Name: "卫星组合"},
 	}
 	got, _ := turnService(router, &stubExtractors{}, ask, books).
-		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "我一共交了多少手续费"})
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "持仓集中度怎么样"})
 	if ask.gotCmd.Question != "" {
 		t.Fatal("answered without knowing which portfolio")
 	}
 	if !strings.Contains(got.Reply, "哪个组合") {
 		t.Fatalf("reply = %q", got.Reply)
+	}
+	// 账户级的合计问题不需要指定组合，所以这条回复不能读起来像「什么都得先选一本账」。
+	if !strings.Contains(got.Reply, "整个账户的合计") {
+		t.Fatalf("reply hides the scope that needs no portfolio: %q", got.Reply)
 	}
 	// 「买什么」是这条分支最常撞上的问题，而打开一个组合并不能答它。指错路比拒答更糟。
 	if !strings.Contains(got.Reply, "调仓建议") {
@@ -337,5 +341,97 @@ func TestTurnSaysTheAIIsNotConfiguredRatherThanFailingLater(t *testing.T) {
 	// 没配就别去打 provider。
 	if router.calls != 0 {
 		t.Fatalf("routed %d times with no AI configured", router.calls)
+	}
+}
+
+type stubAssistantAskAccount struct {
+	result AskResult
+	err    error
+	gotCmd AskCommand
+	calls  int
+}
+
+func (s *stubAssistantAskAccount) AskAccount(_ context.Context, _ string, cmd AskCommand) (AskResult, error) {
+	s.calls++
+	s.gotCmd = cmd
+	return s.result, s.err
+}
+
+// 「我一共交了多少手续费」以前落在按组合的问答上，然后被「先告诉我是哪个组合」挡掉，
+// 而这个问题本来就答不了那个要求。
+func TestTurnRoutesAnAccountQuestionToTheAccountScope(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAskAccount}}
+	acct := &stubAssistantAskAccount{result: AskResult{
+		Answer:       "一共 42.50 元手续费。",
+		ContextNotes: []string{"账户里有 1 本已归档组合"},
+	}}
+	ask := &stubAssistantAsk{}
+	service := NewAssistantService(AssistantServiceArgs{
+		Portfolios: stubAssistantPortfolios{books: []domain.Portfolio{
+			{ID: "p1", Name: "主组合"}, {ID: "p2", Name: "卫星组合"},
+		}},
+		Router: router, Extractors: &stubExtractors{}, Config: stubAssistantConfig{},
+		Ask: ask, AskAccount: acct,
+	})
+
+	got, err := service.Turn(context.Background(), "u1",
+		AssistantTurnCommand{Message: "我一共交了多少手续费"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if acct.calls != 1 {
+		t.Fatalf("account ask calls = %d, want 1", acct.calls)
+	}
+	if ask.gotCmd.Question != "" {
+		t.Fatal("an account-wide question must not be sent to the per-book ask")
+	}
+	if !strings.Contains(got.Reply, "42.50") {
+		t.Fatalf("reply = %q", got.Reply)
+	}
+	// 限制走的是和按组合问答同一条通道：答案依赖什么，要说出来。
+	if !strings.Contains(got.Reply, "已归档") {
+		t.Fatalf("reply drops the caveats the answer rests on: %q", got.Reply)
+	}
+	if len(got.Proposals) != 0 {
+		t.Fatalf("a question must not produce proposals: %+v", got.Proposals)
+	}
+}
+
+func TestTurnCarriesHistoryIntoTheAccountAsk(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAskAccount}}
+	acct := &stubAssistantAskAccount{result: AskResult{Answer: "核心组合"}}
+	service := NewAssistantService(AssistantServiceArgs{
+		Portfolios: stubAssistantPortfolios{books: mainBook()},
+		Router:     router, Extractors: &stubExtractors{}, Config: stubAssistantConfig{},
+		AskAccount: acct,
+	})
+
+	if _, err := service.Turn(context.Background(), "u1", AssistantTurnCommand{
+		Message: "那第二呢",
+		History: []AssistantTurnMessage{
+			{Role: "user", Content: "哪本账赚最多"}, {Role: "assistant", Content: "主组合"},
+		},
+	}); err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if len(acct.gotCmd.History) != 1 || acct.gotCmd.History[0].Question != "哪本账赚最多" {
+		t.Fatalf("history = %+v", acct.gotCmd.History)
+	}
+}
+
+// 没接线时说清楚这一版答不了，而不是掉回按组合问答去要一个组合 id——那正是这条路要
+// 修掉的死胡同。
+func TestTurnSaysAccountScopeIsUnavailableWhenNotWired(t *testing.T) {
+	router := &stubRouter{route: AssistantRoute{Intent: IntentAskAccount}}
+	got, err := turnService(router, &stubExtractors{}, nil, mainBook()).
+		Turn(context.Background(), "u1", AssistantTurnCommand{Message: "我一共赚了多少"})
+	if err != nil {
+		t.Fatalf("Turn: %v", err)
+	}
+	if !strings.Contains(got.Reply, "还答不了") {
+		t.Fatalf("reply = %q", got.Reply)
+	}
+	if len(got.Proposals) != 0 {
+		t.Fatalf("proposals = %+v", got.Proposals)
 	}
 }

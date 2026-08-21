@@ -35,10 +35,13 @@ function portfolioIdFromPath(pathname: string): string {
   return matched[1] === 'new' ? '' : matched[1]
 }
 
+// The only place the drawer says what it can do, so the account-wide question is
+// listed too: nothing else on screen hints that it no longer needs a portfolio.
 const SUGGESTIONS = [
   '昨天买了 1000 块 110022',
   '把 005827 的金额改成 12000',
   '把 600519 加进候选池',
+  '我一共交了多少手续费',
 ]
 
 export function AssistantDrawer() {
