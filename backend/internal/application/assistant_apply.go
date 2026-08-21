@@ -74,6 +74,10 @@ func (s *AssistantService) Apply(
 			Code: p.Trade.Code, Name: p.Trade.Name, Side: p.Trade.Side,
 			TradeDate: p.Trade.TradeDate, Amount: p.Trade.Amount,
 			Shares: p.Trade.Shares, Fee: p.Trade.Fee, Note: p.Trade.Note,
+			// The card already showed the duplicate warning and the user pressed
+			// confirm anyway. Asking again here would be the service second-guessing
+			// an answer it just received.
+			AllowDuplicate: true,
 		}); err != nil {
 			return AssistantApplyResult{}, err
 		}

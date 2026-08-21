@@ -366,7 +366,10 @@ func writePortfolioError(c *gin.Context, err error) {
 		errors.Is(err, application.ErrPortfolioNotFound),
 		errors.Is(err, application.ErrWatchlistNotFound):
 		writeError(c, http.StatusNotFound, "NOT_FOUND", err.Error())
-	case errors.Is(err, application.ErrHoldingExists):
+	case errors.Is(err, application.ErrHoldingExists),
+		// A question, not a rule: the client re-sends with allow_duplicate once the
+		// user says they meant it.
+		errors.Is(err, application.ErrDuplicateTrade):
 		writeError(c, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, domain.ErrInvalidHolding),
 		errors.Is(err, domain.ErrInvalidPortfolio),

@@ -92,6 +92,12 @@ export type TradeInput = {
   shares?: number | null
   fee?: number
   note?: string
+  /**
+   * Set only after the user has been told the ledger already holds this exact row
+   * and said to record it anyway. The server refuses with 409 without it, which is
+   * what makes the second identical row a decision instead of an accident.
+   */
+  allow_duplicate?: boolean
 }
 
 export async function listTrades(portfolioId: string): Promise<TradeLedger> {

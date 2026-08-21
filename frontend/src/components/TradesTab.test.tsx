@@ -157,6 +157,51 @@ describe('TradesTab', () => {
     })
   })
 
+  // 服务端用 409 拦住账里已有的同一笔，客户端把它变成一个问题——同一天同一金额买
+  // 两笔是合法的，所以答案是用户的，不是客户端的。
+  it('asks before recording a row the ledger already has, then re-sends with the override', async () => {
+    vi.mocked(listTrades).mockResolvedValue(emptyLedger)
+    const conflict = Object.assign(new Error('conflict'), {
+      isAxiosError: true,
+      response: { status: 409, data: { message: '这本账里已经有一笔一模一样的流水' } },
+    })
+    vi.mocked(createTrade).mockRejectedValueOnce(conflict).mockResolvedValueOnce({ id: 't9' })
+    renderTab()
+    await screen.findByLabelText('代码')
+    fireEvent.change(screen.getByLabelText('代码'), { target: { value: '005827' } })
+    fireEvent.change(screen.getByLabelText('成交金额'), { target: { value: '1000' } })
+    fireEvent.click(screen.getByRole('button', { name: '记一笔' }))
+
+    expect(await screen.findByText('这本账里已经有一笔一模一样的流水')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '还是要记' }))
+
+    await waitFor(() => expect(createTrade).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(createTrade).mock.calls[0][1].allow_duplicate).toBeUndefined()
+    expect(vi.mocked(createTrade).mock.calls[1][1].allow_duplicate).toBe(true)
+  })
+
+  // 用户说不记，就什么都不该写，也不该把那句 409 当成一个错误挂在表单上。
+  it('writes nothing when the duplicate question is declined', async () => {
+    vi.mocked(listTrades).mockResolvedValue(emptyLedger)
+    const conflict = Object.assign(new Error('conflict'), {
+      isAxiosError: true,
+      response: { status: 409, data: { message: '这本账里已经有一笔一模一样的流水' } },
+    })
+    vi.mocked(createTrade).mockRejectedValueOnce(conflict)
+    renderTab()
+    await screen.findByLabelText('代码')
+    fireEvent.change(screen.getByLabelText('代码'), { target: { value: '005827' } })
+    fireEvent.change(screen.getByLabelText('成交金额'), { target: { value: '1000' } })
+    fireEvent.click(screen.getByRole('button', { name: '记一笔' }))
+
+    const dialog = await screen.findByText('这本账里已经有一笔一模一样的流水')
+    expect(dialog).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: '还是要记' })).toBeNull())
+    expect(createTrade).toHaveBeenCalledTimes(1)
+  })
+
   it('refuses to submit an amount of zero, in place rather than via the server', async () => {
     vi.mocked(listTrades).mockResolvedValue(emptyLedger)
     renderTab()

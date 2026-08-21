@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -44,6 +45,16 @@ func NewTradeService(trades TradeStore, portfolios TradePortfolios) *TradeServic
 	return &TradeService{trades: trades, portfolios: portfolios, now: time.Now}
 }
 
+// ErrDuplicateTrade means the ledger already holds a row identical to this one.
+//
+// A refusal the caller can override rather than a validation failure: two buys of
+// the same amount on the same day are legitimate, so the answer is a question, not
+// a rule. It is a refusal at all because the CSV importer's reasoning applies here
+// too — submitting the same row twice is the easiest mistake to make, and a doubled
+// ledger stays internally consistent afterwards, so nothing on screen will ever
+// look wrong again.
+var ErrDuplicateTrade = errors.New("这本账里已经有一笔一模一样的流水（同一天、同一只、同类型、同金额同份额同费用）")
+
 // TradeCommand is one row as the caller supplies it. The portfolio comes from the
 // path, not from here, so a payload cannot file a trade against another portfolio.
 type TradeCommand struct {
@@ -55,6 +66,10 @@ type TradeCommand struct {
 	Shares    *float64
 	Fee       float64
 	Note      string
+	// AllowDuplicate is the caller answering 「yes, I meant to record it twice」.
+	// Never defaulted on: the whole point is that the second identical row is a
+	// decision somebody made rather than one that happened.
+	AllowDuplicate bool
 }
 
 // TradeLedgerView is what the ledger tab needs in one round trip: the rows to
@@ -73,6 +88,9 @@ func (s *TradeService) Create(ctx context.Context, userID, portfolioID string, c
 	if err != nil {
 		return "", err
 	}
+	if err := s.refuseDuplicate(ctx, userID, portfolioID, trade, cmd.AllowDuplicate); err != nil {
+		return "", err
+	}
 	count, err := s.trades.CountByPortfolio(ctx, userID, portfolioID)
 	if err != nil {
 		return "", err
@@ -82,6 +100,31 @@ func (s *TradeService) Create(ctx context.Context, userID, portfolioID string, c
 			domain.ErrInvalidTrade, domain.MaxPortfolioTrades)
 	}
 	return s.trades.Create(ctx, userID, trade)
+}
+
+// refuseDuplicate stops a row the ledger already holds, unless the caller said to
+// go ahead. The row being edited never counts as its own duplicate, so saving an
+// unchanged form works.
+//
+// A read failure lets the write through: the guard is worth a question, not worth
+// blocking someone from recording a trade because a list query failed.
+func (s *TradeService) refuseDuplicate(
+	ctx context.Context, userID, portfolioID string, trade domain.Trade, allow bool,
+) error {
+	if allow {
+		return nil
+	}
+	existing, err := s.trades.ListByPortfolio(ctx, userID, portfolioID)
+	if err != nil {
+		return nil
+	}
+	identity := domain.TradeIdentity(trade)
+	for _, other := range existing {
+		if other.ID != trade.ID && domain.TradeIdentity(other) == identity {
+			return ErrDuplicateTrade
+		}
+	}
+	return nil
 }
 
 // List returns the ledger together with the basis derived from it.
@@ -113,6 +156,11 @@ func (s *TradeService) Update(ctx context.Context, userID, id string, cmd TradeC
 	}
 	trade, err := s.normalize(cmd, existing.PortfolioID, id)
 	if err != nil {
+		return err
+	}
+	// Editing a row into an exact copy of another doubles the banked figure just as
+	// surely as filing it twice would.
+	if err := s.refuseDuplicate(ctx, userID, existing.PortfolioID, trade, cmd.AllowDuplicate); err != nil {
 		return err
 	}
 	return s.trades.Update(ctx, userID, trade)

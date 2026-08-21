@@ -26,7 +26,7 @@ import {
   type TradeSide,
 } from '@/lib/trade-api'
 import { formatAmount, formatMoney } from '@/lib/format-number'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isConflictError } from '@/lib/api'
 import { getPortfolio } from '@/lib/portfolio-api'
 import { resolveSecurityName } from '@/lib/security-name-api'
 
@@ -163,8 +163,22 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
     note: form.note || undefined,
   })
 
+  // The server refuses a row the ledger already holds with a 409 rather than
+  // writing it, so the duplicate check lives in one place and covers every caller.
+  // Here it becomes a question: two buys of the same amount on the same day are
+  // legitimate, so the answer is the user's, not the client's.
+  const confirmDuplicate = async (err: unknown): Promise<boolean> => {
+    if (!isConflictError(err)) return false
+    return confirm({
+      title: '这本账里已经有一笔一模一样的流水',
+      description: `${getApiErrorMessage(err)}\n\n确认再记一笔？两笔都会算进成本和已实现盈亏。`,
+      confirmLabel: '还是要记',
+    })
+  }
+
   const create = useMutation({
-    mutationFn: () => createTrade(portfolioId, formPayload()),
+    mutationFn: (allowDuplicate: boolean) =>
+      createTrade(portfolioId, { ...formPayload(), allow_duplicate: allowDuplicate || undefined }),
     onSuccess: () => {
       toast.success('已记一笔流水')
       // Keep the side so a batch of buys stays a batch of buys.
@@ -172,14 +186,20 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
       setError('')
       invalidate()
     },
-    onError: (err) => setError(getApiErrorMessage(err)),
+    onError: (err) => {
+      void confirmDuplicate(err).then((agreed) => {
+        if (agreed) create.mutate(true)
+        else if (!isConflictError(err)) setError(getApiErrorMessage(err))
+      })
+    },
   })
 
   // Correcting in place rather than delete-and-retype: a re-entered row lands at
   // the end of the insertion order, and that order is the only tie-break for
   // amortizing a same-day sale against the buy that funded it.
   const update = useMutation({
-    mutationFn: (id: string) => updateTrade(id, formPayload()),
+    mutationFn: ({ id, allowDuplicate }: { id: string; allowDuplicate: boolean }) =>
+      updateTrade(id, { ...formPayload(), allow_duplicate: allowDuplicate || undefined }),
     onSuccess: () => {
       toast.success('已保存修改')
       setEditingId(null)
@@ -187,7 +207,12 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
       setError('')
       invalidate()
     },
-    onError: (err) => setError(getApiErrorMessage(err)),
+    onError: (err, variables) => {
+      void confirmDuplicate(err).then((agreed) => {
+        if (agreed) update.mutate({ id: variables.id, allowDuplicate: true })
+        else if (!isConflictError(err)) setError(getApiErrorMessage(err))
+      })
+    },
   })
 
   const del = useMutation({
@@ -226,8 +251,8 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
       return
     }
     setError('')
-    if (editingId) update.mutate(editingId)
-    else create.mutate()
+    if (editingId) update.mutate({ id: editingId, allowDuplicate: false })
+    else create.mutate(false)
   }
 
   const startEdit = (trade: Trade) => {

@@ -47,6 +47,10 @@ type tradePayload struct {
 	Shares    *float64 `json:"shares"`
 	Fee       float64  `json:"fee"`
 	Note      string   `json:"note"`
+	// AllowDuplicate is the client answering 「yes, record it again」 after being
+	// told the ledger already has this exact row. Absent means no, which is what
+	// makes the second identical row a decision rather than an accident.
+	AllowDuplicate bool `json:"allow_duplicate"`
 }
 
 func (p tradePayload) toCommand() application.TradeCommand {
@@ -59,6 +63,8 @@ func (p tradePayload) toCommand() application.TradeCommand {
 		Shares:    p.Shares,
 		Fee:       p.Fee,
 		Note:      p.Note,
+
+		AllowDuplicate: p.AllowDuplicate,
 	}
 }
 

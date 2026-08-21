@@ -525,3 +525,85 @@ func TestApplyCostBasisRefusesAForeignPortfolio(t *testing.T) {
 		t.Fatalf("expected ErrPortfolioNotFound, got %v", err)
 	}
 }
+
+// CSV 导入一直会提醒重复行，理由写在它自己的注释里：重复提交是最容易犯的错，而
+// 翻倍之后的账本内部完全自洽。同一个表单点两次同样容易，而这条路一直没有任何拦阻。
+func TestCreateRefusesARowTheLedgerAlreadyHas(t *testing.T) {
+	service, store := tradeServiceFixture()
+	cmd := aTradeCommand()
+	if _, err := service.Create(context.Background(), "u1", "p1", cmd); err != nil {
+		t.Fatalf("first Create: %v", err)
+	}
+
+	_, err := service.Create(context.Background(), "u1", "p1", cmd)
+	if !errors.Is(err, ErrDuplicateTrade) {
+		t.Fatalf("second Create: %v, want ErrDuplicateTrade", err)
+	}
+	if len(store.created) != 1 {
+		t.Fatalf("wrote %d rows, want the duplicate refused", len(store.created))
+	}
+}
+
+// 拦阻必须能被越过：同一天同一金额买两笔是合法的，只是要说一声。
+func TestCreateAcceptsADuplicateWhenTheCallerSaysSo(t *testing.T) {
+	service, store := tradeServiceFixture()
+	cmd := aTradeCommand()
+	if _, err := service.Create(context.Background(), "u1", "p1", cmd); err != nil {
+		t.Fatalf("first Create: %v", err)
+	}
+
+	cmd.AllowDuplicate = true
+	if _, err := service.Create(context.Background(), "u1", "p1", cmd); err != nil {
+		t.Fatalf("second Create: %v", err)
+	}
+	if len(store.created) != 2 {
+		t.Fatalf("wrote %d rows, want both", len(store.created))
+	}
+}
+
+// 差一个字段就不是同一笔，不能拦。
+func TestCreateDoesNotRefuseADifferentRow(t *testing.T) {
+	service, _ := tradeServiceFixture()
+	cmd := aTradeCommand()
+	if _, err := service.Create(context.Background(), "u1", "p1", cmd); err != nil {
+		t.Fatalf("first Create: %v", err)
+	}
+	cmd.Amount += 1
+	if _, err := service.Create(context.Background(), "u1", "p1", cmd); err != nil {
+		t.Fatalf("a different amount was refused: %v", err)
+	}
+}
+
+// 改一行不能被它自己拦住——保存一个没改动的表单必须成功。
+func TestUpdateIsNotBlockedByTheRowItIsEditing(t *testing.T) {
+	service, store := tradeServiceFixture()
+	id, err := service.Create(context.Background(), "u1", "p1", aTradeCommand())
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := service.Update(context.Background(), "u1", id, aTradeCommand()); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if len(store.created) != 1 {
+		t.Fatalf("created = %d", len(store.created))
+	}
+}
+
+// 把一行改成和另一行一模一样，和记两笔一样会让落袋盈亏翻倍。
+func TestUpdateRefusesTurningARowIntoACopyOfAnother(t *testing.T) {
+	service, _ := tradeServiceFixture()
+	first := aTradeCommand()
+	if _, err := service.Create(context.Background(), "u1", "p1", first); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	second := aTradeCommand()
+	second.Amount += 500
+	id, err := service.Create(context.Background(), "u1", "p1", second)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := service.Update(context.Background(), "u1", id, first); !errors.Is(err, ErrDuplicateTrade) {
+		t.Fatalf("Update: %v, want ErrDuplicateTrade", err)
+	}
+}

@@ -30,6 +30,13 @@ export async function analyzePortfolio(request: AnalyzeRequest): Promise<Portfol
  * "Network Error" or "timeout of 30000ms exceeded"; those tell the user
  * nothing they can act on.
  */
+/** Whether a failure was the server asking a question rather than reporting a fault.
+ *  A 409 from a write means "this conflicts with something that already exists" —
+ *  the caller can re-send with an override once the user has answered. */
+export function isConflictError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 409
+}
+
 export function getApiErrorMessage(error: unknown): string {
   if (axios.isAxiosError<ApiErrorBody>(error)) {
     const fromServer = error.response?.data?.message ?? error.response?.data?.error
