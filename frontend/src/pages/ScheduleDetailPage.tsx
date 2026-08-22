@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Play } from 'lucide-react'
@@ -13,6 +14,11 @@ import { formatDateTime } from '@/lib/format-date'
 import { describeCron } from '@/lib/cron-describe'
 import { runStatusLabel } from '@/lib/run-labels'
 import { getApiErrorMessage } from '@/lib/api'
+import { pollWhileRunning } from '@/lib/poll-while-running'
+
+// A run that is going to show up will have done so well inside this; it is a
+// gap-bridger, not a substitute for the status check.
+const AWAIT_RUN_WINDOW_MS = 20_000
 
 const RUN_ID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 
@@ -44,19 +50,26 @@ export function ScheduleDetailPage() {
     queryFn: () => getSchedule(id!),
     enabled: !!id,
   })
+  // Set for a bounded window after 运行一次, then left to the status check.
+  const [awaitingRun, setAwaitingRun] = useState(false)
   const { data: runs } = useQuery({
     queryKey: ['jobRuns', id],
     queryFn: () => listJobRuns(id!, 10),
     enabled: !!id,
-    refetchInterval: 5000,
+    refetchInterval: (query) => pollWhileRunning(query.state.data, awaitingRun),
   })
 
-  // Triggering from here pairs with the run table below, which polls every 5s.
   const runNow = useMutation({
     mutationFn: () => runScheduleNow(id!),
     onSuccess: () => {
       toast.success('已触发执行，运行记录稍后刷新')
       queryClient.invalidateQueries({ queryKey: ['jobRuns', id] })
+      // /run answers 202 and writes the job_run from a goroutine, so the row
+      // may not exist when the invalidate above refetches. Without this the
+      // status check would find nothing running, never start polling, and the
+      // table would sit on the previous run until the page was reloaded.
+      setAwaitingRun(true)
+      window.setTimeout(() => setAwaitingRun(false), AWAIT_RUN_WINDOW_MS)
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
   })

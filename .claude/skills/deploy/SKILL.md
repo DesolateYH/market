@@ -31,10 +31,19 @@ Run from the repo root (`/mnt/c/Users/DesolateYH/GolandProjects/market`).
 
 ```bash
 cd backend && go build ./... && go test ./... ; cd ..
-cd frontend && npx tsc -b && npm run lint && npx vitest run ; cd ..
+cd frontend && npx tsc -b && npm run lint && ./node_modules/.bin/vitest run --maxWorkers=3 ; cd ..
 ```
 
 Abort the deploy if any of them fails.
+
+`--maxWorkers=3`: at full parallelism this box saturates and ~10 of the
+`userEvent`-driven page tests (each 0.8–1.3s on its own) blow their timeout.
+They pass individually and they pass at 3 workers — a red run at full
+parallelism is almost always this, so re-check before believing it.
+
+Invoke vitest through `./node_modules/.bin/`, not `npx`: npx sometimes resolves
+a stale copy from its own cache and dies with `ERR_MODULE_NOT_FOUND` on a
+vitest chunk.
 
 `tsc -b`, **not** `tsc --noEmit`: the root `tsconfig.json` is `{"files": [], "references": [...]}`,
 so `--noEmit` type-checks zero files and exits 0 no matter what is broken. It

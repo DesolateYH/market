@@ -102,7 +102,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 	// it stays parseable.
 	_ = router.SetTrustedProxies(trustedProxyCIDRs)
 	router.Use(gin.Recovery())
-	router.Use(simpleRateLimit(60, time.Minute))
+	router.Use(simpleRateLimit(browseRequestsPerMinute, time.Minute))
 	router.Use(cors.New(cors.Config{
 		AllowOrigins:     args.AllowedOrigins,
 		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions},
@@ -123,10 +123,10 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		// 公开（无需登录）
 		api.GET("/health", handler.Health)
 		// A stricter limit than the global one, on this route only. Passphrases are
-		// bcrypt-hashed, so each guess costs the server real time — but the global 60
-		// a minute still allows thousands of attempts an hour against a weak one, and
-		// a fresh deployment ships with a known default. Ten a minute leaves a
-		// mistyping human unbothered and makes guessing pointless.
+		// bcrypt-hashed, so each guess costs the server real time — but the global
+		// ceiling is a bound on hammering, not on guessing, and a fresh deployment
+		// ships with a known default. A handful a minute leaves a mistyping human
+		// unbothered and makes walking a wordlist pointless.
 		api.POST("/auth/login", simpleRateLimit(loginAttemptsPerMinute, time.Minute),
 			requireJSONContentType(), args.AuthHandler.Login)
 

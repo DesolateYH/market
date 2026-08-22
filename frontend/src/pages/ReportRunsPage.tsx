@@ -14,6 +14,7 @@ import { deleteReportRun, downloadUrl, listRuns, listTemplates, renderTemplate }
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
 import { openDownload } from '@/lib/auth-token'
+import { pollWhileRunning } from '@/lib/poll-while-running'
 
 // The states worth filtering by; the words come from the shared table so a
 // report run and an analysis run are not described differently.
@@ -22,7 +23,11 @@ const FILTERABLE_STATUSES = ['running', 'completed', 'failed'] as const
 export function ReportRunsPage() {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
-  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['report-runs'], queryFn: () => listRuns(undefined, 50), refetchInterval: 5000 })
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ['report-runs'],
+    queryFn: () => listRuns(undefined, 50),
+    refetchInterval: (query) => pollWhileRunning(query.state.data),
+  })
   const del = useMutation({
     mutationFn: (runId: string) => deleteReportRun(runId),
     onSuccess: () => {

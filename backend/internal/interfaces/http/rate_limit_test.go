@@ -2,6 +2,10 @@ package httpapi
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,5 +58,108 @@ func TestRateLimiterEvictsIdleClients(t *testing.T) {
 func TestTrustedProxyCIDRsParse(t *testing.T) {
 	if err := gin.New().SetTrustedProxies(trustedProxyCIDRs); err != nil {
 		t.Fatalf("trustedProxyCIDRs must stay parseable: %v", err)
+	}
+}
+
+// One signed-in person clicking around passes 60 requests a minute without
+// trying. The dashboard alone opens ten (overview, portfolios, batched quotes,
+// the digest, holding news, the unread count, the model badge, /auth/me, the
+// task list and its stream); the report list polls, quotes refresh every
+// minute, and the bell every thirty seconds. Six pages in a minute and the
+// whole API answered 429 — with "too many requests", in English, until the
+// commit before this one.
+//
+// Worse on the deployment this runs on: the limit was keyed by IP, so several
+// accounts behind one office address shared a single budget of 60.
+func TestBrowsingASessionIsNotRateLimited(t *testing.T) {
+	router := newTestRouter(RouterArgs{AllowedOrigins: []string{"*"}})
+
+	for i := 1; i <= 200; i++ {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		req.RemoteAddr = "203.0.113.7:1234"
+		router.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("request %d of a normal session was rate limited", i)
+		}
+	}
+}
+
+// The budget exists for this: an unauthenticated caller guessing passphrases.
+// It shared the browsing budget, so a brute-forcer got sixty tries a minute
+// while a legitimate user got locked out of the whole API at the same number.
+func TestLoginAttemptsAreLimitedLongBeforeBrowsingIs(t *testing.T) {
+	router := newTestRouter(RouterArgs{AllowedOrigins: []string{"*"}})
+
+	attempts := 0
+	for i := 1; i <= 200; i++ {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"passphrase":"guess"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "203.0.113.9:1234"
+		router.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			break
+		}
+		attempts++
+	}
+	if attempts >= 60 {
+		t.Fatalf("a passphrase guesser got %d attempts in one window; the login budget is not tighter than the browsing one", attempts)
+	}
+	if attempts == 0 {
+		t.Fatal("the first login attempt must be allowed")
+	}
+}
+
+// Locking someone out of the API is one thing; locking them out of the login
+// page while their session has already expired leaves them with no way back in.
+func TestExhaustingTheLoginBudgetLeavesTheRestOfTheAPIAlone(t *testing.T) {
+	router := newTestRouter(RouterArgs{AllowedOrigins: []string{"*"}})
+
+	for i := 0; i < 100; i++ {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"passphrase":"guess"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "203.0.113.11:1234"
+		router.ServeHTTP(rec, req)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	req.RemoteAddr = "203.0.113.11:1234"
+	router.ServeHTTP(rec, req)
+	if rec.Code == http.StatusTooManyRequests {
+		t.Fatal("guessed passphrases must not spend the browsing budget")
+	}
+}
+
+// A 429 with no Retry-After leaves the client guessing, so it either retries
+// immediately (and is refused again) or gives up. The window is fixed, so the
+// server knows exactly how long is left.
+func TestRateLimitedResponseSaysHowLongToWait(t *testing.T) {
+	router := newTestRouter(RouterArgs{AllowedOrigins: []string{"*"}})
+
+	var limited *httptest.ResponseRecorder
+	for i := 0; i < 400; i++ {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"passphrase":"guess"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "203.0.113.13:1234"
+		router.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			limited = rec
+			break
+		}
+	}
+	if limited == nil {
+		t.Fatal("expected the login budget to run out")
+	}
+	after := limited.Header().Get("Retry-After")
+	if after == "" {
+		t.Fatal("a 429 must say when to come back")
+	}
+	seconds, err := strconv.Atoi(after)
+	if err != nil || seconds <= 0 || seconds > 60 {
+		t.Fatalf("Retry-After should be the seconds left in the window, got %q", after)
 	}
 }
