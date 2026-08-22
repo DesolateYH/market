@@ -289,7 +289,7 @@ export function VerdictScorecardPage() {
           <Skeleton label="" className="h-48 w-full" />
         </div>
       ) : query.isError ? (
-        <ErrorState hint="未能取到判断记分卡" onRetry={() => query.refetch()} />
+        <ErrorState hint="未能取到判断记分卡" error={query.error} onRetry={() => query.refetch()} />
       ) : query.data!.scorecard.verdicts_total === 0 ? (
         <EmptyState
           title="这个窗口里还没有结构化判断"

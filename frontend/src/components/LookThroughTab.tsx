@@ -87,7 +87,7 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
     )
   }
   if (query.isError) {
-    return <ErrorState hint="未能取到基金持仓穿透结果" onRetry={() => query.refetch()} />
+    return <ErrorState hint="未能取到基金持仓穿透结果" error={query.error} onRetry={() => query.refetch()} />
   }
 
   const result = query.data!

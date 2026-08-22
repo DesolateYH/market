@@ -72,7 +72,7 @@ export function PositionChangesCard({ portfolioId }: { portfolioId: string }) {
         {query.isLoading ? (
           <Skeleton label="" className="h-32 w-full" />
         ) : query.isError ? (
-          <ErrorState hint="未能取到持仓变动" onRetry={() => query.refetch()} />
+          <ErrorState hint="未能取到持仓变动" error={query.error} onRetry={() => query.refetch()} />
         ) : data?.note ? (
           // Not the same as "nothing moved", and the empty list alone cannot say so.
           <InlineEmpty hint={data.note} />

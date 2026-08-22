@@ -212,7 +212,7 @@ export function AssetDetailPage() {
     )
   }
   if (query.isError) {
-    return <ErrorState hint="未能取到该标的的信息" onRetry={() => query.refetch()} />
+    return <ErrorState hint="未能取到该标的的信息" error={query.error} onRetry={() => query.refetch()} />
   }
 
   const detail = query.data!

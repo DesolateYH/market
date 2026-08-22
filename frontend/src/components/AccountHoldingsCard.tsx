@@ -24,7 +24,7 @@ const VISIBLE_ROWS = 8
  */
 export function AccountHoldingsCard() {
   const [expanded, setExpanded] = useState(false)
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['portfolios'],
     queryFn: listPortfolios,
     staleTime: 60_000,
@@ -46,7 +46,7 @@ export function AccountHoldingsCard() {
         {isLoading ? (
           <Skeleton label="" className="h-40 w-full" />
         ) : isError ? (
-          <ErrorState hint="未能取到持仓" onRetry={() => refetch()} />
+          <ErrorState hint="未能取到持仓" error={error} onRetry={() => refetch()} />
         ) : positions.length === 0 ? (
           <InlineEmpty hint="还没有持仓。新建一个组合并录入持仓后，这里会把所有账里的同一个标的合并起来看。" />
         ) : (

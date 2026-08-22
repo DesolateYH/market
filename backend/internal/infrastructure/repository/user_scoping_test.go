@@ -80,7 +80,13 @@ func TestEveryStatementOnAUserOwnedTableIsScoped(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
-		for _, match := range sqlBlock.FindAllStringSubmatch(string(body), -1) {
+		// Several scopedByParent keys span a line break, spelled with "\n\t\t".
+		// On a checkout with core.autocrlf the file holds "\r\n\t\t" instead, so
+		// those entries stopped matching and this test reported two allowlisted
+		// lifecycle updates as unscoped writes — a security-shaped failure that
+		// depended on the reader's git config. Normalising here keeps the rule
+		// about the SQL rather than about the platform.
+		for _, match := range sqlBlock.FindAllStringSubmatch(normalizeNewlines(string(body)), -1) {
 			statement := match[1]
 			if !readsOrWrites(statement) || !touchesUserTable(statement) {
 				continue
@@ -148,3 +154,5 @@ func firstLine(statement string) string {
 	}
 	return trimmed
 }
+
+func normalizeNewlines(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }

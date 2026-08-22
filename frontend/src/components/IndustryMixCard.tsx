@@ -115,7 +115,7 @@ export function IndustryMixCard({ portfolioId }: { portfolioId?: string }) {
         {query.isLoading ? (
           <Skeleton className="h-40 w-full" label="正在归类行业" />
         ) : query.isError ? (
-          <ErrorState hint="未能取到行业归类结果" onRetry={() => query.refetch()} />
+          <ErrorState hint="未能取到行业归类结果" error={query.error} onRetry={() => query.refetch()} />
         ) : query.data && (query.data.slices.length > 0 || query.data.uncategorized.length > 0) ? (
           <>
             {/* Above the table: a concentration nobody chose is the reason to

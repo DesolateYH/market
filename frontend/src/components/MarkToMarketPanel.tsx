@@ -120,7 +120,7 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
             {preview.isLoading ? (
               <Skeleton className="h-32 w-full" />
             ) : preview.isError ? (
-              <ErrorState hint="未能按行情估值" onRetry={() => preview.refetch()} />
+              <ErrorState hint="未能按行情估值" error={preview.error} onRetry={() => preview.refetch()} />
             ) : data ? (
               <>
                 {/* The price behind the numbers, before the numbers. A fund's 净值 is

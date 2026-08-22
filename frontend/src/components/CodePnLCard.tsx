@@ -43,7 +43,7 @@ export function CodePnLCard() {
         {query.isLoading ? (
           <Skeleton label="" className="h-40 w-full" />
         ) : query.isError ? (
-          <ErrorState hint="未能取到各标的的已实现盈亏" onRetry={() => query.refetch()} />
+          <ErrorState hint="未能取到各标的的已实现盈亏" error={query.error} onRetry={() => query.refetch()} />
         ) : rows.length === 0 ? (
           <InlineEmpty hint="还没有交易流水。在组合详情的「交易流水」标签里录入买入/卖出，这里就会按标的排出赚了多少。" />
         ) : (

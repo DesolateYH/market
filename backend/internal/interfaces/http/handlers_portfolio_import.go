@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"path"
 	"strconv"
@@ -50,16 +51,22 @@ func readUploadedImage(c *gin.Context) (application.ImportImage, bool) {
 	if contentType == "" || contentType == "application/octet-stream" {
 		contentType = detectImageContentTypeFromFilename(file.Filename)
 	}
+	// Neither of the next two failures is the caller's doing, and neither of
+	// their messages was written for anyone but us — a multipart temp file that
+	// would not open, a connection that died mid-upload. err.Error() elsewhere in
+	// this package forwards a domain sentinel, which the language rule keeps
+	// readable; these two forward Go's own wording straight to a Chinese UI.
 	opened, err := file.Open()
 	if err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeInternalError(c, err)
 		return application.ImportImage{}, false
 	}
 	defer opened.Close()
 
 	bytes, err := io.ReadAll(io.LimitReader(opened, maxUploadedImageBytes+1))
 	if err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		log.Printf("screenshot upload: read body: %v", err)
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "截图没有上传完，请重新选择文件再试")
 		return application.ImportImage{}, false
 	}
 	if len(bytes) > maxUploadedImageBytes {
@@ -157,7 +164,7 @@ type importTextRequest struct {
 func (h PortfolioImportHandler) ImportText(c *gin.Context) {
 	var req importTextRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		writeBindError(c, err)
 		return
 	}
 	if req.TotalAmount < 0 {
