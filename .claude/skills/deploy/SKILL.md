@@ -80,9 +80,83 @@ tar czf - \
 
 Confirm `SYNC_OK` printed.
 
+### 3b. Delete orphans before rebuilding — do not skip this
+
+`tar` extract adds and overwrites but **never deletes**, so every file git has
+removed since the last deploy is still sitting on the server, and the build
+compiles it. This is the single most likely way for a deploy to fail, and the
+failure names a file you will not find locally. It cost two failed builds on
+2026-08-22 (`frontend/src/components/ui/tooltip.tsx` importing an undeclared
+`@radix-ui/react-tooltip`, then `frontend/postcss.config.js` importing an
+`autoprefixer` that the Tailwind v4 migration had removed).
+
+Diff the server against git and remove whatever git no longer has. Use `awk`
+rather than `comm` — the paths contain non-ASCII names and `comm` silently
+mis-sorts them.
+
+```bash
+ssh -n -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no root@example.com \
+  "cd /root/market && find backend frontend -type f \
+     -not -path '*/node_modules/*' -not -path '*/dist/*' \
+     -not -path 'backend/data/*' -not -name '._*'" | tr -d '\r' > /tmp/srv.txt
+git ls-files backend frontend | tr -d '\r' > /tmp/git.txt
+awk 'NR==FNR{g[$0]=1; next} !($0 in g)' /tmp/git.txt /tmp/srv.txt
+```
+
+Every path it prints is an orphan. Confirm with
+`git log --all --oneline -1 -- <path>` that git really removed it, then `rm` those
+exact paths on the server (name them individually — never a pattern).
+
+`._*` files are AppleDouble junk the tar stream leaves behind. They are inert —
+TypeScript skips dot-prefixed files in wildcard includes and Go skips `.`/`_`
+prefixed ones — so they are excluded above rather than cleaned.
+
 ### 4. Rebuild and roll the stack
 
-Single SSH session (build can take a few minutes). Give Bash a long timeout (~600000ms).
+The build takes **15–25 minutes** from a cold cache: container egress to
+deb.debian.org runs at ~17 kB/s (the host does the same fetch in 3s, so it is the
+container network, not the mirror), and `apt-get update` alone is ~9 minutes.
+
+Bash caps a single call at 600000ms, which is not enough, and an SSH session that
+dies takes the build with it. Launch it detached on the server and poll a log:
+
+```bash
+GIT_COMMIT_TIME=$(git log -1 --format=%cI)
+GIT_COMMIT_SHA=$(git rev-parse HEAD)
+ssh -n -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no root@example.com \
+  "cd /root/market/deploy && rm -f /tmp/deploy.log /tmp/deploy.done && \
+   setsid nohup bash -c 'GIT_COMMIT_TIME=\"$GIT_COMMIT_TIME\" GIT_COMMIT_SHA=\"$GIT_COMMIT_SHA\" \
+     docker compose up -d --build > /tmp/deploy.log 2>&1; echo EXIT_\$? >> /tmp/deploy.log; \
+     touch /tmp/deploy.done' </dev/null >/dev/null 2>&1; echo LAUNCHED"
+```
+
+Then poll until `/tmp/deploy.done` exists and check for `EXIT_0`:
+
+```bash
+for i in $(seq 1 11); do sleep 50; ssh -n -i ~/.ssh/id_ed25519 \
+  -o StrictHostKeyChecking=no root@example.com \
+  "if [ -f /tmp/deploy.done ]; then echo FINISHED; tail -5 /tmp/deploy.log; \
+   else tail -1 /tmp/deploy.log; fi"; done
+```
+
+Note `docker compose up`'s own exit status is **not** a reliable signal when piped
+(`echo $?` after a pipe reports the last command); read `EXIT_` from the log.
+
+#### If `apt-get update` fails with "At least one invalid signature"
+
+Check `df -h /` first. That message means truncated downloads, and the usual cause
+here is a **full disk** — on 2026-08-22 `/` was at 100% (0 bytes free) and every
+container's `apt-get update` failed, including a bare `docker run`. The clock and
+the mirror were both fine.
+
+This box also hosts napcat, qdrant and nb-sg, so do not prune images. The two safe
+caches are `docker builder prune -af` (~7GB) and `npm cache clean --force` on
+`/root/.npm` (~1.8GB); both are pure cache. Pruning the build cache makes the next
+build cold, which is where the 15–25 minutes above comes from.
+
+### 4b. Old single-session form (kept for reference)
+
+Single SSH session. Only works when the cache is warm and the build is short.
 `GIT_COMMIT_TIME`/`GIT_COMMIT_SHA` feed the web image's build args (compose
 interpolates them from the remote shell env); the server has no `.git`, so they
 must be computed locally and inlined into the SSH command.
