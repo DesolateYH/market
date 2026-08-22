@@ -7,7 +7,6 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { getBacktestOverview, type RecommendationBacktestOverview } from '@/lib/industry-api'
-import { getApiErrorMessage } from '@/lib/api'
 
 /** Trading-bar horizons, not calendar days — the backend counts bars in the series. */
 const HORIZONS = [10, 30, 60] as const
@@ -55,7 +54,7 @@ export function BacktestOverviewCard() {
         ) : query.isLoading ? (
           <Skeleton className="h-32 w-full" label="正在汇总推荐回测，首次可能要十几秒" />
         ) : query.isError ? (
-          <ErrorState hint={getApiErrorMessage(query.error)} onRetry={() => query.refetch()} />
+          <ErrorState error={query.error} onRetry={() => query.refetch()} />
         ) : query.data ? (
           <Overview data={query.data} />
         ) : null}

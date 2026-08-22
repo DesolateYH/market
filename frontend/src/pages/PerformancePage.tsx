@@ -59,7 +59,7 @@ export function PerformancePage() {
     const merged = { range, benchmark, ...next }
     setParams(merged.benchmark ? { range: merged.range, benchmark: merged.benchmark } : { range: merged.range }, { replace: true })
   }
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['performance', id, range, benchmark],
     queryFn: () => getPerformance(id!, range, benchmark),
     enabled: !!id,
@@ -141,7 +141,7 @@ export function PerformancePage() {
       </p>
 
       {isLoading && <Skeleton className="h-32 w-full" />}
-      {isError && <ErrorState onRetry={() => refetch()} />}
+      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.count === 0 && (
         <p className="text-sm text-muted-foreground">
           还没有观测点。市值每个交易日会自动记录一次，攒够两天就有曲线；也可以点「记录今日市值」立刻记下第一个点。

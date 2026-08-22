@@ -416,12 +416,12 @@ function PortfolioSummary({ holdings, cash, portfolioId }: {
 function PerformanceTab({ id }: { id: string }) {
   // The comparison is requested here too: 累计收益 on its own does not answer
   // "am I beating the market", which is the question this tab is opened for.
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['performance', id, 'all', DEFAULT_BENCHMARK],
     queryFn: () => getPerformance(id, 'all', DEFAULT_BENCHMARK),
   })
   if (isLoading) return <Skeleton className="h-40 w-full" />
-  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+  if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />
   if (data.count === 0) {
     return <EmptyState title="暂无绩效数据" hint="市值每个交易日会自动记录一次，攒够两天即可查看" />
   }
@@ -452,9 +452,9 @@ function PerformanceTab({ id }: { id: string }) {
 }
 
 function AlertsTab({ id }: { id: string }) {
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['alerts', id], queryFn: () => listAlerts(id) })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['alerts', id], queryFn: () => listAlerts(id) })
   if (isLoading) return <Skeleton className="h-32 w-full" />
-  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+  if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />
   if (data.length === 0) return <EmptyState title="暂无告警规则" hint="为该组合创建价格/涨跌/回撤告警" action={<Button asChild size="sm"><Link to="/alerts/new">新建告警</Link></Button>} />
   return (
     <Card>
@@ -478,14 +478,14 @@ function AlertsTab({ id }: { id: string }) {
 function HistoryTab({ id }: { id: string }) {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['runs', id], queryFn: () => listRuns(id) })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['runs', id], queryFn: () => listRuns(id) })
   const del = useMutation({
     mutationFn: (runId: string) => deleteRun(runId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['runs', id] }),
     onError: (err) => toast.error(getApiErrorMessage(err)),
   })
   if (isLoading) return <Skeleton className="h-32 w-full" />
-  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+  if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />
   if (data.length === 0) return <EmptyState title="暂无分析历史" hint="发起一次分析后会记录在此" />
   return (
     <Card>
@@ -542,7 +542,7 @@ export function PortfolioDetailPage() {
   const tabParam = params.get('tab')
   const tab: TabKey = (TABS as readonly string[]).includes(tabParam ?? '') ? (tabParam as TabKey) : 'overview'
 
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['portfolio', id], queryFn: () => getPortfolio(id!), enabled: !!id })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['portfolio', id], queryFn: () => getPortfolio(id!), enabled: !!id })
 
   const del = useMutation({
     mutationFn: () => deletePortfolio(id!),
@@ -584,7 +584,7 @@ export function PortfolioDetailPage() {
   })
 
   if (isLoading) return <div className="space-y-4"><Skeleton className="h-9 w-48" /><Skeleton className="h-40 w-full" /></div>
-  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+  if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />
 
   return (
     <div className="space-y-5">

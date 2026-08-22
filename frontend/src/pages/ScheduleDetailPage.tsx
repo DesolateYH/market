@@ -39,7 +39,7 @@ export function ScheduleDetailPage() {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
 
-  const { data: job, isLoading, isError, refetch } = useQuery({
+  const { data: job, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['schedule', id],
     queryFn: () => getSchedule(id!),
     enabled: !!id,
@@ -70,7 +70,7 @@ export function ScheduleDetailPage() {
   })
 
   if (isLoading) return <Skeleton className="h-32 w-full" />
-  if (isError || !job) return <ErrorState onRetry={() => refetch()} />
+  if (isError || !job) return <ErrorState error={error} onRetry={() => refetch()} />
 
   return (
     <div className="space-y-5">

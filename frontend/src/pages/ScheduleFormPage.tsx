@@ -195,7 +195,7 @@ export function ScheduleFormPage() {
   const queryClient = useQueryClient()
   const isEdit = !!id
 
-  const { data: existing, isLoading, isError, refetch } = useQuery({
+  const { data: existing, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['schedule', id],
     queryFn: () => getSchedule(id!),
     enabled: isEdit,
@@ -211,7 +211,7 @@ export function ScheduleFormPage() {
   // Falling through here used to render an empty 「新建调度」 form, so a retyped
   // job was saved as a second cron alongside the one that still exists.
   if (isEdit && (isError || !existing)) {
-    return <ErrorState hint="无法读取该调度" onRetry={() => refetch()} />
+    return <ErrorState hint="无法读取该调度" error={error} onRetry={() => refetch()} />
   }
   return (
     <div className="space-y-5">

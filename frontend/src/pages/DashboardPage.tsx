@@ -234,7 +234,7 @@ function DashboardSkeleton() {
 }
 
 export function DashboardPage() {
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['dashboard'], queryFn: getOverview })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['dashboard'], queryFn: getOverview })
 
   // Day P&L is priced client-side from live quotes, so it needs the holdings
   // (the overview endpoint only carries totals).
@@ -260,7 +260,7 @@ export function DashboardPage() {
   const quoteName = (code: string) => nameByCode.get(code) || quoteByCode.get(code)?.name?.trim() || code
 
   if (isLoading) return <DashboardSkeleton />
-  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+  if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />
 
   // Only things the user has to act on. Enabled schedules and finished report
   // runs are neither, and counting them kept this card permanently lit for

@@ -19,7 +19,7 @@ import { formatAmount, formatMoney } from '@/lib/format-number'
 
 export function AnalysisRunDetailPage() {
   const { id, runId } = useParams()
-  const { data: run, isLoading, isError, refetch } = useQuery({
+  const { data: run, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['run', runId],
     queryFn: () => getRun(runId!),
     enabled: !!runId,
@@ -50,7 +50,7 @@ export function AnalysisRunDetailPage() {
   )
 
   if (isLoading) return <Skeleton className="h-32 w-full" />
-  if (isError || !run) return <ErrorState onRetry={() => refetch()} />
+  if (isError || !run) return <ErrorState error={error} onRetry={() => refetch()} />
 
   return (
     <div className="space-y-5">

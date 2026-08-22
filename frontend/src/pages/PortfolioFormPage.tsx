@@ -458,13 +458,13 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
 }
 
 function EditForm({ id }: { id: string }) {
-  const { data: existing, isLoading, refetch } = useQuery({
+  const { data: existing, isLoading, error, refetch } = useQuery({
     queryKey: ['portfolio', id],
     queryFn: () => getPortfolio(id),
   })
 
   if (isLoading) return <Skeleton className="h-32 w-full" />
-  if (!existing) return <ErrorState onRetry={() => refetch()} />
+  if (!existing) return <ErrorState error={error} onRetry={() => refetch()} />
 
   return (
     <div className="space-y-5">

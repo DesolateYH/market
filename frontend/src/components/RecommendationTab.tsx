@@ -107,7 +107,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
   )
 
   if (list.isLoading) return <Skeleton className="h-40 w-full" />
-  if (list.isError) return <ErrorState onRetry={() => list.refetch()} />
+  if (list.isError) return <ErrorState error={list.error} onRetry={() => list.refetch()} />
 
   return (
     <div className="space-y-4">
@@ -144,7 +144,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
 
           <div className="space-y-4">
             {detail.isLoading ? <Skeleton className="h-48 w-full" /> : null}
-            {detail.isError ? <ErrorState onRetry={() => detail.refetch()} /> : null}
+            {detail.isError ? <ErrorState error={detail.error} onRetry={() => detail.refetch()} /> : null}
             {detail.data?.status === 'failed' ? (
               <Card className="border-destructive/30 bg-destructive/5">
                 <CardHeader className="pb-2"><CardTitle className="text-base">生成失败</CardTitle></CardHeader>
@@ -210,7 +210,7 @@ export function RecommendationTab({ portfolioId }: { portfolioId: string }) {
                     <CardHeader><CardTitle className="text-base">变化对比</CardTitle></CardHeader>
                     <CardContent className="space-y-1 text-sm">
                       {prevDetail.isLoading ? <Skeleton className="h-16 w-full" /> : null}
-                      {prevDetail.isError ? <ErrorState onRetry={() => prevDetail.refetch()} /> : null}
+                      {prevDetail.isError ? <ErrorState error={prevDetail.error} onRetry={() => prevDetail.refetch()} /> : null}
                       {prevDetail.data && diff.length === 0 ? (
                         <p className="text-muted-foreground">与上一份建议相比无动作变化。</p>
                       ) : null}

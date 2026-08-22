@@ -36,7 +36,7 @@ export function AlertEventsPage() {
     setSearchParams(next, { replace: true })
   }
   const [limit, setLimit] = useState(PAGE)
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['alert-events', portfolioId, severity, limit, ruleId],
     queryFn: () =>
       listAlertEvents(portfolioId || undefined, limit, severity === 'all' ? undefined : severity, ruleId || undefined),
@@ -81,7 +81,7 @@ export function AlertEventsPage() {
         </div>
       )}
       {isLoading && <Skeleton className="h-32 w-full" />}
-      {isError && <ErrorState onRetry={() => refetch()} />}
+      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && unfiltered && <EmptyState title="还没有触发记录。" />}
       {data && (data.length > 0 || !unfiltered) && (
         <Card>

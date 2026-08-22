@@ -31,6 +31,7 @@ export function AccountsPage() {
     data: accounts,
     isLoading: accountsLoading,
     isError: accountsFailed,
+    error: accountsError,
     refetch: refetchAccounts,
   } = useQuery({ queryKey: ['accounts'], queryFn: listAccounts })
 
@@ -152,7 +153,7 @@ export function AccountsPage() {
           {accountsLoading && <Skeleton className="h-24 w-full" />}
           {/* Silently rendering an empty list would look like "no accounts
               exist" — on this page that invites creating a duplicate admin. */}
-          {accountsFailed && <ErrorState hint="无法读取账号列表" onRetry={() => void refetchAccounts()} />}
+          {accountsFailed && <ErrorState hint="无法读取账号列表" error={accountsError} onRetry={() => void refetchAccounts()} />}
           <ul className="flex flex-col divide-y divide-border">
             {(accounts ?? []).map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-2 py-2">

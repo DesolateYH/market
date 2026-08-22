@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
+import axios from 'axios'
 import { AlertCircle, Inbox } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { getApiErrorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 export function PageHeader({ title, subtitle, actions, className }: {
@@ -59,18 +61,47 @@ export function InlineEmpty({ hint, action, className }: {
   )
 }
 
-export function ErrorState({ title = '加载失败', hint, onRetry, className }: {
+/**
+ * Statuses where asking again can plausibly get a different answer: no response
+ * at all (the request never landed), the server admitting a fault, and the two
+ * "come back later" codes. Every other 4xx is a verdict on the request itself —
+ * 404 组合不存在, 403 权限不足 — and answers the same way however many times it is
+ * asked, so offering 重试 for it is a button that cannot work on the one screen
+ * where the user is already stuck.
+ */
+function isWorthRetrying(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return true
+  const status = error.response?.status
+  if (status == null) return true
+  if (status >= 500) return true
+  return status === 408 || status === 425 || status === 429
+}
+
+export function ErrorState({ title = '加载失败', error, hint, onRetry, className }: {
   title?: string
+  /**
+   * The failed request. The backend writes its messages for this audience
+   * ("组合不存在", "行情数据源暂时不可用，请稍后重试"), and without it all of that is
+   * thrown away: the toast that carried it is gone by the time the user reads
+   * the page, and a reload never raises it again.
+   */
+  error?: unknown
+  /** Static context — which thing failed to load, when the URL alone won't say. */
   hint?: string
   onRetry?: () => void
   className?: string
 }) {
+  const reason = error == null ? undefined : getApiErrorMessage(error)
+  const retriable = error == null || isWorthRetrying(error)
   return (
     <div className={cn('flex flex-col items-center justify-center rounded-lg border border-destructive/30 bg-destructive/5 px-6 py-12 text-center', className)}>
       <AlertCircle className="mb-3 h-8 w-8 text-destructive" />
       <p className="text-sm font-medium text-foreground">{title}</p>
       {hint && <p className="mt-1 text-sm text-muted-foreground">{hint}</p>}
-      {onRetry && <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>重试</Button>}
+      {/* Skipped when it repeats the hint: several callers name the very thing
+          the server named. */}
+      {reason && reason !== hint && <p className="mt-1 text-sm text-muted-foreground">{reason}</p>}
+      {onRetry && retriable && <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>重试</Button>}
     </div>
   )
 }

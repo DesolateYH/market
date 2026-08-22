@@ -79,7 +79,7 @@ function FiredCount({ rule }: { rule: AlertRule }) {
 export function AlertsPage() {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['alerts'], queryFn: () => listAlerts() })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['alerts'], queryFn: () => listAlerts() })
   // Rules carry a portfolio_id only; without the name a card is unattributable.
   const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
   const portfolioName = (id: string) => portfolios.data?.find((p) => p.id === id)?.name
@@ -133,7 +133,7 @@ export function AlertsPage() {
       </p>
 
       {isLoading && <Skeleton className="h-32 w-full" />}
-      {isError && <ErrorState onRetry={() => refetch()} />}
+      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && (
         <EmptyState icon={<BellRing className="h-8 w-8" />} title="还没有告警规则。点击「新建告警」创建。" />
       )}

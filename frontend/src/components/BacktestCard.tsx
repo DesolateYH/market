@@ -7,7 +7,6 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { getRunBacktest, type BacktestSkipKind, type RecommendationBacktest } from '@/lib/industry-api'
-import { getApiErrorMessage } from '@/lib/api'
 
 /** Trading-bar horizons, not calendar days — the backend counts bars in the series. */
 const HORIZONS = [10, 30, 60] as const
@@ -59,7 +58,7 @@ export function BacktestCard({ runId }: { runId: string }) {
         ) : query.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : query.isError ? (
-          <ErrorState hint={getApiErrorMessage(query.error)} onRetry={() => query.refetch()} />
+          <ErrorState error={query.error} onRetry={() => query.refetch()} />
         ) : query.data ? (
           <Result data={query.data} />
         ) : null}

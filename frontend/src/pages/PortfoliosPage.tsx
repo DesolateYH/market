@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { openDownload } from '@/lib/auth-token'
 
 export function PortfoliosPage() {
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
   const [comparing, setComparing] = useState<string[]>([])
   const [showArchived, setShowArchived] = useState(false)
   const [restoreNote, setRestoreNote] = useState('')
@@ -158,7 +158,7 @@ export function PortfoliosPage() {
       {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
 
       {isLoading && <Skeleton className="h-32 w-full" />}
-      {isError && <ErrorState onRetry={() => refetch()} />}
+      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
 
       {data && data.length === 0 && (
         <EmptyState icon={<Briefcase className="h-8 w-8" />} title="还没有组合。点击「新建组合」开始。" />

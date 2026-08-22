@@ -31,10 +31,15 @@ Run from the repo root (`/mnt/c/Users/DesolateYH/GolandProjects/market`).
 
 ```bash
 cd backend && go build ./... && go test ./... ; cd ..
-cd frontend && npx tsc --noEmit && cd ..
+cd frontend && npx tsc -b && npm run lint && npx vitest run ; cd ..
 ```
 
-Abort the deploy if either fails.
+Abort the deploy if any of them fails.
+
+`tsc -b`, **not** `tsc --noEmit`: the root `tsconfig.json` is `{"files": [], "references": [...]}`,
+so `--noEmit` type-checks zero files and exits 0 no matter what is broken. It
+passed clean on a tree with four `TS2451 Cannot redeclare block-scoped variable`
+errors in it.
 
 ### 2. Commit before shipping
 

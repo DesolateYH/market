@@ -45,7 +45,7 @@ export function NotificationsPage() {
   const { confirm, confirmDialog } = useConfirm()
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [limit, setLimit] = useState(PAGE)
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['notifications', unreadOnly, limit],
     queryFn: () => listNotifications(unreadOnly, limit),
     // Only while paging — switching the unread filter must not keep the old list.
@@ -122,7 +122,7 @@ export function NotificationsPage() {
         }
       />
       {isLoading && <Skeleton className="h-32 w-full" />}
-      {isError && <ErrorState onRetry={() => refetch()} />}
+      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && <EmptyState title="暂无通知。" />}
       <div className="space-y-3">
         {data?.map((n) => {

@@ -237,7 +237,7 @@ export function AlertFormPage() {
   const queryClient = useQueryClient()
   const isEdit = !!id
 
-  const { data: existing, isLoading, isError, refetch } = useQuery({
+  const { data: existing, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['alert', id],
     queryFn: () => getAlert(id!),
     enabled: isEdit,
@@ -253,7 +253,7 @@ export function AlertFormPage() {
   // Falling through here used to render an empty 「新建告警」 form, so a retyped
   // rule was saved as a second copy of one that still exists.
   if (isEdit && (isError || !existing)) {
-    return <ErrorState hint="无法读取该规则" onRetry={() => refetch()} />
+    return <ErrorState hint="无法读取该规则" error={error} onRetry={() => refetch()} />
   }
   // Seeded by "为 <code> 设置告警" on a holdings row, so the rule doesn't have
   // to be retyped from scratch.

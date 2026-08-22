@@ -22,7 +22,7 @@ const FILTERABLE_STATUSES = ['running', 'completed', 'failed'] as const
 export function ReportRunsPage() {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['report-runs'], queryFn: () => listRuns(undefined, 50), refetchInterval: 5000 })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['report-runs'], queryFn: () => listRuns(undefined, 50), refetchInterval: 5000 })
   const del = useMutation({
     mutationFn: (runId: string) => deleteReportRun(runId),
     onSuccess: () => {
@@ -52,7 +52,7 @@ export function ReportRunsPage() {
       {confirmDialog}
       <PageHeader title="报表生成记录" />
       {isLoading && <Skeleton className="h-32 w-full" />}
-      {isError && <ErrorState onRetry={() => refetch()} />}
+      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && <EmptyState title="还没有生成记录。" />}
       {data && data.length > 0 && (
         <Card>

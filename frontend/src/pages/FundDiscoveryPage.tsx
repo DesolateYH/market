@@ -102,7 +102,7 @@ export function FundDiscoveryPage() {
         <CardHeader><CardTitle className="text-base">选择行业</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           {industries.isLoading ? <Skeleton className="h-9 w-full" /> : null}
-          {industries.isError ? <ErrorState onRetry={() => industries.refetch()} /> : null}
+          {industries.isError ? <ErrorState error={industries.error} onRetry={() => industries.refetch()} /> : null}
           <div className="flex flex-wrap gap-2">
             {industries.data?.map((ind) => (
               <FilterChip key={ind.key} active={industry === ind.key} onClick={() => setIndustry(ind.key)}>
@@ -130,9 +130,9 @@ export function FundDiscoveryPage() {
           say anything: without this the page flashes "还没有推荐" at people whose
           history is fine, then swaps it for the real picks. */}
       {runs.isLoading ? <Skeleton data-testid="runs-loading" className="h-48 w-full" /> : null}
-      {runs.isError ? <ErrorState onRetry={() => runs.refetch()} /> : null}
+      {runs.isError ? <ErrorState error={runs.error} onRetry={() => runs.refetch()} /> : null}
       {detail.isLoading ? <Skeleton className="h-48 w-full" /> : null}
-      {detail.isError ? <ErrorState onRetry={() => detail.refetch()} /> : null}
+      {detail.isError ? <ErrorState error={detail.error} onRetry={() => detail.refetch()} /> : null}
       {!detail.data && !detail.isLoading && !detail.isError && !runs.isLoading && !runs.isError ? (
         <EmptyState title="还没有推荐" hint="选择行业并点击「推荐优秀基金」后，结果会显示在这里" />
       ) : null}

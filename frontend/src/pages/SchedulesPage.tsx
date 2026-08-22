@@ -30,7 +30,7 @@ import {
 export function SchedulesPage() {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['schedules'], queryFn: listSchedules })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['schedules'], queryFn: listSchedules })
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['schedules'] })
   const toggle = useMutation({
@@ -60,7 +60,7 @@ export function SchedulesPage() {
       />
 
       {isLoading && <Skeleton className="h-32 w-full" />}
-      {isError && <ErrorState onRetry={() => refetch()} />}
+      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
 
       {data && data.length === 0 && (
         <EmptyState icon={<CalendarClock className="h-8 w-8" />} title="还没有调度任务。点击「新建调度」创建定时分析。" />

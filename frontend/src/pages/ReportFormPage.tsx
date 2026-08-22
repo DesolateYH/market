@@ -122,7 +122,7 @@ export function ReportFormPage() {
   const queryClient = useQueryClient()
   const isEdit = !!id
 
-  const { data: existing, isLoading, isError, refetch } = useQuery({ queryKey: ['report-template', id], queryFn: () => getTemplate(id!), enabled: isEdit })
+  const { data: existing, isLoading, isError, error, refetch } = useQuery({ queryKey: ['report-template', id], queryFn: () => getTemplate(id!), enabled: isEdit })
 
   const onDone = (savedId: string) => {
     queryClient.invalidateQueries({ queryKey: ['report-templates'] })
@@ -134,7 +134,7 @@ export function ReportFormPage() {
   // Falling through here used to render an empty 「新建报表模板」 form, so a
   // retyped template was created a second time instead of updating the old one.
   if (isEdit && (isError || !existing)) {
-    return <ErrorState hint="无法读取该模板" onRetry={() => refetch()} />
+    return <ErrorState hint="无法读取该模板" error={error} onRetry={() => refetch()} />
   }
   return (
     <div className="space-y-5">

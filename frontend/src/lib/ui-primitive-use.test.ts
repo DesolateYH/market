@@ -130,3 +130,37 @@ describe('empty states', () => {
     expect(uses.length).toBeGreaterThan(15)
   })
 })
+
+describe('error states', () => {
+  /**
+   * Rule 5: a failure has to say why. The backend writes its messages for this
+   * audience — "组合不存在", "行情数据源暂时不可用，请稍后重试" — and 25 of the 32
+   * `<ErrorState>` call sites passed nothing, so all of that was thrown away and
+   * the user got 「加载失败」 plus a retry button. The toast that carried the
+   * reason is gone by the time the page is read, and a reload never raises it
+   * again.
+   *
+   * Passing the error also decides whether 重试 is offered at all: a 404 answers
+   * the same way however many times it is asked.
+   */
+  const ERROR_STATE = /<ErrorState\b[^>]*>?/g
+
+  it('always hands ErrorState the failure it is reporting', () => {
+    const offenders: string[] = []
+    for (const [path, source] of Object.entries(SOURCES)) {
+      if (isTestFile(path)) continue
+      for (const usage of source.match(ERROR_STATE) ?? []) {
+        if (usage.includes('error=')) continue
+        offenders.push(`${path}: ${usage.trim()}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('is actually being used, so the rule above is not passing on an app with no error states', () => {
+    const uses = Object.entries(SOURCES)
+      .filter(([path]) => !isTestFile(path))
+      .flatMap(([, source]) => source.match(ERROR_STATE) ?? [])
+    expect(uses.length).toBeGreaterThan(25)
+  })
+})

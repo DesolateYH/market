@@ -13,7 +13,7 @@ import { getApiErrorMessage } from '@/lib/api'
 export function ReportsPage() {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['report-templates'], queryFn: listTemplates })
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['report-templates'], queryFn: listTemplates })
 
   const render = useMutation({
     mutationFn: (id: string) => renderTemplate(id),
@@ -57,7 +57,7 @@ export function ReportsPage() {
       />
 
       {isLoading && <Skeleton className="h-32 w-full" />}
-      {isError && <ErrorState onRetry={() => refetch()} />}
+      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && (
         <EmptyState icon={<FileText className="h-8 w-8" />} title="还没有报表模板。点击「新建模板」创建。" />
       )}

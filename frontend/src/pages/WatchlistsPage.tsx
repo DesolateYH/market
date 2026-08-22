@@ -115,7 +115,7 @@ export function WatchlistsPage() {
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
   const navigate = useNavigate()
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['watchlists'], queryFn: listWatchlists })
+  const { data, isLoading, isError, error: listError, refetch } = useQuery({ queryKey: ['watchlists'], queryFn: listWatchlists })
   const codes = useMemo(
     () => Array.from(new Set((data ?? []).flatMap((wl) => wl.items.map((it) => it.code)))),
     [data],
@@ -377,7 +377,7 @@ export function WatchlistsPage() {
 
       {isLoading && <Skeleton className="h-32 w-full" />}
 
-      {isError && <ErrorState onRetry={() => refetch()} />}
+      {isError && <ErrorState error={listError} onRetry={() => refetch()} />}
 
       {data && data.length === 0 && (
         <EmptyState title="还没有观察名单" hint="用上面的表单建一个，把关注的代码放进来" />

@@ -247,7 +247,7 @@ export function NewsPage() {
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-24 w-full" />)}
         </div>
       ) : null}
-      {active.isError ? <ErrorState onRetry={() => active.refetch()} /> : null}
+      {active.isError ? <ErrorState error={active.error} onRetry={() => active.refetch()} /> : null}
       {active.data && visible.length === 0 ? (
         scope === 'mine' ? (
           <EmptyState title="暂无与持仓相关的资讯" hint="资讯里还没提到你的持仓；补全持仓中文名可以提高匹配率" />

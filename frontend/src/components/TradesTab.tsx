@@ -126,7 +126,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
   const [yearFilter, setYearFilter] = useState('')
   const [visibleRows, setVisibleRows] = useState(TRADE_PAGE_SIZE)
   const [error, setError] = useState('')
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error: ledgerError, refetch } = useQuery({
     queryKey: ['trades', portfolioId],
     queryFn: () => listTrades(portfolioId),
   })
@@ -268,7 +268,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
   }
 
   if (isLoading) return <Skeleton className="h-32 w-full" />
-  if (isError || !data) return <ErrorState onRetry={() => refetch()} />
+  if (isError || !data) return <ErrorState error={ledgerError} onRetry={() => refetch()} />
 
   const { trades, basis } = data
   const skipped = basis.skipped_codes ?? []

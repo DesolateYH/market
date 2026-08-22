@@ -29,7 +29,7 @@ export function LoginEventsPage() {
   const [page, setPage] = useState(0)
 
   const { data: accounts } = useQuery({ queryKey: ['accounts'], queryFn: listAccounts })
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['login-events', userId, onlyFailures, page],
     queryFn: () =>
       listLoginEvents({
@@ -91,7 +91,7 @@ export function LoginEventsPage() {
           {/* An empty table after a failed request reads as "you have no login
               history", which for an audit log is the wrong thing to believe. */}
           {isError ? (
-            <ErrorState hint="无法读取访问记录" onRetry={() => void refetch()} className="m-4" />
+            <ErrorState hint="无法读取访问记录" error={error} onRetry={() => void refetch()} className="m-4" />
           ) : (
           <DataTable minWidth={720}>
             <TableHeader>
