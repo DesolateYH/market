@@ -197,3 +197,123 @@ func TestComputeRecommendationActionsConvertsInvalidTargetsToWatch(t *testing.T)
 		t.Fatalf("invalid target should become non-executable watch, got %+v", actions[0])
 	}
 }
+
+// Four clamps narrow a plan, and the two scaling ones said only that they had
+// fired: "买卖金额已按单日最大调仓比例缩放" — scaled from what, to what, against
+// which limit? The row it changed said nothing at all, so a ¥1,000 buy shown as
+// ¥228 looked like the number the AI asked for. Every other clamp in this file
+// names its limit; these now do too, and mark the rows they touched.
+func TestTurnoverScalingNamesTheLimitAndTheRowsItChanged(t *testing.T) {
+	actions, warnings := ComputeRecommendationActions(ComputeRecommendationActionsArgs{
+		Positions: []CurrentPosition{
+			{Code: "110011", Name: "Fund A", Amount: 6000},
+			{Code: "161725", Name: "Fund B", Amount: 4000},
+		},
+		CashAmount: 2000,
+		Targets: []RecommendationTarget{
+			{Code: "110011", Name: "Fund A", TargetWeight: 0.30, Reason: "trim", Validated: true},
+			{Code: "510300", Name: "ETF C", TargetWeight: 0.30, Reason: "add", IsNew: true, Validated: true},
+		},
+		Rules: RiskRules{MinCashWeight: 0.08, MaxAssetWeight: 0.30, MaxDailyTurnoverWeight: 0.25, MinTradeAmount: 100},
+	})
+
+	joined := strings.Join(warnings, "\n")
+	// 25% of ¥12,000 is a ¥3,000 budget; both the percentage and the money it
+	// works out to belong in the sentence.
+	for _, want := range []string{"25%", "3000"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("the turnover warning must name the limit (%q missing): %v", want, warnings)
+		}
+	}
+
+	scaled := 0
+	for _, action := range actions {
+		if action.Executable && strings.Contains(action.Warning, "缩放") {
+			scaled++
+		}
+	}
+	if scaled == 0 {
+		t.Fatalf("every row whose amount was scaled must say so: %+v", actions)
+	}
+}
+
+// Cash scaling is reachable by exactly one route, which is worth writing down.
+// Target weights are normalised to at most 1, so the buys they imply can never
+// exceed the sells they imply plus the cash on hand — sum(target-current) over
+// the positive side equals (T-1)*total plus the negative side, and T <= 1. The
+// only thing that breaks the identity is a sell being dropped for falling under
+// the minimum trade, which is what the tails below do.
+func TestCashScalingNamesWhatWasAvailable(t *testing.T) {
+	positions := []CurrentPosition{{Code: "110011", Name: "Core", Amount: 6040}}
+	for i := 0; i < 40; i++ {
+		positions = append(positions, CurrentPosition{
+			Code:   fmt.Sprintf("00%04d", i+1),
+			Name:   fmt.Sprintf("Tail %d", i+1),
+			Amount: 99,
+		})
+	}
+	_, warnings := ComputeRecommendationActions(ComputeRecommendationActionsArgs{
+		Positions:  positions,
+		CashAmount: 500,
+		Targets: []RecommendationTarget{
+			{Code: "110011", Name: "Core", TargetWeight: 0.9999, Reason: "consolidate", Validated: true},
+		},
+		Rules: RiskRules{MinCashWeight: 0, MaxAssetWeight: 1, MaxDailyTurnoverWeight: 1, MinTradeAmount: 100},
+	})
+
+	joined := strings.Join(warnings, "\n")
+	if !strings.Contains(joined, "可用资金") {
+		t.Fatalf("expected the cash scaling to fire: %v", warnings)
+	}
+	// The ¥500 of cash is the whole of what was available, the tails having
+	// been dropped; saying so is the difference between "we scaled it" and an
+	// explanation.
+	if !strings.Contains(joined, "500") {
+		t.Fatalf("the cash warning must name what was available: %v", warnings)
+	}
+}
+
+// The single-asset cap and the minimum-cash floor rewrite the weights the AI
+// asked for. Naming only the rule leaves the user unable to tell a 2% haircut
+// from a 20% one.
+func TestWeightClampsNameTheLimitAndTheOriginalWeight(t *testing.T) {
+	_, warnings := ComputeRecommendationActions(ComputeRecommendationActionsArgs{
+		CashAmount: 10000,
+		Targets: []RecommendationTarget{
+			{Code: "110011", Name: "Fund A", TargetWeight: 0.80, Reason: "conviction", Validated: true},
+			{Code: "161725", Name: "Fund B", TargetWeight: 0.60, Reason: "conviction", Validated: true},
+		},
+		Rules: RiskRules{MinCashWeight: 0.10, MaxAssetWeight: 0.30, MaxDailyTurnoverWeight: 1, MinTradeAmount: 100},
+	})
+
+	joined := strings.Join(warnings, "\n")
+	for _, want := range []string{"80.0%", "30%"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("the single-asset cap must name the original weight and the limit (%q missing): %v", want, warnings)
+		}
+	}
+	// Both were capped to 30%, summing to 60% — under the 90% investable
+	// ceiling, so the cash floor should not have fired at all.
+	if strings.Contains(joined, "最低现金比例") {
+		t.Fatalf("the cash floor fired when the targets already fit: %v", warnings)
+	}
+}
+
+func TestMinimumCashFloorNamesWhatItScaledTo(t *testing.T) {
+	_, warnings := ComputeRecommendationActions(ComputeRecommendationActionsArgs{
+		CashAmount: 10000,
+		Targets: []RecommendationTarget{
+			{Code: "110011", TargetWeight: 0.50, Validated: true},
+			{Code: "161725", TargetWeight: 0.50, Validated: true},
+		},
+		Rules: RiskRules{MinCashWeight: 0.20, MaxAssetWeight: 0.50, MaxDailyTurnoverWeight: 1, MinTradeAmount: 100},
+	})
+
+	joined := strings.Join(warnings, "\n")
+	// 100% of targets against a 20% cash floor: scaled down to 80%.
+	for _, want := range []string{"20%", "80.0%"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("the cash floor must name the limit and the result (%q missing): %v", want, warnings)
+		}
+	}
+}

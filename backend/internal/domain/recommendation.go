@@ -259,17 +259,21 @@ func ComputeRecommendationActions(args ComputeRecommendationActionsArgs) ([]Reco
 
 	actions, chaseWarnings := applyChaseGuard(actions, args.TodayChangePct, rules)
 	warnings = append(warnings, chaseWarnings...)
-	actions, scaledTurnover := scaleTurnover(actions, total*rules.MaxDailyTurnoverWeight)
-	if scaledTurnover {
-		warnings = append(warnings, "买卖金额已按单日最大调仓比例缩放")
+	actions, turnoverScaling := scaleTurnover(actions, total*rules.MaxDailyTurnoverWeight)
+	if turnoverScaling.applied {
+		warnings = append(warnings, fmt.Sprintf("买卖合计 %s 元超过单日最大调仓比例 %.0f%%（上限 %s 元），已按 %.0f%% 等比缩放",
+			moneyText(turnoverScaling.before), rules.MaxDailyTurnoverWeight*100,
+			moneyText(turnoverScaling.limit), turnoverScaling.ratio*100))
 	}
 	// Before the cash pass, not after: a sell dropped here is a sell that will
 	// not happen, and leaving it in would let the buys below be funded by money
 	// that never arrives.
 	actions, afterTurnover := enforceMinTradeAmount(actions, current, rules.MinTradeAmount)
-	actions, scaledCash := scaleBuysToCash(actions, args.CashAmount)
-	if scaledCash {
-		warnings = append(warnings, "买入金额已按可用现金和卖出金额缩放")
+	actions, cashScaling := scaleBuysToCash(actions, args.CashAmount)
+	if cashScaling.applied {
+		warnings = append(warnings, fmt.Sprintf("买入合计 %s 元超过可用资金 %s 元（现金 %s + 本次可卖出 %s），已按 %.0f%% 等比缩放",
+			moneyText(cashScaling.before), moneyText(cashScaling.limit),
+			moneyText(args.CashAmount), moneyText(cashScaling.limit-args.CashAmount), cashScaling.ratio*100))
 	}
 	actions, afterCash := enforceMinTradeAmount(actions, current, rules.MinTradeAmount)
 
@@ -362,8 +366,11 @@ func normalizedTargets(targets []RecommendationTarget, rules RiskRules) ([]Recom
 			target.TargetWeight = 0
 		}
 		if target.TargetWeight > rules.MaxAssetWeight {
+			// Naming the weight that was asked for as well as the limit: a 2%
+			// haircut and a 20% one read identically otherwise.
+			warnings = append(warnings, fmt.Sprintf("%s 目标仓位 %.1f%% 已按单标的上限 %.0f%% 截断",
+				target.Code, target.TargetWeight*100, rules.MaxAssetWeight*100))
 			target.TargetWeight = rules.MaxAssetWeight
-			warnings = append(warnings, fmt.Sprintf("%s 目标仓位已按单标的上限截断", target.Code))
 		}
 		sum += target.TargetWeight
 		out = append(out, target)
@@ -373,7 +380,8 @@ func normalizedTargets(targets []RecommendationTarget, rules RiskRules) ([]Recom
 		for i := range out {
 			out[i].TargetWeight *= ratio
 		}
-		warnings = append(warnings, "目标仓位合计已按最低现金比例缩放")
+		warnings = append(warnings, fmt.Sprintf("目标仓位合计 %.1f%% 超过可投上限（最低现金比例 %.0f%%），已等比缩放到 %.1f%%",
+			sum*100, rules.MinCashWeight*100, maxInvestWeight*100))
 	}
 	return out, warnings
 }
@@ -499,9 +507,18 @@ func actionForDelta(position CurrentPosition, target RecommendationTarget, total
 	return action
 }
 
-func scaleTurnover(actions []RecommendationAction, maxTurnover float64) ([]RecommendationAction, bool) {
+// amountScaling is what an equal-ratio pass did, so the caller can say it in a
+// sentence rather than announcing that something happened.
+type amountScaling struct {
+	applied bool
+	before  float64
+	limit   float64
+	ratio   float64
+}
+
+func scaleTurnover(actions []RecommendationAction, maxTurnover float64) ([]RecommendationAction, amountScaling) {
 	if maxTurnover <= 0 {
-		return actions, false
+		return actions, amountScaling{}
 	}
 	var turnover float64
 	for _, action := range actions {
@@ -510,18 +527,18 @@ func scaleTurnover(actions []RecommendationAction, maxTurnover float64) ([]Recom
 		}
 	}
 	if turnover <= maxTurnover || turnover == 0 {
-		return actions, false
+		return actions, amountScaling{}
 	}
 	ratio := maxTurnover / turnover
 	for i := range actions {
 		if actions[i].Executable && (actions[i].Type == RecommendationActionBuy || actions[i].Type == RecommendationActionSell) {
-			actions[i].Amount = roundMoney(actions[i].Amount * ratio)
+			actions[i].Amount = scaleActionAmount(&actions[i], ratio, "单日调仓上限")
 		}
 	}
-	return actions, true
+	return actions, amountScaling{applied: true, before: turnover, limit: maxTurnover, ratio: ratio}
 }
 
-func scaleBuysToCash(actions []RecommendationAction, cashAmount float64) ([]RecommendationAction, bool) {
+func scaleBuysToCash(actions []RecommendationAction, cashAmount float64) ([]RecommendationAction, amountScaling) {
 	var buys float64
 	var sells float64
 	for _, action := range actions {
@@ -537,15 +554,25 @@ func scaleBuysToCash(actions []RecommendationAction, cashAmount float64) ([]Reco
 	}
 	available := cashAmount + sells
 	if buys <= available || buys == 0 {
-		return actions, false
+		return actions, amountScaling{}
 	}
 	ratio := available / buys
 	for i := range actions {
 		if actions[i].Executable && actions[i].Type == RecommendationActionBuy {
-			actions[i].Amount = roundMoney(actions[i].Amount * ratio)
+			actions[i].Amount = scaleActionAmount(&actions[i], ratio, "可用资金")
 		}
 	}
-	return actions, true
+	return actions, amountScaling{applied: true, before: buys, limit: available, ratio: ratio}
+}
+
+// scaleActionAmount rewrites one amount and records what it was. The row is
+// where the user reads the number, and a ¥1,000 buy shown as ¥228 with nothing
+// beside it reads as the figure the AI asked for.
+func scaleActionAmount(action *RecommendationAction, ratio float64, because string) float64 {
+	original := action.Amount
+	action.Warning = joinRecommendationWarnings(action.Warning,
+		fmt.Sprintf("原为 %s 元，按%s缩放为 %.0f%%", moneyText(original), because, ratio*100))
+	return roundMoney(original * ratio)
 }
 
 func roundMoney(value float64) float64 {

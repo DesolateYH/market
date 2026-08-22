@@ -280,7 +280,15 @@ function ActionGroup({
                 <div className="text-xs text-muted-foreground">{action.code}</div>
               </div>
               <div className="text-muted-foreground">
-                {action.reason}{action.warning ? ` · ${action.warning}` : ''}
+                {action.reason}
+                {/* The AI's reason and what the risk rules then did to the
+                    amount are two different claims. Run together after a 「·」
+                    they read as one sentence from the model, which is the
+                    opposite of the point — these say the number on the right is
+                    not the number the model asked for. */}
+                {action.warning ? (
+                  <div className="mt-0.5 text-xs text-foreground/70">{action.warning}</div>
+                ) : null}
                 {riskNote ? <div>风险提示：{riskNote}</div> : null}
               </div>
               <div className="text-right">
