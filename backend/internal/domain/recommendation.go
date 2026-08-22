@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -238,7 +240,7 @@ func ComputeRecommendationActions(args ComputeRecommendationActionsArgs) ([]Reco
 		}
 		targeted[code] = struct{}{}
 		position := current[code]
-		actions = append(actions, actionForDelta(position, target, total, rules))
+		actions = append(actions, actionForDelta(position, target, total))
 	}
 	for _, code := range order {
 		if _, ok := targeted[code]; ok {
@@ -246,8 +248,14 @@ func ComputeRecommendationActions(args ComputeRecommendationActionsArgs) ([]Reco
 		}
 		position := current[code]
 		target := RecommendationTarget{Code: code, Name: position.Name, TargetWeight: 0, Reason: "不在目标仓位中", Validated: true}
-		actions = append(actions, actionForDelta(position, target, total, rules))
+		actions = append(actions, actionForDelta(position, target, total))
 	}
+
+	// The minimum-trade floor is applied three times, because three later steps
+	// can push an amount back under it. Settling the dust first also keeps it
+	// out of the turnover and cash ratios, so a handful of ¥50 tails cannot
+	// crowd out a trade that is worth making.
+	actions, tooSmall := enforceMinTradeAmount(actions, current, rules.MinTradeAmount)
 
 	actions, chaseWarnings := applyChaseGuard(actions, args.TodayChangePct, rules)
 	warnings = append(warnings, chaseWarnings...)
@@ -255,11 +263,92 @@ func ComputeRecommendationActions(args ComputeRecommendationActionsArgs) ([]Reco
 	if scaledTurnover {
 		warnings = append(warnings, "买卖金额已按单日最大调仓比例缩放")
 	}
+	// Before the cash pass, not after: a sell dropped here is a sell that will
+	// not happen, and leaving it in would let the buys below be funded by money
+	// that never arrives.
+	actions, afterTurnover := enforceMinTradeAmount(actions, current, rules.MinTradeAmount)
 	actions, scaledCash := scaleBuysToCash(actions, args.CashAmount)
 	if scaledCash {
 		warnings = append(warnings, "买入金额已按可用现金和卖出金额缩放")
 	}
+	actions, afterCash := enforceMinTradeAmount(actions, current, rules.MinTradeAmount)
+
+	tooSmall = append(tooSmall, afterTurnover...)
+	tooSmall = append(tooSmall, afterCash...)
+	if len(tooSmall) > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d 个标的的调整额低于最小交易金额 %s 元，未列入本次交易：%s",
+			len(tooSmall), moneyText(rules.MinTradeAmount), codePreview(tooSmall)))
+	}
 	return actions, warnings
+}
+
+// minTradeCodePreview caps how many codes the run-level warning spells out. The
+// count is stated before the list, so a trimmed tail cannot be read as the
+// whole set.
+const minTradeCodePreview = 10
+
+func codePreview(codes []string) string {
+	if len(codes) <= minTradeCodePreview {
+		return strings.Join(codes, "、")
+	}
+	return strings.Join(codes[:minTradeCodePreview], "、") + " 等"
+}
+
+// moneyText writes an amount without the trailing zeroes %.2f would add, so the
+// ¥100 floor reads as "100" rather than "100.00".
+func moneyText(value float64) string {
+	return strconv.FormatFloat(roundMoney(value), 'f', -1, 64)
+}
+
+// enforceMinTradeAmount rewrites every buy/sell whose amount is under the
+// minimum. The chase guard already re-checks the floor against the amount it
+// trimmed; turnover and cash scaling did not, and both multiply every trade by
+// the same ratio — so a ¥1,000 buy scaled by 0.05 shipped as an executable ¥50,
+// under the very floor that would have suppressed it before scaling. Cash
+// scaling can go further: with no cash and no surviving sells the ratio is 0,
+// and the row kept Type=buy with Amount=0, putting "买入 ETF C ¥0.00" into the
+// trade list pasted into a brokerage app and counting it in the "will execute N
+// buys" confirmation.
+//
+// Returns the codes it suppressed so the caller can say so once at run level.
+// The row itself moves into 持有/观察, where nothing would otherwise distinguish
+// "the AI wanted this left alone" from "the AI wanted it moved and we overruled
+// that".
+func enforceMinTradeAmount(actions []RecommendationAction, current map[string]CurrentPosition, minAmount float64) ([]RecommendationAction, []string) {
+	suppressed := []string{}
+	for i := range actions {
+		action := actions[i]
+		if !action.Executable {
+			continue
+		}
+		if action.Type != RecommendationActionBuy && action.Type != RecommendationActionSell {
+			continue
+		}
+		if action.Amount >= minAmount {
+			continue
+		}
+		actions[i] = suppressSmallTrade(action, current[action.Code].Amount > 0, minAmount)
+		suppressed = append(suppressed, action.Code)
+	}
+	return actions, suppressed
+}
+
+// suppressSmallTrade turns a trade not worth making into the state that
+// describes what will actually happen. A position the account holds stays
+// held; a target it never bought becomes a watch item — "持有" for something
+// owned in zero amount claims a position that does not exist, and watch is the
+// group whose amount column reads 暂不建仓 rather than 无需调整.
+func suppressSmallTrade(action RecommendationAction, held bool, minAmount float64) RecommendationAction {
+	intended := action.Amount
+	action.Type = RecommendationActionHold
+	if !held {
+		action.Type = RecommendationActionWatch
+	}
+	action.Amount = 0
+	action.Executable = false
+	action.Warning = joinRecommendationWarnings(action.Warning,
+		fmt.Sprintf("调整额 %s 元低于最小交易金额 %s 元，本次不交易", moneyText(intended), moneyText(minAmount)))
+	return action
 }
 
 func normalizedTargets(targets []RecommendationTarget, rules RiskRules) ([]RecommendationTarget, []string) {
@@ -375,7 +464,7 @@ func joinRecommendationWarnings(existing, added string) string {
 	return existing + "；" + added
 }
 
-func actionForDelta(position CurrentPosition, target RecommendationTarget, total float64, rules RiskRules) RecommendationAction {
+func actionForDelta(position CurrentPosition, target RecommendationTarget, total float64) RecommendationAction {
 	currentWeight := 0.0
 	if total > 0 {
 		currentWeight = position.Amount / total
@@ -391,7 +480,11 @@ func actionForDelta(position CurrentPosition, target RecommendationTarget, total
 		Reason:        target.Reason,
 		Executable:    false,
 	}
-	if math.Abs(delta) < rules.MinTradeAmount {
+	// Target already met to the cent: a genuine hold, nothing intended and so
+	// nothing overruled. Every other delta becomes a trade here, and
+	// enforceMinTradeAmount decides whether it is worth making — the same pass
+	// that re-checks the scaled amounts, so the rule lives in one place.
+	if roundMoney(math.Abs(delta)) == 0 {
 		return action
 	}
 	if delta > 0 {

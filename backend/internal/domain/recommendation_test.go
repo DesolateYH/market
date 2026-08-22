@@ -1,6 +1,10 @@
 package domain
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestRiskProfileRules(t *testing.T) {
 	tests := []struct {
@@ -55,6 +59,122 @@ func TestComputeRecommendationActionsAppliesCashAndTurnoverRules(t *testing.T) {
 	}
 	if buyAmount+sellAmount > 300.0001 {
 		t.Fatalf("turnover should be capped to 25%% of 1200, got buy+sell=%v", buyAmount+sellAmount)
+	}
+}
+
+// The chase guard re-checks the ¥100 floor against the amount it trimmed
+// (TestChaseGuardTurnsDustBuysIntoWatch). Turnover and cash scaling did not,
+// even though they multiply every trade by the same ratio: a ¥4,000 sell scaled
+// by 0.025 shipped as an executable ¥100-under trade.
+func TestComputeRecommendationActionsReappliesMinTradeAmountAfterScaling(t *testing.T) {
+	actions, _ := ComputeRecommendationActions(ComputeRecommendationActionsArgs{
+		Positions: []CurrentPosition{
+			{Code: "110011", Name: "Fund A", Amount: 5000},
+			{Code: "161725", Name: "Fund B", Amount: 5000},
+		},
+		CashAmount: 0,
+		Targets: []RecommendationTarget{
+			{Code: "110011", Name: "Fund A", TargetWeight: 0.10, Reason: "trim", Validated: true},
+			{Code: "161725", Name: "Fund B", TargetWeight: 0.40, Reason: "add", Validated: true},
+		},
+		// A 1% turnover budget on ¥10,000 is ¥100 against ~¥4,000 of raw
+		// trades, so every amount is scaled by about 0.025.
+		Rules: RiskRules{MinCashWeight: 0.08, MaxAssetWeight: 0.40, MaxDailyTurnoverWeight: 0.01, MinTradeAmount: 100},
+	})
+	for _, action := range actions {
+		if action.Executable && action.Amount < 100 {
+			t.Fatalf("scaling produced an executable trade below the ¥100 minimum: %+v", action)
+		}
+	}
+}
+
+// With no cash and no surviving sells, scaleBuysToCash divides by available=0
+// and every buy becomes ¥0 — while keeping Type=buy and Executable=true. That
+// put "买入 Core ¥0.00" into the copied trade list and counted it in the
+// "will execute N buys" confirmation.
+//
+// The book here is the shape that reaches it: one core holding plus forty ¥99
+// tails the plan wants consolidated into it. Each tail is under the ¥100 floor,
+// so none is sold, and nothing is left to pay for the top-up.
+func TestComputeRecommendationActionsNeverShipsAnUnfundedBuy(t *testing.T) {
+	positions := []CurrentPosition{{Code: "110011", Name: "Core", Amount: 6040}}
+	for i := 0; i < 40; i++ {
+		positions = append(positions, CurrentPosition{
+			Code:   fmt.Sprintf("00%04d", i+1),
+			Name:   fmt.Sprintf("Tail %d", i+1),
+			Amount: 99,
+		})
+	}
+	actions, warnings := ComputeRecommendationActions(ComputeRecommendationActionsArgs{
+		Positions:  positions,
+		CashAmount: 0,
+		Targets: []RecommendationTarget{
+			{Code: "110011", Name: "Core", TargetWeight: 0.9999, Reason: "consolidate into the core", Validated: true},
+		},
+		Rules: RiskRules{MinCashWeight: 0, MaxAssetWeight: 1, MaxDailyTurnoverWeight: 1, MinTradeAmount: 100},
+	})
+	for _, action := range actions {
+		if action.Executable && action.Amount < 100 {
+			t.Fatalf("executable trade below the ¥100 minimum: %+v", action)
+		}
+	}
+	if !strings.Contains(strings.Join(warnings, "\n"), "最小交易金额") {
+		t.Fatalf("expected a run-level warning naming the minimum-trade rule, got %+v", warnings)
+	}
+	core := findAction(t, actions, "110011")
+	if core.Type == RecommendationActionBuy {
+		t.Fatalf("an unfundable top-up must not stay a buy: %+v", core)
+	}
+	if core.Warning == "" {
+		t.Fatalf("the suppressed top-up must say why: %+v", core)
+	}
+}
+
+// The minimum-trade rule used to be the one clamp that left no trace: every
+// other one appends a warning. A target the AI wanted moved, suppressed for
+// being a small delta, rendered as 持有 · 无需调整 — indistinguishable from the AI
+// having recommended holding it.
+func TestComputeRecommendationActionsSaysWhenATradeWasTooSmallToMake(t *testing.T) {
+	actions, _ := ComputeRecommendationActions(ComputeRecommendationActionsArgs{
+		Positions:  []CurrentPosition{{Code: "110011", Name: "Fund A", Amount: 1000}},
+		CashAmount: 0,
+		// 98% of ¥1,000 lands ¥20 away from the current amount.
+		Targets: []RecommendationTarget{
+			{Code: "110011", Name: "Fund A", TargetWeight: 0.98, Reason: "keep as is", Validated: true},
+		},
+		Rules: RiskRules{MinCashWeight: 0, MaxAssetWeight: 1, MaxDailyTurnoverWeight: 1, MinTradeAmount: 100},
+	})
+	if len(actions) != 1 {
+		t.Fatalf("expected one action, got %+v", actions)
+	}
+	if actions[0].Type != RecommendationActionHold {
+		t.Fatalf("a sub-minimum delta on a held position should stay held, got %+v", actions[0])
+	}
+	if actions[0].Warning == "" {
+		t.Fatalf("a suppressed trade must say why it was suppressed: %+v", actions[0])
+	}
+}
+
+// A target the account does not hold, whose buy is suppressed, is not being
+// "held" — there is nothing to hold. It belongs with the watch items, the one
+// group whose amount column reads 暂不建仓 rather than 无需调整.
+func TestComputeRecommendationActionsWatchesRatherThanHoldsAnUnboughtTarget(t *testing.T) {
+	actions, _ := ComputeRecommendationActions(ComputeRecommendationActionsArgs{
+		Positions:  []CurrentPosition{{Code: "110011", Name: "Fund A", Amount: 10000}},
+		CashAmount: 50,
+		Targets: []RecommendationTarget{
+			{Code: "110011", Name: "Fund A", TargetWeight: 0.99, Reason: "core", Validated: true},
+			// 0.1% of ~¥10,050 is ~¥10: a real intention, too small to trade.
+			{Code: "510300", Name: "ETF C", TargetWeight: 0.001, Reason: "toe in", IsNew: true, Validated: true},
+		},
+		Rules: RiskRules{MinCashWeight: 0, MaxAssetWeight: 1, MaxDailyTurnoverWeight: 1, MinTradeAmount: 100},
+	})
+	etf := findAction(t, actions, "510300")
+	if etf.Type != RecommendationActionWatch {
+		t.Fatalf("a target that was never bought should be a watch item, got %+v", etf)
+	}
+	if etf.Executable {
+		t.Fatalf("watch items are not executable: %+v", etf)
 	}
 }
 
