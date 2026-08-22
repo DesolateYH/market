@@ -323,6 +323,13 @@ func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []Im
 
 	// Slices finish out of order, so progress counts how many are done rather
 	// than which one is running: "3/11" is the honest version of that.
+	//
+	// The increment and the report are one step. Releasing the lock in between
+	// let the worker that took 3 report before the worker that took 2, so the
+	// line the user reads counted backwards and the final event was whichever
+	// worker won the race rather than the last to finish — an import that
+	// stopped at "4/5 段" and never filled. Serialising the callback costs a
+	// mutex hold per slice against a read that takes up to 90 seconds.
 	var doneMu sync.Mutex
 	done := 0
 	// The count and its emission stay inside one lock. Incrementing under the
@@ -359,9 +366,13 @@ func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []Im
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
-			// Out of budget before this slice even started.
+			// Out of budget before this slice even started. It is finished all
+			// the same — as a failure — and has to be counted, or the progress
+			// line stops short of the total and reads as a hang while the
+			// import goes on to return its warnings.
 			wg.Done()
 			errs[i] = fmt.Errorf("识别超时：整体时间已用完（上限 %s），这一段没来得及识别", budget)
+			finished()
 			continue
 		}
 		go func(i int, slice ImportImage) {
@@ -586,17 +597,19 @@ func (s PortfolioImportService) fillCandidates(ctx context.Context, items []doma
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
+	// One step, for the reason spelled out in recognizeSlices: lookups also
+	// finish out of order, and a count reported outside the lock arrives out of
+	// order with it.
 	var doneMu sync.Mutex
 	done := 0
 	finished := func() {
 		doneMu.Lock()
+		defer doneMu.Unlock()
 		done++
-		current := done
-		doneMu.Unlock()
 		report(onProgress, domain.AnalysisProgress{
 			Stage:   domain.StageMatch,
-			Message: fmt.Sprintf("正在匹配基金代码 %d/%d", current, len(items)),
-			Current: current,
+			Message: fmt.Sprintf("正在匹配基金代码 %d/%d", done, len(items)),
+			Current: done,
 			Total:   len(items),
 		})
 	}
@@ -608,8 +621,11 @@ func (s PortfolioImportService) fillCandidates(ctx context.Context, items []doma
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
+			// Counted like the slices above: this lookup is over, and leaving
+			// it out would park the count below the total.
 			wg.Done()
 			items[i].Warnings = append(items[i].Warnings, "代码匹配超时，请手动填写代码")
+			finished()
 			continue
 		}
 		go func(i int) {

@@ -837,6 +837,152 @@ func (r *recordingProgress) at(stage domain.AnalysisStage) []domain.AnalysisProg
 	return out
 }
 
+// progressRecorder watches the progress callback for the two things a counter
+// shown to a user has to guarantee: it never goes down, and it is never being
+// written by two workers at once. The sleep widens the window — slices finish
+// within microseconds of each other against a fake, so without it an
+// interleaving would only show up occasionally.
+type progressRecorder struct {
+	stage domain.AnalysisStage
+
+	mu       sync.Mutex
+	seen     []int
+	total    int
+	inFlight int
+	overlaps int
+}
+
+func (r *progressRecorder) fn() func(domain.AnalysisProgress) {
+	return func(p domain.AnalysisProgress) {
+		if p.Stage != r.stage {
+			return
+		}
+		r.mu.Lock()
+		r.inFlight++
+		if r.inFlight > 1 {
+			r.overlaps++
+		}
+		r.seen = append(r.seen, p.Current)
+		if p.Total > r.total {
+			r.total = p.Total
+		}
+		r.mu.Unlock()
+
+		time.Sleep(2 * time.Millisecond)
+
+		r.mu.Lock()
+		r.inFlight--
+		r.mu.Unlock()
+	}
+}
+
+// check asserts the sequence the user actually watched.
+func (r *progressRecorder) check(t *testing.T) {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.overlaps > 0 {
+		t.Fatalf("progress was reported by %d overlapping calls: the count and the report are not one step, so the numbers can arrive out of order (%v)", r.overlaps, r.seen)
+	}
+	for i := 1; i < len(r.seen); i++ {
+		if r.seen[i] < r.seen[i-1] {
+			t.Fatalf("progress counted backwards: %v", r.seen)
+		}
+	}
+	if len(r.seen) == 0 {
+		t.Fatal("no progress was reported at all")
+	}
+	if last := r.seen[len(r.seen)-1]; last != r.total {
+		t.Fatalf("progress stopped at %d of %d: the bar never fills (%v)", last, r.total, r.seen)
+	}
+}
+
+// The count was incremented under a lock and reported after releasing it, so
+// the worker that took 3 could report before the worker that took 2: the line
+// the user reads counted backwards, and the final event was whichever worker
+// won the race rather than the last one to finish. Slicing is concurrent by
+// design, so the increment and the report have to be one step.
+func TestImportScreenshotProgressOnlyEverCountsUp(t *testing.T) {
+	vision := &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{
+		1: {{Name: "华夏成长混合", Amount: 500}},
+	}}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	recorder := &progressRecorder{stage: domain.StageRecognize}
+
+	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image:      ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		OnProgress: recorder.fn(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	recorder.check(t)
+}
+
+// Name matching runs concurrently for the same reason and had the same shape of
+// bug, so it gets the same guarantee.
+func TestImportScreenshotMatchProgressOnlyEverCountsUp(t *testing.T) {
+	vision := &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{
+		1: {{Name: "华夏成长混合", Amount: 500}, {Name: "易方达蓝筹", Amount: 600}},
+		2: {{Name: "兴全合润", Amount: 700}, {Name: "中欧医疗", Amount: 800}},
+		3: {{Name: "招商中证白酒", Amount: 900}},
+	}}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	recorder := &progressRecorder{stage: domain.StageMatch}
+
+	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image:      ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		OnProgress: recorder.fn(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	recorder.check(t)
+}
+
+// A slice dropped because the overall budget ran out before it started reported
+// nothing at all, so the count stopped short of the total — the import finished
+// with warnings while the progress line still read "正在识别截图 2/5 段". Those
+// slices are finished, as failures, and have to be counted as such.
+func TestImportScreenshotProgressReachesTotalWhenSlicesRunOutOfBudget(t *testing.T) {
+	// Taller than 6 slices on purpose: only a slice that never gets a
+	// concurrency slot takes the never-started path, and the first wave is
+	// visionSliceConcurrency wide.
+	blocked := map[int]bool{}
+	for i := 2; i <= 20; i++ {
+		blocked[i] = true
+	}
+	vision := &fakeVisionStructurer{
+		bySlice:    map[int][]domain.ImportedHoldingDraft{1: {{Name: "第一段基金", Amount: 100}}},
+		blockSlice: blocked,
+	}
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Vision:  vision,
+		Matcher: fakeFundMatcher{},
+	})
+	svc.sliceTimeout = 5 * time.Second
+	svc.visionBudget = 150 * time.Millisecond
+	recorder := &progressRecorder{stage: domain.StageRecognize}
+
+	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image:      ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 1400)},
+		OnProgress: recorder.fn(),
+	}); err != nil {
+		t.Fatalf("a partial read must not fail the import: %v", err)
+	}
+	if recorder.total <= visionSliceConcurrency {
+		t.Fatalf("this test needs more slices than the %d-wide first wave, got %d — otherwise no slice takes the never-started path", visionSliceConcurrency, recorder.total)
+	}
+	recorder.check(t)
+}
+
 // A long screenshot takes minutes to read. Without numbers behind it, a spinner
 // is indistinguishable from the hang this used to be.
 func TestImportScreenshotReportsProgressPerSlice(t *testing.T) {
