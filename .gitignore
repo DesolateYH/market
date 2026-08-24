@@ -27,4 +27,8 @@ backend/data/
 # Research scratch output
 tmp_research_out/
 
+# Generated report site (rebuilt by scripts/publish-report.sh from tmp_research_out)
+deploy/static/reports/*
+!deploy/static/reports/.gitkeep
+
 .superpowers/
