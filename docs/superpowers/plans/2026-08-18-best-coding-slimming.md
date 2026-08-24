@@ -1114,3 +1114,14 @@ git log --oneline -1
 5. 纪律未丢失：0.5 节复盘表覆盖了 state 里的每个方向且每行都有反向证据检索结果；台账当日追加了新增/删除/翻转与 ≤5 条 `reject`
 6. `news_key.txt` 与 `news_titles.txt` 都已落盘，且**没有**生成 `news_all.txt`
 7. 再下一次研判时确认步骤 2 走的是 state 路径（未读昨天的 md），报告体积没有反弹
+
+---
+
+## 实施后记
+
+Task 1 的 `check_report.py` 实际实现与本计划正文给出的代码**有出入**，以 `/Users/ws.qiu/.claude/skills/best-coding/scripts/check_report.py` 为准。计划里那版 `match_key()` 有两个会让校验器静默放行的洞，都是在 TDD 与 review 中暴露的：
+
+1. `str.startswith` 无边界，`## 0.2 收盘前速览` 会被合法 key `0.` 前缀吞掉；`## 0.5.4 自我质证` 会被 `0.5` 吞掉。修法：key 之后紧跟数字或 `.` 时不算匹配。
+2. 二级标题不在白名单时字节被丢弃，不计入任何小节。修法：`key is None` **或** `(level, key) not in ALLOWED` 都走 stray 桶并上报字节数，保证每个二级小节的字节要么进预算桶、要么进 stray 桶。
+
+最终 16 个测试通过。若要重跑本计划，Task 1 请直接用仓库里的实现，不要照抄正文代码。
