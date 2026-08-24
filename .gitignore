@@ -31,4 +31,9 @@ tmp_research_out/
 deploy/static/reports/*
 !deploy/static/reports/.gitkeep
 
+# Android signing (keystore 放仓库外，口令走环境变量)
+*.jks
+*.keystore
+mobile/.keystore-env
+
 .superpowers/

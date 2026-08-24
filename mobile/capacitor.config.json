@@ -1,0 +1,9 @@
+{
+  "appId": "com.wsqiu.market",
+  "appName": "Market",
+  "webDir": "www",
+  "server": {
+    "url": "http://example.com",
+    "errorPath": "error.html"
+  }
+}

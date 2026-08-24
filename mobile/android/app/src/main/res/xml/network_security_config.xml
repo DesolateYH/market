@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 只为线上这台服务器放开明文 HTTP。其余域名一律仍走 HTTPS。
+         服务器补上 HTTPS 之后，删掉这个文件并去掉 AndroidManifest 里的引用即可。 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">example.com</domain>
+    </domain-config>
+</network-security-config>
