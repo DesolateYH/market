@@ -24,4 +24,7 @@ frontend/*.local
 # SQLite database (contains user secrets)
 backend/data/
 
+# Research scratch output
+tmp_research_out/
+
 .superpowers/
