@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动画面：跟随主题的纯色底，加载动画由 SplashScreen 插件的 spinner 提供
+     （见 capacitor.config.json 的 plugins.SplashScreen）。
+     Capacitor 自带的那套 logo splash.png 已删掉——那是它的品牌 logo，不该出现在这个 app 里。 -->
+<color xmlns:android="http://schemas.android.com/apk/res/android"
+       android:color="@color/splashBackground" />

@@ -13,6 +13,9 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- splash 淡出后到远程页面画出来之间还有一小段，那段露出的是窗口背景。
+             默认是白色，深色模式下会闪一下白。指到跟随主题的颜色上。 -->
+        <item name="android:windowBackground">@color/splashBackground</item>
     </style>
 
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 对齐前端 index.css 深色主题的 background 变量（hsl 222.2 84% 4.9%） -->
+    <color name="splashBackground">#020817</color>
+</resources>

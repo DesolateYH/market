@@ -5,5 +5,15 @@
   "server": {
     "url": "http://example.com",
     "errorPath": "error.html"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 2000,
+      "launchAutoHide": true,
+      "launchFadeOutDuration": 300,
+      "showSpinner": true,
+      "androidSpinnerStyle": "large",
+      "spinnerColor": "#888888"
+    }
   }
 }

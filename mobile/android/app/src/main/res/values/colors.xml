@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 对齐前端 index.css 浅色主题的 background 变量（hsl 0 0% 100%）。
+         深色值在 values-night/colors.xml，Android 跟随系统深色开关切换，
+         而 WebView 里的 prefers-color-scheme 也跟随同一个开关，所以两边总是一致，
+         不会出现"白 splash 接深色页面"的闪光。 -->
+    <color name="splashBackground">#FFFFFF</color>
+</resources>
