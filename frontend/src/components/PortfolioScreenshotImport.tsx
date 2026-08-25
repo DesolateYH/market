@@ -11,6 +11,7 @@ import {
 } from '@/lib/portfolio-import-api'
 import type { HoldingInput } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
+import { compressScreenshot } from '@/lib/compress-screenshot'
 import { useTaskCenter } from './task-center-context'
 
 type DraftRow = ImportedHoldingPreview & { code: string; amountText: string }
@@ -164,8 +165,9 @@ export function PortfolioScreenshotImport({ mode, portfolioId, adoptImportId, on
     setIsUploading(true)
     try {
       const declared = Number(totalText)
+      // A phone's PNG screenshot can exceed the server's 8MB cap on its own.
       const queued = await enqueuePortfolioScreenshotImport(
-        file,
+        await compressScreenshot(file),
         totalText.trim() !== '' && Number.isFinite(declared) ? declared : undefined,
       )
       // The previous preview is superseded, and its rows would otherwise sit

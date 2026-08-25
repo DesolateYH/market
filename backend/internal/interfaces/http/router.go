@@ -157,7 +157,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		loginEvents.Use(RequireAdmin())
 		loginEvents.GET("", args.LoginEventHandler.List)
 
-		api.POST("/portfolio-imports/screenshot", requestSizeLimit(8<<20), args.PortfolioImportHandler.UploadScreenshot)
+		api.POST("/portfolio-imports/screenshot", requestSizeLimit(screenshotUploadBodyLimit), args.PortfolioImportHandler.UploadScreenshot)
 		api.POST("/portfolio-imports/text", args.PortfolioImportHandler.ImportText)
 		// The upload answers with a task id; this is where its result is collected,
 		// including by a page that was reloaded while recognition was still running.
@@ -207,7 +207,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		// handler branches on the content type itself. The size limit is the guard
 		// that matters for an upload route.
 		api.POST("/assistant/turn", simpleRateLimit(assistantTurnsPerMinute, time.Minute),
-			requestSizeLimit(8<<20), args.AssistantHandler.Turn)
+			requestSizeLimit(screenshotUploadBodyLimit), args.AssistantHandler.Turn)
 		api.POST("/assistant/apply", requireJSONContentType(), args.AssistantHandler.Apply)
 		api.GET("/portfolios/:id/runs", args.PortfolioHandler.ListRuns)
 		api.GET("/portfolios/:id/export", args.PortfolioHandler.Export)

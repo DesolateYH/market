@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { getApiErrorMessage } from '@/lib/api'
 import { assistantTurn, assistantTurnWithImage, type Proposal } from '@/lib/assistant-api'
+import { compressScreenshot } from '@/lib/compress-screenshot'
 import { clearHistory, loadHistory, saveHistory, type ChatMessage } from '@/lib/assistant-history'
 import { OPEN_ASSISTANT } from '@/lib/assistant-open'
 import { getMyAIModel } from '@/lib/me-api'
@@ -107,13 +108,14 @@ export function AssistantDrawer() {
   }
 
   const upload = useMutation({
-    mutationFn: (args: { file: File; message: string; history: ChatMessage[]; intent?: string }) =>
+    mutationFn: async (args: { file: File; message: string; history: ChatMessage[]; intent?: string }) =>
       assistantTurnWithImage({
         message: args.message,
         portfolio_id: portfolioIdFromPath(pathname) || undefined,
         intent: args.intent,
         history: args.history,
-        image: args.file,
+        // A phone's PNG screenshot can exceed the server's 8MB cap on its own.
+        image: await compressScreenshot(args.file),
       }),
     onSuccess: (result) => {
       setBubbles((current) => [

@@ -46,7 +46,9 @@ func newImportTestRig(userID string) *importTestRig {
 	handler := NewPortfolioImportHandler(rig.importer, rig.store, rig.registry)
 	rig.router = gin.New()
 	rig.router.Use(func(c *gin.Context) { c.Set(ctxUserID, userID); c.Next() })
-	rig.router.POST("/api/portfolio-imports/screenshot", handler.UploadScreenshot)
+	// The same body cap the real router mounts: without it the rig can pass an
+	// upload the production route would kill mid-parse with the wrong message.
+	rig.router.POST("/api/portfolio-imports/screenshot", requestSizeLimit(screenshotUploadBodyLimit), handler.UploadScreenshot)
 	rig.router.POST("/api/portfolio-imports/text", handler.ImportText)
 	rig.router.GET("/api/portfolio-imports/:id", handler.Preview)
 	return rig
@@ -153,6 +155,23 @@ func TestPortfolioImportHandlerRejectsOversizedImage(t *testing.T) {
 	}
 	if tasks := rig.registry.SnapshotFor("u1"); len(tasks) != 0 {
 		t.Fatalf("an oversized upload must not queue anything, got %+v", tasks)
+	}
+}
+
+// Past the route's own body cap the multipart parse dies mid-read; the answer
+// must still name the size, not claim no file was chosen. A real phone
+// screenshot hit exactly this on 2026-08-25.
+func TestPortfolioImportHandlerNamesTheSizeWhenTheBodyCapKillsTheParse(t *testing.T) {
+	rig := newImportTestRig("u1")
+
+	rec := httptest.NewRecorder()
+	rig.router.ServeHTTP(rec, screenshotUpload(t, make([]byte, screenshotUploadBodyLimit+1), ""))
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "8MB") {
+		t.Fatalf("expected the size in the answer, got %s", rec.Body.String())
 	}
 }
 

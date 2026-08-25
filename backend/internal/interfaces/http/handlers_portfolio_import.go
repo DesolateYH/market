@@ -31,10 +31,17 @@ func NewPortfolioImportHandler(importer PortfolioImportUseCase, store *applicati
 	return PortfolioImportHandler{importer: importer, store: store, tasks: tasks}
 }
 
-// maxUploadedImageBytes is the ceiling for one screenshot. It matches the route's
-// requestSizeLimit, so an oversized file is refused with a sentence rather than a
-// truncated read.
+// maxUploadedImageBytes is the ceiling for one screenshot.
 const maxUploadedImageBytes = 8 << 20
+
+// screenshotUploadBodyLimit caps the whole multipart request on the two routes
+// that accept a screenshot. It sits a megabyte ABOVE the image ceiling on
+// purpose: when the two were equal, an image at or near the ceiling blew the
+// body cap mid-parse — boundary and form fields count too — and the user was
+// told "请先选择要识别的截图" about a screenshot they had very much selected.
+// With headroom, everything up to the image ceiling parses and the size check
+// below answers with the honest sentence.
+const screenshotUploadBodyLimit = maxUploadedImageBytes + 1<<20
 
 // readUploadedImage pulls the "image" part out of a multipart request and answers
 // with it, or writes the error and returns false.
@@ -44,6 +51,14 @@ const maxUploadedImageBytes = 8 << 20
 func readUploadedImage(c *gin.Context) (application.ImportImage, bool) {
 	file, err := c.FormFile("image")
 	if err != nil {
+		// A body that blew the route cap dies here too, mid-parse. That is a
+		// size problem, not a missing file — saying "请先选择" to someone who
+		// just picked a 10MB screenshot sends them hunting the wrong bug.
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 8MB 上限，请压缩后重试")
+			return application.ImportImage{}, false
+		}
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请先选择要识别的截图")
 		return application.ImportImage{}, false
 	}
