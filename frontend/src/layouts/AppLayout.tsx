@@ -6,6 +6,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { adminGroup, navGroups } from '@/lib/nav-items'
 import { BottomNav } from '@/mobile/BottomNav'
 import { useAndroidBack } from '@/mobile/use-android-back'
+import { UpdatePrompt } from '@/mobile/UpdatePrompt'
 import { BuildInfo } from '@/components/BuildInfo'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer'
@@ -296,6 +297,8 @@ export function AppLayout() {
           wrapper rather than on the landmark, so it skips the header too; landing
           on the landmark would still leave five header controls to tab through. */}
       <SidebarInset>
+        {/* No-op outside the Android shell, like useAndroidBack above. */}
+        <UpdatePrompt />
         <DefaultPassphraseBanner />
         {isMobile ? (
           // h-12 rather than h-14, and three controls rather than five: the phone

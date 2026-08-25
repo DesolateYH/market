@@ -26,6 +26,7 @@ function stubBridge() {
           return Promise.resolve({ remove })
         },
         exitApp,
+        getInfo: () => Promise.resolve({ build: '1', version: '1.0' }),
       },
     },
   }

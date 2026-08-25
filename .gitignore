@@ -31,6 +31,10 @@ tmp_research_out/
 deploy/static/reports/*
 !deploy/static/reports/.gitkeep
 
+# APK release artifacts (rebuilt by mobile/release.sh)
+deploy/static/app/*
+!deploy/static/app/.gitkeep
+
 # Android signing (keystore 放仓库外，口令走环境变量)
 *.jks
 *.keystore

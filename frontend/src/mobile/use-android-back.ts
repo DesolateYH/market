@@ -1,33 +1,8 @@
 import { useEffect } from 'react'
-
-/**
- * The shape of the pieces of Capacitor's runtime bridge this file uses.
- *
- * Declared locally rather than imported from `@capacitor/app`: the page is served
- * from the web and the Android shell only points a WebView at it, so the frontend
- * has no Capacitor packages and every desktop visitor would otherwise download a
- * plugin wrapper for a bridge that is not there. The native side injects
- * `window.Capacitor` before the app boots, and these three calls are the whole
- * surface we need off it.
- */
-type CapacitorBridge = {
-  isNativePlatform?: () => boolean
-  Plugins?: {
-    App?: {
-      addListener: (
-        event: 'backButton',
-        handler: (event: { canGoBack: boolean }) => void,
-      ) => Promise<{ remove: () => Promise<void> }>
-      exitApp: () => Promise<void>
-    }
-  }
-}
-
-declare global {
-  interface Window {
-    Capacitor?: CapacitorBridge
-  }
-}
+// The bridge type (and the window.Capacitor declaration) lives in bridge.ts,
+// shared with use-app-update.ts — two competing `declare global` blocks would
+// not compile.
+import '@/mobile/bridge'
 
 /**
  * Makes the Android back gesture mean what it means in every other Android app.
