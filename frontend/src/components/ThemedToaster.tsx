@@ -19,7 +19,7 @@ export function ThemedToaster() {
       // which inside an edge-to-edge Android WebView is behind the status bar.
       // A non-number offset is passed through as a raw CSS value, so calc() with
       // the inset works; the inset is 0 in a browser, leaving 2rem as before.
-      offset="calc(2rem + env(safe-area-inset-top))"
+      offset="calc(2rem + var(--sa-top))"
     />
   )
 }

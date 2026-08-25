@@ -143,6 +143,28 @@
 }
 
 @layer base {
+  /**
+   * Where the safe-area insets actually come from.
+   *
+   * `env(safe-area-inset-*)` is not enough inside the Android shell. Capacitor's
+   * SystemBars plugin reads the real insets natively — system bars *and* display
+   * cutout — and writes them onto <html> as `--safe-area-inset-*`. It only lets
+   * the WebView resolve `env()` itself on WebView 140 and newer
+   * (WEBVIEW_VERSION_WITH_SAFE_AREA_FIX in SystemBars.java); below that the
+   * env() values stay 0 and the custom properties are the only source. Reading
+   * env() alone left the header and the assistant's close button under the
+   * status bar on exactly those devices.
+   *
+   * Order matters: Capacitor's property first, env() as the fallback, 0 last for
+   * a desktop browser where neither exists.
+   */
+  :root {
+    --sa-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+    --sa-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+    --sa-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+    --sa-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  }
+
   /* Tells the UA which palette to use for controls we don't style ourselves
      (checkbox, select popups, scrollbars); without it they render light-mode
      white on top of the dark theme. */

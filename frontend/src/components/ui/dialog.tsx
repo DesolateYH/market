@@ -27,7 +27,7 @@ export const DialogContent = React.forwardRef<
         // Android WebView 100vh is the whole screen including the strip the status
         // bar sits on, so a full-height dialog centred with a 1rem margin put its
         // first line under the clock. The insets are 0 everywhere else.
-        'max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto rounded-lg border border-border bg-background p-5 shadow-lg focus:outline-hidden',
+        'max-h-[calc(100dvh-2rem-var(--sa-top)-var(--sa-bottom))] overflow-y-auto rounded-lg border border-border bg-background p-5 shadow-lg focus:outline-hidden',
         className,
       )}
       {...props}

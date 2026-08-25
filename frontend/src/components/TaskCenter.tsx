@@ -59,7 +59,7 @@ export function TaskCenter() {
   return (
     // Lifted clear of the phone's bottom bar, which owns the last 3.5rem plus
     // the gesture area. At bottom-4 the panel sat on top of the nav.
-    <div className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]">
+    <div className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] max-md:bottom-[calc(4.5rem+var(--sa-bottom))]">
       {open && (
         <div className="mb-2 max-h-[60vh] overflow-auto rounded-lg border border-border bg-card shadow-lg">
           <div className="flex items-center justify-between border-b border-border px-3 py-2 text-sm font-medium">

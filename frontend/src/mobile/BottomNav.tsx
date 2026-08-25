@@ -38,14 +38,14 @@ function Tab({ to, label, icon: Icon, end }: (typeof tabs)[number]) {
  * one thing this app gets asked to do on a phone rather than at a desk. The other
  * ten pages reach the reader through `/more`.
  *
- * `env(safe-area-inset-bottom)` keeps the labels clear of the gesture bar. Android
+ * `var(--sa-bottom)` keeps the labels clear of the gesture bar. Android
  * 16 draws the app edge to edge whether or not it asks to.
  */
 export function BottomNav() {
   return (
     <nav
       aria-label="主导航"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur pb-[var(--sa-bottom)]"
     >
       <div className="relative flex h-14 items-stretch">
         <Tab {...tabs[0]} />

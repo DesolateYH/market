@@ -41,7 +41,7 @@ export const SheetContent = React.forwardRef<
       // stays 1rem there.
       className={cn(
         'fixed inset-y-0 z-50 w-64 overflow-y-auto overscroll-contain border-border bg-background px-4 shadow-lg focus:outline-hidden',
-        'pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))]',
+        'pt-[calc(1rem+var(--sa-top))] pb-[calc(1rem+var(--sa-bottom))]',
         side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
         className,
       )}
@@ -51,7 +51,7 @@ export const SheetContent = React.forwardRef<
       {/* Absolute positioning measures from the border edge, not the padding
           box, so top-3 alone would land the close button inside the status bar
           strip the panel now pads away from. */}
-      <DialogPrimitive.Close className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" aria-label="关闭">
+      <DialogPrimitive.Close className="absolute right-3 top-[calc(0.75rem+var(--sa-top))] inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" aria-label="关闭">
         <X className="h-4 w-4" />
       </DialogPrimitive.Close>
       {children}

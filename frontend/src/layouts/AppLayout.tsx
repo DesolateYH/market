@@ -5,6 +5,7 @@ import { useAuth } from '@/components/auth-context'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { adminGroup, navGroups } from '@/lib/nav-items'
 import { BottomNav } from '@/mobile/BottomNav'
+import { useAndroidBack } from '@/mobile/use-android-back'
 import { BuildInfo } from '@/components/BuildInfo'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer'
@@ -270,6 +271,9 @@ export function AppLayout() {
   // Drives which shell renders. The hook reads the width in its lazy initializer,
   // so the first paint is already the right one — no flip from rail to bottom bar.
   const isMobile = useIsMobile()
+  // No-ops outside the Android shell. Mounted here because the layout is the one
+  // component alive for the whole session.
+  useAndroidBack()
 
   return (
     <SidebarProvider>
@@ -297,7 +301,7 @@ export function AppLayout() {
           // h-12 rather than h-14, and three controls rather than five: the phone
           // spends the reclaimed height on content. pt-[safe-area] clears the
           // status bar, which Android 16 draws the app underneath.
-          <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur">
+          <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 pt-[var(--sa-top)] backdrop-blur">
             <CurrentPageMobile />
             <div className="ml-auto flex items-center gap-0.5">
               <SearchTrigger />
@@ -325,7 +329,7 @@ export function AppLayout() {
         <div
           id="main-content"
           tabIndex={-1}
-          className="flex-1 px-4 py-6 focus:outline-none max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:px-8 md:pt-6"
+          className="flex-1 px-4 py-6 focus:outline-none max-md:pb-[calc(4.5rem+var(--sa-bottom))] md:px-8 md:pt-6"
         >
           <div className="mx-auto max-w-6xl">
             {/* Pages are code-split; show a placeholder while a chunk loads. */}
