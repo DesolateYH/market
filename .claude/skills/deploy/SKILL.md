@@ -22,6 +22,12 @@ production server and rolls the Docker Compose stack.
 - `/root/market/deploy/.env` — holds real admin password + proxy config. The sync below
   never writes into `deploy/`, so it is safe. Never run `rsync --delete` or overwrite it.
 - The host `/root/.claude` + `/root/.claude.json` mounts (ACP login state).
+- **Before scp-ing any file into `/root/market/deploy/` (compose, nginx conf), diff it
+  against the server copy first.** The server copy accumulates hand-applied additions,
+  and overwriting blind erases them: on 2026-08-25 an scp of docker-compose.yml dropped
+  the server-only `./static/sg-furniture` and `./static/wolf` mounts and both pages
+  silently fell through to the SPA. Anything the diff surfaces belongs in the repo copy
+  — server-only config does not survive the next deploy.
 
 ## Procedure
 
