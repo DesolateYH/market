@@ -20,6 +20,18 @@ export const chartTooltipProps = {
 export const chartAxisProps = {
   tick: { fontSize: 11, fill: 'hsl(var(--muted-foreground))' },
   stroke: 'hsl(var(--border))',
+  /**
+   * The minimum gap recharts will leave between two tick labels before it drops
+   * one of them. The default is 5px, which on a 350px phone chart is every date
+   * in a 90-day series printed on top of the next — a grey smear along the axis
+   * that reads as neither dates nor decoration.
+   *
+   * 32 is roughly one `MM-DD` at 11px plus air. Because recharts decides per
+   * render from the width it actually has, the same number thins the axis on a
+   * phone and leaves a desktop chart untouched — which is why this is here
+   * rather than behind a breakpoint.
+   */
+  minTickGap: 32,
 } as const
 
 export const chartGridStroke = 'hsl(var(--border))'

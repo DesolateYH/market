@@ -9,5 +9,17 @@ import { useTheme } from '@/components/theme-context'
  */
 export function ThemedToaster() {
   const { resolvedTheme } = useTheme()
-  return <Toaster theme={resolvedTheme} richColors closeButton position="top-right" />
+  return (
+    <Toaster
+      theme={resolvedTheme}
+      richColors
+      closeButton
+      position="top-right"
+      // sonner's default 32px offset is measured from the top of the viewport,
+      // which inside an edge-to-edge Android WebView is behind the status bar.
+      // A non-number offset is passed through as a raw CSS value, so calc() with
+      // the inset works; the inset is 0 in a browser, leaving 2rem as before.
+      offset="calc(2rem + env(safe-area-inset-top))"
+    />
+  )
 }

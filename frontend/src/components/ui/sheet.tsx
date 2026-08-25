@@ -33,15 +33,25 @@ export const SheetContent = React.forwardRef<
       // inset-y-0 pins the panel to the viewport height, so anything taller
       // than the screen was simply cut off with no way to reach it — an admin's
       // 12-item nav does not fit an iPhone SE, and nothing fits in landscape.
+      //
+      // The vertical padding adds the safe-area insets to that 1rem. inset-y-0
+      // reaches the physical top and bottom of an edge-to-edge Android WebView,
+      // which put the assistant's title under the status bar and its send button
+      // under the gesture bar. The insets are 0 in a browser, so the padding
+      // stays 1rem there.
       className={cn(
-        'fixed inset-y-0 z-50 w-64 overflow-y-auto overscroll-contain border-border bg-background p-4 shadow-lg focus:outline-hidden',
+        'fixed inset-y-0 z-50 w-64 overflow-y-auto overscroll-contain border-border bg-background px-4 shadow-lg focus:outline-hidden',
+        'pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))]',
         side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
         className,
       )}
       {...props}
     >
       {title === '' ? null : <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>}
-      <DialogPrimitive.Close className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" aria-label="关闭">
+      {/* Absolute positioning measures from the border edge, not the padding
+          box, so top-3 alone would land the close button inside the status bar
+          strip the panel now pads away from. */}
+      <DialogPrimitive.Close className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" aria-label="关闭">
         <X className="h-4 w-4" />
       </DialogPrimitive.Close>
       {children}

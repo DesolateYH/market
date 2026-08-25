@@ -24,4 +24,12 @@ describe('chart theme', () => {
   it('shares the grid stroke the charts were already using', () => {
     expect(isToken(chartGridStroke)).toBe(true)
   })
+
+  // recharts defaults this to 5px, which on a 350px phone chart prints every
+  // date in a 90-day series on top of the next. It decides per render from the
+  // width it has, so one number thins a phone axis and leaves a desktop one
+  // alone — the reason this is not behind a breakpoint.
+  it('leaves enough room between date ticks to read one', () => {
+    expect(chartAxisProps.minTickGap).toBeGreaterThanOrEqual(24)
+  })
 })
