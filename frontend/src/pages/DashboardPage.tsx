@@ -18,6 +18,7 @@ import { downloadUrl } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusClass, runStatusLabel } from '@/lib/run-labels'
 import { formatAmount, formatMoney } from '@/lib/format-number'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { openDownload } from '@/lib/auth-token'
 
 /**
@@ -182,7 +183,43 @@ function dayHint(
   return '按最新行情估算'
 }
 
-function StatCard({ title, children, hint }: { title: string; children: React.ReactNode; hint?: React.ReactNode }) {
+/**
+ * One figure, as a card on a desktop and as a row on a phone.
+ *
+ * Six of these stacked as cards is about 600px of scrolling before the page shows
+ * anything else, and the reader opened the app for the first two. On a phone the
+ * balance keeps its size (`hero`) and the rest become label-left, value-right
+ * rows off a shared divider.
+ *
+ * The hints survive the shrink. Every one of them exists because the bare number
+ * misleads — a total that excludes archived books, a gain measured against only
+ * the positions that recorded a cost, fees already inside the realised figure. A
+ * compact row is worth two lines; a confident wrong number is not worth any.
+ */
+function StatCard({ title, children, hint, hero }: { title: string; children: React.ReactNode; hint?: React.ReactNode; hero?: boolean }) {
+  const isMobile = useIsMobile()
+
+  if (isMobile) {
+    if (hero) {
+      return (
+        <div data-testid={`stat-${title}`}>
+          <div className="text-xs text-muted-foreground">{title}</div>
+          <div className="mt-0.5 text-3xl font-bold tabular-nums text-foreground">{children}</div>
+          {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+        </div>
+      )
+    }
+    return (
+      <div data-testid={`stat-${title}`} className="border-t border-border py-2.5">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="shrink-0 text-xs text-muted-foreground">{title}</span>
+          <span className="min-w-0 text-right text-base font-medium tabular-nums text-foreground">{children}</span>
+        </div>
+        {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+      </div>
+    )
+  }
+
   return (
     <Card data-testid={`stat-${title}`}>
       <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle></CardHeader>
@@ -335,8 +372,11 @@ export function DashboardPage() {
         actions={<Button asChild><Link to="/quick-analyze"><TrendingUp className="h-4 w-4" /> 发起分析</Link></Button>}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {/* No gap on a phone: the rows carry their own top border, so a gap would
+          leave the dividers floating clear of the text they separate. */}
+      <div className="grid grid-cols-1 gap-4 max-md:gap-0 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
+          hero
           title="总资产"
           hint={
             `持仓 ${formatAmount(data.total_invested)} · 现金 ${formatAmount(data.total_cash)}` +

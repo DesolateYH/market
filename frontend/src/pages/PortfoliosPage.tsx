@@ -18,8 +18,11 @@ import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { openDownload } from '@/lib/auth-token'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { PortfolioList } from '@/mobile/PortfolioList'
 
 export function PortfoliosPage() {
+  const isMobile = useIsMobile()
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
   const [comparing, setComparing] = useState<string[]>([])
   const [showArchived, setShowArchived] = useState(false)
@@ -241,6 +244,12 @@ export function PortfoliosPage() {
         </button>
       )}
 
+      {/* One row per book on a phone; the card grid below is the desktop's. The
+          cards carry nine figures each, which is a screen and a half per book on
+          a 390px viewport — see mobile/PortfolioList for what a row keeps. */}
+      {isMobile ? (
+        <PortfolioList portfolios={visible} dayPnLOf={(p) => bookDayPnL(p.holdings, quoteByCode)} />
+      ) : (
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {visible.map((p) => {
           const dayPnL = bookDayPnL(p.holdings, quoteByCode)
@@ -315,6 +324,7 @@ export function PortfoliosPage() {
           )
         })}
       </div>
+      )}
     </div>
   )
 }

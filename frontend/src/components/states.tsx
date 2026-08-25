@@ -5,6 +5,19 @@ import { Button } from '@/components/ui/button'
 import { getApiErrorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
+/**
+ * The title block every page opens with.
+ *
+ * On a phone the app header already names the route, so a 2xl repeat of it
+ * directly underneath is the same word twice and about 40px of the little
+ * vertical room there is. The h1 stays in the document for screen readers and
+ * for the heading outline — it is only visually hidden.
+ *
+ * The actions row is the other reason this component knows about phones: pages
+ * carry up to a dozen buttons, which wrap into a wall above the content. Below
+ * `md` they scroll sideways in one line instead, so the first two stay put and
+ * the rest are a swipe away rather than a scroll past.
+ */
 export function PageHeader({ title, subtitle, actions, className }: {
   title: string
   subtitle?: string
@@ -13,11 +26,18 @@ export function PageHeader({ title, subtitle, actions, className }: {
 }) {
   return (
     <div className={cn('flex flex-wrap items-start justify-between gap-3', className)}>
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
+      <div className="min-w-0">
+        {/* Visually hidden rather than absent: the heading outline and any screen
+            reader still need it, and the app header only paints pixels. */}
+        <h1 className="text-2xl font-bold tracking-tight text-foreground max-md:sr-only">{title}</h1>
+        {/* The subtitle says something the route name cannot, so it stays. */}
+        {subtitle && <p className="text-sm text-muted-foreground md:mt-1">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap max-md:overflow-x-auto max-md:overscroll-x-contain max-md:pb-1 max-md:[&>*]:shrink-0">
+          {actions}
+        </div>
+      )}
     </div>
   )
 }

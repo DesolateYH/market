@@ -84,4 +84,32 @@ describe('states', () => {
     expect(screen.getByText('仪表盘')).toBeInTheDocument()
     expect(screen.getByText('act')).toBeInTheDocument()
   })
+
+  // The app header names the route on a phone, so the h1 would be the same word
+  // twice and 40px of the little vertical room there is. It stays in the document
+  // for the heading outline; only the pixels go.
+  it('PageHeader hides the title visually on a phone but keeps it readable', () => {
+    render(<PageHeader title="仪表盘" />)
+    const heading = screen.getByRole('heading', { name: '仪表盘' })
+    expect(heading.className).toContain('max-md:sr-only')
+  })
+
+  // Pages carry up to a dozen buttons. Wrapped, they build a wall above the
+  // content; in one sideways-scrolling line the first two stay put.
+  it('PageHeader scrolls its actions sideways on a phone instead of wrapping', () => {
+    render(<PageHeader title="组合" actions={<button>act</button>} />)
+    const row = screen.getByText('act').parentElement!
+    expect(row.className).toContain('max-md:flex-nowrap')
+    expect(row.className).toContain('max-md:overflow-x-auto')
+    // Without this the buttons compress to fit rather than overflow, and a
+    // sideways scroller with nothing to scroll is just a squashed row.
+    expect(row.className).toContain('max-md:[&>*]:shrink-0')
+  })
+
+  // The route name cannot carry it, so it is the one line that stays visible.
+  it('PageHeader keeps the subtitle on a phone', () => {
+    render(<PageHeader title="组合" subtitle="共 3 本账" />)
+    const subtitle = screen.getByText('共 3 本账')
+    expect(subtitle.className).not.toContain('sr-only')
+  })
 })
