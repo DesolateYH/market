@@ -113,6 +113,20 @@ describe('AppLayout', () => {
     expect(screen.getByText('管理')).toBeInTheDocument()
   })
 
+  // Tailwind heights are border-box: a fixed h-12 plus pt-[var(--sa-top)] left
+  // the content 48px minus the inset — on a hole-punch screen the icons climbed
+  // halfway under the cutout. The header has to grow by the inset instead.
+  it('grows the phone header by the top inset instead of eating the content strip', () => {
+    const restore = useMobileViewport()
+    try {
+      renderLayout('user')
+      const header = document.querySelector('header')!
+      expect(header.className).toContain('h-[calc(3rem+var(--sa-top))]')
+    } finally {
+      restore()
+    }
+  })
+
   // The drawer is gone: thirteen items behind a hamburger cost two taps per page
   // change. The bottom bar carries the four routes worth a permanent slot and
   // sends the rest to /more.

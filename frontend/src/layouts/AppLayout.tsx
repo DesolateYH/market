@@ -301,10 +301,14 @@ export function AppLayout() {
         <UpdatePrompt />
         <DefaultPassphraseBanner />
         {isMobile ? (
-          // h-12 rather than h-14, and three controls rather than five: the phone
-          // spends the reclaimed height on content. pt-[safe-area] clears the
-          // status bar, which Android 16 draws the app underneath.
-          <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 pt-[var(--sa-top)] backdrop-blur">
+          // 3rem rather than h-14's, and three controls rather than five: the
+          // phone spends the reclaimed height on content. pt-[safe-area] clears
+          // the status bar, which Android 16 draws the app underneath — and the
+          // height grows by that same inset, because Tailwind heights are
+          // border-box: a fixed h-12 plus the padding squeezed the content into
+          // 48px minus the inset, which put the icons halfway under the cutout
+          // of a hole-punch screen.
+          <header className="sticky top-0 z-30 flex h-[calc(3rem+var(--sa-top))] shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 pt-[var(--sa-top)] backdrop-blur">
             <CurrentPageMobile />
             <div className="ml-auto flex items-center gap-0.5">
               <SearchTrigger />
