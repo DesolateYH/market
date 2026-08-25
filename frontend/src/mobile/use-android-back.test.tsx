@@ -11,7 +11,10 @@ type BackHandler = (event: { canGoBack: boolean }) => void
 
 /**
  * Stands in for the bridge the native shell injects. `addListener` hands back the
- * registered handler so a test can fire a back gesture at it.
+ * registered handler so a test can fire a back gesture at it. It returns the
+ * handle SYNCHRONOUSLY — that is what the shell's generated bridge does, and the
+ * mismatch with @capacitor/core's promise-returning shape is exactly the bug
+ * that crashed the app at startup.
  */
 function stubBridge() {
   const exitApp = vi.fn().mockResolvedValue(undefined)
@@ -23,7 +26,7 @@ function stubBridge() {
       App: {
         addListener: (_event, h) => {
           handler = h
-          return Promise.resolve({ remove })
+          return { remove }
         },
         exitApp,
         getInfo: () => Promise.resolve({ build: '1', version: '1.0' }),

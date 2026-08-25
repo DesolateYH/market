@@ -36,8 +36,10 @@ export function useAndroidBack(): void {
     let remove: (() => Promise<void>) | undefined
     let cancelled = false
 
-    void app
-      .addListener('backButton', ({ canGoBack }) => {
+    void (async () => {
+      // `await`, never `.then`: the shell's generated bridge hands the handle
+      // back synchronously, and calling `.then` on it crashed at startup.
+      const handle = await app.addListener('backButton', ({ canGoBack }) => {
         // Radix marks the content of each open layer; the last one in the
         // document is the topmost, which is the one Escape will close.
         if (document.querySelector('[role="dialog"][data-state="open"]')) {
@@ -50,11 +52,10 @@ export function useAndroidBack(): void {
         }
         void app.exitApp()
       })
-      .then((handle) => {
-        // The effect can be torn down before the bridge resolves.
-        if (cancelled) void handle.remove()
-        else remove = handle.remove
-      })
+      // The effect can be torn down before the bridge resolves.
+      if (cancelled) void handle.remove()
+      else remove = handle.remove
+    })()
 
     return () => {
       cancelled = true

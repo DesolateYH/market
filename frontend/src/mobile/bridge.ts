@@ -11,6 +11,15 @@
 
 export type PluginListenerHandle = { remove: () => Promise<void> }
 
+/**
+ * In this shell the bridge JS is generated natively (JSExport.getPluginJS), and
+ * there `addListener` returns the handle SYNCHRONOUSLY — unlike @capacitor/core's
+ * runtime, which returns a promise. Calling `.then` on it crashed the app at
+ * startup on a real phone. The union forces every caller through `await`, which
+ * accepts both shapes.
+ */
+export type AddListenerResult = PluginListenerHandle | Promise<PluginListenerHandle>
+
 export type CapacitorBridge = {
   isNativePlatform?: () => boolean
   Plugins?: {
@@ -18,7 +27,7 @@ export type CapacitorBridge = {
       addListener: (
         event: 'backButton',
         handler: (event: { canGoBack: boolean }) => void,
-      ) => Promise<PluginListenerHandle>
+      ) => AddListenerResult
       exitApp: () => Promise<void>
       /** `build` is the Android versionCode, as a string. */
       getInfo: () => Promise<{ build: string; version: string }>
@@ -28,7 +37,7 @@ export type CapacitorBridge = {
       addListener: (
         event: 'downloadProgress',
         handler: (event: { percent: number }) => void,
-      ) => Promise<PluginListenerHandle>
+      ) => AddListenerResult
       downloadAndInstall: (options: { url: string; sha256: string }) => Promise<void>
     }
   }

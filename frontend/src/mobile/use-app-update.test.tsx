@@ -10,6 +10,9 @@ type ProgressHandler = (event: { percent: number }) => void
  * reporting the installed versionCode, and our AppUpdate plugin. `fire` drives
  * download-progress events at whatever handler the hook registered;
  * `resolve`/`reject` settle the in-flight downloadAndInstall call.
+ *
+ * `addListener` returns its handle synchronously, matching the shell's generated
+ * bridge (JSExport.getPluginJS) rather than @capacitor/core's promise shape.
  */
 function stubBridge(installedBuild = '1') {
   let handler: ProgressHandler | undefined
@@ -32,7 +35,7 @@ function stubBridge(installedBuild = '1') {
       AppUpdate: {
         addListener: (_event, h) => {
           handler = h
-          return Promise.resolve({ remove })
+          return { remove }
         },
         downloadAndInstall,
       },
