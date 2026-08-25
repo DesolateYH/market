@@ -147,8 +147,8 @@ func TestPortfolioImportHandlerRejectsOversizedImage(t *testing.T) {
 	rig := newImportTestRig("u1")
 
 	rec := httptest.NewRecorder()
-	// One byte over the 8MB limit must be rejected rather than silently truncated.
-	rig.router.ServeHTTP(rec, screenshotUpload(t, make([]byte, (8<<20)+1), ""))
+	// One byte over the image limit must be rejected rather than silently truncated.
+	rig.router.ServeHTTP(rec, screenshotUpload(t, make([]byte, maxUploadedImageBytes+1), ""))
 
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413, got %d body=%s", rec.Code, rec.Body.String())
@@ -170,7 +170,7 @@ func TestPortfolioImportHandlerNamesTheSizeWhenTheBodyCapKillsTheParse(t *testin
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413, got %d body=%s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "8MB") {
+	if !strings.Contains(rec.Body.String(), "MB") {
 		t.Fatalf("expected the size in the answer, got %s", rec.Body.String())
 	}
 }

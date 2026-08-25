@@ -165,7 +165,8 @@ export function PortfolioScreenshotImport({ mode, portfolioId, adoptImportId, on
     setIsUploading(true)
     try {
       const declared = Number(totalText)
-      // A phone's PNG screenshot can exceed the server's 8MB cap on its own.
+      // Re-encoded first: smaller and faster over the wire, and a scrolling
+      // PNG capture can exceed even the server's 18MB cap on its own.
       const queued = await enqueuePortfolioScreenshotImport(
         await compressScreenshot(file),
         totalText.trim() !== '' && Number.isFinite(declared) ? declared : undefined,

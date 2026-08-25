@@ -31,8 +31,12 @@ func NewPortfolioImportHandler(importer PortfolioImportUseCase, store *applicati
 	return PortfolioImportHandler{importer: importer, store: store, tasks: tasks}
 }
 
-// maxUploadedImageBytes is the ceiling for one screenshot.
-const maxUploadedImageBytes = 8 << 20
+// maxUploadedImageBytes is the ceiling for one screenshot. 18MB, because the
+// binding constraint is nginx's client_max_body_size of 20m, not this service:
+// the body limit below needs headroom under nginx, and this needs headroom
+// under the body limit. Downstream is safe at this size — a tall screenshot is
+// re-cut into per-screen slices before any model sees it.
+const maxUploadedImageBytes = 18 << 20
 
 // screenshotUploadBodyLimit caps the whole multipart request on the two routes
 // that accept a screenshot. It sits a megabyte ABOVE the image ceiling on
@@ -56,7 +60,7 @@ func readUploadedImage(c *gin.Context) (application.ImportImage, bool) {
 		// just picked a 10MB screenshot sends them hunting the wrong bug.
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 8MB 上限，请压缩后重试")
+			writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 18MB 上限，请压缩后重试")
 			return application.ImportImage{}, false
 		}
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请先选择要识别的截图")
@@ -85,7 +89,7 @@ func readUploadedImage(c *gin.Context) (application.ImportImage, bool) {
 		return application.ImportImage{}, false
 	}
 	if len(bytes) > maxUploadedImageBytes {
-		writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 8MB 上限，请压缩后重试")
+		writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 18MB 上限，请压缩后重试")
 		return application.ImportImage{}, false
 	}
 
@@ -139,7 +143,7 @@ func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
 		Import: &task.PortfolioImportSpec{ImportID: importID, TotalAmount: totalAmount},
 	})
 	if err != nil {
-		// Nothing will ever read this screenshot, so do not hold 8MB of it until
+		// Nothing will ever read this screenshot, so do not hold 18MB of it until
 		// the entry expires.
 		h.store.Drop(importID)
 		writeTaskEnqueueError(c, err)

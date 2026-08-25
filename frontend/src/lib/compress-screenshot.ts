@@ -1,8 +1,8 @@
 /**
  * Shrinks a screenshot before upload, the way every mainstream app does.
  *
- * The server refuses images over 8MB, and a modern phone's PNG screenshot can
- * blow straight past that — the user can neither shrink their screen nor pick a
+ * The server caps uploads at 18MB — roomy, but a scrolling PNG capture can
+ * still blow past it — the user can neither shrink their screen nor pick a
  * smaller format. Re-encoding as JPEG keeps every pixel (text must stay legible
  * for OCR) and typically lands under a megabyte.
  *
