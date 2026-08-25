@@ -11,7 +11,16 @@ export const TabsList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <TabsPrimitive.List
     ref={ref}
-    className={cn('inline-flex items-center gap-1 border-b border-border', className)}
+    // Seven tabs do not fit across a phone. As an inline-flex they compressed
+    // into each other instead of overflowing, so the labels went unreadable and
+    // the last ones were unreachable either way. Scrolling the strip sideways
+    // keeps every tab at its own width; `shrink-0` on the triggers is what stops
+    // flex from squeezing them back down, and overscroll-contain keeps the swipe
+    // from handing itself to the page once the strip hits its end.
+    className={cn(
+      'flex max-w-full items-center gap-1 overflow-x-auto overscroll-x-contain border-b border-border [&>*]:shrink-0',
+      className,
+    )}
     {...props}
   />
 ))

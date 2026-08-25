@@ -22,7 +22,12 @@ export const DialogContent = React.forwardRef<
         // max-h + scroll: a long confirmation body (the cost write-back explains
         // four outcomes) is taller than a phone in landscape, and a dialog that
         // overflows puts its own buttons off-screen.
-        'max-h-[calc(100vh-2rem)] overflow-y-auto rounded-lg border border-border bg-background p-5 shadow-lg focus:outline-hidden',
+        //
+        // dvh rather than vh, and the insets subtracted: inside an edge-to-edge
+        // Android WebView 100vh is the whole screen including the strip the status
+        // bar sits on, so a full-height dialog centred with a 1rem margin put its
+        // first line under the clock. The insets are 0 everywhere else.
+        'max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto rounded-lg border border-border bg-background p-5 shadow-lg focus:outline-hidden',
         className,
       )}
       {...props}
