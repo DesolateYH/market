@@ -1,7 +1,10 @@
 import { Suspense, useState } from 'react'
 import { NavLink, Outlet, useMatches } from 'react-router-dom'
-import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, KeyRound, LayoutDashboard, LogOut, MessageSquare, Newspaper, Search, Settings as SettingsIcon, Target, TrendingUp, User, Users } from 'lucide-react'
+import { KeyRound, LogOut, MessageSquare, Search, TrendingUp, User } from 'lucide-react'
 import { useAuth } from '@/components/auth-context'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { adminGroup, navGroups } from '@/lib/nav-items'
+import { BottomNav } from '@/mobile/BottomNav'
 import { BuildInfo } from '@/components/BuildInfo'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer'
@@ -46,43 +49,6 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
-
-/**
- * Nav in two groups. Thirteen flat items is a list you read top to bottom every
- * time; the split is by what the item is about — the money, or the machinery
- * watching it — so the eye can skip half of it.
- */
-const navGroups = [
-  {
-    label: '投资',
-    items: [
-      { to: '/', label: '仪表盘', icon: LayoutDashboard },
-      { to: '/quick-analyze', label: '快速分析', icon: TrendingUp },
-      { to: '/portfolios', label: '组合', icon: Briefcase },
-      { to: '/fund-discovery', label: '基金发现', icon: Compass },
-      { to: '/watchlists', label: '观察名单', icon: Eye },
-      { to: '/news', label: '财经资讯', icon: Newspaper },
-    ],
-  },
-  {
-    label: '监控与产出',
-    items: [
-      { to: '/verdict-scorecard', label: '判断记分卡', icon: Target },
-      { to: '/alerts', label: '告警', icon: BellRing },
-      { to: '/schedules', label: '调度', icon: CalendarClock },
-      { to: '/reports', label: '报表', icon: FileText },
-    ],
-  },
-]
-
-const adminGroup = {
-  label: '管理',
-  items: [
-    { to: '/settings', label: '全局设置', icon: SettingsIcon },
-    { to: '/accounts', label: '账号管理', icon: Users },
-    { to: '/login-events', label: '访问记录', icon: Activity },
-  ],
-}
 
 function Brand() {
   return (
@@ -259,6 +225,18 @@ function CurrentPage() {
 }
 
 /**
+ * The same title, unwrapped, for the phone header.
+ *
+ * A breadcrumb of one item is a desktop affordance; on a phone the header has
+ * three controls beside it and needs the whole remaining width for the name.
+ */
+function CurrentPageMobile() {
+  const title = pageTitleFrom(useMatches())
+  if (!title) return null
+  return <span className="truncate text-sm font-medium">{title}</span>
+}
+
+/**
  * DefaultPassphraseBanner says the deployment is still open to anyone who has read
  * its own README.
  *
@@ -289,6 +267,10 @@ function NavTrigger() {
 }
 
 export function AppLayout() {
+  // Drives which shell renders. The hook reads the width in its lazy initializer,
+  // so the first paint is already the right one — no flip from rail to bottom bar.
+  const isMobile = useIsMobile()
+
   return (
     <SidebarProvider>
       {/* First focusable element in the document: the sidebar plus the header is
@@ -300,7 +282,9 @@ export function AppLayout() {
         跳到主要内容
       </a>
 
-      <AppSidebar />
+      {/* No rail and no drawer on a phone: BottomNav owns navigation there, and a
+          hamburger beside it would be a second way to reach the same ten pages. */}
+      {!isMobile && <AppSidebar />}
 
       {/* SidebarInset is itself the <main> landmark, so the content wrapper below
           is a plain div: two <main> elements — one nested in the other — is invalid
@@ -309,20 +293,40 @@ export function AppLayout() {
           on the landmark would still leave five header controls to tab through. */}
       <SidebarInset>
         <DefaultPassphraseBanner />
-        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur">
-          <NavTrigger />
-          <Separator orientation="vertical" className="mr-1 h-4" />
-          <CurrentPage />
-          <div className="ml-auto flex items-center gap-1.5">
-            <SearchTrigger />
-            <AssistantTrigger />
-            <ThemeToggle />
-            <NotificationBell />
-            <UserMenu />
-          </div>
-        </header>
+        {isMobile ? (
+          // h-12 rather than h-14, and three controls rather than five: the phone
+          // spends the reclaimed height on content. pt-[safe-area] clears the
+          // status bar, which Android 16 draws the app underneath.
+          <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur">
+            <CurrentPageMobile />
+            <div className="ml-auto flex items-center gap-0.5">
+              <SearchTrigger />
+              <NotificationBell />
+              <UserMenu />
+            </div>
+          </header>
+        ) : (
+          <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur">
+            <NavTrigger />
+            <Separator orientation="vertical" className="mr-1 h-4" />
+            <CurrentPage />
+            <div className="ml-auto flex items-center gap-1.5">
+              <SearchTrigger />
+              <AssistantTrigger />
+              <ThemeToggle />
+              <NotificationBell />
+              <UserMenu />
+            </div>
+          </header>
+        )}
 
-        <div id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 focus:outline-none md:px-8 md:pt-6">
+        {/* The phone's bottom padding clears the 3.5rem bar plus the gesture area;
+            without it the last row of every list sits under the nav. */}
+        <div
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 px-4 py-6 focus:outline-none max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:px-8 md:pt-6"
+        >
           <div className="mx-auto max-w-6xl">
             {/* Pages are code-split; show a placeholder while a chunk loads. */}
             <Suspense fallback={<Skeleton className="h-64 w-full" />}>
@@ -331,6 +335,8 @@ export function AppLayout() {
           </div>
         </div>
       </SidebarInset>
+
+      {isMobile && <BottomNav />}
 
       <TaskCenter />
       <CommandPalette />

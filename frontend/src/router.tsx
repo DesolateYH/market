@@ -43,6 +43,7 @@ const AccountsPage = lazyPage(() => import('@/pages/AccountsPage'), 'AccountsPag
 const LoginEventsPage = lazyPage(() => import('@/pages/LoginEventsPage'), 'LoginEventsPage')
 const VerdictScorecardPage = lazyPage(() => import('@/pages/VerdictScorecardPage'), 'VerdictScorecardPage')
 const AssetDetailPage = lazyPage(() => import('@/pages/AssetDetailPage'), 'AssetDetailPage')
+const MorePage = lazyPage(() => import('@/mobile/MorePage'), 'MorePage')
 
 export const router = createBrowserRouter([
   {
@@ -102,6 +103,9 @@ export const router = createBrowserRouter([
       { path: 'settings', element: <RequireAdmin><SettingsPage /></RequireAdmin>, handle: { title: '全局设置' } },
       { path: 'accounts', element: <RequireAdmin><AccountsPage /></RequireAdmin>, handle: { title: '账号管理' } },
       { path: 'login-events', element: <RequireAdmin><LoginEventsPage /></RequireAdmin>, handle: { title: '访问记录' } },
+      // Reachable only from the phone's bottom bar; on a desktop the sidebar
+      // already lists everything this page lists. Harmless to open there.
+      { path: 'more', element: <MorePage />, handle: { title: '更多' } },
       // Keeps the nav around for a mistyped URL under the app shell; the
       // route-level errorElement only covers paths outside it.
       { path: '*', element: <NotFoundPage />, handle: { title: '页面不存在' } },

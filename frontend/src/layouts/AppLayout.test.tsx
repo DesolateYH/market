@@ -113,30 +113,64 @@ describe('AppLayout', () => {
     expect(screen.getByText('管理')).toBeInTheDocument()
   })
 
-  it('opens the mobile drawer from the menu button', async () => {
+  // The drawer is gone: thirteen items behind a hamburger cost two taps per page
+  // change. The bottom bar carries the four routes worth a permanent slot and
+  // sends the rest to /more.
+  it('navigates from a bottom bar on a phone, not a hamburger', () => {
     const restore = useMobileViewport()
     try {
-      const user = userEvent.setup()
       renderLayout('user')
-      await user.click(screen.getByRole('button', { name: '打开菜单' }))
-      const dialog = await screen.findByRole('dialog')
-      expect(within(dialog).getByText('仪表盘')).toBeInTheDocument()
+      const bar = screen.getByRole('navigation', { name: '主导航' })
+      for (const label of ['仪表盘', '组合', '告警', '更多']) {
+        expect(within(bar).getByText(label)).toBeInTheDocument()
+      }
+      expect(screen.queryByRole('button', { name: '打开菜单' })).toBeNull()
     } finally {
       restore()
     }
   })
 
-  // An admin has 13 nav items plus the brand and the build line — about 590px of
-  // drawer inside a 560px viewport on an iPhone SE, and taller than any phone in
-  // landscape. The last items were simply unreachable.
-  it('lets the mobile drawer scroll when the nav is taller than the screen', async () => {
+  // Recording a trade by talking is the one thing this app gets asked to do on a
+  // phone rather than at a desk, which is why the assistant holds the middle slot.
+  it('raises the assistant from the middle of the bottom bar', async () => {
     const restore = useMobileViewport()
+    const opened = vi.fn()
+    window.addEventListener('open-assistant', opened)
     try {
       const user = userEvent.setup()
+      renderLayout('user')
+      const bar = screen.getByRole('navigation', { name: '主导航' })
+      await user.click(within(bar).getByRole('button', { name: 'AI 助手' }))
+      expect(opened).toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('open-assistant', opened)
+      restore()
+    }
+  })
+
+  // The rail is a desktop affordance. Rendering it on a phone as well would put a
+  // second route to the same ten pages one tap from the first.
+  it('drops the sidebar entirely on a phone', () => {
+    const restore = useMobileViewport()
+    try {
       renderLayout('admin')
-      await user.click(screen.getByRole('button', { name: '打开菜单' }))
-      const dialog = await screen.findByRole('dialog')
-      expect(dialog.className).toContain('overflow-y-auto')
+      expect(screen.queryByText('投资组合工作台')).toBeNull()
+      expect(screen.queryByRole('button', { name: '收起或展开侧栏' })).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  // Five controls do not fit beside a page name on a phone. Theme moved to /more
+  // and the assistant to the bar; search, alerts and the account menu stayed.
+  it('keeps three header controls on a phone', () => {
+    const restore = useMobileViewport()
+    try {
+      renderLayout('user')
+      const header = screen.getByRole('banner')
+      expect(within(header).getByRole('button', { name: '搜索' })).toBeInTheDocument()
+      expect(within(header).getByRole('button', { name: '账号菜单' })).toBeInTheDocument()
+      expect(within(header).queryByRole('button', { name: 'AI 助手' })).toBeNull()
     } finally {
       restore()
     }
