@@ -614,6 +614,32 @@ describe('DashboardPage 已归档的账', () => {
     expect(within(card).getByText(/不含已归档的 2 本/)).toBeInTheDocument()
   })
 
+  /**
+   * On a phone the balance is the top of the screen, not the first of six cards.
+   *
+   * Six equal cards stacked is about 600px of scrolling before the page shows
+   * anything else, and the reader opened the app for the first two. The balance
+   * keeps its size on a tinted full-bleed band — full-bleed because a tinted box
+   * inset by 16px reads as a stray panel rather than as the head of the page —
+   * and the rest become label-left / value-right rows off a shared divider.
+   *
+   * Class strings rather than geometry: jsdom applies no stylesheet, so there is
+   * nothing to measure. What can regress is the phone branch quietly collapsing
+   * back into the desktop grid, and that is what this catches.
+   */
+  it('在手机上把总资产做成通栏的页头，其余figures收成行', async () => {
+    const width = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
+    try {
+      renderPage()
+      const hero = await screen.findByTestId('stat-总资产')
+      expect(hero.className).toContain('-mx-4')
+      expect(screen.getByTestId('stat-今日盈亏').className).toContain('border-t')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
+    }
+  })
+
   it('没有归档的账时不提这件事', async () => {
     vi.mocked(getOverview).mockResolvedValue({
       portfolio_count: 1, total_invested: 6000, total_cash: 1000,

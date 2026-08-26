@@ -202,10 +202,17 @@ function StatCard({ title, children, hint, hero }: { title: string; children: Re
   if (isMobile) {
     if (hero) {
       return (
-        <div data-testid={`stat-${title}`}>
+        // Full-bleed and tinted: this is the head of the page, and a tinted box
+        // inset by the shell's 16px reads as a stray panel sitting on it. The
+        // wash fades to nothing rather than ending on an edge, so the rows below
+        // keep their own divider as the only line on the screen.
+        <div
+          data-testid={`stat-${title}`}
+          className="-mx-4 -mt-2 bg-gradient-to-b from-primary/8 to-transparent px-4 pb-3 pt-3"
+        >
           <div className="text-xs text-muted-foreground">{title}</div>
-          <div className="mt-0.5 text-3xl font-bold tabular-nums text-foreground">{children}</div>
-          {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+          <div className="mt-1 text-[2rem] font-bold leading-none tracking-tight tabular-nums text-foreground">{children}</div>
+          {hint && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{hint}</p>}
         </div>
       )
     }
