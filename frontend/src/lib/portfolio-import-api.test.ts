@@ -15,12 +15,41 @@ describe('portfolio-import-api', () => {
     const { enqueuePortfolioScreenshotImport } = await import('./portfolio-import-api')
     const file = new File(['png'], 'holdings.png', { type: 'image/png' })
 
-    const result = await enqueuePortfolioScreenshotImport(file, 2477.09)
+    const result = await enqueuePortfolioScreenshotImport([file], 2477.09)
 
     expect(result).toEqual({ task_id: 'task-1', import_id: 'import-1' })
     expect(mockedAxios.post).toHaveBeenCalledWith('/portfolio-imports/screenshot', expect.any(FormData), {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
+  })
+
+  /**
+   * The chunks of one long capture go up as repeated `image` parts, in order.
+   *
+   * A phone cannot re-encode a 12-screen screenshot in one piece, so it arrives
+   * cut. The server reads the parts as the top-to-bottom pieces of one picture
+   * and the dedupe downstream keeps the first reading of a name — which is only
+   * the right one if the order survives the wire.
+   */
+  it('sends every chunk of a long screenshot under the same field, in order', async () => {
+    mockedAxios.post.mockResolvedValueOnce({ data: { task_id: 'task-1', import_id: 'import-1' } })
+    const { enqueuePortfolioScreenshotImport } = await import('./portfolio-import-api')
+    const chunks = [1, 2, 3].map((i) => new File(['x'], `holdings-${i}.jpg`, { type: 'image/jpeg' }))
+
+    await enqueuePortfolioScreenshotImport(chunks)
+
+    const form = mockedAxios.post.mock.calls[0][1] as FormData
+    expect(form.getAll('image').map((f) => (f as File).name)).toEqual([
+      'holdings-1.jpg',
+      'holdings-2.jpg',
+      'holdings-3.jpg',
+    ])
+  })
+
+  it('refuses an upload with nothing in it rather than posting an empty form', async () => {
+    const { enqueuePortfolioScreenshotImport } = await import('./portfolio-import-api')
+    await expect(enqueuePortfolioScreenshotImport([])).rejects.toThrow(/截图/)
+    expect(mockedAxios.post).not.toHaveBeenCalled()
   })
 
   // Without the ids there is nothing to follow and nothing to collect, so an
@@ -30,7 +59,7 @@ describe('portfolio-import-api', () => {
     const { enqueuePortfolioScreenshotImport } = await import('./portfolio-import-api')
     const file = new File(['png'], 'holdings.png', { type: 'image/png' })
 
-    await expect(enqueuePortfolioScreenshotImport(file)).rejects.toThrow(/任务编号/)
+    await expect(enqueuePortfolioScreenshotImport([file])).rejects.toThrow(/任务编号/)
   })
 
   it('reads a finished preview back by id', async () => {

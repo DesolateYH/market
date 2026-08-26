@@ -58,12 +58,20 @@ export type QueuedScreenshotImport = {
  * The preview does not come back here: recognition outlives the request, and the
  * page collects it with getPortfolioImportPreview once its task reports success.
  */
+/**
+ * Uploads one screenshot, which may arrive as several chunks.
+ *
+ * Repeated `image` parts, in reading order — the server takes them as the
+ * top-to-bottom pieces of one capture. A single-element array is the same
+ * request this has always sent, so nothing about the one-screen case changed.
+ */
 export async function enqueuePortfolioScreenshotImport(
-  file: File,
+  files: File[],
   totalAmount?: number,
 ): Promise<QueuedScreenshotImport> {
+  if (files.length === 0) throw new Error('请先选择要识别的截图')
   const form = new FormData()
-  form.append('image', file)
+  for (const file of files) form.append('image', file)
   if (totalAmount !== undefined) {
     form.append('total_amount', String(totalAmount))
   }

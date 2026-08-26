@@ -131,7 +131,37 @@ describe('PortfolioScreenshotImport', () => {
     const file = pngFile()
     await user.upload(screen.getByLabelText('上传截图'), file)
 
-    expect(enqueuePortfolioScreenshotImport).toHaveBeenCalledWith(file, 2477.09)
+    // A single small screenshot goes up as a one-element list: sliceScreenshot
+    // hands anything under its threshold straight back, untouched and undecoded.
+    expect(enqueuePortfolioScreenshotImport).toHaveBeenCalledWith([file], 2477.09)
+  })
+
+  /**
+   * A screenshot too big to cut still gets uploaded, and the degradation is said
+   * out loud.
+   *
+   * The bug this whole path replaces was a silent fallback: the compressor could
+   * not allocate a full-size canvas, quietly returned the original PNG, and the
+   * upload died at the size ceiling telling the user to compress a file they had
+   * no way to compress. Falling back is fine; doing it in silence is not.
+   */
+  it('falls back to the whole file when it cannot be cut, and says so', async () => {
+    queueThenSucceed()
+    vi.mocked(getPortfolioImportPreview).mockResolvedValue(screenshotPreview)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    // Neither cutting nor compressing can run: jsdom has no decoder, so both
+    // reach for createImageBitmap and get this.
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('no decoder')))
+    const user = userEvent.setup()
+    render(<PortfolioScreenshotImport mode="create" onApply={vi.fn()} />)
+
+    const file = new File([new Uint8Array(4 * 1024 * 1024)], 'holdings.png', { type: 'image/png' })
+    await user.upload(screen.getByLabelText('上传截图'), file)
+
+    expect(enqueuePortfolioScreenshotImport).toHaveBeenCalledWith([file], undefined)
+    expect(warn).toHaveBeenCalled()
+    vi.unstubAllGlobals()
+    warn.mockRestore()
   })
 
   // The upload no longer waits for the answer, so what the user has to be able to

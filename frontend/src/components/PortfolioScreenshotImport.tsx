@@ -12,6 +12,7 @@ import {
 import type { HoldingInput } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { compressScreenshot } from '@/lib/compress-screenshot'
+import { sliceScreenshot } from '@/lib/slice-screenshot'
 import { useTaskCenter } from './task-center-context'
 
 type DraftRow = ImportedHoldingPreview & { code: string; amountText: string }
@@ -53,6 +54,32 @@ function readFollowed(key: string): FollowedImport | null {
 
 function httpStatus(err: unknown): number | undefined {
   return (err as { response?: { status?: number } } | undefined)?.response?.status
+}
+
+/**
+ * Turns the picked file into what gets uploaded, degrading loudly.
+ *
+ * Cutting is the path that works on a phone: re-encoding a 12-screen capture in
+ * one piece needs a full-size bitmap and a full-size canvas at once, which a
+ * WebView will not allocate — and the old code answered that by falling back to
+ * the original PNG in silence, so the upload died at the size ceiling telling the
+ * user to compress a file they could not compress.
+ *
+ * Each step down is narrower than the last and each one is reported, because a
+ * silent degradation here is indistinguishable from the bug it replaced.
+ */
+async function prepareUpload(file: File): Promise<File[]> {
+  try {
+    return await sliceScreenshot(file)
+  } catch (sliceErr) {
+    console.warn('截图切分失败，回退到整图压缩', sliceErr)
+  }
+  try {
+    return [await compressScreenshot(file)]
+  } catch (compressErr) {
+    console.warn('整图压缩失败，按原样上传', compressErr)
+  }
+  return [file]
 }
 
 export function PortfolioScreenshotImport({ mode, portfolioId, adoptImportId, onApply }: Props) {
@@ -165,10 +192,8 @@ export function PortfolioScreenshotImport({ mode, portfolioId, adoptImportId, on
     setIsUploading(true)
     try {
       const declared = Number(totalText)
-      // Re-encoded first: smaller and faster over the wire, and a scrolling
-      // PNG capture can exceed even the server's 18MB cap on its own.
       const queued = await enqueuePortfolioScreenshotImport(
-        await compressScreenshot(file),
+        await prepareUpload(file),
         totalText.trim() !== '' && Number.isFinite(declared) ? declared : undefined,
       )
       // The previous preview is superseded, and its rows would otherwise sit
