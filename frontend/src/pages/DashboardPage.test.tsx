@@ -640,6 +640,32 @@ describe('DashboardPage 已归档的账', () => {
     }
   })
 
+  /**
+   * And the wait has the same shape as what it becomes.
+   *
+   * The skeleton was four cards in a grid, which is the desktop layout: on a
+   * phone the page arrived by throwing that away and rebuilding as a full-bleed
+   * band plus a run of rows, so everything on screen moved at once. A placeholder
+   * that lies about the layout is worse than no placeholder — it promises a
+   * position and then takes it back.
+   */
+  it('在手机上让加载骨架和加载完的布局同形', async () => {
+    const width = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
+    vi.mocked(getOverview).mockImplementation(() => new Promise(() => {}))
+    try {
+      const { container } = renderPage()
+      const status = await screen.findByRole('status')
+      expect(status).toHaveTextContent('正在加载仪表盘')
+      // The hero band is full-bleed, so its placeholder has to be too.
+      expect(container.querySelector('.-mx-4')).not.toBeNull()
+      // And the figures under it are rows off a divider, not cards in a grid.
+      expect(container.querySelectorAll('.border-t').length).toBeGreaterThanOrEqual(4)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
+    }
+  })
+
   it('没有归档的账时不提这件事', async () => {
     vi.mocked(getOverview).mockResolvedValue({
       portfolio_count: 1, total_invested: 6000, total_cash: 1000,

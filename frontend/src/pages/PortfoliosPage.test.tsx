@@ -464,4 +464,26 @@ describe('PortfoliosPage 归档', () => {
 
     expect(screen.queryByRole('button', { name: /已归档/ })).toBeNull()
   })
+
+  /**
+   * The wait is the shape of the list on a phone.
+   *
+   * One 128px grey slab that becomes a run of rows moves everything under it the
+   * moment the request lands, and here that is the whole screen. A placeholder
+   * that lies about the layout promises a position and then takes it back.
+   */
+  it('在手机上用列表形状的骨架等组合，而不是一块灰板', async () => {
+    const width = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
+    vi.mocked(listPortfolios).mockImplementation(() => new Promise(() => {}))
+    try {
+      const { container } = renderPage()
+      const status = await screen.findByRole('status')
+      expect(status).toHaveTextContent('正在加载组合')
+      // Four rows, four placeholder fields each — not one box.
+      expect(container.querySelectorAll('.animate-pulse').length).toBeGreaterThanOrEqual(16)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
+    }
+  })
 })

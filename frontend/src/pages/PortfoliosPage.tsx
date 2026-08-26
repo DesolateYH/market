@@ -19,6 +19,7 @@ import { getApiErrorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { openDownload } from '@/lib/auth-token'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { PortfolioList } from '@/mobile/PortfolioList'
 
 export function PortfoliosPage() {
@@ -160,7 +161,11 @@ export function PortfoliosPage() {
       {restoreNote && <p className="text-sm text-muted-foreground">{restoreNote}</p>}
       {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
 
-      {isLoading && <Skeleton className="h-32 w-full" />}
+      {/* A phone waits in the shape of the list it is waiting for; the desktop's
+          card grid has no shape worth imitating in grey. */}
+      {isLoading && (isMobile
+        ? <ListSkeleton rows={4} label="正在加载组合" />
+        : <Skeleton className="h-32 w-full" />)}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
 
       {data && data.length === 0 && (

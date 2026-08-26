@@ -262,6 +262,33 @@ function CountStrip({ items }: { items: { label: string; value: number; to?: str
 }
 
 function DashboardSkeleton() {
+  const isMobile = useIsMobile()
+
+  // The phone gets the phone's layout: a full-bleed band where the balance goes,
+  // then rows off a divider. The grid below is the desktop's, and rendering it on
+  // a phone made the page arrive by throwing itself away and rebuilding.
+  if (isMobile) {
+    return (
+      <div role="status" aria-busy="true" className="space-y-4">
+        <span className="sr-only">正在加载仪表盘</span>
+        <div className="-mx-4 -mt-2 bg-gradient-to-b from-primary/8 to-transparent px-4 pb-3 pt-3">
+          <Skeleton label="" className="h-3 w-14" />
+          <Skeleton label="" className="mt-2 h-8 w-40" />
+          <Skeleton label="" className="mt-2.5 h-3 w-56" />
+        </div>
+        <div>
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="flex items-center justify-between gap-3 border-t border-border py-3">
+              <Skeleton label="" className="h-3 w-16" />
+              <Skeleton label="" className="h-4 w-24" />
+            </div>
+          ))}
+        </div>
+        <Skeleton label="" className="h-40 w-full" />
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-5">
       <Skeleton className="h-8 w-40" label="正在加载仪表盘" />
