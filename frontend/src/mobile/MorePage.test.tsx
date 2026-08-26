@@ -65,4 +65,22 @@ describe('MorePage', () => {
     renderMore('user')
     expect(screen.getByText('主题')).toBeInTheDocument()
   })
+
+  /**
+   * The page opens by naming the account it is showing.
+   *
+   * Every other tab in the bar is about the money; this one is the only place a
+   * phone reader can act on the account itself. Without the identity block the
+   * page is a list of links whose first line is 「投资」, and which account those
+   * links belong to is behind an unlabelled glyph in the header — the same header
+   * that on a shared or misremembered login is the one thing worth checking.
+   */
+  it('names the signed-in account and what it may do', () => {
+    renderMore('user')
+    expect(screen.getByText('tester')).toBeInTheDocument()
+    expect(screen.getByText('普通用户')).toBeInTheDocument()
+    cleanup()
+    renderMore('admin')
+    expect(screen.getByText('管理员')).toBeInTheDocument()
+  })
 })
