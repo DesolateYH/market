@@ -329,6 +329,34 @@ describe('AppLayout 初始口令提醒', () => {
     expect(screen.getByText(/管理员仍在使用初始口令/)).toBeInTheDocument()
   })
 
+  /**
+   * The status-bar inset has exactly one owner, and it is the header.
+   *
+   * The header is `sticky top-0`, so once the page moves it is the element
+   * sitting against the physical top of an edge-to-edge WebView — which is why
+   * it, and not the page, carries `pt-[var(--sa-top)]`. A banner rendered above
+   * it therefore gets no inset at all: at rest it was the topmost element and
+   * its two lines of text ran underneath the clock and the signal icons, while
+   * the header below it held a status-bar-sized strip of nothing.
+   *
+   * Padding both would double the gap at rest, so the fix is order, not more
+   * padding: the header goes first and everything else is content under it.
+   */
+  it('横幅排在头部下面，而不是压在状态栏上', () => {
+    const restore = useMobileViewport()
+    try {
+      renderLayout('admin', <div>home</div>, { using_default_passphrase: true })
+      const header = document.querySelector('header')!
+      const banner = screen.getByText(/管理员仍在使用初始口令/)
+      const follows = header.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING
+      expect(follows).toBeTruthy()
+      // And the header is still the one carrying the inset.
+      expect(header.className).toContain('pt-[var(--sa-top)]')
+    } finally {
+      restore()
+    }
+  })
+
   it('改过口令就不再提醒', () => {
     renderLayout('admin')
     expect(screen.queryByText(/管理员仍在使用初始口令/)).toBeNull()

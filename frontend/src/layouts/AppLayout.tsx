@@ -247,7 +247,7 @@ function CurrentPageMobile() {
  * DefaultPassphraseBanner says the deployment is still open to anyone who has read
  * its own README.
  *
- * Above the header rather than inside a page, and not dismissible: the app is
+ * Outside every page rather than inside one, and not dismissible: the app is
  * reachable over plain HTTP on a public IP, the default is a constant in the
  * source, and the only thing that has ever stood between the two is the operator
  * remembering unprompted. It disappears the moment the passphrase changes.
@@ -305,9 +305,9 @@ export function AppLayout() {
           wrapper rather than on the landmark, so it skips the header too; landing
           on the landmark would still leave five header controls to tab through. */}
       <SidebarInset>
-        {/* No-op outside the Android shell, like useAndroidBack above. */}
+        {/* No-op outside the Android shell, like useAndroidBack above. A Dialog,
+            so it portals out and takes no room in this column. */}
         <UpdatePrompt />
-        <DefaultPassphraseBanner />
         {isMobile ? (
           // 3rem rather than h-14's, and three controls rather than five: the
           // phone spends the reclaimed height on content. pt-[safe-area] clears
@@ -350,6 +350,16 @@ export function AppLayout() {
             </div>
           </header>
         )}
+
+        {/* Under the header, not above it. The header is `sticky top-0`, so it is
+            the element that sits against the physical top of an edge-to-edge
+            WebView and therefore the one carrying `pt-[var(--sa-top)]`. Anything
+            rendered above it gets no inset: this banner's two lines ran
+            underneath the clock and the signal icons while the header below held
+            a status-bar-sized strip of nothing. Padding both would double the gap
+            at rest, so the answer is order rather than more padding — and the
+            banner is still outside every page, which is the point of it. */}
+        <DefaultPassphraseBanner />
 
         {/* The phone's bottom padding clears the 3.5rem bar plus the gesture area;
             without it the last row of every list sits under the nav. */}
