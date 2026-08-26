@@ -15,12 +15,25 @@ function Tab({ to, label, icon: Icon, end }: (typeof tabs)[number]) {
     <NavLink
       to={to}
       end={end}
-      className="flex flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1"
+      className="group flex flex-1 select-none flex-col items-center justify-center gap-1 pt-1.5 pb-1"
     >
       {({ isActive }) => (
         <>
-          <Icon className={cn('size-5', isActive ? 'text-primary' : 'text-muted-foreground')} />
-          <span className={cn('text-[10px] leading-none', isActive ? 'font-medium text-primary' : 'text-muted-foreground')}>
+          {/* The current tab is a filled shape, not a recoloured glyph. Twenty
+              pixels of indigo at the bottom edge of a screen full of numbers is
+              not something the eye finds without reading the labels; a pill is.
+              It also gives the press something to land on — `group-active`
+              below — which a bare icon cannot show. */}
+          <span
+            data-testid="tab-indicator"
+            className={cn(
+              'flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-200',
+              isActive ? 'bg-primary/12 text-primary' : 'text-muted-foreground group-active:bg-accent',
+            )}
+          >
+            <Icon className="size-5" strokeWidth={isActive ? 2.4 : 2} />
+          </span>
+          <span className={cn('text-[10px] leading-none transition-colors', isActive ? 'font-medium text-primary' : 'text-muted-foreground')}>
             {label}
           </span>
         </>
@@ -45,7 +58,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="主导航"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur pb-[var(--sa-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/80 backdrop-blur-xl pb-[var(--sa-bottom)]"
     >
       <div className="relative flex h-14 items-stretch">
         <Tab {...tabs[0]} />
@@ -62,7 +75,10 @@ export function BottomNav() {
           type="button"
           onClick={openAssistant}
           aria-label="AI 助手"
-          className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/3 flex size-13 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/25 active:scale-95 transition-transform"
+          // `ring-background` punches the button out of the bar instead of
+          // letting it float on top of a translucent strip: without the ring the
+          // blurred page shows through the gap and the two shapes merge.
+          className="absolute left-1/2 top-0 flex size-13 -translate-x-1/2 -translate-y-[38%] items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 ring-4 ring-background transition-transform active:scale-90"
         >
           <Sparkles className="size-6" />
         </button>
