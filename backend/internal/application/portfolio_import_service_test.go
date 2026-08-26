@@ -103,7 +103,7 @@ func TestPortfolioImportServiceBuildsPreview(t *testing.T) {
 	})
 
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{Filename: "holdings.png", ContentType: "image/png", Bytes: []byte("png")},
+		Images: []ImportImage{ImportImage{Filename: "holdings.png", ContentType: "image/png", Bytes: []byte("png")}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestPortfolioImportServiceReturnsWarningWhenNoHoldings(t *testing.T) {
 	})
 
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{Filename: "holdings.jpg", ContentType: "image/jpeg", Bytes: []byte("jpg")},
+		Images: []ImportImage{ImportImage{Filename: "holdings.jpg", ContentType: "image/jpeg", Bytes: []byte("jpg")}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestPortfolioImportServiceRejectsNonFiniteAmount(t *testing.T) {
 	})
 
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{Filename: "holdings.png", ContentType: "image/png", Bytes: []byte("png")},
+		Images: []ImportImage{ImportImage{Filename: "holdings.png", ContentType: "image/png", Bytes: []byte("png")}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestPortfolioImportServiceRejectsNonFiniteAmount(t *testing.T) {
 func TestPortfolioImportServiceValidatesImage(t *testing.T) {
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{})
 	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{Filename: "x.gif", ContentType: "image/gif", Bytes: []byte("gif")},
+		Images: []ImportImage{ImportImage{Filename: "x.gif", ContentType: "image/gif", Bytes: []byte("gif")}},
 	})
 	if err == nil || !errors.Is(err, domain.ErrInvalidHolding) {
 		t.Fatalf("expected validation error, got %v", err)
@@ -198,7 +198,7 @@ func TestPortfolioImportServiceKeepsGoingWhenMatcherFails(t *testing.T) {
 	})
 
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{Filename: "holdings.png", ContentType: "image/png", Bytes: []byte("png")},
+		Images: []ImportImage{ImportImage{Filename: "holdings.png", ContentType: "image/png", Bytes: []byte("png")}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +308,7 @@ func TestImportScreenshotUsesVisionForOpenAICompatibleProvider(t *testing.T) {
 		Matcher: fakeFundMatcher{},
 	})
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +332,7 @@ func TestImportScreenshotCallsVisionOncePerSlice(t *testing.T) {
 		Matcher: fakeFundMatcher{},
 	})
 	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestImportScreenshotSurvivesSingleSliceFailure(t *testing.T) {
 		Matcher: fakeFundMatcher{},
 	})
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -391,7 +391,7 @@ func TestImportScreenshotUsesVisionForACPProvider(t *testing.T) {
 		Matcher:    fakeFundMatcher{},
 	})
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -425,7 +425,7 @@ func TestImportScreenshotDoesNotFallBackToOCRUnlessAsked(t *testing.T) {
 		Matcher:    fakeFundMatcher{},
 	})
 	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 	})
 	if err == nil {
 		t.Fatal("expected the import to fail rather than quietly hand back an OCR reading")
@@ -446,7 +446,7 @@ func TestImportScreenshotUsesOCRWhenTheModelCannotReadImages(t *testing.T) {
 		Matcher:    fakeFundMatcher{},
 	})
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -470,7 +470,7 @@ func TestImportScreenshotFallsBackToOCRWhenVisionFails(t *testing.T) {
 		Matcher:    fakeFundMatcher{},
 	})
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -501,7 +501,7 @@ func TestImportScreenshotReportsBothFailuresWhenNeitherPathWorks(t *testing.T) {
 		Matcher: fakeFundMatcher{},
 	})
 	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 	})
 	if err == nil {
 		t.Fatal("expected an error when neither vision nor OCR can run")
@@ -521,7 +521,7 @@ func TestImportScreenshotFlagsTotalMismatch(t *testing.T) {
 		Matcher: fakeFundMatcher{},
 	})
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image:       ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images:      []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 		TotalAmount: 1200,
 	})
 	if err != nil {
@@ -550,7 +550,7 @@ func TestImportScreenshotAcceptsTotalWithinTolerance(t *testing.T) {
 		Matcher: fakeFundMatcher{},
 	})
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image:       ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images:      []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 		TotalAmount: 800.5,
 	})
 	if err != nil {
@@ -570,7 +570,7 @@ func TestImportScreenshotSkipsTotalCheckWhenNotProvided(t *testing.T) {
 		Matcher: fakeFundMatcher{},
 	})
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -658,7 +658,7 @@ func TestImportScreenshotRecognizesSlicesConcurrently(t *testing.T) {
 		Matcher: fakeFundMatcher{},
 	})
 	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 1000)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 1000)}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +696,7 @@ func TestImportScreenshotKeepsSliceOrderDespiteConcurrency(t *testing.T) {
 		Matcher: fakeFundMatcher{},
 	})
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 300)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 300)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -735,7 +735,7 @@ func TestImportScreenshotBoundsEachSliceSeparately(t *testing.T) {
 
 	start := time.Now()
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 300)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 300)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -773,7 +773,7 @@ func TestImportScreenshotReturnsWhatItReadWhenTheBudgetRunsOut(t *testing.T) {
 
 	start := time.Now()
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)}},
 	})
 	elapsed := time.Since(start)
 	if err != nil {
@@ -811,7 +811,7 @@ func TestImportScreenshotTimingOutEverywhereBlamesTheTimeout(t *testing.T) {
 	svc.visionBudget = 150 * time.Millisecond
 
 	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)}},
 	})
 	if err == nil {
 		t.Fatal("expected an error when not one slice could be read")
@@ -837,7 +837,7 @@ func TestImportScreenshotBoundsTheOCRPathsAICall(t *testing.T) {
 
 	start := time.Now()
 	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+		Images: []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}},
 	})
 	if err == nil {
 		t.Fatal("expected an error when the AI leg never answers")
@@ -1036,7 +1036,7 @@ func TestImportScreenshotProgressOnlyEverCountsUp(t *testing.T) {
 	recorder := &progressRecorder{stage: domain.StageRecognize}
 
 	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image:      ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		Images:     []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)}},
 		OnProgress: recorder.fn(),
 	}); err != nil {
 		t.Fatal(err)
@@ -1060,7 +1060,7 @@ func TestImportScreenshotMatchProgressOnlyEverCountsUp(t *testing.T) {
 	recorder := &progressRecorder{stage: domain.StageMatch}
 
 	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image:      ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		Images:     []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)}},
 		OnProgress: recorder.fn(),
 	}); err != nil {
 		t.Fatal(err)
@@ -1094,7 +1094,7 @@ func TestImportScreenshotProgressReachesTotalWhenSlicesRunOutOfBudget(t *testing
 	recorder := &progressRecorder{stage: domain.StageRecognize}
 
 	if _, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image:      ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 1400)},
+		Images:     []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 1400)}},
 		OnProgress: recorder.fn(),
 	}); err != nil {
 		t.Fatalf("a partial read must not fail the import: %v", err)
@@ -1119,7 +1119,7 @@ func TestImportScreenshotReportsProgressPerSlice(t *testing.T) {
 	progress := &recordingProgress{}
 
 	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
-		Image:      ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)},
+		Images:     []ImportImage{ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)}},
 		OnProgress: progress.fn(),
 	})
 	if err != nil {

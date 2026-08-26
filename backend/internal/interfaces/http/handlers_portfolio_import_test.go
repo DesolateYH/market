@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -75,6 +76,124 @@ func screenshotUpload(t *testing.T, payload []byte, totalAmount string) *http.Re
 	return req
 }
 
+// A chunked long screenshot: several parts, all named "image", in order.
+func chunkedScreenshotUpload(t *testing.T, chunks [][]byte) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for i, payload := range chunks {
+		part, err := writer.CreateFormFile("image", fmt.Sprintf("chunk-%d.jpg", i+1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = writer.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/portfolio-imports/screenshot", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	return req
+}
+
+/*
+The chunks of one long screenshot arrive together and stay in order.
+
+The client cuts a tall capture before uploading — one full-size canvas is 250MB
+of WebView memory it does not have — so an import is several parts named "image".
+Order is not cosmetic: the dedupe downstream keeps the first reading of a name,
+so a reshuffle would keep whichever amount happened to be read first.
+*/
+func TestPortfolioImportHandlerAcceptsChunksInOrder(t *testing.T) {
+	rig := newImportTestRig("u1")
+
+	rec := httptest.NewRecorder()
+	rig.router.ServeHTTP(rec, chunkedScreenshotUpload(t, [][]byte{
+		[]byte("\xff\xd8\xff first"),
+		[]byte("\xff\xd8\xff second"),
+		[]byte("\xff\xd8\xff third"),
+	}))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var res struct {
+		TaskID   string `json:"task_id"`
+		ImportID string `json:"import_id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	images, err := rig.store.Images("u1", res.ImportID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(images) != 3 {
+		t.Fatalf("expected three chunks parked, got %d", len(images))
+	}
+	for i, want := range []string{"chunk-1.jpg", "chunk-2.jpg", "chunk-3.jpg"} {
+		if images[i].Filename != want {
+			t.Fatalf("chunk %d is %q, want %q — the order is the reading order", i, images[i].Filename, want)
+		}
+	}
+}
+
+// The other direction: a broken client posting hundreds of tiny parts would
+// otherwise become hundreds of recognition calls against a metered model.
+func TestPortfolioImportHandlerRefusesTooManyChunks(t *testing.T) {
+	rig := newImportTestRig("u1")
+
+	chunks := make([][]byte, maxImportImages+1)
+	for i := range chunks {
+		chunks[i] = []byte("\xff\xd8\xff x")
+	}
+	rec := httptest.NewRecorder()
+	rig.router.ServeHTTP(rec, chunkedScreenshotUpload(t, chunks))
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if tasks := rig.registry.SnapshotFor("u1"); len(tasks) != 0 {
+		t.Fatalf("a refused upload must not queue anything, got %+v", tasks)
+	}
+}
+
+/*
+The single-image helper refuses several rather than reading the first.
+
+The assistant's turn reads one screen of a trade confirmation, and it uses this
+helper. Silently taking chunk one of five is the failure this whole change is
+about: it succeeds, it looks right, and four fifths of the rows are simply not
+there.
+*/
+func TestReadUploadedImageRefusesMoreThanOne(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.POST("/one", func(c *gin.Context) {
+		if _, ok := readUploadedImage(c); ok {
+			c.JSON(http.StatusOK, gin.H{"ok": true})
+		}
+	})
+
+	req := chunkedScreenshotUpload(t, [][]byte{[]byte("\xff\xd8\xff a"), []byte("\xff\xd8\xff b")})
+	req.URL.Path = "/one"
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// And one is still one.
+	single := chunkedScreenshotUpload(t, [][]byte{[]byte("\xff\xd8\xff a")})
+	single.URL.Path = "/one"
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, single)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a single image must still be accepted, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestPortfolioImportHandlerImportText(t *testing.T) {
 	rig := newImportTestRig("u1")
 
@@ -126,12 +245,15 @@ func TestPortfolioImportHandlerQueuesTheScreenshot(t *testing.T) {
 	}
 
 	// The screenshot is waiting for the worker under that id...
-	image, err := rig.store.Image("u1", res.ImportID)
+	images, err := rig.store.Images("u1", res.ImportID)
 	if err != nil {
 		t.Fatalf("expected the image parked in the store: %v", err)
 	}
-	if image.Filename != "holdings.png" || image.ContentType != "image/png" {
-		t.Fatalf("unexpected image: %+v", image)
+	if len(images) != 1 {
+		t.Fatalf("expected one chunk, got %d", len(images))
+	}
+	if images[0].Filename != "holdings.png" || images[0].ContentType != "image/png" {
+		t.Fatalf("unexpected image: %+v", images[0])
 	}
 	// ...and the task carries the id and the total the user typed in.
 	tasks := rig.registry.SnapshotFor("u1")

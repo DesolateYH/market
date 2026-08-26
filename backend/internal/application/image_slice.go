@@ -42,24 +42,29 @@ const (
 	// them apart. A real gap judged too narrow only loses the narrower overlap;
 	// the cut still lands in whitespace, and the wide overlap still covers it.
 	minGapRunRatio = 0.02
-	// 24, not 12: the cap used to be sized so the slices fit in a 150s HTTP
-	// request. Recognition is a task now, and at six at a time 24 slices are
-	// four waves — the same shape of work the old twelve were. Twelve meant a
-	// 20000px screenshot was read down to 14538px and the rest reported as
-	// truncated, which is a correct warning about an import missing a quarter of
-	// its holdings.
-	maxImageSlices = 24
+	// 40, not 24: the cap is a budget for the whole import now, not for one
+	// image, and a long screenshot arrives as several client-side chunks whose
+	// overlaps cost slices of their own. 24 was already where a 12-screen capture
+	// landed, so chunking it would have pushed the tail over — and over means the
+	// holdings past it are dropped with one line of warning. Six at a time makes
+	// 40 seven waves; the per-provider budgets are sized for that.
+	maxImageSlices = 40
 )
 
 // SliceLongScreenshot cuts a tall scrolling screenshot into overlapping
-// slices. Normal-shaped images pass through untouched. The bool reports
-// whether the image was longer than maxImageSlices could cover.
+// slices, spending at most `budget` of them. Normal-shaped images pass through
+// untouched. The bool reports whether the image needed more slices than the
+// budget allowed — the budget belongs to the whole import, so a caller feeding
+// several chunks passes what is left after the ones before it.
 //
 // Cuts prefer the gaps between list rows over a fixed offset: a cut through a
 // row leaves it half-visible in both neighbours, and the model is asked to skip
 // what it cannot see whole, so the overlap is what has to rescue it. Landing in
 // the gap instead means there is nothing to rescue.
-func SliceLongScreenshot(img ImportImage) ([]ImportImage, bool, error) {
+func SliceLongScreenshot(img ImportImage, budget int) ([]ImportImage, bool, error) {
+	if budget <= 0 {
+		return nil, true, nil
+	}
 	decoded, _, err := image.Decode(bytes.NewReader(img.Bytes))
 	if err != nil {
 		return nil, false, fmt.Errorf("%w：图片无法解析", domain.ErrInvalidHolding)
@@ -120,7 +125,7 @@ func SliceLongScreenshot(img ImportImage) ([]ImportImage, bool, error) {
 		if bottom >= height {
 			break
 		}
-		if len(slices) >= maxImageSlices {
+		if len(slices) >= budget {
 			truncated = true
 			break
 		}

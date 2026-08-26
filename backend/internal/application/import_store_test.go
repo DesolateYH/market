@@ -12,16 +12,66 @@ func testImage(size int) ImportImage {
 	return ImportImage{Filename: "s.png", ContentType: "image/png", Bytes: make([]byte, size)}
 }
 
+/*
+A long screenshot arrives as several chunks, and every one of them has to come
+back out.
+
+The client cuts a tall capture into pieces before uploading — one full-size
+canvas is 250MB of WebView memory it does not have — so an import is a list of
+images, in top-to-bottom order, not one image. The read side is `Images()` alone
+for exactly this reason: an `Image()` that answered with the first chunk would
+compile everywhere and silently import a fifth of someone's holdings.
+*/
+func TestImportStoreKeepsEveryChunkInOrder(t *testing.T) {
+	store := NewImportStore()
+	first := ImportImage{Filename: "chunk-1.jpg", ContentType: "image/jpeg", Bytes: []byte{1}}
+	second := ImportImage{Filename: "chunk-2.jpg", ContentType: "image/jpeg", Bytes: []byte{2, 2}}
+	id := store.Put("u1", first, second)
+
+	got, err := store.Images("u1", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected both chunks, got %d", len(got))
+	}
+	if got[0].Filename != "chunk-1.jpg" || got[1].Filename != "chunk-2.jpg" {
+		t.Fatalf("chunks came back out of order: %q then %q", got[0].Filename, got[1].Filename)
+	}
+}
+
+// The byte cap is what stops a full registry of pending imports from holding a
+// gigabyte of screenshots, so it has to count all of them, not the first.
+func TestImportStoreCountsEveryChunkAgainstTheByteCap(t *testing.T) {
+	store := NewImportStore()
+	store.Put("u1", testImage(10), testImage(20), testImage(30))
+	if got := store.bytes(); got != 60 {
+		t.Fatalf("expected all three chunks counted, got %d bytes", got)
+	}
+}
+
+// And releasing the images once the preview exists has to release all of them.
+func TestImportStoreReleasesEveryChunkOnceThePreviewIsSaved(t *testing.T) {
+	store := NewImportStore()
+	id := store.Put("u1", testImage(10), testImage(20))
+	if err := store.SavePreview(id, domain.PortfolioImportPreview{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.bytes(); got != 0 {
+		t.Fatalf("expected every chunk released, got %d bytes", got)
+	}
+}
+
 func TestImportStoreHandsTheImageBackToItsOwner(t *testing.T) {
 	store := NewImportStore()
 	id := store.Put("u1", testImage(10))
 
-	got, err := store.Image("u1", id)
+	got, err := store.Images("u1", id)
 	if err != nil {
 		t.Fatalf("owner must be able to read the image back: %v", err)
 	}
-	if len(got.Bytes) != 10 {
-		t.Fatalf("expected the stored image, got %d bytes", len(got.Bytes))
+	if len(got) != 1 || len(got[0].Bytes) != 10 {
+		t.Fatalf("expected the stored image, got %+v", got)
 	}
 }
 
@@ -31,7 +81,7 @@ func TestImportStoreHidesOtherAccountsImports(t *testing.T) {
 	store := NewImportStore()
 	id := store.Put("u1", testImage(10))
 
-	if _, err := store.Image("u2", id); !errors.Is(err, ErrImportNotFound) {
+	if _, err := store.Images("u2", id); !errors.Is(err, ErrImportNotFound) {
 		t.Fatalf("expected ErrImportNotFound for another account, got %v", err)
 	}
 	if _, err := store.Preview("u2", id); !errors.Is(err, ErrImportNotFound) {
@@ -77,7 +127,7 @@ func TestImportStoreDropsTheImageOnceThePreviewIsSaved(t *testing.T) {
 	if store.bytes() != 0 {
 		t.Fatalf("expected the image bytes released, still holding %d", store.bytes())
 	}
-	if _, err := store.Image("u1", id); !errors.Is(err, ErrImportNotFound) {
+	if _, err := store.Images("u1", id); !errors.Is(err, ErrImportNotFound) {
 		t.Fatalf("expected the image gone after the preview was saved, got %v", err)
 	}
 }
@@ -88,7 +138,7 @@ func TestImportStoreKeepsTheImageForARetry(t *testing.T) {
 	store := NewImportStore()
 	id := store.Put("u1", testImage(1000))
 
-	if _, err := store.Image("u1", id); err != nil {
+	if _, err := store.Images("u1", id); err != nil {
 		t.Fatalf("expected the image still available for a retry: %v", err)
 	}
 }
@@ -114,11 +164,11 @@ func TestImportStoreEvictsTheOldestWhenFull(t *testing.T) {
 	second := store.Put("u1", testImage(10))
 	third := store.Put("u1", testImage(10))
 
-	if _, err := store.Image("u1", first); !errors.Is(err, ErrImportNotFound) {
+	if _, err := store.Images("u1", first); !errors.Is(err, ErrImportNotFound) {
 		t.Fatalf("expected the oldest entry evicted, got %v", err)
 	}
 	for _, id := range []string{second, third} {
-		if _, err := store.Image("u1", id); err != nil {
+		if _, err := store.Images("u1", id); err != nil {
 			t.Fatalf("expected %s kept, got %v", id, err)
 		}
 	}
@@ -133,10 +183,10 @@ func TestImportStoreEvictsOnTotalBytes(t *testing.T) {
 	first := store.Put("u1", testImage(60))
 	second := store.Put("u1", testImage(60))
 
-	if _, err := store.Image("u1", first); !errors.Is(err, ErrImportNotFound) {
+	if _, err := store.Images("u1", first); !errors.Is(err, ErrImportNotFound) {
 		t.Fatalf("expected the oldest evicted once over the byte cap, got %v", err)
 	}
-	if _, err := store.Image("u1", second); err != nil {
+	if _, err := store.Images("u1", second); err != nil {
 		t.Fatalf("expected the newest kept, got %v", err)
 	}
 }
@@ -150,7 +200,7 @@ func TestImportStoreNeverEvictsTheEntryItJustAccepted(t *testing.T) {
 
 	id := store.Put("u1", testImage(5000))
 
-	if _, err := store.Image("u1", id); err != nil {
+	if _, err := store.Images("u1", id); err != nil {
 		t.Fatalf("expected the new entry to survive its own Put, got %v", err)
 	}
 }

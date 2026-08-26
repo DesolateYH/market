@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -47,60 +48,105 @@ const maxUploadedImageBytes = 18 << 20
 // below answers with the honest sentence.
 const screenshotUploadBodyLimit = maxUploadedImageBytes + 1<<20
 
-// readUploadedImage pulls the "image" part out of a multipart request and answers
-// with it, or writes the error and returns false.
+// maxImportImages caps how many chunks one upload may carry.
 //
-// Shared by the import endpoint and the assistant's turn: the same limit, the same
-// format check and the same wording, because to the user it is the same act.
+// The client cuts a tall capture into pieces of roughly six slices each, so a
+// twelve-screen screenshot is about five of them; twelve is headroom. The cap is
+// here for the other direction — a broken or hostile client posting hundreds of
+// tiny parts would otherwise become hundreds of recognition calls.
+const maxImportImages = 12
+
+// readUploadedImage pulls a single "image" part out of a multipart request.
+//
+// Used by the assistant's turn, which is always one screen of a trade
+// confirmation. The import endpoint uses readUploadedImages: a long capture
+// arrives in chunks, and a helper that answered with the first one would import
+// a fifth of someone's holdings without a word.
 func readUploadedImage(c *gin.Context) (application.ImportImage, bool) {
-	file, err := c.FormFile("image")
+	images, ok := readUploadedImages(c)
+	if !ok {
+		return application.ImportImage{}, false
+	}
+	if len(images) != 1 {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "这里一次只能识别一张截图")
+		return application.ImportImage{}, false
+	}
+	return images[0], true
+}
+
+// readUploadedImages pulls every "image" part out of a multipart request, in the
+// order they were sent — which is the order they were cut, top to bottom.
+//
+// The same limit, the same format check and the same wording as the single-image
+// path, because to the user it is the same act.
+func readUploadedImages(c *gin.Context) ([]application.ImportImage, bool) {
+	form, err := c.MultipartForm()
 	if err != nil {
 		// A body that blew the route cap dies here too, mid-parse. That is a
 		// size problem, not a missing file — saying "请先选择" to someone who
 		// just picked a 10MB screenshot sends them hunting the wrong bug.
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 18MB 上限，请压缩后重试")
-			return application.ImportImage{}, false
+			// The whole upload, not one picture: a chunked long screenshot is
+			// several parts, and telling someone their 18MB image is too big when
+			// no single chunk is close to it sends them looking for the wrong file.
+			writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR",
+				fmt.Sprintf("整次上传超过 %dMB 上限，请压缩截图后重试", screenshotUploadBodyLimit>>20))
+			return nil, false
 		}
 		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请先选择要识别的截图")
-		return application.ImportImage{}, false
+		return nil, false
 	}
-	contentType := file.Header.Get("Content-Type")
-	if contentType == "" || contentType == "application/octet-stream" {
-		contentType = detectImageContentTypeFromFilename(file.Filename)
+	files := form.File["image"]
+	if len(files) == 0 {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "请先选择要识别的截图")
+		return nil, false
 	}
-	// Neither of the next two failures is the caller's doing, and neither of
-	// their messages was written for anyone but us — a multipart temp file that
-	// would not open, a connection that died mid-upload. err.Error() elsewhere in
-	// this package forwards a domain sentinel, which the language rule keeps
-	// readable; these two forward Go's own wording straight to a Chinese UI.
-	opened, err := file.Open()
-	if err != nil {
-		writeInternalError(c, err)
-		return application.ImportImage{}, false
-	}
-	defer opened.Close()
-
-	bytes, err := io.ReadAll(io.LimitReader(opened, maxUploadedImageBytes+1))
-	if err != nil {
-		log.Printf("screenshot upload: read body: %v", err)
-		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "截图没有上传完，请重新选择文件再试")
-		return application.ImportImage{}, false
-	}
-	if len(bytes) > maxUploadedImageBytes {
-		writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "截图超过 18MB 上限，请压缩后重试")
-		return application.ImportImage{}, false
+	if len(files) > maxImportImages {
+		writeError(c, http.StatusBadRequest, "VALIDATION_ERROR",
+			fmt.Sprintf("一次最多上传 %d 段截图，收到 %d 段", maxImportImages, len(files)))
+		return nil, false
 	}
 
-	image := application.ImportImage{Filename: file.Filename, ContentType: contentType, Bytes: bytes}
-	// Checked here rather than left to the worker: a wrong format is the user's to
-	// fix, and a failed task is a slower, vaguer way of telling them so.
-	if err := application.ValidateImportImage(image); err != nil {
-		writePortfolioImportError(c, err)
-		return application.ImportImage{}, false
+	images := make([]application.ImportImage, 0, len(files))
+	for _, file := range files {
+		contentType := file.Header.Get("Content-Type")
+		if contentType == "" || contentType == "application/octet-stream" {
+			contentType = detectImageContentTypeFromFilename(file.Filename)
+		}
+		// Neither of the next two failures is the caller's doing, and neither of
+		// their messages was written for anyone but us — a multipart temp file that
+		// would not open, a connection that died mid-upload. err.Error() elsewhere in
+		// this package forwards a domain sentinel, which the language rule keeps
+		// readable; these two forward Go's own wording straight to a Chinese UI.
+		opened, err := file.Open()
+		if err != nil {
+			writeInternalError(c, err)
+			return nil, false
+		}
+		bytes, err := io.ReadAll(io.LimitReader(opened, maxUploadedImageBytes+1))
+		opened.Close()
+		if err != nil {
+			log.Printf("screenshot upload: read body: %v", err)
+			writeError(c, http.StatusBadRequest, "VALIDATION_ERROR", "截图没有上传完，请重新选择文件再试")
+			return nil, false
+		}
+		if len(bytes) > maxUploadedImageBytes {
+			writeError(c, http.StatusRequestEntityTooLarge, "VALIDATION_ERROR",
+				fmt.Sprintf("单张截图超过 %dMB 上限，请压缩后重试", maxUploadedImageBytes>>20))
+			return nil, false
+		}
+
+		image := application.ImportImage{Filename: file.Filename, ContentType: contentType, Bytes: bytes}
+		// Checked here rather than left to the worker: a wrong format is the user's to
+		// fix, and a failed task is a slower, vaguer way of telling them so.
+		if err := application.ValidateImportImage(image); err != nil {
+			writePortfolioImportError(c, err)
+			return nil, false
+		}
+		images = append(images, image)
 	}
-	return image, true
+	return images, true
 }
 
 // UploadScreenshot parks the picture and queues the recognition, answering with
@@ -115,7 +161,7 @@ func readUploadedImage(c *gin.Context) (application.ImportImage, bool) {
 // progress arrives over the task stream, and the preview is collected by id —
 // which is also what lets a reload pick the same import back up.
 func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
-	image, ok := readUploadedImage(c)
+	images, ok := readUploadedImages(c)
 	if !ok {
 		return
 	}
@@ -135,7 +181,7 @@ func (h PortfolioImportHandler) UploadScreenshot(c *gin.Context) {
 	}
 
 	userID := currentUserID(c)
-	importID := h.store.Put(userID, image)
+	importID := h.store.Put(userID, images...)
 	taskID, err := h.tasks.EnqueueChecked(task.Spec{
 		Type:   task.TypePortfolioImport,
 		Label:  "截图导入",

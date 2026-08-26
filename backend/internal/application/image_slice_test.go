@@ -29,7 +29,7 @@ func decodeSize(t *testing.T, data []byte) (int, int) {
 
 func TestSliceLongScreenshotKeepsNormalImageWhole(t *testing.T) {
 	img := ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)}
-	slices, truncated, err := SliceLongScreenshot(img)
+	slices, truncated, err := SliceLongScreenshot(img, maxImageSlices)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestSliceLongScreenshotKeepsNormalImageWhole(t *testing.T) {
 // is wide still reads fine, so it must not pay the slicing cost.
 func TestSliceLongScreenshotTreatsExactlyTwiceAsTallAsNormal(t *testing.T) {
 	img := ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 200)}
-	slices, _, err := SliceLongScreenshot(img)
+	slices, _, err := SliceLongScreenshot(img, maxImageSlices)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestSliceLongScreenshotTreatsExactlyTwiceAsTallAsNormal(t *testing.T) {
 
 func TestSliceLongScreenshotCutsTallImageWithOverlap(t *testing.T) {
 	img := ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 500)}
-	slices, truncated, err := SliceLongScreenshot(img)
+	slices, truncated, err := SliceLongScreenshot(img, maxImageSlices)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,8 +82,16 @@ func TestSliceLongScreenshotCutsTallImageWithOverlap(t *testing.T) {
 
 // Truncating in silence would let a partial import look complete.
 func TestSliceLongScreenshotReportsTruncation(t *testing.T) {
-	img := ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 4000)}
-	slices, truncated, err := SliceLongScreenshot(img)
+	// Height derived from the cap, not written down. A fixture with a literal
+	// height stops testing truncation the moment the cap is raised — it did,
+	// silently, when 24 became 40.
+	const width = 100
+	sliceHeight := int(float64(width) * sliceHeightRatio)
+	step := sliceHeight - int(float64(sliceHeight)*sliceOverlapRatio)
+	height := sliceHeight + (maxImageSlices+2)*step
+
+	img := ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, width, height)}
+	slices, truncated, err := SliceLongScreenshot(img, maxImageSlices)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +100,40 @@ func TestSliceLongScreenshotReportsTruncation(t *testing.T) {
 	}
 	if len(slices) != maxImageSlices {
 		t.Fatalf("expected %d slices, got %d", maxImageSlices, len(slices))
+	}
+}
+
+/*
+The budget belongs to the import, not to the image.
+
+A long screenshot arrives as several client-side chunks, and each one is handed
+what the ones before it left. Without that the cap would multiply by however many
+pieces the client happened to cut — a number the user never chose and cannot see.
+*/
+func TestSliceLongScreenshotSpendsOnlyTheBudgetItIsGiven(t *testing.T) {
+	img := ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 4000)}
+	slices, truncated, err := SliceLongScreenshot(img, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(slices) != 3 {
+		t.Fatalf("expected the budget to be respected, got %d slices", len(slices))
+	}
+	if !truncated {
+		t.Fatal("a chunk cut short by the budget has to say so, or the tail is dropped in silence")
+	}
+}
+
+// An exhausted budget means the chunks before this one already filled the import.
+// Returning "nothing, and it was cut short" is what makes the caller stop.
+func TestSliceLongScreenshotReportsAnExhaustedBudget(t *testing.T) {
+	img := ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 4000)}
+	slices, truncated, err := SliceLongScreenshot(img, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(slices) != 0 || !truncated {
+		t.Fatalf("expected no slices and truncation, got %d slices truncated=%v", len(slices), truncated)
 	}
 }
 
@@ -114,7 +156,7 @@ func TestSliceOverlapExceedsATypicalRowHeight(t *testing.T) {
 
 func TestSliceLongScreenshotRejectsUndecodableBytes(t *testing.T) {
 	img := ImportImage{ContentType: "image/png", Bytes: []byte("not an image")}
-	if _, _, err := SliceLongScreenshot(img); err == nil {
+	if _, _, err := SliceLongScreenshot(img, maxImageSlices); err == nil {
 		t.Fatal("expected an error for undecodable bytes")
 	}
 }
@@ -175,7 +217,7 @@ func rowIsFlat(t *testing.T, data []byte, y int) bool {
 func TestSliceLongScreenshotCutsBetweenRowsNotThroughThem(t *testing.T) {
 	img := ImportImage{ContentType: "image/png", Bytes: listPNGBytes(t, 200, 2000, 20, 8)}
 
-	slices, truncated, err := SliceLongScreenshot(img)
+	slices, truncated, err := SliceLongScreenshot(img, maxImageSlices)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +247,7 @@ func TestSliceLongScreenshotNeedsFewerSlicesWhenItCanCutInGaps(t *testing.T) {
 
 	slices, _, err := SliceLongScreenshot(ImportImage{
 		ContentType: "image/png", Bytes: listPNGBytes(t, width, height, 20, 8),
-	})
+	}, maxImageSlices)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +310,7 @@ func TestQuietRowsSeparatesGapsFromContent(t *testing.T) {
 func TestSliceLongScreenshotCoversAFullPhoneScreenshot(t *testing.T) {
 	slices, truncated, err := SliceLongScreenshot(ImportImage{
 		ContentType: "image/png", Bytes: testPNGBytes(t, 1170, 20000),
-	})
+	}, maxImageSlices)
 	if err != nil {
 		t.Fatal(err)
 	}

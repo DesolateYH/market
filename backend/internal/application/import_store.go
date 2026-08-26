@@ -31,10 +31,22 @@ const (
 )
 
 type importEntry struct {
-	userID    string
-	image     ImportImage
+	userID string
+	// One import is a list of images, in top-to-bottom order: the client cuts a
+	// tall capture into chunks before uploading, because one full-size canvas is
+	// 250MB of WebView memory it does not have. A single-image entry is just a
+	// list of one.
+	images    []ImportImage
 	preview   *domain.PortfolioImportPreview
 	createdAt time.Time
+}
+
+func (e *importEntry) bytes() int {
+	total := 0
+	for _, img := range e.images {
+		total += len(img.Bytes)
+	}
+	return total
 }
 
 // ImportStore holds a screenshot while its recognition task runs, and the
@@ -80,16 +92,21 @@ func randomImportID() string {
 	return hex.EncodeToString(b)
 }
 
-// Put accepts a screenshot and returns the id the task and the page will use.
-func (s *ImportStore) Put(userID string, img ImportImage) string {
+// Put accepts the chunks of one screenshot, in top-to-bottom order, and returns
+// the id the task and the page will use.
+//
+// Variadic so a caller with a single image — the assistant's trade screenshot —
+// reads the way it always did.
+func (s *ImportStore) Put(userID string, images ...ImportImage) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	id := s.newID()
 	s.purgeExpiredLocked()
-	s.entries[id] = &importEntry{userID: userID, image: img, createdAt: s.now()}
+	entry := &importEntry{userID: userID, images: append([]ImportImage(nil), images...), createdAt: s.now()}
+	s.entries[id] = entry
 	s.order = append(s.order, id)
-	s.totalBytes += len(img.Bytes)
+	s.totalBytes += entry.bytes()
 	// Keeping the new entry is the point of the call, so trim around it.
 	s.trimLocked(id)
 	return id
@@ -109,16 +126,22 @@ func (s *ImportStore) Drop(id string) {
 	}
 }
 
-// Image returns the screenshot for a caller who owns it. Once the preview has
-// been saved the image is gone, which is why the executor reads it first.
-func (s *ImportStore) Image(userID, id string) (ImportImage, error) {
+// Images returns every chunk of the screenshot, in order, for a caller who owns
+// it. Once the preview has been saved they are gone, which is why the executor
+// reads them first.
+//
+// There is deliberately no Image() beside this. A convenience that answered with
+// the first chunk would compile at every call site and silently import a fifth
+// of someone's holdings — the failure would look like a bad recognition, not
+// like a missing loop.
+func (s *ImportStore) Images(userID, id string) ([]ImportImage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry := s.ownedLocked(userID, id)
-	if entry == nil || len(entry.image.Bytes) == 0 {
-		return ImportImage{}, ErrImportNotFound
+	if entry == nil || entry.bytes() == 0 {
+		return nil, ErrImportNotFound
 	}
-	return entry.image, nil
+	return append([]ImportImage(nil), entry.images...), nil
 }
 
 // SavePreview stores the result and releases the screenshot: it has been read,
@@ -132,8 +155,8 @@ func (s *ImportStore) SavePreview(id string, preview domain.PortfolioImportPrevi
 	}
 	stored := preview
 	entry.preview = &stored
-	s.totalBytes -= len(entry.image.Bytes)
-	entry.image = ImportImage{}
+	s.totalBytes -= entry.bytes()
+	entry.images = nil
 	return nil
 }
 
@@ -196,7 +219,7 @@ func (s *ImportStore) trimLocked(keep string) {
 
 func (s *ImportStore) dropLocked(id string) {
 	if entry := s.entries[id]; entry != nil {
-		s.totalBytes -= len(entry.image.Bytes)
+		s.totalBytes -= entry.bytes()
 		delete(s.entries, id)
 	}
 }

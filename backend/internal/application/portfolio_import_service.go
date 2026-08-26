@@ -172,7 +172,13 @@ func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportS
 
 type ImportPortfolioScreenshotArgs struct {
 	UserID string
-	Image  ImportImage
+	// Images are the chunks of one screenshot, in top-to-bottom order. A capture
+	// that fits on a screen is a list of one; a tall one is cut by the client
+	// before upload, because one full-size canvas is 250MB of WebView memory it
+	// does not have. Order matters all the way down: the dedupe keeps the first
+	// reading of a name, so out-of-order chunks would keep whichever amount
+	// happened to be read first.
+	Images []ImportImage
 	// TotalAmount is the total the user copied off the Alipay screen. It must
 	// come from the user, not from the same image the numbers were read from:
 	// a total read by the same model on the same picture fails together with
@@ -185,8 +191,13 @@ type ImportPortfolioScreenshotArgs struct {
 }
 
 func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args ImportPortfolioScreenshotArgs) (domain.PortfolioImportPreview, error) {
-	if err := ValidateImportImage(args.Image); err != nil {
-		return domain.PortfolioImportPreview{}, err
+	if len(args.Images) == 0 {
+		return domain.PortfolioImportPreview{}, fmt.Errorf("%w：没有收到截图", domain.ErrInvalidHolding)
+	}
+	for _, img := range args.Images {
+		if err := ValidateImportImage(img); err != nil {
+			return domain.PortfolioImportPreview{}, err
+		}
 	}
 	if s.config == nil || s.matcher == nil {
 		return domain.PortfolioImportPreview{}, fmt.Errorf("portfolio import service is not configured")
@@ -196,7 +207,7 @@ func (s PortfolioImportService) ImportScreenshot(ctx context.Context, args Impor
 		return domain.PortfolioImportPreview{}, err
 	}
 
-	drafts, engine, warnings, err := s.recognize(ctx, args.Image, aiConfig, args.OnProgress)
+	drafts, engine, warnings, err := s.recognize(ctx, args.Images, aiConfig, args.OnProgress)
 	if err != nil {
 		return domain.PortfolioImportPreview{}, err
 	}
@@ -215,7 +226,7 @@ func (s PortfolioImportService) RunImportTask(ctx context.Context, userID string
 	if s.store == nil {
 		return "", fmt.Errorf("portfolio import service has no import store")
 	}
-	image, err := s.store.Image(userID, spec.ImportID)
+	images, err := s.store.Images(userID, spec.ImportID)
 	if err != nil {
 		return "", fmt.Errorf("%w：请重新上传截图", err)
 	}
@@ -223,10 +234,15 @@ func (s PortfolioImportService) RunImportTask(ctx context.Context, userID string
 	// records that it happened: without these lines the only way to explain a slow
 	// import is to pair nginx timestamps against the provider's stderr.
 	start := time.Now()
-	log.Printf("portfolio import %s: start (%d bytes, %s)", spec.ImportID, len(image.Bytes), image.ContentType)
+	total := 0
+	for _, img := range images {
+		total += len(img.Bytes)
+	}
+	log.Printf("portfolio import %s: start (%d chunk(s), %d bytes, %s)",
+		spec.ImportID, len(images), total, images[0].ContentType)
 	preview, err := s.ImportScreenshot(ctx, ImportPortfolioScreenshotArgs{
 		UserID:      userID,
-		Image:       image,
+		Images:      images,
 		TotalAmount: spec.TotalAmount,
 		OnProgress:  onProgress,
 	})
@@ -257,7 +273,7 @@ type ImportTaskSpec struct {
 // recognize picks the reading path. Vision reads the layout directly, which is
 // why it is preferred; OCR flattens the table into bare text lines and leaves
 // the model guessing which amount belongs to which fund.
-func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, aiConfig domain.AIConfig, onProgress func(domain.AnalysisProgress)) ([]domain.ImportedHoldingDraft, string, []string, error) {
+func (s PortfolioImportService) recognize(ctx context.Context, images []ImportImage, aiConfig domain.AIConfig, onProgress func(domain.AnalysisProgress)) ([]domain.ImportedHoldingDraft, string, []string, error) {
 	warnings := []string{}
 	// Whether the configured model can be shown a picture is the provider's own
 	// answer, asked at its handshake — not something this layer guesses from the
@@ -270,16 +286,28 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 	canUseVision := s.vision != nil
 	if !canUseVision {
 		report(onProgress, domain.AnalysisProgress{Stage: domain.StageRecognize, Message: "正在用 OCR 读取截图"})
-		drafts, err := s.recognizeWithOCR(ctx, img, aiConfig)
+		drafts, err := s.recognizeEveryChunkWithOCR(ctx, images, aiConfig)
 		if err != nil {
 			return nil, "", nil, err
 		}
 		return drafts, domain.ImportEngineOCR, warnings, nil
 	}
 
-	slices, truncated, err := SliceLongScreenshot(img)
-	if err != nil {
-		return nil, "", nil, err
+	// One budget for the whole import, spent chunk by chunk in order. Per-image
+	// would multiply by however many pieces the client happened to cut, which is
+	// a number the user never chose and cannot see.
+	slices := make([]ImportImage, 0, maxImageSlices)
+	truncated := false
+	for _, img := range images {
+		part, cut, err := SliceLongScreenshot(img, maxImageSlices-len(slices))
+		if err != nil {
+			return nil, "", nil, err
+		}
+		slices = append(slices, part...)
+		if cut {
+			truncated = true
+			break
+		}
 	}
 	if truncated {
 		warnings = append(warnings, fmt.Sprintf("图片太长，只识别了前 %d 段，剩余部分请再传一次", maxImageSlices))
@@ -332,7 +360,7 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 		return nil, "", nil, fmt.Errorf("截图识别失败：%w", lastErr)
 	}
 	report(onProgress, domain.AnalysisProgress{Stage: domain.StageRecognize, Message: "视觉识别没成功，正在改用 OCR"})
-	ocrDrafts, ocrErr := s.recognizeWithOCR(ctx, img, aiConfig)
+	ocrDrafts, ocrErr := s.recognizeEveryChunkWithOCR(ctx, images, aiConfig)
 	if ocrErr != nil {
 		return nil, "", nil, fmt.Errorf("视觉识别失败（%v）；OCR 回退也失败：%w", lastErr, ocrErr)
 	}
@@ -548,6 +576,27 @@ func (s PortfolioImportService) resolveCandidates(ctx context.Context, name stri
 		return []domain.FundMatchCandidate{{Code: name, Name: name, Source: "input", Confidence: 1}}, nil
 	}
 	return s.matcher.Match(ctx, name)
+}
+
+// recognizeEveryChunkWithOCR runs the OCR path over every chunk and concatenates
+// the readings in order.
+//
+// Reading only the first chunk here would be the worst possible place to lose
+// the rest: this path is reached when the model could not read the picture, so
+// the reader is already being handed the weaker answer, and a weaker answer that
+// is also four fifths missing looks exactly like a short holdings list.
+func (s PortfolioImportService) recognizeEveryChunkWithOCR(ctx context.Context, images []ImportImage, aiConfig domain.AIConfig) ([]domain.ImportedHoldingDraft, error) {
+	drafts := []domain.ImportedHoldingDraft{}
+	for i, img := range images {
+		part, err := s.recognizeWithOCR(ctx, img, aiConfig)
+		if err != nil {
+			// One unreadable chunk is not a partial import: the rows it held would
+			// be missing with nothing on screen to say so.
+			return nil, fmt.Errorf("第 %d 块 OCR 失败：%w", i+1, err)
+		}
+		drafts = append(drafts, part...)
+	}
+	return drafts, nil
 }
 
 func (s PortfolioImportService) recognizeWithOCR(ctx context.Context, img ImportImage, aiConfig domain.AIConfig) ([]domain.ImportedHoldingDraft, error) {
