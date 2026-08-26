@@ -131,6 +131,84 @@ describe('AssistantDrawer', () => {
     expect(mockedTurn.mock.calls[1][0].message).toBe('记一笔')
   })
 
+  /**
+   * A turn can be called off, and calling it off reaches the server.
+   *
+   * On ACP a reply starts at forty seconds and routinely passes a minute; until
+   * now the only way out was to watch it finish. The signal is what makes the
+   * stop real: dropping the connection cancels the request context on the
+   * server, which unwinds the model call and kills the agent subprocess with it.
+   * A button that only hid the answer would leave it running and billing.
+   */
+  it('停止一轮对话时真的中止了请求', async () => {
+    mockedModel.mockResolvedValue({ provider: 'openai', model_label: 'gpt', ready: true })
+    let sent: AbortSignal | undefined
+    mockedTurn.mockImplementation((_body, signal) => {
+      sent = signal
+      return new Promise(() => {})
+    })
+    renderDrawer()
+    await open()
+
+    await userEvent.type(await screen.findByLabelText('跟助手说'), '记一笔')
+    await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+    const stop = await screen.findByRole('button', { name: '停止' })
+    expect(sent?.aborted).toBe(false)
+    await userEvent.click(stop)
+    expect(sent?.aborted).toBe(true)
+  })
+
+  /**
+   * Stopping says it stopped, and does not claim the model was unreachable.
+   *
+   * An abort has no response, so without its own branch it came out of
+   * getApiErrorMessage as 「无法连接到服务器」 inside the red 「AI 没连上」 box —
+   * a fault report for something the reader chose to do.
+   */
+  it('停止之后说的是「已停止」，不是 AI 没连上', async () => {
+    mockedModel.mockResolvedValue({ provider: 'openai', model_label: 'gpt', ready: true })
+    mockedTurn.mockImplementation(() => new Promise(() => {}))
+    renderDrawer()
+    await open()
+
+    await userEvent.type(await screen.findByLabelText('跟助手说'), '记一笔')
+    await userEvent.click(screen.getByRole('button', { name: '发送' }))
+    await userEvent.click(await screen.findByRole('button', { name: '停止' }))
+
+    expect(await screen.findByText(/已停止/)).toBeTruthy()
+    expect(screen.queryByText(/AI 没连上/)).toBeNull()
+    expect(screen.queryByText(/无法连接到服务器/)).toBeNull()
+  })
+
+  /**
+   * Resending a stopped question must not send it twice.
+   *
+   * send() appends the user's line to `bubbles` before the request goes out, and
+   * the history for the next turn is computed from `bubbles`. So a naive resend
+   * would put the stopped question in as the message *and* as the last turn of
+   * its own history — the exact shape the comment above `turn` warns about.
+   * Rolling the bubble back on stop is what keeps the two apart.
+   */
+  it('重发被停止的问题时，不会把它同时塞进历史里', async () => {
+    mockedModel.mockResolvedValue({ provider: 'openai', model_label: 'gpt', ready: true })
+    mockedTurn.mockImplementationOnce(() => new Promise(() => {}))
+    renderDrawer()
+    await open()
+
+    await userEvent.type(await screen.findByLabelText('跟助手说'), '记一笔')
+    await userEvent.click(screen.getByRole('button', { name: '发送' }))
+    await userEvent.click(await screen.findByRole('button', { name: '停止' }))
+
+    mockedTurn.mockResolvedValueOnce({ reply: '好了', proposals: [] })
+    await userEvent.click(await screen.findByRole('button', { name: '重新发送' }))
+
+    expect(await screen.findByText('好了')).toBeTruthy()
+    const resent = mockedTurn.mock.calls[1][0]
+    expect(resent.message).toBe('记一笔')
+    expect(resent.history.map((h) => h.content)).not.toContain('记一笔')
+  })
+
   it('says so when there is no AI configured, and does not let a turn be sent', async () => {
     mockedModel.mockResolvedValue({ provider: '', model_label: '', ready: false })
     renderDrawer()

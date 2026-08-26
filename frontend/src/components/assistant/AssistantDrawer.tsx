@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ImagePlus, Send } from 'lucide-react'
+import { ImagePlus, Send, Square } from 'lucide-react'
 import { useAuth } from '@/components/auth-context'
 import { useTaskCenter } from '@/components/task-center-context'
 import { AIDisclaimer } from '@/components/AIDisclaimer'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isAbortError } from '@/lib/api'
 import { assistantTurn, assistantTurnWithImage, type Proposal } from '@/lib/assistant-api'
 import { compressScreenshot } from '@/lib/compress-screenshot'
 import { clearHistory, loadHistory, saveHistory, type ChatMessage } from '@/lib/assistant-history'
@@ -84,32 +84,84 @@ export function AssistantDrawer() {
   // inside mutationFn: send() appends the user's line in the same tick, and a
   // closure that picked it up would send the message twice — once as the message
   // and once as the last turn of its own history.
+  // In a ref, not in state: aborting must not wait for a render, and nothing on
+  // screen is derived from the controller itself.
+  const inFlight = useRef<AbortController | null>(null)
+  // What the turn currently in flight was, so stop() can offer it back. A ref
+  // for the same reason: it is read at the moment of the press, not rendered.
+  const inFlightAsk = useRef<{ message: string; file: File | null; intent?: string } | null>(null)
+  /**
+   * What was called off, and enough to send it again. Set only by stop().
+   *
+   * Distinct from `failure` because a stop is not a fault and must not appear
+   * inside the red 「AI 没连上」 box. Plain data rather than a closure: a stored
+   * callback would capture the `bubbles` of the render it was made in, and after
+   * a rollback that is no longer what the next history should be built from.
+   */
+  const [stopped, setStopped] = useState<{ message: string; file: File | null; intent?: string } | null>(null)
+
   const turn = useMutation({
-    mutationFn: (args: { message: string; history: ChatMessage[] }) =>
-      assistantTurn({
+    mutationFn: (args: { message: string; history: ChatMessage[] }) => {
+      const controller = new AbortController()
+      inFlight.current = controller
+      return assistantTurn({
         message: args.message,
         portfolio_id: portfolioIdFromPath(pathname) || undefined,
         history: args.history,
-      }),
+      }, controller.signal)
+    },
     onSuccess: (result) =>
       setBubbles((current) => [
         ...current,
         { role: 'assistant', content: result.reply, proposals: result.proposals },
       ]),
-    onError: (err) => setFailure(getApiErrorMessage(err)),
+    // An abort has no response, so without this check it came out of
+    // getApiErrorMessage as 「无法连接到服务器」 — a fault report for something
+    // the reader chose to do. stop() has already said what happened.
+    onError: (err) => { if (!isAbortError(err)) setFailure(getApiErrorMessage(err)) },
+    onSettled: () => { inFlight.current = null },
   })
 
   const send = (message: string) => {
     setFailure('')
+    setStopped(null)
     setLastAsked(message)
     const history = bubbles.map(({ role, content }) => ({ role, content }))
     setBubbles((current) => [...current, { role: 'user', content: message }])
+    inFlightAsk.current = { message, file: null }
     turn.mutate({ message, history })
   }
 
+  /**
+   * Calls off whatever is in flight and puts the question back where it came
+   * from.
+   *
+   * The user's line is rolled off `bubbles` on purpose. send() appends it before
+   * the request goes out and the next turn's history is computed from `bubbles`,
+   * so leaving it there would make a resend send the question twice — once as
+   * the message and once as the last turn of its own history, which is the shape
+   * the comment above `turn` warns about. It comes back when the resend runs.
+   */
+  const stop = () => {
+    inFlight.current?.abort()
+    setBubbles((current) => {
+      const last = current[current.length - 1]
+      return last?.role === 'user' ? current.slice(0, -1) : current
+    })
+    setStopped(inFlightAsk.current)
+  }
+
+  const resend = () => {
+    if (!stopped) return
+    if (stopped.file) sendPicture(stopped.file, stopped.intent, stopped.message)
+    else send(stopped.message)
+  }
+
   const upload = useMutation({
-    mutationFn: async (args: { file: File; message: string; history: ChatMessage[]; intent?: string }) =>
-      assistantTurnWithImage({
+    mutationFn: async (args: { file: File; message: string; history: ChatMessage[]; intent?: string }) => {
+      const controller = new AbortController()
+      inFlight.current = controller
+      return assistantTurnWithImage({
         message: args.message,
         portfolio_id: portfolioIdFromPath(pathname) || undefined,
         intent: args.intent,
@@ -117,7 +169,8 @@ export function AssistantDrawer() {
         // Re-encoded first: smaller and faster over the wire, and a scrolling
         // PNG capture can exceed even the server's 18MB cap on its own.
         image: await compressScreenshot(args.file),
-      }),
+      }, controller.signal)
+    },
     onSuccess: (result) => {
       setBubbles((current) => [
         ...current,
@@ -134,20 +187,25 @@ export function AssistantDrawer() {
         setPending(null)
       }
     },
-    onError: (err) => setFailure(getApiErrorMessage(err)),
+    onError: (err) => { if (!isAbortError(err)) setFailure(getApiErrorMessage(err)) },
+    onSettled: () => { inFlight.current = null },
   })
 
-  const sendPicture = (file: File, intent?: string) => {
+  // `saidOverride` is how a resend keeps the sentence the picture was sent with:
+  // the input has been cleared by then, so reading `text` again would drop it.
+  const sendPicture = (file: File, intent?: string, saidOverride?: string) => {
     setFailure('')
+    setStopped(null)
     setPicture(file)
     setPending(null)
-    const said = text.trim()
+    const said = saidOverride ?? text.trim()
     const history = bubbles.map(({ role, content }) => ({ role, content }))
     setBubbles((current) => [
       ...current,
       { role: 'user', content: said === '' ? '（发了一张截图）' : said },
     ])
     setText('')
+    inFlightAsk.current = { message: said, file, intent }
     upload.mutate({ file, message: said, history, intent })
   }
 
@@ -300,6 +358,19 @@ export function AssistantDrawer() {
             </div>
           )}
 
+          {/* Grey, not red, and no 「AI 没连上」: nothing broke — the reader
+              ended it, and the question is one press from going back out. */}
+          {stopped && (
+            <div role="status" className="space-y-2 rounded-md border border-border bg-muted/40 p-2">
+              <p className="text-sm text-muted-foreground">
+                已停止：{stopped.message || '（发了一张截图）'}
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={resend}>
+                重新发送
+              </Button>
+            </div>
+          )}
+
           {failure && (
             <div role="status" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 p-2">
               {/* 「没连上」 and 「没听懂」 have to be different sentences. Reporting an
@@ -342,9 +413,17 @@ export function AssistantDrawer() {
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
-          <Button type="submit" size="sm" disabled={!aiConfigured || turn.isPending}>
-            <Send className="h-4 w-4" /> 发送
-          </Button>
+          {/* The send button becomes the stop button rather than sitting beside
+              one: only one of the two means anything at a given moment. */}
+          {turn.isPending || upload.isPending ? (
+            <Button type="button" size="sm" variant="outline" onClick={stop}>
+              <Square className="h-4 w-4" /> 停止
+            </Button>
+          ) : (
+            <Button type="submit" size="sm" disabled={!aiConfigured}>
+              <Send className="h-4 w-4" /> 发送
+            </Button>
+          )}
         </form>
 
         <AIDisclaimer />

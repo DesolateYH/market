@@ -2,7 +2,10 @@ import { createClient } from './http'
 
 // One model call behind a snapshot the server assembles (quotes, look-through,
 // verdicts, news). The assembly alone can take several seconds.
-const client = createClient(90_000)
+// 300s, matching nginx's proxy_read_timeout — see the note on the same constant
+// in assistant-api. 90 was shorter than one ACP answer often takes, which made a
+// slow answer and a hang indistinguishable.
+const client = createClient(300_000)
 
 export type AskTurn = {
   question: string
@@ -19,10 +22,12 @@ export async function askPortfolio(
   portfolioId: string,
   question: string,
   history: AskTurn[],
+  signal?: AbortSignal,
 ): Promise<AskResult> {
   const { data } = await client.post<AskResult>(
     `/portfolios/${encodeURIComponent(portfolioId)}/ask`,
     { question, history },
+    { signal },
   )
   return data
 }

@@ -70,6 +70,8 @@ describe('AskPanel', () => {
         'p1',
         '那第二个呢',
         [{ question: '哪个最大', answer: '110022 最大。' }],
+        // The abort signal that makes 停止 reach the server.
+        expect.any(AbortSignal),
       ]),
     )
   })
@@ -89,7 +91,9 @@ describe('AskPanel', () => {
     fireEvent.click(suggestion)
 
     await waitFor(() =>
-      expect(askPortfolio).toHaveBeenCalledWith('p1', '我这个组合里哪个持仓风险最大？', []),
+      expect(askPortfolio).toHaveBeenCalledWith(
+        'p1', '我这个组合里哪个持仓风险最大？', [], expect.any(AbortSignal),
+      ),
     )
   })
 
@@ -109,6 +113,52 @@ describe('AskPanel', () => {
 
     await waitFor(() => expect(screen.getByText(/boom|失败|错误/)).toBeInTheDocument())
     expect(screen.getByText('第一个答案')).toBeInTheDocument()
+  })
+
+  /**
+   * A question in flight can be called off, and calling it off actually reaches
+   * the server.
+   *
+   * On ACP one answer starts at forty seconds and routinely passes a minute, and
+   * until now the only way out was to watch it finish. The signal is what makes
+   * the stop real rather than cosmetic: dropping the connection cancels the
+   * request context on the server, which unwinds the model call and kills the
+   * agent subprocess with it. A button that merely hid the answer would leave it
+   * running and billing.
+   */
+  it('提问中可以停止，并且真的中止了请求', async () => {
+    let sent: AbortSignal | undefined
+    vi.mocked(askPortfolio).mockImplementation((_id, _q, _h, signal) => {
+      sent = signal
+      return new Promise(() => {})
+    })
+    renderPanel()
+
+    fireEvent.change(screen.getByLabelText('向组合助理提问'), { target: { value: '哪个最危险？' } })
+    fireEvent.click(screen.getByRole('button', { name: '提问' }))
+
+    const stop = await screen.findByRole('button', { name: '停止' })
+    expect(sent?.aborted).toBe(false)
+    fireEvent.click(stop)
+    expect(sent?.aborted).toBe(true)
+  })
+
+  // Stopping is not losing what you typed: the question stays in the box, so
+  // trying again is one press rather than typing it out a second time.
+  it('停止之后问题还在输入框里', async () => {
+    vi.mocked(askPortfolio).mockImplementation(() => new Promise(() => {}))
+    renderPanel()
+
+    fireEvent.change(screen.getByLabelText('向组合助理提问'), { target: { value: '哪个最危险？' } })
+    fireEvent.click(screen.getByRole('button', { name: '提问' }))
+    fireEvent.click(await screen.findByRole('button', { name: '停止' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('向组合助理提问')).toHaveValue('哪个最危险？'),
+    )
+    // And it does not read as a fault: nothing broke, the reader decided.
+    expect(screen.queryByText(/无法连接到服务器/)).toBeNull()
+    expect(screen.queryByText(/请求已停止/)).toBeNull()
   })
 
   it('空问题不发请求', () => {

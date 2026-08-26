@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from 'axios'
 
-import { analyzePortfolio, getApiErrorMessage } from './api'
+import { analyzePortfolio, getApiErrorMessage, isAbortError } from './api'
 import type { AnalyzeRequest } from '../types'
 
 vi.mock('axios', () => ({
@@ -72,6 +72,36 @@ describe('getApiErrorMessage', () => {
   })
 })
 
+describe('isAbortError', () => {
+  beforeEach(() => vi.mocked(axios.isAxiosError).mockReturnValue(true))
+
+  /**
+   * Callers need this apart from the message, because an abort is not a failure
+   * to report: the assistant shows it as a grey line under the question with a
+   * resend button, not as the red 「AI 没连上」 block that means something broke.
+   */
+  it('recognises a request the caller aborted', () => {
+    const err = Object.assign(new Error('canceled'), { isAxiosError: true, code: 'ERR_CANCELED' })
+    expect(isAbortError(err)).toBe(true)
+  })
+
+  it('does not mistake a timeout or an outage for a stop', () => {
+    for (const code of ['ECONNABORTED', 'ERR_NETWORK']) {
+      const err = Object.assign(new Error('x'), { isAxiosError: true, code })
+      expect(isAbortError(err), code).toBe(false)
+    }
+  })
+
+  it('says no to things that are not errors at all', () => {
+    // The blanket mock above answers true for everything, which real axios does
+    // not; for this case it has to tell the truth or the test is asserting
+    // against a situation that cannot happen.
+    vi.mocked(axios.isAxiosError).mockReturnValue(false)
+    expect(isAbortError(undefined)).toBe(false)
+    expect(isAbortError('canceled')).toBe(false)
+  })
+})
+
 describe('getApiErrorMessage network failures', () => {
   beforeEach(() => vi.mocked(axios.isAxiosError).mockReturnValue(true))
 
@@ -90,6 +120,28 @@ describe('getApiErrorMessage network failures', () => {
     })
     expect(getApiErrorMessage(err)).toMatch(/超时/)
     expect(getApiErrorMessage(err)).not.toMatch(/timeout of/)
+  })
+
+  /**
+   * Stopping is not a network failure, and must not read like one.
+   *
+   * An aborted request has no `response`, so without its own branch it fell
+   * through to 「无法连接到服务器，请检查网络后重试」 — telling someone who just
+   * pressed 停止 that their connection is broken, and sending them to fix
+   * something that was never wrong.
+   */
+  it('says the request was stopped, not that the network is down', () => {
+    const err = axiosError({ response: undefined, code: 'ERR_CANCELED', message: 'canceled' })
+    expect(getApiErrorMessage(err)).toMatch(/已停止/)
+    expect(getApiErrorMessage(err)).not.toMatch(/网络/)
+  })
+
+  // The two are neighbours in the same no-response branch, and telling them
+  // apart is the whole reason the branch above exists.
+  it('keeps a timeout distinguishable from a stop', () => {
+    const timedOut = axiosError({ response: undefined, code: 'ECONNABORTED', message: 'timeout' })
+    expect(getApiErrorMessage(timedOut)).toMatch(/超时/)
+    expect(getApiErrorMessage(timedOut)).not.toMatch(/已停止/)
   })
 
   it('falls back to a readable line for a 5xx with no body', () => {

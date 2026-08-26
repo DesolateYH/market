@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { AIDisclaimer } from '@/components/AIDisclaimer'
 import { askPortfolio, type AskTurn } from '@/lib/ask-api'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isAbortError } from '@/lib/api'
 
 // Mirrors the server's MaxAskHistoryTurns. Sending more would be silently
 // truncated there, and the input box should not imply otherwise.
@@ -35,16 +35,34 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // Held in a ref rather than in state: aborting must not wait for a render,
+  // and nothing on screen is derived from the controller itself.
+  const inFlight = useRef<AbortController | null>(null)
+
   const ask = useMutation({
-    mutationFn: (asked: string) => askPortfolio(portfolioId, asked, turns.slice(-MAX_TURNS)),
+    mutationFn: (asked: string) => {
+      const controller = new AbortController()
+      inFlight.current = controller
+      return askPortfolio(portfolioId, asked, turns.slice(-MAX_TURNS), controller.signal)
+    },
     onSuccess: (result, asked) => {
       setTurns((prev) => [...prev, { question: asked, answer: result.answer }])
       setNotes(result.context_notes ?? [])
       setQuestion('')
       inputRef.current?.focus()
     },
-    onError: (err) => setError(getApiErrorMessage(err)),
+    // A stop is not a failure to report. The question is still in the box and
+    // the reader is the one who ended it, so there is nothing to explain — and
+    // an abort has no response, which without this check would have surfaced as
+    // 「无法连接到服务器」 to someone whose connection was fine.
+    onError: (err) => setError(isAbortError(err) ? '' : getApiErrorMessage(err)),
+    onSettled: () => { inFlight.current = null },
   })
+
+  const stop = () => {
+    inFlight.current?.abort()
+    inputRef.current?.focus()
+  }
 
   const submit = (asked: string) => {
     const trimmed = asked.trim()
@@ -111,9 +129,14 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
             maxLength={500}
             disabled={ask.isPending}
           />
-          <Button type="submit" disabled={ask.isPending || !question.trim()}>
-            {ask.isPending ? '思考中…' : '提问'}
-          </Button>
+          {/* The send button becomes the stop button rather than sitting next to
+              one: only one of the two means anything at a given moment, and on a
+              phone this row has no width to spare. */}
+          {ask.isPending ? (
+            <Button type="button" variant="outline" onClick={stop}>停止</Button>
+          ) : (
+            <Button type="submit" disabled={!question.trim()}>提问</Button>
+          )}
         </form>
 
         <div aria-live="polite" className="sr-only">

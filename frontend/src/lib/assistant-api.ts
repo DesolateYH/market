@@ -3,7 +3,13 @@ import type { AlertMetric, AlertSeverity, Comparator } from './alert-api'
 import type { ChatMessage } from './assistant-history'
 
 // A turn is at least two model calls, so it needs more room than the default.
-const client = createClient(120_000)
+// 300s, matching nginx's proxy_read_timeout. It was 120, which is inside the
+// range one ACP answer legitimately takes — every call spawns an agent process,
+// hands it the handshake and sets the model before the model sees anything — so
+// a normal slow answer and a hang were the same event on screen. Now that the
+// reader can press 停止, when to give up is theirs to decide; the timeout is only
+// there so a request cannot outlive the proxy in front of it.
+const client = createClient(300_000)
 
 export type ProposalKind =
   | 'add_trade'
@@ -132,8 +138,8 @@ export async function assistantTurn(body: {
   message: string
   portfolio_id?: string
   history: ChatMessage[]
-}): Promise<AssistantTurnResult> {
-  return (await client.post<AssistantTurnResult>('/assistant/turn', body)).data
+}, signal?: AbortSignal): Promise<AssistantTurnResult> {
+  return (await client.post<AssistantTurnResult>('/assistant/turn', body, { signal })).data
 }
 
 export async function assistantApply(proposal: Proposal): Promise<AssistantApplyResult> {
@@ -154,7 +160,7 @@ export async function assistantTurnWithImage(body: {
   intent?: string
   history: ChatMessage[]
   image: File
-}): Promise<AssistantTurnResult> {
+}, signal?: AbortSignal): Promise<AssistantTurnResult> {
   const form = new FormData()
   form.append('image', body.image)
   form.append('message', body.message)
@@ -162,5 +168,5 @@ export async function assistantTurnWithImage(body: {
   if (body.intent) form.append('intent', body.intent)
   form.append('history', JSON.stringify(body.history))
   // No Content-Type header on purpose: the browser has to set the boundary.
-  return (await client.post<AssistantTurnResult>('/assistant/turn', form)).data
+  return (await client.post<AssistantTurnResult>('/assistant/turn', form, { signal })).data
 }

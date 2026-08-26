@@ -37,12 +37,34 @@ export function isConflictError(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 409
 }
 
+/**
+ * Whether a request was abandoned by this client rather than having failed.
+ *
+ * Needed apart from the message, because a stop is not something to report as a
+ * fault: the assistant shows it as a grey line under the question with a resend
+ * button, not as the red 「AI 没连上」 block that means something actually broke.
+ *
+ * Only a deliberate abort counts. A timeout (`ECONNABORTED`) also arrives with
+ * no response and is also, technically, the client giving up — but the reader
+ * did not choose it, and conflating the two would let a request that died on its
+ * own claim the user stopped it.
+ */
+export function isAbortError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.code === 'ERR_CANCELED'
+}
+
 export function getApiErrorMessage(error: unknown): string {
   if (axios.isAxiosError<ApiErrorBody>(error)) {
     const fromServer = error.response?.data?.message ?? error.response?.data?.error
     if (fromServer) return fromServer
 
     if (!error.response) {
+      // Before the two below, and specifically before the network line: an
+      // abort has no response either, so without this it told someone who had
+      // just pressed 停止 to go and check a connection that was never wrong.
+      if (isAbortError(error)) {
+        return '请求已停止'
+      }
       if (error.code === 'ECONNABORTED' || /timeout/i.test(error.message)) {
         return '请求超时，服务器响应太慢，请稍后重试'
       }
