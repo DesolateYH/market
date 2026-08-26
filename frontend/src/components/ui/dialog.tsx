@@ -3,6 +3,7 @@ import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
 export const Dialog = DialogPrimitive.Root
@@ -18,7 +19,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2',
+        'fixed z-50 overflow-y-auto border-border bg-background p-5 shadow-lg focus:outline-hidden',
         // max-h + scroll: a long confirmation body (the cost write-back explains
         // four outcomes) is taller than a phone in landscape, and a dialog that
         // overflows puts its own buttons off-screen.
@@ -27,11 +28,27 @@ export const DialogContent = React.forwardRef<
         // Android WebView 100vh is the whole screen including the strip the status
         // bar sits on, so a full-height dialog centred with a 1rem margin put its
         // first line under the clock. The insets are 0 everywhere else.
-        'max-h-[calc(100dvh-2rem-var(--sa-top)-var(--sa-bottom))] overflow-y-auto rounded-lg border border-border bg-background p-5 shadow-lg focus:outline-hidden',
+        'max-h-[calc(100dvh-2rem-var(--sa-top)-var(--sa-bottom))]',
+        // A phone gets a panel on the bottom edge, not a box in the middle of the
+        // screen. Held in one hand, the middle is where the buttons are and the
+        // bottom third is where the thumb reaches — so every confirmation was a
+        // two-handed stretch, including the destructive ones, which is exactly
+        // where a stretch becomes a mis-tap. Rounded on the top corners only,
+        // because the bottom two are off the screen. It rises from the edge
+        // rather than fading in over the page.
+        'max-md:inset-x-0 max-md:bottom-0 max-md:rounded-t-2xl max-md:border-t max-md:pb-[calc(1.25rem+var(--sa-bottom))]',
+        'max-md:data-[state=open]:animate-in max-md:data-[state=open]:slide-in-from-bottom-4',
+        // Above `md` a bottom sheet would be a 1400px strip along the foot of a
+        // monitor, so the desktop keeps the centred box.
+        'md:left-1/2 md:top-1/2 md:w-[calc(100vw-2rem)] md:max-w-md md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg md:border',
         className,
       )}
       {...props}
     >
+      {/* The grab bar. Purely a signal of which edge this came from — nothing
+          drags — so it is hidden from the accessibility tree and from a desktop,
+          where the panel is not on an edge at all. */}
+      <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-border md:hidden" />
       {children}
       <DialogPrimitive.Close
         className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -202,14 +219,17 @@ export function usePrompt() {
           <label className="block text-sm font-medium text-foreground" htmlFor="prompt-dialog-input">
             {options?.label}
           </label>
-          <input
+          {/* The shared Input, not a copy of its classes: this field had been
+              hand-rolled from one, which is how it missed the phone sizing —
+              14px text, which makes iOS zoom the page the moment it is focused,
+              and a 40px target. What gets typed here is a new passphrase. */}
+          <Input
             id="prompt-dialog-input"
             autoFocus
             type={options?.type ?? 'text'}
             value={value}
             placeholder={options?.placeholder}
             onChange={(event) => { setValue(event.target.value); setError('') }}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           />
           {/* Inline, and while the value is still there to fix — the native
               prompt could only reject after it had thrown the input away. */}
