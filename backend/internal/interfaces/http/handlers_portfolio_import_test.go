@@ -153,6 +153,12 @@ func TestPortfolioImportHandlerRefusesTooManyChunks(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d body=%s", rec.Code, rec.Body.String())
 	}
+	// The wording, not just the status: 「请先选择要识别的截图」 to someone who
+	// selected thirteen sends them hunting a file they already picked, which is
+	// the exact bug d588e10 fixed for the size ceiling.
+	if !strings.Contains(rec.Body.String(), fmt.Sprintf("%d", maxImportImages)) {
+		t.Fatalf("the answer has to name the limit, got %s", rec.Body.String())
+	}
 	if tasks := rig.registry.SnapshotFor("u1"); len(tasks) != 0 {
 		t.Fatalf("a refused upload must not queue anything, got %+v", tasks)
 	}
