@@ -52,13 +52,15 @@ function Tab({ to, label, icon: Icon, end }: (typeof tabs)[number]) {
  * ten pages reach the reader through `/more`.
  *
  * `var(--sa-bottom)` keeps the labels clear of the gesture bar. Android
- * 16 draws the app edge to edge whether or not it asks to.
+ * 16 draws the app edge to edge whether or not it asks to. The horizontal pair
+ * is for landscape: nothing locks the orientation, and a bar pinned to
+ * `inset-x-0` otherwise puts its first tab under the camera cutout.
  */
 export function BottomNav() {
   return (
     <nav
       aria-label="主导航"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/80 backdrop-blur-xl pb-[var(--sa-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/80 pb-[var(--sa-bottom)] pl-[var(--sa-left)] pr-[var(--sa-right)] backdrop-blur-xl"
     >
       <div className="relative flex h-14 items-stretch">
         <Tab {...tabs[0]} />

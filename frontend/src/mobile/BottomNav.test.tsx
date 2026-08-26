@@ -56,6 +56,22 @@ describe('BottomNav', () => {
     expect(indicatorOf('告警').className).not.toMatch(/bg-primary/)
   })
 
+  /**
+   * The bar spans the whole width, so in landscape it spans the cutout too.
+   *
+   * Nothing locks the orientation, and a bar pinned to `inset-x-0` puts its first
+   * tab under the camera and its last under the gesture bar the moment the phone
+   * turns sideways. It already clears the bottom inset; the other two were being
+   * computed and thrown away.
+   */
+  it('keeps its tabs clear of a landscape cutout', () => {
+    renderAt('/')
+    const bar = screen.getByRole('navigation', { name: '主导航' })
+    expect(bar.className).toContain('var(--sa-left)')
+    expect(bar.className).toContain('var(--sa-right)')
+    expect(bar.className).toContain('var(--sa-bottom)')
+  })
+
   it('opens the assistant from the raised button', async () => {
     const opened = vi.fn()
     window.addEventListener(OPEN_ASSISTANT, opened)

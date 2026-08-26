@@ -319,6 +319,9 @@ export function AppLayout() {
           <header
             className={cn(
               'sticky top-0 z-30 flex h-[calc(3rem+var(--sa-top))] shrink-0 items-center gap-2 border-b px-4 pt-[var(--sa-top)] transition-colors duration-200',
+              // Landscape: the cutout is on a long edge, and the three controls
+              // are pinned to the right one.
+              'pl-[calc(1rem+var(--sa-left))] pr-[calc(1rem+var(--sa-right))]',
               // The edge and the frost arrive together, and only once something
               // is passing behind them — see mobile/use-scrolled.
               scrolled
@@ -353,7 +356,12 @@ export function AppLayout() {
         <div
           id="main-content"
           tabIndex={-1}
-          className="flex-1 px-4 py-6 focus:outline-none max-md:pb-[calc(4.5rem+var(--sa-bottom))] md:px-8 md:pt-6"
+          // The horizontal insets are 0 in portrait, so `calc(1rem + …)` is the
+          // same 1rem it has always been; in landscape they hold the text clear
+          // of the cutout. The `-mx-4` full-bleed pattern composes with this the
+          // right way round — a row pulling itself out by exactly 1rem lands on
+          // the safe-area boundary rather than under the camera.
+          className="flex-1 px-4 py-6 focus:outline-none max-md:pb-[calc(4.5rem+var(--sa-bottom))] max-md:pl-[calc(1rem+var(--sa-left))] max-md:pr-[calc(1rem+var(--sa-right))] md:px-8 md:pt-6"
         >
           <div className="mx-auto max-w-6xl">
             {/* Pages are code-split; show a placeholder while a chunk loads. */}

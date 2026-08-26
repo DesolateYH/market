@@ -128,6 +128,36 @@ describe('AppLayout', () => {
   })
 
   /**
+   * Landscape has a safe area too, and it is horizontal.
+   *
+   * Nothing locks the orientation — the Android manifest handles a rotation
+   * rather than refusing it — so a cutout phone turned sideways puts the camera
+   * over one long edge and the gesture bar over the other. `--sa-left` and
+   * `--sa-right` were being computed by Capacitor's SystemBars plugin and then
+   * used by nothing at all, which left the header's controls and the first
+   * character of every row underneath the cutout.
+   *
+   * The full-bleed `-mx-4` pattern composes with this correctly: a row pulling
+   * itself out by exactly 1rem now lands on the safe-area boundary rather than
+   * under the cutout, which is where a full-bleed row should stop.
+   */
+  it('clears the horizontal insets on a phone, which is what landscape needs', () => {
+    const restore = useMobileViewport()
+    try {
+      renderLayout('user')
+      const header = document.querySelector('header')!
+      expect(header.className).toContain('var(--sa-left)')
+      expect(header.className).toContain('var(--sa-right)')
+
+      const content = document.getElementById('main-content')!
+      expect(content.className).toContain('var(--sa-left)')
+      expect(content.className).toContain('var(--sa-right)')
+    } finally {
+      restore()
+    }
+  })
+
+  /**
    * The phone header draws its edge only once content is sliding under it.
    *
    * A hairline plus a frosted panel across the top of an unscrolled page is a
