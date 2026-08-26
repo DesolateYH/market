@@ -19,8 +19,11 @@ type VisionImportStructurer struct {
 	generator ImageGenerator
 }
 
+// The dispatcher, not OpenAIAnalyzer: wiring one provider in here was what made
+// the importer gate itself on `provider == openai_compatible`, and on an ACP
+// deployment that gate sent every screenshot to OCR without saying so.
 func NewVisionImportStructurer() VisionImportStructurer {
-	return NewVisionImportStructurerWithGenerator(NewOpenAIAnalyzer())
+	return NewVisionImportStructurerWithGenerator(NewImageAnalyzerDispatcher())
 }
 
 func NewVisionImportStructurerWithGenerator(generator ImageGenerator) VisionImportStructurer {

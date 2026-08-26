@@ -13,6 +13,11 @@ var (
 	ErrInvalidHolding   = errors.New("持仓数据无效")
 	ErrInvalidAIConfig  = errors.New("AI 配置无效")
 	ErrUnrecognizedCode = errors.New("无法识别的代码")
+	// ErrAIImageUnsupported says the configured model cannot be shown a
+	// picture. Its own sentinel because the screenshot importer has to tell
+	// that apart from a model that tried and failed: the first is a setting the
+	// reader can change, the second is worth retrying.
+	ErrAIImageUnsupported = errors.New("当前模型不支持读取图片")
 )
 
 type Holding struct {

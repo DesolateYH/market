@@ -243,7 +243,15 @@ type ImportTaskSpec struct {
 // the model guessing which amount belongs to which fund.
 func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, aiConfig domain.AIConfig, onProgress func(domain.AnalysisProgress)) ([]domain.ImportedHoldingDraft, string, []string, error) {
 	warnings := []string{}
-	canUseVision := s.vision != nil && aiConfig.NormalizedProvider() == domain.AIProviderOpenAICompatible
+	// Whether the configured model can be shown a picture is the provider's own
+	// answer, asked at its handshake — not something this layer guesses from the
+	// provider name. It used to be `provider == openai_compatible`, which was a
+	// stand-in for "has an image path at all" and went stale the moment ACP grew
+	// one: on an ACP deployment that check sent every screenshot to OCR, which
+	// flattens the table into bare text lines and leaves the model guessing which
+	// amount belongs to which fund. A provider that truly cannot read images now
+	// says so with domain.ErrAIImageUnsupported and the reader is told.
+	canUseVision := s.vision != nil
 	if !canUseVision {
 		report(onProgress, domain.AnalysisProgress{Stage: domain.StageRecognize, Message: "正在用 OCR 读取截图"})
 		drafts, err := s.recognizeWithOCR(ctx, img, aiConfig)

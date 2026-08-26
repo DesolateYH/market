@@ -366,10 +366,22 @@ func TestImportScreenshotSurvivesSingleSliceFailure(t *testing.T) {
 	}
 }
 
-// ACP is a stdio protocol; it cannot carry an image, so that provider must go
-// straight to OCR rather than failing.
-func TestImportScreenshotUsesOCRForACPProvider(t *testing.T) {
-	vision := &fakeVisionStructurer{}
+/*
+Every provider gets the vision path; whether it can read a picture is the
+provider's own answer.
+
+This test used to assert the opposite, on the belief that "ACP is a stdio
+protocol, it cannot carry an image". That was never true of the protocol — ACP
+has an image content block — and it stopped being true of the agent: claude-code-acp
+declares promptCapabilities.image and forwards the block to the model. The
+belief cost the deployment every screenshot import it ever ran: the gate sent
+all of them to OCR, which flattens the table into bare text lines and leaves the
+model guessing which amount belongs to which fund.
+*/
+func TestImportScreenshotUsesVisionForACPProvider(t *testing.T) {
+	vision := &fakeVisionStructurer{bySlice: map[int][]domain.ImportedHoldingDraft{
+		1: {{Name: "华夏成长混合", Amount: 500}},
+	}}
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
 		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderACP}, ocr: validImportOCRConfig()},
 		Vision:     vision,
@@ -383,11 +395,11 @@ func TestImportScreenshotUsesOCRForACPProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if vision.callCount() != 0 {
-		t.Fatalf("expected no vision calls for ACP, got %d", vision.callCount())
+	if vision.callCount() != 1 {
+		t.Fatalf("expected the ACP provider to be shown the image, got %d vision calls", vision.callCount())
 	}
-	if preview.Engine != domain.ImportEngineOCR {
-		t.Fatalf("expected OCR engine, got %q", preview.Engine)
+	if preview.Engine != domain.ImportEngineVision {
+		t.Fatalf("expected vision engine, got %q", preview.Engine)
 	}
 }
 

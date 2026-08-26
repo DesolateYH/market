@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"time"
 	"unsafe"
 
+	"market-backend/internal/application"
 	"market-backend/internal/domain"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -247,7 +249,13 @@ type acpSession struct {
 	conn    *acp.ClientSideConnection
 	id      acp.SessionId
 	options []acp.SessionConfigOption
-	cleanup func()
+	// canReadImages is what the agent said at initialize, not what we assume.
+	// claude-code-acp 0.16.2 answers true and converts an ACP image block into
+	// Anthropic's base64 image block; codex may not, and a future version of
+	// either may change its mind. Reading the handshake is the only way to be
+	// telling the truth about the build that is actually running.
+	canReadImages bool
+	cleanup       func()
 }
 
 // resolveAgentCommand prefers a globally-installed agent binary over the
@@ -340,7 +348,7 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 
 	client := &acpAnalysisClient{autoApprove: config.ACPConfig.AutoApprove}
 	conn := acp.NewClientSideConnection(client, stdin, stdout)
-	if _, err := conn.Initialize(handshakeCtx, acp.InitializeRequest{
+	initialized, err := conn.Initialize(handshakeCtx, acp.InitializeRequest{
 		ProtocolVersion: acp.ProtocolVersionNumber,
 		ClientCapabilities: acp.ClientCapabilities{
 			Fs: acp.FileSystemCapabilities{
@@ -348,7 +356,8 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 				WriteTextFile: true,
 			},
 		},
-	}); err != nil {
+	})
+	if err != nil {
 		cleanup()
 		return nil, nil, fmt.Errorf("acp initialize: %w", err)
 	}
@@ -361,7 +370,13 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 		cleanup()
 		return nil, nil, fmt.Errorf("acp new session: %w", err)
 	}
-	return &acpSession{conn: conn, id: session.SessionId, options: session.ConfigOptions, cleanup: cleanup}, client, nil
+	return &acpSession{
+		conn:          conn,
+		id:            session.SessionId,
+		options:       session.ConfigOptions,
+		canReadImages: initialized.AgentCapabilities.PromptCapabilities.Image,
+		cleanup:       cleanup,
+	}, client, nil
 }
 
 func applyACPConfigOptions(ctx context.Context, sess *acpSession, config domain.AIConfig) {
@@ -688,6 +703,82 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 	report := strings.TrimSpace(client.Report())
 	if report == "" {
 		return "", fmt.Errorf("acp text request returned empty response")
+	}
+	return report, nil
+}
+
+// GenerateFromImage shows the model one picture and returns what it says.
+//
+// The same shape as GenerateText — a fresh agent process per call, the same
+// config options, the same stall watchdog — differing only in what goes into the
+// prompt. Kept as a separate method rather than a variant of GenerateText
+// because the block order below is the whole substance of it.
+func (a ACPAnalyzer) GenerateFromImage(ctx context.Context, systemPrompt string, userPrompt string, img application.ImportImage, config domain.AIConfig) (string, error) {
+	if err := config.Validate(); err != nil {
+		return "", err
+	}
+	// Cheap and local: an agent launch costs seconds and, on a metered model, money.
+	if len(img.Bytes) == 0 {
+		return "", fmt.Errorf("%w：图片内容为空", domain.ErrInvalidHolding)
+	}
+	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
+	defer cancel()
+
+	sess, client, err := startACPSession(runCtx, config)
+	if err != nil {
+		return "", err
+	}
+	defer sess.cleanup()
+
+	// Asked before a prompt is spent. An agent that cannot read pictures will
+	// answer a picture-shaped prompt with something — usually a polite refusal
+	// that parses as zero holdings — and "the import found nothing" is the one
+	// answer that must never come back from a configuration problem.
+	if !sess.canReadImages {
+		return "", fmt.Errorf("%w（%s）", domain.ErrAIImageUnsupported, config.ACPConfig.Agent)
+	}
+
+	setupCtx, cancelSetup := context.WithTimeout(runCtx, acpHandshakeTimeout)
+	applyACPConfigOptions(setupCtx, sess, config)
+	err = applyClaudeCodeModel(setupCtx, sess, config)
+	cancelSetup()
+	if err != nil {
+		return "", err
+	}
+
+	client.touch()
+	stall := a.stallFor(config)
+	promptCtx, stopWatch := watchACPStall(runCtx, client, stall)
+	defer stopWatch()
+
+	contentType := img.ContentType
+	if contentType == "" {
+		contentType = "image/png"
+	}
+	// Instructions, then the picture, then the question — not the concatenated
+	// system+user text GenerateText sends. For a single-image extraction the
+	// instructions have to frame what the model is about to see and the question
+	// has to follow it; both existing prompts were written for that reading, and
+	// the agent forwards these blocks to Anthropic in the order they arrive.
+	prompt := []acp.ContentBlock{
+		acp.TextBlock(systemPrompt),
+		acp.ImageBlock(base64.StdEncoding.EncodeToString(img.Bytes), contentType),
+		acp.TextBlock(userPrompt),
+	}
+	started := time.Now()
+	_, promptErr := sess.conn.Prompt(promptCtx, acp.PromptRequest{
+		SessionId: sess.id,
+		Prompt:    prompt,
+	})
+	// The byte count is what the log has always carried; for an image run the
+	// image is nearly all of it, so count it rather than the two short strings.
+	logACPRun(config, stall, started, client, len(systemPrompt)+len(userPrompt)+len(img.Bytes), promptErr)
+	if promptErr != nil {
+		return "", classifyPromptError(promptCtx, config, promptErr)
+	}
+	report := strings.TrimSpace(client.Report())
+	if report == "" {
+		return "", fmt.Errorf("acp image request returned empty response")
 	}
 	return report, nil
 }

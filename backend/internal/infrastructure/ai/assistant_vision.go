@@ -19,8 +19,11 @@ type AssistantVision struct {
 	generator ImageGenerator
 }
 
+// Same reason as NewVisionImportStructurer: hard-wiring one provider here meant
+// the assistant could only read a trade screenshot on an OpenAI-compatible
+// endpoint, and said nothing when it could not.
 func NewAssistantVision() AssistantVision {
-	return NewAssistantVisionWithGenerator(NewOpenAIAnalyzer())
+	return NewAssistantVisionWithGenerator(NewImageAnalyzerDispatcher())
 }
 
 func NewAssistantVisionWithGenerator(generator ImageGenerator) AssistantVision {
