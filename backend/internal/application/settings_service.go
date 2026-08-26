@@ -91,15 +91,20 @@ type OCRConfigUpdate struct {
 	SecretID  *string `json:"secret_id,omitempty"`
 	SecretKey *string `json:"secret_key,omitempty"`
 	Region    *string `json:"region,omitempty"`
+	// A pointer like the rest: false is a meaningful value here (it is the
+	// default, and turning the fallback back off has to be possible), so an
+	// absent field and an explicit false cannot be the same thing.
+	AllowFallback *bool `json:"allow_fallback,omitempty"`
 }
 
 type OCRConfigView struct {
-	Provider     string `json:"provider"`
-	SecretID     string `json:"secret_id"`
-	SecretIDSet  bool   `json:"secret_id_set"`
-	SecretKey    string `json:"secret_key"`
-	SecretKeySet bool   `json:"secret_key_set"`
-	Region       string `json:"region"`
+	Provider      string `json:"provider"`
+	SecretID      string `json:"secret_id"`
+	SecretIDSet   bool   `json:"secret_id_set"`
+	SecretKey     string `json:"secret_key"`
+	SecretKeySet  bool   `json:"secret_key_set"`
+	Region        string `json:"region"`
+	AllowFallback bool   `json:"allow_fallback"`
 }
 
 type SettingsView struct {
@@ -319,6 +324,9 @@ func (s *SettingsService) UpdateOCRConfig(ctx context.Context, patch OCRConfigUp
 	if patch.Region != nil {
 		current.Region = *patch.Region
 	}
+	if patch.AllowFallback != nil {
+		current.AllowFallback = *patch.AllowFallback
+	}
 	raw, err := json.Marshal(current)
 	if err != nil {
 		return fmt.Errorf("settings: marshal ocr_config: %w", err)
@@ -416,12 +424,13 @@ func (s *SettingsService) ocrView(ctx context.Context) (OCRConfigView, error) {
 		return OCRConfigView{}, err
 	}
 	return OCRConfigView{
-		Provider:     string(cfg.NormalizedProvider()),
-		SecretID:     "",
-		SecretIDSet:  cfg.SecretID != "",
-		SecretKey:    "",
-		SecretKeySet: cfg.SecretKey != "",
-		Region:       cfg.NormalizedRegion(),
+		Provider:      string(cfg.NormalizedProvider()),
+		SecretID:      "",
+		SecretIDSet:   cfg.SecretID != "",
+		SecretKey:     "",
+		SecretKeySet:  cfg.SecretKey != "",
+		Region:        cfg.NormalizedRegion(),
+		AllowFallback: cfg.AllowFallback,
 	}, nil
 }
 

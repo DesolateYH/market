@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -403,9 +404,66 @@ func TestImportScreenshotUsesVisionForACPProvider(t *testing.T) {
 	}
 }
 
-func TestImportScreenshotFallsBackToOCRWhenVisionFails(t *testing.T) {
+/*
+The OCR fallback is opt-in, and it is off by default.
+
+Falling back silently is how a low-accuracy reading gets presented as a
+successful import: the rows are there, the totals look plausible, and nothing on
+the screen says the amounts came from flattened text rather than from the model
+reading the table. A holdings list that is confidently wrong is worse than an
+import that failed — the failure is one tap from a retry, and the screenshot is
+still on the server.
+*/
+func TestImportScreenshotDoesNotFallBackToOCRUnlessAsked(t *testing.T) {
+	ocr := validImportOCRConfig()
+	ocr.AllowFallback = false
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
-		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}, ocr: validImportOCRConfig()},
+		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}, ocr: ocr},
+		Vision:     &fakeVisionStructurer{errBySlice: map[int]error{1: errors.New("upstream said no")}},
+		OCR:        fakeOCRRecognizer{lines: []string{"华夏成长混合 500"}},
+		Structurer: fakeImportStructurer{drafts: []domain.ImportedHoldingDraft{{Name: "华夏成长混合", Amount: 500}}},
+		Matcher:    fakeFundMatcher{},
+	})
+	_, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+	})
+	if err == nil {
+		t.Fatal("expected the import to fail rather than quietly hand back an OCR reading")
+	}
+	if !strings.Contains(err.Error(), "upstream said no") {
+		t.Fatalf("the error should carry why vision failed, got %v", err)
+	}
+}
+
+// A model that cannot be shown a picture at all is the one case where OCR is not
+// a downgrade but the only path — and it still has to be configured.
+func TestImportScreenshotUsesOCRWhenTheModelCannotReadImages(t *testing.T) {
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderACP}, ocr: validImportOCRConfig()},
+		Vision:     &fakeVisionStructurer{errBySlice: map[int]error{1: domain.ErrAIImageUnsupported}},
+		OCR:        fakeOCRRecognizer{lines: []string{"华夏成长混合 500"}},
+		Structurer: fakeImportStructurer{drafts: []domain.ImportedHoldingDraft{{Name: "华夏成长混合", Amount: 500}}},
+		Matcher:    fakeFundMatcher{},
+	})
+	preview, err := svc.ImportScreenshot(context.Background(), ImportPortfolioScreenshotArgs{
+		Image: ImportImage{ContentType: "image/png", Bytes: testPNGBytes(t, 100, 150)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Engine != domain.ImportEngineOCR {
+		t.Fatalf("expected OCR engine, got %q", preview.Engine)
+	}
+	if !slices.ContainsFunc(preview.Warnings, func(w string) bool { return strings.Contains(w, "不支持读取图片") }) {
+		t.Fatalf("the reader has to be told why this was not read by the model, got %v", preview.Warnings)
+	}
+}
+
+func TestImportScreenshotFallsBackToOCRWhenVisionFails(t *testing.T) {
+	ocr := validImportOCRConfig()
+	ocr.AllowFallback = true
+	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
+		Config:     fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}, ocr: ocr},
 		Vision:     &fakeVisionStructurer{errBySlice: map[int]error{1: errors.New("no vision support")}},
 		OCR:        fakeOCRRecognizer{lines: []string{"华夏成长混合 500"}},
 		Structurer: fakeImportStructurer{drafts: []domain.ImportedHoldingDraft{{Name: "华夏成长混合", Amount: 500}}},
@@ -423,11 +481,22 @@ func TestImportScreenshotFallsBackToOCRWhenVisionFails(t *testing.T) {
 	if len(preview.Items) != 1 {
 		t.Fatalf("expected the OCR result, got %+v", preview.Items)
 	}
+	if !slices.ContainsFunc(preview.Warnings, func(w string) bool { return strings.Contains(w, "OCR") }) {
+		t.Fatalf("an opted-in fallback still has to say the reading came from OCR, got %v", preview.Warnings)
+	}
 }
 
+// Someone who opted into the fallback and then hit a second wall has to be told
+// about both: "OCR failed" alone sends them to configure OCR when the thing that
+// actually broke was the model, and "vision failed" alone hides that the safety
+// net they turned on was never there.
 func TestImportScreenshotReportsBothFailuresWhenNeitherPathWorks(t *testing.T) {
 	svc := NewPortfolioImportService(PortfolioImportServiceArgs{
-		Config:  fakeOCRConfigSource{ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}},
+		Config: fakeOCRConfigSource{
+			ai: domain.AIConfig{Provider: domain.AIProviderOpenAICompatible},
+			// Fallback allowed, but no credentials behind it.
+			ocr: domain.OCRConfig{Provider: domain.OCRProviderTencentCloud, AllowFallback: true},
+		},
 		Vision:  &fakeVisionStructurer{errBySlice: map[int]error{1: errors.New("no vision support")}},
 		Matcher: fakeFundMatcher{},
 	})
@@ -437,8 +506,8 @@ func TestImportScreenshotReportsBothFailuresWhenNeitherPathWorks(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error when neither vision nor OCR can run")
 	}
-	if !strings.Contains(err.Error(), "OCR") {
-		t.Fatalf("error should mention the OCR fallback, got %v", err)
+	if !strings.Contains(err.Error(), "OCR") || !strings.Contains(err.Error(), "no vision support") {
+		t.Fatalf("error should name both failures, got %v", err)
 	}
 }
 
@@ -797,16 +866,57 @@ func TestOCRStructureTimeoutStaysUnderTheProviderDefault(t *testing.T) {
 // going to finish actually finish. A budget under the worst case truncates the
 // longest screenshots, which are the ones slicing exists for.
 func TestVisionBudgetFitsTheWorstCase(t *testing.T) {
-	// One slice must not be able to eat the whole budget by itself.
-	if visionSliceTimeout >= visionBudget {
-		t.Fatalf("visionSliceTimeout %v must be smaller than the budget %v", visionSliceTimeout, visionBudget)
+	// Every provider tier, because the slice cap is shared and a tier sized for
+	// the old one truncates runs it was supposed to finish.
+	for _, provider := range []domain.AIProvider{domain.AIProviderOpenAICompatible, domain.AIProviderACP} {
+		perSlice, budget := visionTimingsFor(domain.AIConfig{Provider: provider})
+		// One slice must not be able to eat the whole budget by itself.
+		if perSlice >= budget {
+			t.Fatalf("%s: per-slice timeout %v must be smaller than the budget %v", provider, perSlice, budget)
+		}
+		// Worst case must fit: ceil(maxImageSlices / concurrency) waves of one
+		// per-slice timeout each.
+		waves := (maxImageSlices + visionSliceConcurrency - 1) / visionSliceConcurrency
+		if worst := time.Duration(waves) * perSlice; worst > budget {
+			t.Fatalf("%s: worst case %v (%d waves x %v) exceeds the budget %v — the budget would "+
+				"truncate a run that could have finished", provider, worst, waves, perSlice, budget)
+		}
 	}
-	// Worst case must fit: ceil(maxImageSlices / concurrency) waves of one
-	// per-slice timeout each.
-	waves := (maxImageSlices + visionSliceConcurrency - 1) / visionSliceConcurrency
-	if worst := time.Duration(waves) * visionSliceTimeout; worst > visionBudget {
-		t.Fatalf("worst case %v (%d waves x %v) exceeds the budget %v — the budget would "+
-			"truncate a run that could have finished", worst, waves, visionSliceTimeout, visionBudget)
+}
+
+/*
+ACP gets a longer leash than an HTTP endpoint, and it needs one.
+
+Every ACP call spawns a fresh agent subprocess, hands it the handshake, sets the
+model and only then sends the prompt — seconds of setup before the model has
+seen anything, repeated once per slice. The 90s that fits an OpenAI-compatible
+request would time out slices that were going to answer.
+*/
+func TestVisionTimingsGiveACPMoreRoomThanAnHTTPEndpoint(t *testing.T) {
+	httpSlice, httpBudget := visionTimingsFor(domain.AIConfig{Provider: domain.AIProviderOpenAICompatible})
+	acpSlice, acpBudget := visionTimingsFor(domain.AIConfig{Provider: domain.AIProviderACP})
+	if acpSlice <= httpSlice {
+		t.Fatalf("ACP per-slice %v should exceed the HTTP one %v", acpSlice, httpSlice)
+	}
+	if acpBudget <= httpBudget {
+		t.Fatalf("ACP budget %v should exceed the HTTP one %v", acpBudget, httpBudget)
+	}
+}
+
+/*
+A recognition pass must not be able to outlive the screenshot it is reading.
+
+The store drops an import an hour after it was parked. A budget longer than that
+would let a run reach a slice whose source image had already been purged — and
+the retry button, which exists precisely so a failed import does not need the
+file again, would find nothing to retry.
+*/
+func TestVisionBudgetStaysUnderTheImportStoreTTL(t *testing.T) {
+	for _, provider := range []domain.AIProvider{domain.AIProviderOpenAICompatible, domain.AIProviderACP} {
+		_, budget := visionTimingsFor(domain.AIConfig{Provider: provider})
+		if budget >= importStoreTTL {
+			t.Fatalf("%s: budget %v must stay under the store TTL %v", provider, budget, importStoreTTL)
+		}
 	}
 }
 

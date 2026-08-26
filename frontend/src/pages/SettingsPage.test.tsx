@@ -31,7 +31,12 @@ function renderPage() {
 }
 
 describe('SettingsPage (global settings only)', () => {
-  afterEach(() => cleanup())
+  // Clearing matters here: without it `mock.calls[0]` is whatever an earlier
+  // test in this file sent, which is a trap that reads as a bug in the page.
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
 
   beforeEach(() => {
     vi.mocked(fetchSettings).mockResolvedValue({
@@ -43,6 +48,7 @@ describe('SettingsPage (global settings only)', () => {
         secret_key: '',
         secret_key_set: false,
         region: 'ap-guangzhou',
+        allow_fallback: false,
       },
       smtp_config: {
         host: 'smtp.example.com',
@@ -136,6 +142,31 @@ describe('SettingsPage (global settings only)', () => {
     expect(screen.getByLabelText('优先级（小=先）')).toHaveValue(3)
     expect(screen.getByLabelText('最多条数')).toHaveValue(7)
     expect(screen.getByLabelText('超时（秒）')).toHaveValue(12)
+  })
+
+  /**
+   * The OCR fallback is a checkbox, and it is off until someone ticks it.
+   *
+   * A silent fallback is how a low-accuracy reading gets handed back as a
+   * successful import: rows, names, plausible totals, and nothing on screen
+   * saying the amounts came from flattened text rather than from the model
+   * reading the table. The default has to be the safe one, and turning it on has
+   * to be a deliberate act with the cost written next to it.
+   */
+  it('keeps the OCR fallback off until it is asked for, and sends the answer', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const toggle = await screen.findByLabelText('AI 读图失败时，改用 OCR 再试一次')
+    expect(toggle).not.toBeChecked()
+
+    await user.click(toggle)
+    // If this fails the form is fighting the user, not the test: a `values` prop
+    // that re-syncs on every render would flip the box back under their finger.
+    expect(toggle).toBeChecked()
+    await user.click(screen.getByRole('button', { name: /提交 OCR 配置/ }))
+
+    await waitFor(() => expect(updateSettings).toHaveBeenCalled())
+    expect(vi.mocked(updateSettings).mock.calls[0][0].ocr_config).toMatchObject({ allow_fallback: true })
   })
 
   it('announces a save result from a live region that predates the save', async () => {

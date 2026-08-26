@@ -45,6 +45,7 @@ export type OCRConfigView = {
   secret_key: string
   secret_key_set: boolean
   region: string
+  allow_fallback: boolean
 }
 
 export type SettingsView = {
@@ -88,6 +89,7 @@ export type SettingsUpdate = {
     secret_id: string
     secret_key: string
     region: string
+    allow_fallback: boolean
   }>
   digest_ai_config?: AIConfigUpdate
 }

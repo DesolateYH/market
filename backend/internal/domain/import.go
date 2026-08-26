@@ -18,6 +18,17 @@ type OCRConfig struct {
 	SecretID  string      `json:"secret_id"`
 	SecretKey string      `json:"secret_key"`
 	Region    string      `json:"region"`
+	// AllowFallback lets a failed vision reading be retried with OCR instead of
+	// failing the import. Off by default, and deliberately so: OCR flattens the
+	// holdings table into bare text lines, so the model has to guess which amount
+	// belongs to which fund, and the result looks exactly like a good one — rows,
+	// names, plausible totals, nothing on screen saying where the numbers came
+	// from. A confidently wrong holdings list is worse than a failed import,
+	// which is one tap from a retry with the screenshot still on the server.
+	//
+	// A model that cannot be shown a picture at all is not covered by this: there
+	// OCR is the only path rather than a downgrade, and it runs regardless.
+	AllowFallback bool `json:"allow_fallback,omitempty"`
 }
 
 func (c OCRConfig) NormalizedProvider() OCRProvider {

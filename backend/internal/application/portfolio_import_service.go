@@ -70,14 +70,26 @@ const (
 	// answer, not a hang, and the user can watch the progress or cancel.
 	visionSliceTimeout = 90 * time.Second
 	// The whole recognition pass. Past this, what was read is returned with a
-	// warning naming the slices that were not. Eight minutes rather than the
-	// worst case exactly (4 waves x 90s = 6m): a budget equal to the worst case
-	// cuts off the run it was sized for, and the waves now contain rate-limit
-	// waits of their own.
-	visionBudget = 8 * time.Minute
+	// warning naming the slices that were not. Above the worst case rather than
+	// equal to it: a budget equal to the worst case cuts off the run it was sized
+	// for, and the waves now contain rate-limit waits of their own.
+	visionBudget = 14 * time.Minute
+	// The ACP tier. Every ACP call spawns a fresh agent subprocess, hands it the
+	// handshake, sets the model and only then sends the prompt — seconds of setup
+	// before the model has seen anything, once per slice. 90s would time out
+	// slices that were going to answer.
+	//
+	// Both numbers stay under the store's one-hour TTL: a pass that outlived the
+	// screenshot it is reading would reach a slice whose source had been purged,
+	// and the retry button exists precisely so a failed import never needs the
+	// file again. TestVisionBudgetStaysUnderTheImportStoreTTL pins that.
+	acpVisionSliceTimeout = 3 * time.Minute
+	acpVisionBudget       = 25 * time.Minute
 	// The OCR path's AI leg: one call that turns a whole screenshot's OCR text
-	// into rows. ACP always comes through here — it is a stdio protocol and
-	// cannot carry an image — and its own deadline is five minutes
+	// into rows. Reached now only when the model cannot be shown a picture at all
+	// or when someone opted into the fallback — ACP used to come through here
+	// unconditionally, on the belief that a stdio protocol cannot carry an image,
+	// which was never true of ACP. Its own deadline is five minutes
 	// (domain.ACPConfig.Timeout). With nothing shorter around it, a provider that
 	// could not be reached at all was left to hold the import for 4m30s before
 	// the error surfaced (2026-08-05: every node behind the egress proxy was
@@ -140,16 +152,20 @@ func NewPortfolioImportService(args PortfolioImportServiceArgs) PortfolioImportS
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	return PortfolioImportService{
-		config:           args.Config,
-		ocr:              args.OCR,
-		structurer:       args.Structurer,
-		vision:           args.Vision,
-		matcher:          args.Matcher,
-		store:            args.Store,
-		now:              now,
-		sliceTimeout:     visionSliceTimeout,
+		config:     args.Config,
+		ocr:        args.OCR,
+		structurer: args.Structurer,
+		vision:     args.Vision,
+		matcher:    args.Matcher,
+		store:      args.Store,
+		now:        now,
+		// Left zero on purpose: recognizeSlices derives both from the configured
+		// provider (visionTimingsFor). Filling them in here with the HTTP tier's
+		// numbers would pin every provider to it — which is what happened, and is
+		// why an ACP tier would have been dead code.
+		sliceTimeout:     0,
 		structureTimeout: ocrStructureTimeout,
-		visionBudget:     visionBudget,
+		visionBudget:     0,
 		matchBudget:      matchBudget,
 	}
 }
@@ -297,12 +313,60 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 	if ctx.Err() != nil {
 		return nil, "", nil, fmt.Errorf("截图识别失败：%w", lastErr)
 	}
+
+	// Two different situations wear the same clothes here, and only one of them
+	// is a downgrade.
+	//
+	// A model that cannot be shown a picture at all leaves OCR as the only path,
+	// so it runs — and says why, because "the amounts came from flattened text"
+	// is the single most useful thing the reader can know while checking them.
+	//
+	// A model that tried and failed is the other one, and there OCR is a strictly
+	// worse reading of the same screenshot. Handing it back unasked is how a
+	// confidently wrong holdings list gets presented as a successful import: rows,
+	// names, plausible totals, and nothing on screen saying where the numbers came
+	// from. Failing is better — it is one tap from a retry, and the screenshot is
+	// still on the server. `allow_fallback` is how someone says otherwise.
+	unsupported := errors.Is(lastErr, domain.ErrAIImageUnsupported)
+	if !unsupported && !s.ocrFallbackAllowed(ctx) {
+		return nil, "", nil, fmt.Errorf("截图识别失败：%w", lastErr)
+	}
 	report(onProgress, domain.AnalysisProgress{Stage: domain.StageRecognize, Message: "视觉识别没成功，正在改用 OCR"})
 	ocrDrafts, ocrErr := s.recognizeWithOCR(ctx, img, aiConfig)
 	if ocrErr != nil {
 		return nil, "", nil, fmt.Errorf("视觉识别失败（%v）；OCR 回退也失败：%w", lastErr, ocrErr)
 	}
-	return ocrDrafts, domain.ImportEngineOCR, append(warnings, "视觉识别失败，已回退到 OCR"), nil
+	note := "视觉识别失败，已回退到 OCR（金额来自扁平化文本，请逐行核对）"
+	if unsupported {
+		note = "当前模型不支持读取图片，已改用 OCR（金额来自扁平化文本，请逐行核对）"
+	}
+	return ocrDrafts, domain.ImportEngineOCR, append(warnings, note), nil
+}
+
+// ocrFallbackAllowed answers false whenever the setting cannot be read: an
+// unreadable config is not consent, and the failure mode of guessing yes is a
+// wrong holdings list that looks right.
+func (s PortfolioImportService) ocrFallbackAllowed(ctx context.Context) bool {
+	if s.config == nil {
+		return false
+	}
+	cfg, err := s.config.GetOCRConfig(ctx)
+	if err != nil {
+		return false
+	}
+	return cfg.AllowFallback
+}
+
+// visionTimingsFor answers how long one slice and the whole pass may take, for
+// the provider that is going to read them.
+//
+// One pair of numbers for every provider was a number sized for an HTTP request,
+// applied to a transport that starts an operating-system process first.
+func visionTimingsFor(config domain.AIConfig) (perSlice time.Duration, budget time.Duration) {
+	if config.NormalizedProvider() == domain.AIProviderACP {
+		return acpVisionSliceTimeout, acpVisionBudget
+	}
+	return visionSliceTimeout, visionBudget
 }
 
 // recognizeSlices reads every slice, at most visionSliceConcurrency at a time,
@@ -314,13 +378,14 @@ func (s PortfolioImportService) recognize(ctx context.Context, img ImportImage, 
 // reported as a failure with a reason, not silently dropped — the caller turns
 // each one into a 「第 N 段识别失败」 warning the user can act on.
 func (s PortfolioImportService) recognizeSlices(ctx context.Context, slices []ImportImage, aiConfig domain.AIConfig, onProgress func(domain.AnalysisProgress)) ([][]domain.ImportedHoldingDraft, []error) {
+	defaultPerSlice, defaultBudget := visionTimingsFor(aiConfig)
 	budget := s.visionBudget
 	if budget <= 0 {
-		budget = visionBudget
+		budget = defaultBudget
 	}
 	perSliceTimeout := s.sliceTimeout
 	if perSliceTimeout <= 0 {
-		perSliceTimeout = visionSliceTimeout
+		perSliceTimeout = defaultPerSlice
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, budget)

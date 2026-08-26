@@ -36,6 +36,7 @@ const ocrFormSchema = z.object({
   secret_id: z.string(),
   secret_key: z.string(),
   region: z.string().min(1, '请输入地域'),
+  allow_fallback: z.boolean(),
 })
 
 type OCRFormValues = z.infer<typeof ocrFormSchema>
@@ -219,6 +220,7 @@ export function SettingsPage() {
           secret_id: '',
           secret_key: '',
           region: data.ocr_config.region || 'ap-guangzhou',
+          allow_fallback: data.ocr_config.allow_fallback ?? false,
         }
       : undefined,
   })
@@ -274,6 +276,7 @@ export function SettingsPage() {
           ...(values.secret_id ? { secret_id: values.secret_id } : {}),
           ...(values.secret_key ? { secret_key: values.secret_key } : {}),
           region: values.region,
+          allow_fallback: values.allow_fallback,
         },
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
@@ -332,9 +335,10 @@ export function SettingsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>OCR 截图识别</CardTitle>
+          <CardTitle>OCR 截图识别（兜底）</CardTitle>
           <CardDescription>
-            配置腾讯云 OCR，用于从持仓截图导入组合。密钥保存在后端，读取时脱敏。
+            截图导入默认由 AI 直接读图。OCR 只在模型读不了图、或你在下面明确允许时才顶上——
+            它把持仓表压成裸文本行，模型只能猜哪个金额属于哪只基金。密钥保存在后端，读取时脱敏。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -376,6 +380,19 @@ export function SettingsPage() {
                 placeholder={data?.ocr_config?.secret_key_set ? '留空则不修改' : '请输入'}
                 {...ocrForm.register('secret_key')}
               />
+            </div>
+            {/* Off by default. A silent fallback is how a low-accuracy reading
+                gets handed back as a successful import — rows, names, plausible
+                totals, and nothing on screen saying where the numbers came from. */}
+            <div className="md:col-span-2 space-y-1">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" {...ocrForm.register('allow_fallback')} />
+                AI 读图失败时，改用 OCR 再试一次
+              </label>
+              <p className="text-xs text-muted-foreground">
+                不勾选时，读图失败就直接报错——截图还在服务器上，重试不用重新上传。
+                勾选后得到的结果会标注「来自 OCR」，金额需要逐行核对。
+              </p>
             </div>
             <div className="md:col-span-2 flex items-center gap-3">
               <Button type="submit" disabled={ocrMutation.isPending}>
