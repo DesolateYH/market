@@ -20,5 +20,10 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "theme-tokens.test.ts", "no-credentials-in-urls.test.ts"]
+  "include": [
+    "vite.config.ts",
+    "theme-tokens.test.ts",
+    "no-credentials-in-urls.test.ts",
+    "mobile-base-css.test.ts"
+  ]
 }

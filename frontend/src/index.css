@@ -239,4 +239,56 @@
 @layer base {
   * { @apply border-border; }
   body { @apply bg-background text-foreground; }
+
+  /**
+   * What a phone needs from the document itself.
+   *
+   * None of this can live on a component: it applies to the whole page, and the
+   * behaviours it corrects belong to the browser rather than to any element.
+   * `mobile-base-css.test.ts` reads these back, because a restyle deletes them
+   * without any test noticing otherwise.
+   */
+  html {
+    /* The WebView paints a translucent grey box over anything tappable, ~100ms
+       after the touch and for a fixed duration. Every interactive surface here
+       already answers a press itself (`active:bg-accent`, `active:scale-90`), so
+       the highlight is a second, later, differently-shaped answer to the same
+       touch — and on a rounded card it is a rectangle. */
+    -webkit-tap-highlight-color: transparent;
+    /* Android and iOS inflate text on rotation and inside a block wider than the
+       viewport. This layout is rem-based against the root size, so inflated text
+       does not reflow — it overflows the card it is in. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* The phone header is sticky, so the browser's "scrolled into view" is 3rem
+       plus the status bar too high: a field focused near the top of a form, or an
+       in-page anchor, lands underneath it. */
+    scroll-padding-top: calc(3rem + var(--sa-top));
+  }
+
+  /* No pull-to-refresh exists, so the overscroll glow animates nothing; and
+     without this a fling inside the assistant drawer drags the page behind it. */
+  body {
+    overscroll-behavior: none;
+  }
+
+  /**
+   * Reduced motion is a system setting people actually turn on, and this app
+   * animates on every route change, drawer, sheet and tab press. It has to be
+   * answered once here — it can never be remembered at two hundred call sites.
+   *
+   * 0.01ms rather than 0: a transition that never runs also never fires
+   * `transitionend`, and Radix waits on that event to unmount an exiting
+   * dialog — a duration of 0 leaves the overlay on screen forever.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
