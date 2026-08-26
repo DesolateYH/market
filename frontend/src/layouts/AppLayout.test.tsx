@@ -1,6 +1,6 @@
 import { describe, expect, it, afterEach, vi } from 'vitest'
 import { lazy, type ReactNode } from 'react'
-import { render, screen, cleanup, within } from '@testing-library/react'
+import { act, render, screen, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryRouter } from 'react-router-dom'
@@ -123,6 +123,31 @@ describe('AppLayout', () => {
       const header = document.querySelector('header')!
       expect(header.className).toContain('h-[calc(3rem+var(--sa-top))]')
     } finally {
+      restore()
+    }
+  })
+
+  /**
+   * The phone header draws its edge only once content is sliding under it.
+   *
+   * A hairline plus a frosted panel across the top of an unscrolled page is a
+   * boundary between the top of the page and the top of the content — the same
+   * thing twice — and it spends the only visual break a 390px screen has to give.
+   */
+  it('holds the phone header edge back until the page has moved', () => {
+    const restore = useMobileViewport()
+    try {
+      renderLayout('user')
+      const header = document.querySelector('header')!
+      expect(header.className).toContain('border-transparent')
+
+      act(() => {
+        Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 300 })
+        window.dispatchEvent(new Event('scroll'))
+      })
+      expect(document.querySelector('header')!.className).toContain('border-border')
+    } finally {
+      Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 0 })
       restore()
     }
   })

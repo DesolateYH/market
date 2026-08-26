@@ -6,6 +6,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { adminGroup, navGroups } from '@/lib/nav-items'
 import { BottomNav } from '@/mobile/BottomNav'
 import { useAndroidBack } from '@/mobile/use-android-back'
+import { useScrolled } from '@/mobile/use-scrolled'
 import { UpdatePrompt } from '@/mobile/UpdatePrompt'
 import { BuildInfo } from '@/components/BuildInfo'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
@@ -14,6 +15,7 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { openAssistant } from '@/lib/assistant-open'
 import { openCommandPalette } from '@/lib/command-palette-open'
 import { pageTitleFrom } from '@/lib/page-title'
+import { cn } from '@/lib/utils'
 import { ModelBadge } from '@/components/ModelBadge'
 import { NotificationBell } from '@/components/NotificationBell'
 import { TaskCenter } from '@/components/TaskCenter'
@@ -235,7 +237,10 @@ function CurrentPage() {
 function CurrentPageMobile() {
   const title = pageTitleFrom(useMatches())
   if (!title) return null
-  return <span className="truncate text-sm font-medium">{title}</span>
+  // 16px semibold, not 14px medium: on a phone this is the page's title, not a
+  // breadcrumb crumb — `PageHeader` hides its own h1 below `md` precisely so this
+  // is the only place the route is named.
+  return <span className="truncate text-base font-semibold tracking-tight">{title}</span>
 }
 
 /**
@@ -272,6 +277,9 @@ export function AppLayout() {
   // Drives which shell renders. The hook reads the width in its lazy initializer,
   // so the first paint is already the right one — no flip from rail to bottom bar.
   const isMobile = useIsMobile()
+  // Only the phone header reacts to it; a desktop header sits above a page that
+  // is rarely the full width of the eye's travel, so its edge is always earned.
+  const scrolled = useScrolled()
   // No-ops outside the Android shell. Mounted here because the layout is the one
   // component alive for the whole session.
   useAndroidBack()
@@ -308,7 +316,16 @@ export function AppLayout() {
           // border-box: a fixed h-12 plus the padding squeezed the content into
           // 48px minus the inset, which put the icons halfway under the cutout
           // of a hole-punch screen.
-          <header className="sticky top-0 z-30 flex h-[calc(3rem+var(--sa-top))] shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 pt-[var(--sa-top)] backdrop-blur">
+          <header
+            className={cn(
+              'sticky top-0 z-30 flex h-[calc(3rem+var(--sa-top))] shrink-0 items-center gap-2 border-b px-4 pt-[var(--sa-top)] transition-colors duration-200',
+              // The edge and the frost arrive together, and only once something
+              // is passing behind them — see mobile/use-scrolled.
+              scrolled
+                ? 'border-border bg-background/80 backdrop-blur-xl'
+                : 'border-transparent bg-background',
+            )}
+          >
             <CurrentPageMobile />
             <div className="ml-auto flex items-center gap-0.5">
               <SearchTrigger />
