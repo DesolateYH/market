@@ -20,6 +20,12 @@ export function ThemedToaster() {
       // A non-number offset is passed through as a raw CSS value, so calc() with
       // the inset works; the inset is 0 in a browser, leaving 2rem as before.
       offset="calc(2rem + var(--sa-top))"
+      // And below 600px sonner ignores `offset` entirely in favour of
+      // `mobileOffset`, which defaults to 16px — so the fix above never reached
+      // the device that actually has a status bar. 3.5rem clears the phone
+      // header (h-[calc(3rem+var(--sa-top))]) as well, since a toast landing on
+      // top of it hides the only thing naming the current page.
+      mobileOffset={{ top: 'calc(3.5rem + var(--sa-top))', right: '1rem', left: '1rem' }}
     />
   )
 }
