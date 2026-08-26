@@ -262,7 +262,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
                 <Label htmlFor="acp_args">ACP Args</Label>
                 <textarea
                   id="acp_args"
-                  className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm max-md:text-base"
                   {...form.register('acp_args')}
                 />
               </div>

@@ -30,7 +30,9 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           'flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background',
           'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
           'disabled:cursor-not-allowed disabled:opacity-50',
-          size === 'sm' ? 'h-9 px-2' : 'h-10',
+          // In step with Input: 16px keeps iOS from zooming the page on focus.
+          'max-md:text-base',
+          size === 'sm' ? 'h-9 px-2 max-md:h-10' : 'h-10 max-md:h-11',
           className,
         )}
         {...props}

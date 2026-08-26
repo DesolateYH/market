@@ -12,11 +12,15 @@ export const buttonVariants = cva(
         ghost: 'hover:bg-accent hover:text-accent-foreground',
         link: 'text-primary underline-offset-4 hover:underline',
       },
+      // The `max-md:` heights are the touch sizes. 40px is a mouse measurement:
+      // it survives on a desktop because a pointer is one pixel wide, while a
+      // fingertip covers about 9mm — and this app puts buttons next to each
+      // other in rows, where a miss is not a no-op but the adjacent control.
       size: {
-        default: 'h-10 px-4 py-2',
-        sm: 'h-9 rounded-md px-3',
+        default: 'h-10 px-4 py-2 max-md:h-11',
+        sm: 'h-9 rounded-md px-3 max-md:h-10',
         lg: 'h-11 rounded-md px-8',
-        icon: 'h-10 w-10',
+        icon: 'h-10 w-10 max-md:size-11',
       },
     },
     defaultVariants: { variant: 'default', size: 'default' },

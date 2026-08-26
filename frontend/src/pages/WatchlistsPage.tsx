@@ -558,7 +558,7 @@ export function WatchlistsPage() {
                   rows={1}
                   placeholder="添加代码（可一次粘贴多个，换行或逗号分隔；「代码 备注」也认）"
                   aria-label={`添加代码到 ${wl.name}`}
-                  className="min-h-8 w-full rounded-md border border-input bg-transparent px-2 py-1 text-sm"
+                  className="min-h-8 w-full rounded-md border border-input bg-transparent px-2 py-1 text-sm max-md:text-base"
                   value={addInputs[wl.id] ?? ''}
                   onChange={(e) => setAddInputs((prev) => ({ ...prev, [wl.id]: e.target.value }))}
                 />

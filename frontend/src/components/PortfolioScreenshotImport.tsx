@@ -373,7 +373,7 @@ export function PortfolioScreenshotImport({ mode, portfolioId, adoptImportId, on
         <textarea
           id="import-paste"
           aria-label="粘贴补录"
-          className="min-h-20 w-full rounded-md border border-input bg-transparent p-2 text-sm"
+          className="min-h-20 w-full rounded-md border border-input bg-transparent p-2 text-sm max-md:text-base"
           value={pasteText}
           onChange={(event) => setPasteText(event.target.value)}
         />

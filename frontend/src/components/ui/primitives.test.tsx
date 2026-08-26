@@ -5,6 +5,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from './tabs'
 import { Select } from './select'
 import { FilterChip, ToggleButton } from './toggle'
 import { Input } from './input'
+import { Button } from './button'
 import { Card, CardContent, CardHeader, CardTitle } from './card'
 
 afterEach(() => cleanup())
@@ -76,6 +77,47 @@ describe('ui primitives', () => {
   it('Select size="sm" matches the small button height', () => {
     render(<Select size="sm" data-testid="sel"><option>a</option></Select>)
     expect(screen.getByTestId('sel').className).toContain('h-9')
+  })
+
+  /**
+   * Form fields are 16px on a phone.
+   *
+   * Below that, Safari on iOS zooms the whole page the instant a field takes
+   * focus, and it does not zoom back out — so tapping the passphrase box on the
+   * login screen leaves the reader on a page one and a half times too wide, with
+   * the keyboard up, panning sideways to find the button. 14px is the desktop
+   * density and stays there.
+   */
+  it('sets form fields to 16px on a phone, which is what stops iOS zooming in', () => {
+    render(
+      <>
+        <Input data-testid="inp" />
+        <Select data-testid="sel"><option>a</option></Select>
+      </>,
+    )
+    for (const id of ['inp', 'sel']) {
+      expect(screen.getByTestId(id).className).toContain('max-md:text-base')
+    }
+  })
+
+  /**
+   * And 44px tall, which is the smallest thing a fingertip hits reliably.
+   *
+   * 40px is a mouse measurement. It survives on a desktop because a pointer is
+   * one pixel wide; a finger covers about 9mm, and the app puts these next to
+   * each other in rows — a miss is not a no-op, it is the adjacent control.
+   */
+  it('gives fields and buttons a 44px target on a phone', () => {
+    render(
+      <>
+        <Input data-testid="inp" />
+        <Button data-testid="btn">确定</Button>
+        <Button size="icon" aria-label="图标" data-testid="ico" />
+      </>,
+    )
+    expect(screen.getByTestId('inp').className).toContain('max-md:h-11')
+    expect(screen.getByTestId('btn').className).toContain('max-md:h-11')
+    expect(screen.getByTestId('ico').className).toContain('max-md:size-11')
   })
 
   // A toggle whose state lives only in a className tells a screen reader nothing.
