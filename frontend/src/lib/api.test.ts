@@ -92,6 +92,22 @@ describe('isAbortError', () => {
     }
   })
 
+  /**
+   * The streaming answer paths use `fetch`, which aborts with a DOMException
+   * named AbortError instead of an axios ERR_CANCELED. Without this branch,
+   * pressing 停止 mid-answer would show the red 「无法连接到服务器」 box to
+   * someone whose connection was fine.
+   */
+  it('recognises a fetch abort as well as an axios one', () => {
+    vi.mocked(axios.isAxiosError).mockReturnValue(false)
+    expect(isAbortError(new DOMException('The operation was aborted.', 'AbortError'))).toBe(true)
+  })
+
+  it('does not mistake a failed fetch for a stop', () => {
+    vi.mocked(axios.isAxiosError).mockReturnValue(false)
+    expect(isAbortError(new TypeError('Failed to fetch'))).toBe(false)
+  })
+
   it('says no to things that are not errors at all', () => {
     // The blanket mock above answers true for everything, which real axios does
     // not; for this case it has to tell the truth or the test is asserting

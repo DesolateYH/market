@@ -48,8 +48,23 @@ export function isConflictError(error: unknown): boolean {
  * no response and is also, technically, the client giving up — but the reader
  * did not choose it, and conflating the two would let a request that died on its
  * own claim the user stopped it.
+ *
+ * Both transports are checked. The streaming answer paths use `fetch`, which
+ * throws a `DOMException` named `AbortError`; everything else still uses axios,
+ * which sets `ERR_CANCELED`. Without the first branch, pressing 停止 on a
+ * streaming answer would surface as 「无法连接到服务器，请检查网络后重试」 — the
+ * exact defect the stop button shipped with a fix for.
+ *
+ * The first branch reads `name` off the object rather than testing
+ * `instanceof Error`: jsdom's `DOMException` does not inherit from `Error`, so an
+ * instanceof check passes in the browser and fails in the tests that are supposed
+ * to be guarding it. Nothing else in either transport is named `AbortError` —
+ * axios cancellations are `CanceledError`.
  */
 export function isAbortError(error: unknown): boolean {
+  if (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError') {
+    return true
+  }
   return axios.isAxiosError(error) && error.code === 'ERR_CANCELED'
 }
 
