@@ -65,7 +65,11 @@ const PERIOD_LABELS: Array<{ key: keyof FundPerformance; label: string }> = [
 
 function PerformanceGrid({ performance }: { performance: FundPerformance }) {
   return (
-    <div className="mt-3 grid grid-cols-4 gap-2">
+    // Two across below `sm`: four tiles on a 390px screen is about 70px each,
+    // and a tile has to hold 「近1月」 above something like -12.34%, which does
+    // not fit — the figure wrapped onto the label. 2×2 costs one row of height
+    // and keeps all four readable.
+    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
       {PERIOD_LABELS.map(({ key, label }) => (
         <div key={key} className="rounded bg-muted/50 px-2 py-1.5 text-center">
           <p className="text-[11px] text-muted-foreground">{label}</p>

@@ -64,6 +64,27 @@ describe('HoldingsAnalysisPanel', () => {
     expect(screen.getByText('-16.17%')).toBeInTheDocument()
   })
 
+  // Four across on a 390px screen is ~70px a tile, and a tile holds 「近1月」
+  // above something like -12.34% — the figure wrapped onto the label. Class
+  // strings rather than geometry: jsdom applies no stylesheet.
+  it('折成两列再展开成四列，而不是把数字挤到标签上', () => {
+    render(
+      <HoldingsAnalysisPanel
+        holdings={[
+          fund({
+            quote: {
+              code: '110011', name: 'F',
+              performance: { return_1m: 4.11, return_3m: -16.17, return_6m: -23.12, return_1y: -21.68 },
+            } as never,
+          }),
+        ]}
+      />,
+    )
+    const grid = screen.getByText('近1月').closest('.grid')!
+    expect(grid.className).toContain('grid-cols-2')
+    expect(grid.className).toContain('sm:grid-cols-4')
+  })
+
   it('renders the fund profile facts that are present, and skips the rest', () => {
     render(
       <HoldingsAnalysisPanel
