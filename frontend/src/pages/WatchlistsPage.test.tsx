@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route, useSearchParams } from 'react-router-dom'
 
@@ -25,6 +26,7 @@ import { listWatchlists, updateWatchlist, deleteWatchlist } from '@/lib/watchlis
 import { listPortfolios, getPortfolio, updatePortfolio, addHolding } from '@/lib/portfolio-api'
 import { getQuotes } from '@/lib/quote-api'
 import { WatchlistsPage } from './WatchlistsPage'
+import { withMobileViewport } from '@/test/viewport'
 import { acceptConfirm, rejectConfirm } from '@/test/confirm'
 
 function AnalyzeStub() {
@@ -546,5 +548,51 @@ describe('WatchlistsPage 已持有标记', () => {
     await waitFor(() => expect(listPortfolios).toHaveBeenCalled())
 
     expect(screen.queryByText(/已持有/)).toBeNull()
+  })
+
+  describe('在手机上', () => {
+    // Three 36px icon buttons at the end of a ~310px row is a third of the width
+    // spent before the fund has been named — and the name and the quote are what
+    // the list is for.
+    it('三个图标按钮收进一个菜单，行里只剩名称和报价', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        expect(await screen.findByRole('button', { name: 'NVDA 的操作' })).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: '移除 NVDA' })).toBeNull()
+        expect(screen.queryByRole('button', { name: '加入组合 NVDA' })).toBeNull()
+        expect(screen.queryByRole('button', { name: '编辑备注 NVDA' })).toBeNull()
+      })
+    })
+
+    it('菜单里三件事都能做，且名字是写出来的', async () => {
+      const user = userEvent.setup()
+      await withMobileViewport(async () => {
+        renderPage()
+        // Radix opens on pointerdown, which fireEvent.click does not produce.
+        await user.click(await screen.findByRole('button', { name: 'NVDA 的操作' }))
+        expect(await screen.findByRole('menuitem', { name: /编辑备注/ })).toBeInTheDocument()
+        expect(screen.getByRole('menuitem', { name: /加入组合/ })).toBeInTheDocument()
+
+        await user.click(screen.getByRole('menuitem', { name: /从名单移除/ }))
+        await waitFor(() =>
+          expect(updateWatchlist).toHaveBeenCalledWith('w1', {
+            name: '科技股',
+            items: [{ code: '600519', note: '' }],
+          }),
+        )
+      })
+    })
+
+    // 「已在哪几本账里持有」 was a title attribute, which is a tooltip no phone
+    // can open — and it is the difference between a position and a big one.
+    it('把「已在哪几本账里持有」写出来，不再藏在 tooltip 里', async () => {
+      vi.mocked(listPortfolios).mockResolvedValue([
+        { id: 'p1', name: '核心组合', holdings: [{ code: 'NVDA', amount: 12000 }] },
+      ] as never)
+      await withMobileViewport(async () => {
+        renderPage()
+        expect(await screen.findByText(/已持有 ¥12,000（核心组合）/)).toBeInTheDocument()
+      })
+    })
   })
 })

@@ -15,6 +15,8 @@ import { Select } from '@/components/ui/select'
 import { ToggleButton } from '@/components/ui/toggle'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { WatchlistRowActions } from '@/mobile/WatchlistRowActions'
 import { relativeTime } from '@/lib/relative-time'
 import { QUOTES_QUERY_KEY, useQuotes } from '@/lib/use-quotes'
 import { addHolding, listPortfolios, type HoldingInput } from '@/lib/portfolio-api'
@@ -112,6 +114,7 @@ function QuoteRow({
 }
 
 export function WatchlistsPage() {
+  const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
   const navigate = useNavigate()
@@ -437,7 +440,7 @@ export function WatchlistsPage() {
               ) : (
                 <ul className="divide-y divide-border">
                   {orderItems(wl.items).map((it) => (
-                    <li key={it.code} className="flex items-center gap-1">
+                    <li key={it.code} className={isMobile ? 'flex flex-wrap items-start gap-1' : 'flex items-center gap-1'}>
                       <div
                         role="button"
                         tabIndex={0}
@@ -452,15 +455,50 @@ export function WatchlistsPage() {
                       >
                         <QuoteRow code={it.code} note={it.note} quote={quotes.get(it.code)} loading={quotesLoading} failed={quotesFailed} />
                       </div>
+                      {/* One menu instead of three glyphs: at ~310px of row the
+                          three icon buttons took a third of the width before the
+                          fund was named, and 「已在哪几本账里持有」 lived in a
+                          title attribute no phone can open. */}
+                      {isMobile && (
+                        <WatchlistRowActions
+                          code={it.code}
+                          addDisabled={addToPortfolio.isPending}
+                          onEditNote={() => {
+                            setEditingNote(`${wl.id}:${it.code}`)
+                            setNoteDraft(it.note ?? '')
+                          }}
+                          onAddToPortfolio={() => handleAddToPortfolio(it.code)}
+                          onRemove={() => removeCode(wl, it.code)}
+                        />
+                      )}
                       {heldByCode.has(it.code) ? (
                         <span
-                          className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-                          title={`已在 ${heldByCode.get(it.code)!.books.join('、')} 持有`}
+                          className={
+                            isMobile
+                              ? 'w-full px-2 pb-2 text-xs text-muted-foreground'
+                              : 'shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground'
+                          }
+                          title={isMobile ? undefined : `已在 ${heldByCode.get(it.code)!.books.join('、')} 持有`}
                         >
                           已持有 {formatMoney(heldByCode.get(it.code)!.amount)}
+                          {isMobile ? `（${heldByCode.get(it.code)!.books.join('、')}）` : ''}
                         </span>
                       ) : null}
-                      {editingNote === `${wl.id}:${it.code}` ? (
+                      {isMobile && editingNote === `${wl.id}:${it.code}` ? (
+                        <Input
+                          aria-label={`备注 ${it.code}`}
+                          autoFocus
+                          className="mb-2 w-full"
+                          value={noteDraft}
+                          onChange={(e) => setNoteDraft(e.target.value)}
+                          onBlur={() => saveNote(wl, it.code)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') saveNote(wl, it.code)
+                            else if (e.key === 'Escape') setEditingNote(null)
+                          }}
+                        />
+                      ) : null}
+                      {!isMobile && editingNote === `${wl.id}:${it.code}` ? (
                         <Input
                           aria-label={`备注 ${it.code}`}
                           autoFocus
@@ -473,7 +511,7 @@ export function WatchlistsPage() {
                             else if (e.key === 'Escape') setEditingNote(null)
                           }}
                         />
-                      ) : (
+                      ) : !isMobile ? (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -487,7 +525,8 @@ export function WatchlistsPage() {
                         >
                           <StickyNote className="h-4 w-4" />
                         </Button>
-                      )}
+                      ) : null}
+                      {!isMobile && (
                       <Button
                         variant="ghost"
                         size="icon"
@@ -499,6 +538,8 @@ export function WatchlistsPage() {
                       >
                         <Briefcase className="h-4 w-4" />
                       </Button>
+                      )}
+                      {!isMobile && (
                       <Button
                         variant="ghost"
                         size="icon"
@@ -509,6 +550,7 @@ export function WatchlistsPage() {
                       >
                         <X className="h-4 w-4" />
                       </Button>
+                      )}
                       {adding === it.code && (
                         <form
                           className="flex w-full flex-wrap items-center gap-2 pl-2"
