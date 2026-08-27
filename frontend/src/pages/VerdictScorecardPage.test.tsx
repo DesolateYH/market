@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { VerdictScorecardPage } from './VerdictScorecardPage'
+import { withMobileViewport } from '@/test/viewport'
 import { fetchVerdictScorecard, type VerdictScorecardResult } from '@/lib/verdict-api'
 
 vi.mock('@/lib/verdict-api', async () => {
@@ -129,5 +130,74 @@ describe('VerdictScorecardPage', () => {
     renderPage()
 
     expect(await screen.findByText('未能取到判断记分卡')).toBeInTheDocument()
+  })
+
+  describe('在手机上', () => {
+    // Three tables at 460/420/620 on a 390px screen. In each of them the column
+    // the table exists for — 准确率, 平均收益, 结果 — was the one off the edge.
+    it('三张表都换成列表行', async () => {
+      vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+      await withMobileViewport(async () => {
+        renderPage()
+        await screen.findByText('按置信度拆分')
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(screen.getByText('按判断类型拆分')).toBeInTheDocument()
+        expect(screen.getByText('已结算的判断')).toBeInTheDocument()
+      })
+    })
+
+    // The bucket split is the reason confidence is recorded at all, so its two
+    // qualifying counts have to survive next to the accuracy they qualify.
+    it('置信度行里保留准确率、样本数和对错数', async () => {
+      vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+      await withMobileViewport(async () => {
+        renderPage()
+        const row = (await screen.findByText('低（0-59）')).closest('div.flex')!
+        expect(row).toHaveTextContent('66.7%')
+        expect(row).toHaveTextContent('已结算 6 · 对 4 / 错 2')
+        expect(row).toHaveTextContent('+2.10%')
+      })
+    })
+
+    // Below the sample floor the server withholds the ratio and keeps the count.
+    it('样本不足的档位说「样本不足」而不是一个比例', async () => {
+      vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+      await withMobileViewport(async () => {
+        renderPage()
+        const row = (await screen.findByText('中（60-79）')).closest('div.flex')!
+        expect(row).toHaveTextContent('样本不足')
+        expect(row).toHaveTextContent('已结算 2')
+      })
+    })
+
+    // The window is the provenance of a verdict, and shortening it to MM-DD to
+    // fit beside the code makes a 365-day window ambiguous across a year end.
+    it('已结算的判断把评估区间单独放一行，日期不缩写', async () => {
+      vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+      await withMobileViewport(async () => {
+        renderPage()
+        const row = await screen.findByRole('link', { name: /易方达消费/ })
+        expect(row).toHaveAttribute('href', '/assets/110022')
+        expect(row).toHaveTextContent('2026-07-01 → 2026-07-29')
+        expect(row).toHaveTextContent('110022 · 加仓 · 置信 85')
+        expect(row).toHaveTextContent('判对')
+        expect(row).toHaveTextContent('+5.00%')
+      })
+    })
+
+    // Six 3xl figures in stacked cards is the whole screen before the reader
+    // reaches the split that the page is actually for.
+    it('把开头三个数字收成行，分母说明仍在它们之前', async () => {
+      vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+      await withMobileViewport(async () => {
+        renderPage()
+        const note = await screen.findByText(/准确率分母为 8 条/)
+        const headline = screen.getByTestId('stat-方向判对的比例')
+        expect(headline).toHaveTextContent('62.5%')
+        expect(headline).toHaveTextContent('对 5 / 错 3 / 持平 1')
+        // The note has to come first in the document, not just be present.
+        expect(note.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      })
+    })
   })
 })

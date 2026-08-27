@@ -8,6 +8,9 @@ import { ToggleButton } from '@/components/ui/toggle'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { StatRow } from '@/mobile/StatRow'
+import { ActionList, ConfidenceList, SettledList } from '@/mobile/VerdictLists'
 import {
   fetchVerdictScorecard,
   VERDICT_ACTION_LABELS,
@@ -34,6 +37,37 @@ const pct = (value: number | null, digits = 1) =>
  */
 function Headline({ result }: { result: VerdictScorecardResult }) {
   const { scorecard } = result
+  const isMobile = useIsMobile()
+
+  // Rows on a phone, and the denominator note stays above them — 「62% 准确率」
+  // over eight judgements and over eighty are different claims, and the reader
+  // has to see which one this is before the figure.
+  if (isMobile) {
+    return (
+      <section className="space-y-1">
+        <h2 className="text-xs font-medium text-muted-foreground">方向准确率</h2>
+        <p className="text-xs text-muted-foreground">{scorecard.denominator_note}</p>
+        <div>
+          <StatRow
+            label="方向判对的比例"
+            value={pct(scorecard.accuracy_pct)}
+            hints={[`对 ${scorecard.correct_count} / 错 ${scorecard.wrong_count}${scorecard.flat_count > 0 ? ` / 持平 ${scorecard.flat_count}` : ''}`]}
+          />
+          <StatRow
+            label="平均区间收益"
+            value={scorecard.avg_return_pct == null ? '—' : <Delta value={scorecard.avg_return_pct} percent />}
+            hints={['已结算判断在各自窗口内的净值变化']}
+          />
+          <StatRow
+            label="尚未结算"
+            value={scorecard.pending_count}
+            hints={['还不到评估时点，会自己变成结果']}
+          />
+        </div>
+      </section>
+    )
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -74,6 +108,20 @@ function Headline({ result }: { result: VerdictScorecardResult }) {
  * overall figure averages exactly that away.
  */
 function ConfidenceTable({ result }: { result: VerdictScorecardResult }) {
+  const isMobile = useIsMobile()
+  // Five columns at minWidth={460}: on a phone 准确率 and 平均收益 — the two the
+  // split exists to compare — were the ones off the right edge.
+  if (isMobile) {
+    return (
+      <div className="space-y-1.5">
+        <p className="text-xs text-muted-foreground">
+          如果高置信度一档反而更不准，说明这套分析在最有把握的时候错得最多——这比总准确率更值得看。
+          样本不足 5 条的档位只给条数，不给比例。
+        </p>
+        <ConfidenceList buckets={result.scorecard.confidence_buckets} />
+      </div>
+    )
+  }
   return (
     <Card>
       <CardHeader>
@@ -126,7 +174,9 @@ function ConfidenceTable({ result }: { result: VerdictScorecardResult }) {
 }
 
 function ActionTable({ result }: { result: VerdictScorecardResult }) {
+  const isMobile = useIsMobile()
   if (result.scorecard.by_action.length === 0) return null
+  if (isMobile) return <ActionList rows={result.scorecard.by_action} />
   return (
     <Card>
       <CardHeader>
@@ -173,7 +223,9 @@ function ActionTable({ result }: { result: VerdictScorecardResult }) {
 }
 
 function SettledTable({ result }: { result: VerdictScorecardResult }) {
+  const isMobile = useIsMobile()
   if (result.outcomes.length === 0) return null
+  if (isMobile) return <SettledList outcomes={result.outcomes} />
   return (
     <Card>
       <CardHeader>
