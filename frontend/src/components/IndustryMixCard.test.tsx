@@ -11,6 +11,7 @@ vi.mock('@/lib/look-through-api', async (importOriginal) => ({
 
 import { IndustryMixCard } from './IndustryMixCard'
 import { fetchAccountIndustryMix, fetchIndustryMix, type IndustryMix } from '@/lib/look-through-api'
+import { withMobileViewport } from '@/test/viewport'
 
 const mixed: IndustryMix = {
   total_amount: 15000,
@@ -165,5 +166,47 @@ describe('IndustryMixCard 代码可点', () => {
     renderCard()
 
     expect(await screen.findByRole('link', { name: /沪深300ETF/ })).toHaveAttribute('href', '/assets/510300')
+  })
+
+  describe('在手机上', () => {
+    // Four columns at minWidth={480} put 金额 and 主要来自 off a 390px screen,
+    // and the bar — the thing that makes a share legible — was squeezed into a
+    // third of the row.
+    it('换成列表行，占比条拉到整行宽', async () => {
+      vi.mocked(fetchIndustryMix).mockResolvedValue(mixed)
+      await withMobileViewport(async () => {
+        const { container } = renderCard()
+        const label = await screen.findByText('白酒Ⅱ')
+        expect(screen.queryByRole('table')).toBeNull()
+        const row = label.closest('div.px-4')!
+        expect(row).toHaveTextContent('38.7%')
+        expect(row).toHaveTextContent('¥5,800')
+        // The bar is a full-width track with a proportional fill.
+        expect(container.querySelector('[style*="width: 38.67%"]')).not.toBeNull()
+      })
+    })
+
+    // 「白酒 47%」 invites exactly one follow-up — which holdings — so each code
+    // stays its own link, which is why the row itself is not one.
+    it('「主要来自」的每个代码都还是链接', async () => {
+      vi.mocked(fetchIndustryMix).mockResolvedValue(mixed)
+      await withMobileViewport(async () => {
+        renderCard()
+        expect(await screen.findByRole('link', { name: '600519' })).toHaveAttribute('href', '/assets/600519')
+        expect(screen.getByRole('link', { name: '000858' })).toHaveAttribute('href', '/assets/000858')
+      })
+    })
+
+    // For most books this is the biggest row, so it is a row and not a footnote.
+    it('「无法归类」仍然和其他行同一个分母、同一张列表', async () => {
+      vi.mocked(fetchIndustryMix).mockResolvedValue(mixed)
+      await withMobileViewport(async () => {
+        renderCard()
+        const row = (await screen.findByText('无法归类')).closest('div.flex')!
+        // 8,000 of 15,000.
+        expect(row).toHaveTextContent('53.3%')
+        expect(row).toHaveTextContent('¥8,000')
+      })
+    })
   })
 })

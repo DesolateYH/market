@@ -8,6 +8,8 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { ErrorState, InlineEmpty } from '@/components/states'
 import { fetchAccountIndustryMix, fetchIndustryMix, type IndustryMix } from '@/lib/look-through-api'
 import { formatMoney } from '@/lib/format-number'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { IndustryMixList } from '@/mobile/DashboardLists'
 
 /** How many uncategorised lines to spell out before collapsing the tail. */
 const TOP_UNCATEGORIZED = 5
@@ -48,7 +50,12 @@ function WeightBar({ weightPct }: { weightPct: number }) {
 }
 
 function MixTable({ mix }: { mix: IndustryMix }) {
+  const isMobile = useIsMobile()
   const uncategorizedTotal = mix.uncategorized.reduce((sum, item) => sum + item.amount, 0)
+  // Rows on a phone: four columns at minWidth={480} put 金额 and 主要来自 off a
+  // 390px screen, and the weight bar — the thing that makes a share legible —
+  // was squeezed into a third of the row's width.
+  if (isMobile) return <IndustryMixList mix={mix} />
   return (
     <DataTable minWidth={480}>
       <TableHeader>

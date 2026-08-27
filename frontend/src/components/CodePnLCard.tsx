@@ -9,6 +9,8 @@ import { ErrorState, InlineEmpty } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { listRealizedByCode } from '@/lib/trade-api'
 import { formatMoney } from '@/lib/format-number'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { CodePnLList } from '@/mobile/DashboardLists'
 
 /** How many rows each end of the ranking shows before the list is folded. */
 const EDGE_ROWS = 5
@@ -24,6 +26,7 @@ const EDGE_ROWS = 5
  * the dashboard off screen gets collapsed and never reopened.
  */
 export function CodePnLCard() {
+  const isMobile = useIsMobile()
   const query = useQuery({
     queryKey: ['trades', 'by-code'],
     queryFn: listRealizedByCode,
@@ -48,6 +51,14 @@ export function CodePnLCard() {
           <InlineEmpty hint="还没有交易流水。在组合详情的「交易流水」标签里录入买入/卖出，这里就会按标的排出赚了多少。" />
         ) : (
           <>
+            {/* Rows on a phone: five columns at minWidth={480} put 已实现 — the
+                figure the ranking is sorted on — off a 390px screen. */}
+            {isMobile ? (
+              <CodePnLList
+                rows={shown}
+                foldAfter={folded ? { index: EDGE_ROWS, hidden: rows.length - EDGE_ROWS * 2 } : undefined}
+              />
+            ) : (
             <DataTable minWidth={480}>
               <TableHeader>
                 <TableRow className="text-left text-muted-foreground">
@@ -93,6 +104,7 @@ export function CodePnLCard() {
                 ))}
               </TableBody>
             </DataTable>
+            )}
             <p className="mt-2 text-xs text-muted-foreground">
               已实现只算卖出和分红落袋的部分，不含还持有的浮盈。同一个代码在每本账里各自摊销成本后相加——把各账的流水合起来算，会用一本账的买入去冲抵另一本账的卖出。
             </p>

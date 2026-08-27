@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { CodePnLCard } from './CodePnLCard'
+import { withMobileViewport } from '@/test/viewport'
 import { listRealizedByCode, type CodeRealized } from '@/lib/trade-api'
 
 vi.mock('@/lib/trade-api', async (importOriginal) => ({
@@ -82,5 +83,39 @@ describe('CodePnLCard', () => {
     )
 
     await waitFor(() => expect(screen.getByText('未能取到各标的的已实现盈亏')).toBeInTheDocument())
+  })
+
+  describe('在手机上', () => {
+    // Five columns at minWidth={480}: 已实现, the figure the ranking is sorted
+    // on, was off a 390px screen.
+    it('换成列表行，已实现在右边，买卖和笔数在名字下面', async () => {
+      await withMobileViewport(async () => {
+        renderCard([row('110022', 1200, { name: '易方达消费', trade_count: 4, book_count: 2 })])
+        const link = await screen.findByRole('link', { name: /易方达消费/ })
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(link).toHaveAttribute('href', '/assets/110022')
+        expect(link).toHaveTextContent('+1,200')
+        expect(link).toHaveTextContent('买 ¥1,000 / 卖 ¥500 · 4 笔 · 2 本账')
+      })
+    })
+
+    // The desktop leaves this in a title attribute, and it is the difference
+    // between a number that covers this code and one that covers part of it.
+    it('把「不含 N 本账」写出来，而不是留成 tooltip', async () => {
+      await withMobileViewport(async () => {
+        renderCard([row('110022', 1200, { name: '易方达消费', unamortized_books: 1 })])
+        expect(await screen.findByText('不含 1 本账')).toBeInTheDocument()
+      })
+    })
+
+    // The middle of a fifty-row ranking is the part nobody reads, and a card
+    // that pushes the rest of the dashboard off screen gets collapsed forever.
+    it('长榜单照样只给首尾五行，并说省了多少', async () => {
+      await withMobileViewport(async () => {
+        renderCard(Array.from({ length: 14 }, (_, i) => row(`c${i}`, 100 - i)))
+        expect(await screen.findByText('省略中间 4 个标的')).toBeInTheDocument()
+        expect(screen.getAllByRole('link')).toHaveLength(10)
+      })
+    })
   })
 })
