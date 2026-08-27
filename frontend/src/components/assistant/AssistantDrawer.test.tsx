@@ -50,6 +50,63 @@ describe('AssistantDrawer', () => {
     mockedModel.mockReset()
   })
 
+  /**
+   * The reply appears as it is written.
+   *
+   * An ACP turn takes tens of seconds to minutes, and 「正在想…」 with nothing
+   * under it for that long is indistinguishable from a hang. The mock calls
+   * onDelta before resolving, which is the shape the real streaming client has.
+   */
+  it('renders the reply as it streams in', async () => {
+    mockedModel.mockResolvedValue({ provider: 'openai', model_label: 'gpt', ready: true })
+    let emit: ((text: string) => void) | undefined
+    let finish: ((result: { reply: string; proposals: [] }) => void) | undefined
+    mockedTurn.mockImplementation((_body, _signal, onDelta) => {
+      emit = onDelta
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    })
+    renderDrawer()
+    await open()
+
+    await userEvent.type(await screen.findByLabelText('跟助手说'), '哪个持仓风险最大？')
+    await userEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(emit).toBeDefined())
+
+    await act(async () => { emit!('最危险的是') })
+    expect(await screen.findByText('最危险的是')).toBeTruthy()
+    await act(async () => { emit!('白酒指数。') })
+    expect(await screen.findByText('最危险的是白酒指数。')).toBeTruthy()
+
+    await act(async () => { finish!({ reply: '最危险的是白酒指数。\n\n（覆盖 62%）', proposals: [] }) })
+
+    // Exactly one copy: the streaming buffer is cleared and the landed bubble
+    // takes over. Two would mean the buffer outlived the turn.
+    await waitFor(() => expect(screen.getAllByText(/最危险的是白酒指数。/)).toHaveLength(1))
+  })
+
+  /**
+   * The silent stretch is still silent, on purpose.
+   *
+   * The router call runs before the answering call and streams nothing — 41
+   * seconds of it in production — and the model itself writes nothing while it
+   * thinks. Streaming does not fill that; a phase hint or an elapsed timer would,
+   * and neither is in this change. Pinned so the gap is a decision rather than a
+   * regression nobody noticed.
+   */
+  it('still shows 正在想… before the first delta', async () => {
+    mockedModel.mockResolvedValue({ provider: 'openai', model_label: 'gpt', ready: true })
+    mockedTurn.mockImplementation(() => new Promise(() => {}))
+    renderDrawer()
+    await open()
+
+    await userEvent.type(await screen.findByLabelText('跟助手说'), '哪个持仓风险最大？')
+    await userEvent.click(screen.getByRole('button', { name: '发送' }))
+
+    expect(await screen.findByText('正在想…')).toBeTruthy()
+  })
+
   it('stays shut until something opens it', async () => {
     mockedModel.mockResolvedValue({ provider: 'openai', model_label: 'gpt', ready: true })
     renderDrawer()

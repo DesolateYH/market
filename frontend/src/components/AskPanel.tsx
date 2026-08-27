@@ -33,6 +33,9 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
   const [turns, setTurns] = useState<AskTurn[]>([])
   const [notes, setNotes] = useState<string[]>([])
   const [error, setError] = useState('')
+  // The answer as it is being written. Cleared when a turn starts and when it
+  // ends, so it is only ever the in-flight one.
+  const [streaming, setStreaming] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Held in a ref rather than in state: aborting must not wait for a render,
@@ -43,7 +46,10 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
     mutationFn: (asked: string) => {
       const controller = new AbortController()
       inFlight.current = controller
-      return askPortfolio(portfolioId, asked, turns.slice(-MAX_TURNS), controller.signal)
+      setStreaming('')
+      return askPortfolio(portfolioId, asked, turns.slice(-MAX_TURNS), controller.signal, (text) =>
+        setStreaming((prev) => prev + text),
+      )
     },
     onSuccess: (result, asked) => {
       setTurns((prev) => [...prev, { question: asked, answer: result.answer }])
@@ -56,7 +62,10 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
     // an abort has no response, which without this check would have surfaced as
     // 「无法连接到服务器」 to someone whose connection was fine.
     onError: (err) => setError(isAbortError(err) ? '' : getApiErrorMessage(err)),
-    onSettled: () => { inFlight.current = null },
+    onSettled: () => {
+      inFlight.current = null
+      setStreaming('')
+    },
   })
 
   const stop = () => {
@@ -109,6 +118,16 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
             ))}
           </div>
         )}
+
+        {/* The answer as it arrives, in the same renderer the finished turn uses —
+            otherwise the layout jumps the moment it stops streaming. */}
+        {streaming ? (
+          <div className="rounded-lg border border-dashed border-border p-3">
+            <div className="prose prose-sm max-w-none dark:prose-invert">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{streaming}</ReactMarkdown>
+            </div>
+          </div>
+        ) : null}
 
         <form
           className="flex gap-2"

@@ -99,16 +99,26 @@ export function AssistantDrawer() {
    * a rollback that is no longer what the next history should be built from.
    */
   const [stopped, setStopped] = useState<{ message: string; file: File | null; intent?: string } | null>(null)
+  /**
+   * The reply as it is being written.
+   *
+   * Only the two question intents produce prose, so this stays empty for a turn
+   * that comes back as cards — and it stays empty for the router call that runs
+   * first, which is why 「正在想…」 is still what the reader sees for the opening
+   * stretch of every turn.
+   */
+  const [streaming, setStreaming] = useState('')
 
   const turn = useMutation({
     mutationFn: (args: { message: string; history: ChatMessage[] }) => {
       const controller = new AbortController()
       inFlight.current = controller
+      setStreaming('')
       return assistantTurn({
         message: args.message,
         portfolio_id: portfolioIdFromPath(pathname) || undefined,
         history: args.history,
-      }, controller.signal)
+      }, controller.signal, (text) => setStreaming((prev) => prev + text))
     },
     onSuccess: (result) =>
       setBubbles((current) => [
@@ -119,7 +129,10 @@ export function AssistantDrawer() {
     // getApiErrorMessage as 「无法连接到服务器」 — a fault report for something
     // the reader chose to do. stop() has already said what happened.
     onError: (err) => { if (!isAbortError(err)) setFailure(getApiErrorMessage(err)) },
-    onSettled: () => { inFlight.current = null },
+    onSettled: () => {
+      inFlight.current = null
+      setStreaming('')
+    },
   })
 
   const send = (message: string) => {
@@ -330,7 +343,13 @@ export function AssistantDrawer() {
             </div>
           ))}
 
-          {turn.isPending && <p className="text-xs text-muted-foreground">正在想…</p>}
+          {/* The reply as it arrives, in the assistant bubble's own styling so it
+              does not reflow when the turn lands. Until the first word there is
+              nothing to show: the router call runs first and streams nothing, and
+              the model itself is silent while it thinks. */}
+          {turn.isPending && (streaming
+            ? <p className="w-fit max-w-[95%] rounded-lg bg-muted px-3 py-2 text-sm">{streaming}</p>
+            : <p className="text-xs text-muted-foreground">正在想…</p>)}
           {upload.isPending && <p className="text-xs text-muted-foreground">正在上传截图…</p>}
 
           {pending && (

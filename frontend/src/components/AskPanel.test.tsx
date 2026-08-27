@@ -24,6 +24,41 @@ afterEach(() => {
 })
 
 describe('AskPanel', () => {
+  /**
+   * The answer appears as it is written, not when it is finished.
+   *
+   * The whole point of the change: an ACP answer takes tens of seconds to minutes,
+   * and 「正在思考」 with nothing under it for that long is indistinguishable from a
+   * hang. The mock calls onDelta before it resolves, which is exactly the shape the
+   * real streaming client has.
+   */
+  it('渲染流式到达的答案，完成后落成一条正式问答', async () => {
+    let emit: ((text: string) => void) | undefined
+    let finish: ((result: { answer: string; context_notes: string[] }) => void) | undefined
+    vi.mocked(askPortfolio).mockImplementation((_id, _q, _h, _signal, onDelta) => {
+      emit = onDelta
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    })
+    renderPanel()
+
+    fireEvent.change(screen.getByLabelText('向组合助理提问'), { target: { value: '哪个最危险？' } })
+    fireEvent.submit(screen.getByRole('button', { name: '提问' }).closest('form')!)
+
+    await waitFor(() => expect(emit).toBeDefined())
+    emit!('最危险的是')
+    expect(await screen.findByText('最危险的是')).toBeInTheDocument()
+    emit!('白酒指数。')
+    expect(await screen.findByText('最危险的是白酒指数。')).toBeInTheDocument()
+
+    finish!({ answer: '最危险的是白酒指数。', context_notes: [] })
+
+    // Exactly once on screen afterwards: the streaming buffer is cleared and the
+    // finished turn takes over. Two copies would mean the buffer outlived the turn.
+    await waitFor(() => expect(screen.getAllByText('最危险的是白酒指数。')).toHaveLength(1))
+  })
+
   it('提问后渲染问答对', async () => {
     vi.mocked(askPortfolio).mockResolvedValue({ answer: '110022 占 60%，是最大的一笔。', context_notes: [] })
     renderPanel()
@@ -72,6 +107,9 @@ describe('AskPanel', () => {
         [{ question: '哪个最大', answer: '110022 最大。' }],
         // The abort signal that makes 停止 reach the server.
         expect.any(AbortSignal),
+        // The delta callback. Passing it is what switches the request to the
+        // streaming transport, so its presence is part of the contract.
+        expect.any(Function),
       ]),
     )
   })
@@ -92,7 +130,7 @@ describe('AskPanel', () => {
 
     await waitFor(() =>
       expect(askPortfolio).toHaveBeenCalledWith(
-        'p1', '我这个组合里哪个持仓风险最大？', [], expect.any(AbortSignal),
+        'p1', '我这个组合里哪个持仓风险最大？', [], expect.any(AbortSignal), expect.any(Function),
       ),
     )
   })
