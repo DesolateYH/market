@@ -81,12 +81,54 @@ describe('ReportPanel', () => {
     expect(screen.getByRole('cell', { name: '111' })).toBeTruthy()
   })
 
-  it('copies the report markdown to the clipboard', async () => {
+  // The reader wants the call and the numbers behind it; the four sections
+  // under the headings are for when they want to dig.
+  it('shows the lead-in and folds every section', () => {
+    const md = ['科技链占 42%，是最大的单一风险。', '', '- 阀值 30%', '', '## 主要风险', '', '回撤风险很大。'].join('\n')
+    render(<ReportPanel report={md} isAnalyzing={false} />)
+    expect(screen.getByText(/最大的单一风险/)).toBeVisible()
+    expect(screen.getByText('阀值 30%')).toBeVisible()
+    expect(screen.getByText('主要风险')).toBeVisible()
+    expect(screen.getByText('回撤风险很大。')).not.toBeVisible()
+  })
+
+  it('reveals a section body once its heading is opened', () => {
+    const md = ['结论。', '', '## 主要风险', '', '回撤风险很大。'].join('\n')
+    render(<ReportPanel report={md} isAnalyzing={false} />)
+    const details = screen.getByText('主要风险').closest('details')!
+    details.open = true
+    expect(screen.getByText('回撤风险很大。')).toBeVisible()
+  })
+
+  // Reports generated before the lead-in was asked for open straight into a
+  // heading. They get no conclusion line — there isn't one — and fold as usual.
+  it('folds an older report that has no lead-in', () => {
+    const md = ['## 当前持仓结构与集中度', '', '持仓集中在科技。', '', '## 主要风险', '', '回撤风险。'].join('\n')
+    render(<ReportPanel report={md} isAnalyzing={false} />)
+    expect(screen.getByText('当前持仓结构与集中度')).toBeVisible()
+    expect(screen.getByText('主要风险')).toBeVisible()
+    expect(screen.getByText('持仓集中在科技。')).not.toBeVisible()
+  })
+
+  // The fallback: a model that ignored the format must not have its report
+  // hidden behind folds that were never created.
+  it('shows a report with no headings in full', () => {
+    render(<ReportPanel report="一段没有任何标题的报告。" isAnalyzing={false} />)
+    expect(screen.getByText('一段没有任何标题的报告。')).toBeVisible()
+  })
+
+  it('copies the whole report, disclaimer included, whatever is folded', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    render(<ReportPanel report="# 报告内容" isAnalyzing={false} />)
+    const md = ['结论。', '', '## 主要风险', '', '回撤风险很大。'].join('\n')
+    render(<ReportPanel report={md} isAnalyzing={false} />)
     fireEvent.click(screen.getByRole('button', { name: /复制/ }))
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('# 报告内容'))
+    await waitFor(() => {
+      const copied = writeText.mock.calls[0][0] as string
+      expect(copied).toContain('## 主要风险')
+      expect(copied).toContain('回撤风险很大。')
+      expect(copied).toContain('不构成投资建议')
+    })
   })
 
   it('hides copy/download while analyzing and when there is no report', () => {

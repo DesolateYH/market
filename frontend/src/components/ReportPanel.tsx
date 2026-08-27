@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import { AIDisclaimer } from '@/components/AIDisclaimer'
 import { Button } from '@/components/ui/button'
 import { copyReportMarkdown, downloadReportMarkdown } from '@/lib/report-export'
+import { splitReport } from '@/lib/report-sections'
 import type { AnalysisProgress, AnalysisStage } from '@/types'
 
 const STAGES: { key: AnalysisStage; label: string }[] = [
@@ -115,11 +116,48 @@ export function ReportPanel({ report, isAnalyzing, progress }: ReportPanelProps)
           </div>
         )
       ) : (
-        <div className="markdown mt-4">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{report}</ReactMarkdown>
+        <div className="mt-4">
+          <ReportBody report={report} />
           <AIDisclaimer />
         </div>
       )}
     </section>
+  )
+}
+
+/**
+ * ReportBody shows the conclusion and folds the rest.
+ *
+ * What the reader came for is the call and the numbers under it; the sections
+ * are for when they want to dig. Folding is `<details>` rather than component
+ * state — the same choice `DebatePanel` made — so in-page find and keyboard
+ * access come for free.
+ */
+function ReportBody({ report }: { report: string }) {
+  const { lead, sections } = splitReport(report)
+  return (
+    <>
+      {lead ? (
+        <div className="markdown">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{lead}</ReactMarkdown>
+        </div>
+      ) : null}
+      {sections.length > 0 ? (
+        <div className={lead ? 'mt-4 border-t border-border' : ''}>
+          {sections.map((section, index) => (
+            <details key={`${index}-${section.title}`} className="border-b border-border py-2">
+              <summary className="cursor-pointer text-sm font-medium marker:text-muted-foreground">
+                {section.title}
+              </summary>
+              {section.body ? (
+                <div className="markdown mt-1">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.body}</ReactMarkdown>
+                </div>
+              ) : null}
+            </details>
+          ))}
+        </div>
+      ) : null}
+    </>
   )
 }

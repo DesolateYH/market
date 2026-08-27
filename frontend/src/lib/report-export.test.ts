@@ -2,7 +2,29 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 import { toast } from 'sonner'
-import { copyReportMarkdown, downloadReportMarkdown } from './report-export'
+import { copyReportMarkdown, downloadReportMarkdown, reportForExport } from './report-export'
+import { AI_DISCLAIMER } from './ai-disclaimer'
+
+// An exported report leaves the app, and the model is no longer asked to write
+// the disclaimer itself, so the export has to carry it.
+describe('reportForExport', () => {
+  it('appends the disclaimer below the report', () => {
+    const out = reportForExport('# 报告\n\n正文。')
+    expect(out.startsWith('# 报告\n\n正文。')).toBe(true)
+    expect(out).toContain(AI_DISCLAIMER)
+  })
+
+  // Reports generated before the prompts stopped asking still carry their own
+  // wording. Two disclaimers in one file reads like a bug.
+  it('leaves a report that already carries a disclaimer alone', () => {
+    const old = '# 报告\n\n本报告由 AI 生成，仅供研究参考，不构成投资建议，市场数据可能延迟或不完整。'
+    expect(reportForExport(old)).toBe(old)
+  })
+
+  it('returns an empty report untouched', () => {
+    expect(reportForExport('')).toBe('')
+  })
+})
 
 describe('copyReportMarkdown', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -11,7 +33,7 @@ describe('copyReportMarkdown', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     await copyReportMarkdown('# 报告')
-    expect(writeText).toHaveBeenCalledWith('# 报告')
+    expect(writeText).toHaveBeenCalledWith(reportForExport('# 报告'))
     expect(vi.mocked(toast.success)).toHaveBeenCalled()
   })
 
