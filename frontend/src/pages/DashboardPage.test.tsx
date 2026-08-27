@@ -3,6 +3,7 @@ import { render, screen, waitFor, cleanup, within } from '@testing-library/react
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { DashboardPage } from './DashboardPage'
+import { withMobileViewport } from '@/test/viewport'
 
 vi.mock('@/lib/dashboard-api', () => ({ getOverview: vi.fn() }))
 vi.mock('@/lib/portfolio-api', () => ({ listPortfolios: vi.fn() }))
@@ -628,16 +629,12 @@ describe('DashboardPage 已归档的账', () => {
    * back into the desktop grid, and that is what this catches.
    */
   it('在手机上把总资产做成通栏的页头，其余figures收成行', async () => {
-    const width = window.innerWidth
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
-    try {
+    await withMobileViewport(async () => {
       renderPage()
       const hero = await screen.findByTestId('stat-总资产')
       expect(hero.className).toContain('-mx-4')
       expect(screen.getByTestId('stat-今日盈亏').className).toContain('border-t')
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
-    }
+    })
   })
 
   /**
@@ -650,10 +647,8 @@ describe('DashboardPage 已归档的账', () => {
    * position and then takes it back.
    */
   it('在手机上让加载骨架和加载完的布局同形', async () => {
-    const width = window.innerWidth
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
     vi.mocked(getOverview).mockImplementation(() => new Promise(() => {}))
-    try {
+    await withMobileViewport(async () => {
       const { container } = renderPage()
       const status = await screen.findByRole('status')
       expect(status).toHaveTextContent('正在加载仪表盘')
@@ -661,9 +656,7 @@ describe('DashboardPage 已归档的账', () => {
       expect(container.querySelector('.-mx-4')).not.toBeNull()
       // And the figures under it are rows off a divider, not cards in a grid.
       expect(container.querySelectorAll('.border-t').length).toBeGreaterThanOrEqual(4)
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
-    }
+    })
   })
 
   it('没有归档的账时不提这件事', async () => {

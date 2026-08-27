@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { PortfoliosPage } from './PortfoliosPage'
+import { withMobileViewport } from '@/test/viewport'
 
 // Partial mock: only the requests are stubbed, constants like RISK_LABELS stay real.
 vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
@@ -473,17 +474,13 @@ describe('PortfoliosPage 归档', () => {
    * that lies about the layout promises a position and then takes it back.
    */
   it('在手机上用列表形状的骨架等组合，而不是一块灰板', async () => {
-    const width = window.innerWidth
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
     vi.mocked(listPortfolios).mockImplementation(() => new Promise(() => {}))
-    try {
+    await withMobileViewport(async () => {
       const { container } = renderPage()
       const status = await screen.findByRole('status')
       expect(status).toHaveTextContent('正在加载组合')
       // Four rows, four placeholder fields each — not one box.
       expect(container.querySelectorAll('.animate-pulse').length).toBeGreaterThanOrEqual(16)
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
-    }
+    })
   })
 })

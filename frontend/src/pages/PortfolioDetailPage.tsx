@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Archive, BellPlus, MoreHorizontal, Trash2, TrendingDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { HoldingList } from '@/mobile/HoldingList'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/ui/dialog'
@@ -57,7 +59,12 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
 }) {
   const [sort, setSort] = useState<{ key: 'amount' | 'gain'; dir: 'desc' | 'asc' } | null>(null)
   const [filter, setFilter] = useState('')
+  const isMobile = useIsMobile()
   if (holdings.length === 0) return <EmptyState title="暂无持仓" hint="编辑组合以添加持仓" />
+  // One row per position on a phone; the eight-column table below is the
+  // desktop's. See mobile/HoldingList for which four fields a row keeps and why
+  // the other four are a tap away instead.
+  if (isMobile) return <HoldingList holdings={holdings} quoteByCode={quoteByCode} cash={cash} />
   const total = holdings.reduce((sum, h) => sum + h.amount, 0)
   // Cumulative return from the user-entered/imported cost basis (optional). Only
   // shown when at least one holding carries cost data, to avoid an all-dash row.

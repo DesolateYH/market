@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type React from 'react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { PortfolioDetailPage, HoldingsTab } from './PortfolioDetailPage'
+import { withMobileViewport } from '@/test/viewport'
 
 vi.mock('@/lib/portfolio-api', () => ({
   getPortfolio: vi.fn(),
@@ -222,6 +223,17 @@ describe('PortfolioDetailPage workbench', () => {
 
 describe('HoldingsTab', () => {
   afterEach(() => cleanup())
+
+  // The table is eight columns and `minWidth={720}`, so the page opened most
+  // often opened onto a sideways swipe. What can regress is the phone branch
+  // quietly collapsing back into it — the row list has its own tests.
+  it('在手机上换成列表行，不再是要横滑的宽表', async () => {
+    await withMobileViewport(() => {
+      renderHoldings(<HoldingsTab holdings={[{ code: '600519', name: '贵州茅台', amount: 1000 }]} />)
+      expect(screen.queryByRole('table')).toBeNull()
+      expect(screen.getByRole('link', { name: /贵州茅台/ })).toHaveAttribute('href', '/assets/600519')
+    })
+  })
 
   it('renders a name column with a dash fallback for empty names', () => {
     renderHoldings(
