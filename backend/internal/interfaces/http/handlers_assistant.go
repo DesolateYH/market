@@ -21,6 +21,14 @@ type AssistantUseCase interface {
 	Apply(ctx context.Context, userID string, p domain.Proposal) (application.AssistantApplyResult, error)
 }
 
+// assistantTurnStreamUseCase is the optional streaming half of AssistantUseCase,
+// asserted for the same reason askStreamUseCase is: a non-streaming build, and an
+// older client, both have to keep working.
+type assistantTurnStreamUseCase interface {
+	TurnStream(ctx context.Context, userID string, cmd application.AssistantTurnCommand,
+		onDelta func(string)) (application.AssistantTurnResult, error)
+}
+
 type AssistantHandler struct {
 	assistant AssistantUseCase
 }
@@ -46,12 +54,30 @@ func (h AssistantHandler) Turn(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "请求格式不正确")
 		return
 	}
-	result, err := h.assistant.Turn(c.Request.Context(), currentUserID(c), cmd)
-	if err != nil {
-		writeAssistantError(c, err)
+	streamer, ok := h.assistant.(assistantTurnStreamUseCase)
+	if !ok {
+		result, err := h.assistant.Turn(c.Request.Context(), currentUserID(c), cmd)
+		if err != nil {
+			writeAssistantError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, result)
 		return
 	}
-	c.JSON(http.StatusOK, result)
+
+	stream := newNDJSONStream(c)
+	result, err := streamer.TurnStream(c.Request.Context(), currentUserID(c), cmd, stream.Delta)
+	if err != nil {
+		// Before the first word the status code is still ours; after it, the only
+		// channel left is the stream itself.
+		if !stream.Started() {
+			writeAssistantError(c, err)
+			return
+		}
+		stream.Fail("INTERNAL_ERROR", "回答中断了，请重试")
+		return
+	}
+	stream.Done(result)
 }
 
 // turnWithImage is the same turn with a picture attached.
