@@ -98,6 +98,29 @@ describe('AIConfigForm', () => {
     expect(await screen.findByRole('option', { name: 'O3' })).toBeInTheDocument()
   })
 
+  // claude-agent-acp advertises aliases (sonnet/haiku) but accepts full model ids,
+  // so a config saved as claude-sonnet-5 is valid yet absent from the probe. Drop it
+  // from the list and the select renders blank — the next save silently clears a
+  // model the user never touched.
+  it('keeps a saved model that the agent no longer advertises', async () => {
+    probeACPOptions.mockResolvedValue([
+      { id: 'model', category: 'model', name: 'Model', current_value: 'default', values: [{ id: 'default', name: 'Default' }, { id: 'sonnet', name: 'Sonnet' }] },
+    ])
+    const onSave = renderForm({
+      ...acpInitial,
+      acp_config: { ...acpInitial.acp_config, agent: 'claude_code_cli', model: 'claude-sonnet-5' },
+    })
+    expect(await screen.findByRole('option', { name: /claude-sonnet-5/ })).toBeInTheDocument()
+    expect(screen.getByLabelText('Model')).toHaveValue('claude-sonnet-5')
+
+    await userEvent.setup().click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ acp_config: expect.objectContaining({ model: 'claude-sonnet-5' }) }),
+      ),
+    )
+  })
+
   it('keeps a live region mounted so 已保存 is announced', async () => {
     const { rerender } = render(
       <AIConfigForm initial={openaiInitial} onSave={vi.fn()} saving={false} saved={false} saveError={false} />,

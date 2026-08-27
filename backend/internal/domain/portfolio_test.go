@@ -105,7 +105,7 @@ func TestAIConfigValidateACPAllowsClaudeCodePreset(t *testing.T) {
 	if cmd != "npx" {
 		t.Fatalf("expected npx command, got %q", cmd)
 	}
-	if len(args) != 2 || args[1] != "@zed-industries/claude-code-acp@0.16.2" {
+	if len(args) != 2 || args[1] != "@agentclientprotocol/claude-agent-acp@0.70.0" {
 		t.Fatalf("unexpected args: %+v", args)
 	}
 }
@@ -145,12 +145,12 @@ func TestAIConfigModelLabel(t *testing.T) {
 	}{
 		{"openai with model", domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, ModelName: "gpt-4o-mini"}, "gpt-4o-mini"},
 		{"openai empty model", domain.AIConfig{Provider: domain.AIProviderOpenAICompatible}, "未配置"},
-		{"claude default", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode}}, "Opus 4.6（默认）"},
-		{"claude sonnet alias", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "sonnet"}}, "Sonnet 4.5"},
-		{"claude haiku alias", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "haiku"}}, "Haiku 4.5"},
-		{"claude fable 5", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "claude-fable-5"}}, "Fable 5"},
-		{"claude opus 4.8", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "claude-opus-4-8"}}, "Opus 4.8"},
-		{"claude sonnet 5", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "claude-sonnet-5"}}, "Sonnet 5"},
+		{"claude default", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode}}, "默认（agent 决定）"},
+		{"claude opus 1m alias", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "opus[1m]"}}, "Opus（1M 上下文）"},
+		{"claude sonnet alias", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "sonnet"}}, "Sonnet"},
+		{"claude haiku alias", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "haiku"}}, "Haiku"},
+		// 完整模型 id 也被 agent 接受（历史配置里存的就是这种），此时原样显示而不是猜代际。
+		{"claude full model id", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode, Model: "claude-sonnet-5"}}, "claude-sonnet-5"},
 		{"codex with model", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentCodex, Model: "gpt-5"}}, "gpt-5"},
 		{"codex empty", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentCodex}}, "Codex"},
 		{"custom acp", domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentCustom}}, "自定义 ACP"},

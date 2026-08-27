@@ -15,7 +15,7 @@ import (
 	"market-backend/internal/domain"
 )
 
-// A fake claude-code-acp that records the prompt request and answers it.
+// A fake claude-agent-acp that records the prompt request and answers it.
 // `caps` is spliced into the initialize result so a test can say whether this
 // agent claims to read pictures.
 func fakeImageAgent(t *testing.T, caps string) string {
@@ -33,7 +33,7 @@ printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-t
 printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
 while read line; do :; done
 `
-	if err := os.WriteFile(filepath.Join(dir, "claude-code-acp"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "claude-agent-acp"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

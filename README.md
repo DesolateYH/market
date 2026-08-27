@@ -80,7 +80,7 @@ AI Provider 配置：
 ACP 预设：
 
 - Codex CLI：后端会启动 `npx -y @zed-industries/codex-acp@0.16.0`
-- Claude Code CLI：后端会启动 `npx -y @zed-industries/claude-code-acp@0.16.2`
+- Claude Code CLI：后端会启动 `npx -y @agentclientprotocol/claude-agent-acp@0.70.0`
 - Custom：填写自定义 command 和逐行 args
 
 ACP 依赖本机已具备对应 agent 的认证状态。生产使用时不要开启会修改文件的自动授权；当前分析报告场景只需要模型输出 Markdown，不需要文件写入能力。

@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -60,7 +61,12 @@ while read line; do :; done
 	}
 }
 
-func TestACPAnalyzerSkipsUnavailableModelValue(t *testing.T) {
+// A value missing from the advertised list is still sent: the list is what the
+// dropdown shows, not what the agent accepts. claude-agent-acp advertises four
+// aliases but honors full model ids too, so filtering client-side would silently
+// downgrade every config that stored one. If the agent really rejects it, the
+// run continues on the agent's default — the rejection is logged, not fatal.
+func TestACPAnalyzerSendsAModelValueTheAgentDidNotAdvertise(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fake agent uses sh")
 	}
@@ -73,8 +79,11 @@ printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities
 read line
 printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test","configOptions":[{"type":"select","id":"model","category":"model","name":"Model","currentValue":"gpt-5","options":[{"value":"gpt-5","name":"GPT-5"}]}]}}\n'
 read line
+echo "$line" > ` + setFile + `
+printf '{"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"Invalid value for config option model: unlisted"}}\n'
+read line
 printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
-printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
+printf '{"jsonrpc":"2.0","id":4,"result":{}}\n'
 while read line; do :; done
 `
 	if err := os.WriteFile(agentPath, []byte(script), 0o755); err != nil {
@@ -89,17 +98,21 @@ while read line; do :; done
 			Agent:          domain.AIACPAgentCustom,
 			Command:        agentPath,
 			TimeoutSeconds: 3,
-			Model:          "nonexistent",
+			Model:          "unlisted",
 		},
 	})
 	if err != nil {
 		t.Fatalf("GenerateText: %v", err)
 	}
 	if report != "ok" {
-		t.Fatalf("unexpected report: %q", report)
+		t.Fatalf("a rejected config option must not fail the run, got report %q", report)
 	}
-	if _, err := os.Stat(setFile); !os.IsNotExist(err) {
-		t.Fatalf("set_config_option should NOT have been sent")
+	got, err := os.ReadFile(setFile)
+	if err != nil {
+		t.Fatalf("set_config_option not sent: %v", err)
+	}
+	if s := string(got); !strings.Contains(s, `"value":"unlisted"`) {
+		t.Fatalf("unexpected set_config_option payload: %s", s)
 	}
 }
 
@@ -150,99 +163,57 @@ while read line; do :; done
 	}
 }
 
-func TestWithProbeFallbackClaudeFillsMissingCategories(t *testing.T) {
-	got := withProbeFallback(domain.AIACPAgentClaudeCode, nil)
-	byCat := map[string]domain.ACPProbedOption{}
-	for _, o := range got {
-		byCat[o.Category] = o
+// claude no longer short-circuits to a hardcoded option list: claude-agent-acp
+// returns real configOptions from session/new, so the probe must actually launch
+// the agent and report what that build offers. The fake below impersonates the
+// global claude-agent-acp binary via PATH.
+func TestACPAnalyzerProbeOptionsLaunchesTheClaudeAgent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fake agent uses sh")
 	}
-	model, ok := byCat["model"]
-	if !ok {
-		t.Fatal("expected hardcoded model option for claude")
+	dir := t.TempDir()
+	script := `#!/bin/sh
+read line
+printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
+read line
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test","configOptions":[{"type":"select","id":"model","category":"model","name":"Model","currentValue":"default","options":[{"value":"default","name":"Default (recommended)"},{"value":"sonnet","name":"Sonnet"}]},{"type":"select","id":"effort","category":"thought_level","name":"Effort","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"max","name":"Max"}]}]}}\n'
+while read line; do :; done
+`
+	if err := os.WriteFile(filepath.Join(dir, "claude-agent-acp"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if model.CurrentValue != "default" || len(model.Values) != 6 || model.Values[0].ID != "default" {
-		t.Fatalf("unexpected fallback model option: %+v", model)
-	}
-	// 新阵容必须以完整模型 id 提供（别名映射停在旧模型，见 claudeCodeFallbackOptions 注释）。
-	ids := map[string]bool{}
-	for _, v := range model.Values {
-		ids[v.ID] = true
-	}
-	for _, want := range []string{"claude-fable-5", "claude-opus-4-8", "claude-sonnet-5"} {
-		if !ids[want] {
-			t.Fatalf("fallback model values missing %q: %+v", want, model.Values)
-		}
-	}
-	thought, ok := byCat["thought_level"]
-	if !ok {
-		t.Fatal("expected hardcoded thought_level option for claude")
-	}
-	// Claude's effort parameter has five levels: low/medium/high/xhigh/max, default high.
-	if thought.CurrentValue != "high" || len(thought.Values) != 5 {
-		t.Fatalf("unexpected fallback thought_level option: %+v", thought)
-	}
-	wantEffort := []string{"low", "medium", "high", "xhigh", "max"}
-	for i, want := range wantEffort {
-		if thought.Values[i].ID != want {
-			t.Fatalf("effort level %d = %q, want %q", i, thought.Values[i].ID, want)
-		}
-	}
-}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-func TestWithProbeFallbackKeepsProbedAndOnlyFillsGaps(t *testing.T) {
-	probed := []domain.ACPProbedOption{
-		{ID: "model", Category: "model", Name: "Model", CurrentValue: "real", Values: []domain.ACPProbedValue{{ID: "real", Name: "Real"}}},
-	}
-	got := withProbeFallback(domain.AIACPAgentClaudeCode, probed)
-	if len(got) != 2 {
-		t.Fatalf("expected probed model kept + thought_level added, got %d: %+v", len(got), got)
-	}
-	for _, o := range got {
-		if o.Category == "model" && o.CurrentValue != "real" {
-			t.Fatalf("probed model option must win over fallback: %+v", o)
-		}
-	}
-}
-
-func TestWithProbeFallbackSkipsNonClaudeAgents(t *testing.T) {
-	for _, agent := range []domain.AIACPAgent{domain.AIACPAgentCodex, domain.AIACPAgentCustom} {
-		if got := withProbeFallback(agent, nil); len(got) != 0 {
-			t.Fatalf("agent %q must not get fallback options, got %+v", agent, got)
-		}
-	}
-}
-
-func TestACPAnalyzerProbeOptionsClaudeShortCircuits(t *testing.T) {
-	// claude-code must return the fixed enum without launching a session. We give
-	// it a tiny timeout and a bogus command: if it tried to probe it would error
-	// or hang; instead it returns the hardcoded options instantly.
 	analyzer := NewACPAnalyzer()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	opts, err := analyzer.ProbeOptions(ctx, domain.AIConfig{
 		Provider: domain.AIProviderACP,
 		ACPConfig: domain.ACPConfig{
 			Agent:          domain.AIACPAgentClaudeCode,
-			Command:        "/nonexistent/should-not-run",
-			TimeoutSeconds: 1,
+			TimeoutSeconds: 3,
 		},
 	})
 	if err != nil {
 		t.Fatalf("ProbeOptions: %v", err)
 	}
-	want := claudeCodeFallbackOptions()
-	if len(opts) != len(want) {
-		t.Fatalf("expected %d fixed options, got %d: %+v", len(want), len(opts), opts)
-	}
 	byCat := map[string]domain.ACPProbedOption{}
 	for _, o := range opts {
 		byCat[o.Category] = o
 	}
-	if m, ok := byCat["model"]; !ok || m.CurrentValue != "default" || len(m.Values) != 6 {
-		t.Fatalf("unexpected model option: %+v", byCat["model"])
+	model, ok := byCat["model"]
+	if !ok {
+		t.Fatalf("no model option probed: %+v", opts)
 	}
-	if _, ok := byCat["thought_level"]; !ok {
-		t.Fatalf("missing thought_level option: %+v", opts)
+	if model.CurrentValue != "default" || len(model.Values) != 2 || model.Values[1].ID != "sonnet" {
+		t.Fatalf("model option must come from the agent, got %+v", model)
+	}
+	thought, ok := byCat["thought_level"]
+	if !ok {
+		t.Fatalf("no thought_level option probed: %+v", opts)
+	}
+	if thought.ID != "effort" || thought.CurrentValue != "high" {
+		t.Fatalf("thought_level option must come from the agent, got %+v", thought)
 	}
 }
 
@@ -292,30 +263,30 @@ while read line; do :; done
 	}
 }
 
-// claude-code-acp only honors model selection via its private session/set_model
-// request (it exposes no ACP configOptions). The fake agent below impersonates
-// the global claude-code-acp binary via PATH and records the set_model payload.
-// This test also guards the reflect-based acpRawConnection against SDK upgrades.
-func TestClaudeCodeModelSentViaSetModel(t *testing.T) {
+// The private session/set_model request is gone: claude-agent-acp exposes model
+// and effort as ordinary ACP configOptions, so claude takes the same path every
+// other agent takes. This test pins that — the fake impersonates the global
+// claude-agent-acp binary and records what arrives.
+func TestClaudeAgentModelSentViaStandardConfigOption(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fake agent uses sh")
 	}
 	dir := t.TempDir()
-	setFile := filepath.Join(dir, "setmodel.json")
+	setFile := filepath.Join(dir, "setconfig.json")
 	script := `#!/bin/sh
 read line
 printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
 read line
-printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test"}}\n'
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test","configOptions":[{"type":"select","id":"model","category":"model","name":"Model","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"sonnet","name":"Sonnet"}]}]}}\n'
 read line
 echo "$line" > ` + setFile + `
-printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
+printf '{"jsonrpc":"2.0","id":3,"result":{"configOptions":[]}}\n'
 read line
 printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
 printf '{"jsonrpc":"2.0","id":4,"result":{}}\n'
 while read line; do :; done
 `
-	if err := os.WriteFile(filepath.Join(dir, "claude-code-acp"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "claude-agent-acp"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -328,7 +299,7 @@ while read line; do :; done
 		ACPConfig: domain.ACPConfig{
 			Agent:          domain.AIACPAgentClaudeCode,
 			TimeoutSeconds: 3,
-			Model:          "claude-opus-4-8",
+			Model:          "sonnet",
 		},
 	})
 	if err != nil {
@@ -339,45 +310,50 @@ while read line; do :; done
 	}
 	got, err := os.ReadFile(setFile)
 	if err != nil {
-		t.Fatalf("session/set_model not sent: %v", err)
+		t.Fatalf("set_config_option not sent: %v", err)
 	}
 	s := string(got)
-	if !strings.Contains(s, `"session/set_model"`) || !strings.Contains(s, `"modelId":"claude-opus-4-8"`) || !strings.Contains(s, `"sessionId":"sess-test"`) {
-		t.Fatalf("unexpected set_model payload: %s", s)
+	if strings.Contains(s, "set_model") {
+		t.Fatalf("the private set_model request must be gone: %s", s)
+	}
+	if !strings.Contains(s, `"session/set_config_option"`) || !strings.Contains(s, `"configId":"model"`) || !strings.Contains(s, `"value":"sonnet"`) {
+		t.Fatalf("unexpected set_config_option payload: %s", s)
 	}
 }
 
-// With model ""/"default" no set_model request must be sent — the fake agent
-// answers the prompt as request id 3 and would stall if an extra request came first.
-func TestClaudeCodeDefaultModelSkipsSetModel(t *testing.T) {
+// An unset model leaves the agent alone. "default" is now a real selectable value
+// (the agent picks), so "" is the only "don't touch it" signal left — the fake
+// advertises a model option and would record any request that arrived.
+func TestACPAnalyzerSendsNothingWhenNoModelIsChosen(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fake agent uses sh")
 	}
 	dir := t.TempDir()
+	agentPath := filepath.Join(dir, "fake-acp-agent.sh")
+	setFile := filepath.Join(dir, "setconfig.json")
 	script := `#!/bin/sh
 read line
 printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
 read line
-printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test"}}\n'
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test","configOptions":[{"type":"select","id":"model","category":"model","name":"Model","currentValue":"default","options":[{"value":"default","name":"Default"}]}]}}\n'
 read line
+case "$line" in *set_config_option*) echo "$line" > ` + setFile + ` ;; esac
 printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
 printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
 while read line; do :; done
 `
-	if err := os.WriteFile(filepath.Join(dir, "claude-code-acp"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(agentPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
 	analyzer := NewACPAnalyzer()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	report, err := analyzer.GenerateText(ctx, "sys", "user", domain.AIConfig{
 		Provider: domain.AIProviderACP,
 		ACPConfig: domain.ACPConfig{
-			Agent:          domain.AIACPAgentClaudeCode,
+			Agent:          domain.AIACPAgentCustom,
+			Command:        agentPath,
 			TimeoutSeconds: 3,
-			Model:          "default",
 		},
 	})
 	if err != nil {
@@ -385,6 +361,9 @@ while read line; do :; done
 	}
 	if report != "ok" {
 		t.Fatalf("unexpected report: %q", report)
+	}
+	if _, err := os.Stat(setFile); !os.IsNotExist(err) {
+		t.Fatalf("no config option must be sent when none is configured")
 	}
 }
 
@@ -396,7 +375,7 @@ func TestResolveAgentCommandPrefersGlobalBin(t *testing.T) {
 		t.Skip("PATH/exec semantics differ on windows")
 	}
 	dir := t.TempDir()
-	binPath := filepath.Join(dir, "claude-code-acp")
+	binPath := filepath.Join(dir, "claude-agent-acp")
 	if err := os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +400,7 @@ func TestResolveAgentCommandFallsBackToNpx(t *testing.T) {
 		Provider:  domain.AIProviderACP,
 		ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentClaudeCode},
 	})
-	if cmd != "npx" || len(args) != 2 || args[1] != "@zed-industries/claude-code-acp@0.16.2" {
+	if cmd != "npx" || len(args) != 2 || args[1] != "@agentclientprotocol/claude-agent-acp@0.70.0" {
 		t.Fatalf("expected npx fallback, got %q %v", cmd, args)
 	}
 }
@@ -440,7 +419,116 @@ func TestResolveAgentCommandKeepsCustomCommand(t *testing.T) {
 	}
 }
 
-// claude-code-acp refuses to launch when CLAUDECODE is set (nested-session guard).
+// session/new must carry an absolute cwd. claude-agent-acp rejects an empty one
+// outright ("`cwd` must be an absolute path, but received: ") where the old
+// claude-code-acp accepted it — and every stored config has cwd empty, so without
+// this the migration would have taken the whole AI feature down at handshake.
+func TestACPSessionSendsAnAbsoluteScratchCwdWhenNoneIsConfigured(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fake agent uses sh")
+	}
+	dir := t.TempDir()
+	agentPath := filepath.Join(dir, "fake-acp-agent.sh")
+	sessionFile := filepath.Join(dir, "newsession.json")
+	script := `#!/bin/sh
+read line
+printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
+read line
+echo "$line" > ` + sessionFile + `
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test"}}\n'
+read line
+printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
+printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
+while read line; do :; done
+`
+	if err := os.WriteFile(agentPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	analyzer := NewACPAnalyzer()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := analyzer.GenerateText(ctx, "sys", "user", domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:          domain.AIACPAgentCustom,
+			Command:        agentPath,
+			TimeoutSeconds: 3,
+		},
+	}); err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+
+	raw, err := os.ReadFile(sessionFile)
+	if err != nil {
+		t.Fatalf("session/new not sent: %v", err)
+	}
+	var sent struct {
+		Params struct {
+			Cwd string `json:"cwd"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		t.Fatalf("session/new is not JSON: %v\n%s", err, raw)
+	}
+	if sent.Params.Cwd == "" || !filepath.IsAbs(sent.Params.Cwd) {
+		t.Fatalf("cwd must be a non-empty absolute path, got %q", sent.Params.Cwd)
+	}
+	// The scratch directory belongs to the session and must not outlive it.
+	if _, err := os.Stat(sent.Params.Cwd); !os.IsNotExist(err) {
+		t.Fatalf("scratch cwd %q survived cleanup (stat err = %v)", sent.Params.Cwd, err)
+	}
+}
+
+// A configured cwd is honored as-is (made absolute), not replaced by the scratch dir.
+func TestACPSessionKeepsTheConfiguredCwd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fake agent uses sh")
+	}
+	dir := t.TempDir()
+	agentPath := filepath.Join(dir, "fake-acp-agent.sh")
+	sessionFile := filepath.Join(dir, "newsession.json")
+	want := t.TempDir()
+	script := `#!/bin/sh
+read line
+printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}\n'
+read line
+echo "$line" > ` + sessionFile + `
+printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-test"}}\n'
+read line
+printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-test","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}\n'
+printf '{"jsonrpc":"2.0","id":3,"result":{}}\n'
+while read line; do :; done
+`
+	if err := os.WriteFile(agentPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	analyzer := NewACPAnalyzer()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := analyzer.GenerateText(ctx, "sys", "user", domain.AIConfig{
+		Provider: domain.AIProviderACP,
+		ACPConfig: domain.ACPConfig{
+			Agent:          domain.AIACPAgentCustom,
+			Command:        agentPath,
+			Cwd:            want,
+			TimeoutSeconds: 3,
+		},
+	}); err != nil {
+		t.Fatalf("GenerateText: %v", err)
+	}
+	raw, err := os.ReadFile(sessionFile)
+	if err != nil {
+		t.Fatalf("session/new not sent: %v", err)
+	}
+	if !strings.Contains(string(raw), want) {
+		t.Fatalf("configured cwd %q not sent: %s", want, raw)
+	}
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("a configured cwd must not be deleted: %v", err)
+	}
+}
+
+// The Claude ACP agent refuses to launch when CLAUDECODE is set (nested-session guard).
 // startACPSession must strip CLAUDECODE from the child env so a backend started
 // inside a Claude Code session can still spawn the agent.
 func TestACPSessionStripsClaudecodeFromChildEnv(t *testing.T) {

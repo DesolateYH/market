@@ -3,18 +3,16 @@ package ai
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
-	"reflect"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -250,7 +248,7 @@ type acpSession struct {
 	id      acp.SessionId
 	options []acp.SessionConfigOption
 	// canReadImages is what the agent said at initialize, not what we assume.
-	// claude-code-acp 0.16.2 answers true and converts an ACP image block into
+	// claude-agent-acp 0.70.0 answers true and converts an ACP image block into
 	// Anthropic's base64 image block; codex may not, and a future version of
 	// either may change its mind. Reading the handshake is the only way to be
 	// telling the truth about the build that is actually running.
@@ -278,7 +276,7 @@ func resolveAgentCommand(config domain.AIConfig) (string, []string) {
 func acpGlobalBin(agent domain.AIACPAgent) string {
 	switch agent {
 	case domain.AIACPAgentClaudeCode:
-		return "claude-code-acp"
+		return "claude-agent-acp"
 	case domain.AIACPAgentCodex:
 		return "codex-acp"
 	default:
@@ -304,6 +302,30 @@ func envWithout(env []string, keys ...string) []string {
 	return out
 }
 
+// resolveACPCwd 决定 agent 在哪个目录里跑，并返回一个用完要调的清理函数。
+//
+// session/new 的 cwd 必须是绝对路径：claude-agent-acp 会直接拒绝空值
+// （"`cwd` must be an absolute path, but received: "），而库里存的配置正是空的
+// ——旧版 claude-code-acp 收得下，这条约束是这次迁移才冒出来的。
+//
+// 没配 cwd 时给一个一次性空目录，而不是后端自己的工作目录：这些提示词一个字都不
+// 需要读文件，把整个 /app 递给 agent 是白送的权限。目录随会话拆除一起删掉。
+func resolveACPCwd(config domain.AIConfig) (string, func(), error) {
+	noop := func() {}
+	if configured := strings.TrimSpace(config.ACPConfig.Cwd); configured != "" {
+		abs, err := filepath.Abs(configured)
+		if err != nil {
+			return "", noop, fmt.Errorf("acp cwd %q: %w", configured, err)
+		}
+		return abs, noop, nil
+	}
+	dir, err := os.MkdirTemp("", "market-acp-")
+	if err != nil {
+		return "", noop, fmt.Errorf("acp scratch cwd: %w", err)
+	}
+	return dir, func() { _ = os.RemoveAll(dir) }, nil
+}
+
 // startACPSession 启动 agent 子进程、完成 Initialize + NewSession，返回会话句柄。
 // 调用方负责在用完后调用 sess.cleanup()。
 //
@@ -311,13 +333,15 @@ func envWithout(env []string, keys ...string) []string {
 // 这两段的判据不一样——握手不产生任何流式输出，卡住就是卡住，不该跟着整轮生成的
 // 大上限一起等下去。
 func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, *acpAnalysisClient, error) {
+	cwd, dropCwd, err := resolveACPCwd(config)
+	if err != nil {
+		return nil, nil, err
+	}
 	command, args := resolveAgentCommand(config)
 	cmd := exec.CommandContext(ctx, command, args...)
-	if config.ACPConfig.Cwd != "" {
-		cmd.Dir = config.ACPConfig.Cwd
-	}
-	// Strip CLAUDECODE: claude-code-acp refuses to launch when it detects it's
-	// nested inside a Claude Code session. This headless ACP call is not an
+	cmd.Dir = cwd
+	// Strip CLAUDECODE: the Claude ACP agent refuses to launch when it detects
+	// it's nested inside a Claude Code session. This headless ACP call is not an
 	// interactive nested session, so the child must not inherit that marker.
 	cmd.Env = envWithout(os.Environ(), "CLAUDECODE")
 	// Run the agent in its own process group so cleanup can kill the whole tree
@@ -326,13 +350,16 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		dropCwd()
 		return nil, nil, fmt.Errorf("acp stdin pipe: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		dropCwd()
 		return nil, nil, fmt.Errorf("acp stdout pipe: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
+		dropCwd()
 		return nil, nil, fmt.Errorf("start acp agent %q: %w", command, err)
 	}
 	cleanup := func() {
@@ -341,6 +368,7 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 			_ = cmd.Process.Kill()
 		}
 		_ = cmd.Wait()
+		dropCwd()
 	}
 
 	handshakeCtx, cancelHandshake := context.WithTimeout(ctx, acpHandshakeTimeout)
@@ -363,7 +391,7 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 	}
 
 	session, err := conn.NewSession(handshakeCtx, acp.NewSessionRequest{
-		Cwd:        config.ACPConfig.Cwd,
+		Cwd:        cwd,
 		McpServers: []acp.McpServer{},
 	})
 	if err != nil {
@@ -379,6 +407,14 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 	}, client, nil
 }
 
+// applyACPConfigOptions 把用户选的 model / thought_level 下发给会话。
+//
+// 值不在 agent 声明的候选里也照发不误：候选列表是给人看的下拉框，不是 agent 的
+// 受理范围。claude-agent-acp 声明 default/opus[1m]/sonnet/haiku 四个别名，却同样
+// 接受完整模型 id（2026-08-27 实测 claude-sonnet-5 → 生效，模型自报 claude-sonnet-5）；
+// 先按列表过滤只会把历史配置里存的完整 id 静默降级成 agent 默认档。真不认的值会被
+// 干脆地拒掉（"Invalid value for config option model"），会话照常继续，这条日志就是
+// 全部代价。
 func applyACPConfigOptions(ctx context.Context, sess *acpSession, config domain.AIConfig) {
 	applyOne := func(category, value string) {
 		if value == "" {
@@ -391,10 +427,6 @@ func applyACPConfigOptions(ctx context.Context, sess *acpSession, config domain.
 			if string(*opt.Select.Category) != category {
 				continue
 			}
-			if !selectHasValue(opt.Select.Options, value) {
-				log.Printf("acp: option %s has no value %q; using agent default", category, value)
-				return
-			}
 			if _, err := sess.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{
 				ValueId: &acp.SetSessionConfigOptionValueId{
 					ConfigId:  opt.Select.Id,
@@ -402,87 +434,25 @@ func applyACPConfigOptions(ctx context.Context, sess *acpSession, config domain.
 					Value:     acp.SessionConfigValueId(value),
 				},
 			}); err != nil {
-				log.Printf("acp: set %s=%q failed: %v", category, value, err)
+				log.Printf("acp: set %s=%q rejected by agent, using its default: %v", category, value, err)
 			}
 			return
 		}
+		log.Printf("acp: agent exposes no %s option; ignoring configured %q", category, value)
 	}
 	applyOne(string(acp.SessionConfigOptionCategoryModel), config.ACPConfig.Model)
 	applyOne(string(acp.SessionConfigOptionCategoryThoughtLevel), config.ACPConfig.ThoughtLevel)
 }
 
-// applyClaudeCodeModel 通过 claude-code-acp 私有的 `session/set_model` 请求设置模型。
-// 该 agent 不暴露 ACP 的 configOptions（session/new 不返回），applyACPConfigOptions
-// 对它是空转——此前用户选的模型被静默忽略，永远跑 agent 默认档。实测（2026-07-22）
-// set_model 接受别名（sonnet/haiku）和完整模型 id（claude-opus-4-8 等）。
-// acp-go-sdk v0.13.5 没有 session/set_model 的类型化封装（CallExtension 又只放行
-// "_" 前缀方法），只能经 reflect 取出底层 *acp.Connection 走公开的 SendRequest；
-// SDK 升级若改了字段布局，TestClaudeCodeModelSentViaSetModel 会当场失败。
-func applyClaudeCodeModel(ctx context.Context, sess *acpSession, config domain.AIConfig) error {
-	if config.ACPConfig.Agent != domain.AIACPAgentClaudeCode {
-		return nil
-	}
-	model := strings.TrimSpace(config.ACPConfig.Model)
-	if model == "" || model == "default" {
-		return nil
-	}
-	conn, err := acpRawConnection(sess.conn)
-	if err != nil {
-		return err
-	}
-	if _, err := acp.SendRequest[json.RawMessage](conn, ctx, "session/set_model", map[string]any{
-		"sessionId": string(sess.id),
-		"modelId":   model,
-	}); err != nil {
-		return fmt.Errorf("acp set model %q: %w", model, err)
-	}
-	return nil
-}
-
-func acpRawConnection(c *acp.ClientSideConnection) (*acp.Connection, error) {
-	f := reflect.ValueOf(c).Elem().FieldByName("conn")
-	if !f.IsValid() || f.Kind() != reflect.Pointer {
-		return nil, fmt.Errorf("acp: ClientSideConnection.conn field not found (sdk layout changed?)")
-	}
-	conn := *(**acp.Connection)(unsafe.Pointer(f.UnsafeAddr()))
-	if conn == nil {
-		return nil, fmt.Errorf("acp: underlying connection is nil")
-	}
-	return conn, nil
-}
-
-func selectHasValue(opts acp.SessionConfigSelectOptions, value string) bool {
-	contains := func(list []acp.SessionConfigSelectOption) bool {
-		for _, o := range list {
-			if string(o.Value) == value {
-				return true
-			}
-		}
-		return false
-	}
-	if opts.Ungrouped != nil && contains([]acp.SessionConfigSelectOption(*opts.Ungrouped)) {
-		return true
-	}
-	if opts.Grouped != nil {
-		for _, g := range []acp.SessionConfigSelectGroup(*opts.Grouped) {
-			if contains(g.Options) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // ProbeOptions 临时建一个 session，读取 agent 声明的所有 select 型配置项后立即拆除会话。
+//
+// claude 这条线曾经短路成一张写死的候选表，因为 claude-code-acp@0.16.x 的 session/new
+// 根本不返回 configOptions。claude-agent-acp@0.70 返回了（model / thought_level / mode
+// 一应俱全，握手到 session/new 实测约 2 秒），写死的表就只剩撒谎的功能——它列的模型 id
+// 未必还在阵容里。现在所有 agent 一视同仁地实测。
 func (a ACPAnalyzer) ProbeOptions(ctx context.Context, config domain.AIConfig) ([]domain.ACPProbedOption, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
-	}
-	// claude-code-acp 的 session/new 从不返回 configOptions（见 withProbeFallback 注释），
-	// 探测必然降级到写死的候选。所以对 claude-code 直接返回固定 enum，省掉一次需要登录态 +
-	// 出网代理的 ACP 会话（在服务器上探测很慢且易失败）。
-	if config.ACPConfig.Agent == domain.AIACPAgentClaudeCode {
-		return claudeCodeFallbackOptions(), nil
 	}
 	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
 	defer cancel()
@@ -492,71 +462,7 @@ func (a ACPAnalyzer) ProbeOptions(ctx context.Context, config domain.AIConfig) (
 		return nil, err
 	}
 	defer sess.cleanup()
-	return withProbeFallback(config.ACPConfig.Agent, mapProbedOptions(sess.options)), nil
-}
-
-// withProbeFallback 为探测不到 model/thought_level 的 agent 补上写死的候选项。
-//
-// claude-code-acp@0.16.x 的 session/new 不返回 ACP 的 configOptions：model 列在顶层
-// models.availableModels（对应 session/set_model），且根本没有 thought_level/effort 概念。
-// acp-go-sdk v0.13.5 的 NewSessionResponse 解析不到这块，导致探测结果为空、前端降级成文本框。
-// 这里按实测可选项写死，保证前端仍能展示下拉框。仅补缺失的 category，未来 SDK 支持后探测到的
-// 真实选项优先。
-func withProbeFallback(agent domain.AIACPAgent, probed []domain.ACPProbedOption) []domain.ACPProbedOption {
-	if agent != domain.AIACPAgentClaudeCode {
-		return probed
-	}
-	hasCategory := func(cat string) bool {
-		for _, o := range probed {
-			if o.Category == cat {
-				return true
-			}
-		}
-		return false
-	}
-	for _, fb := range claudeCodeFallbackOptions() {
-		if !hasCategory(fb.Category) {
-			probed = append(probed, fb)
-		}
-	}
-	return probed
-}
-
-// claudeCodeFallbackOptions 是 claude-code-acp 探测不到时写死的 model / thought_level 候选。
-// value id 与真实指向按 2026-07-22 容器内实测（session/set_model + 模型自报 id）：
-// claude-code-acp@0.16.2 内置 SDK 的别名映射停在旧阵容（default→Opus 4.6、sonnet→Sonnet 4.5），
-// 新模型（Fable 5 / Opus 4.8 / Sonnet 5）须用完整模型 id，set_model 实测均可用。
-// thought_level 用 Claude 官方 effort 参数的完整五档 low/medium/high/xhigh/max，默认 high。
-func claudeCodeFallbackOptions() []domain.ACPProbedOption {
-	return []domain.ACPProbedOption{
-		{
-			ID:           "model",
-			Category:     string(acp.SessionConfigOptionCategoryModel),
-			Name:         "Model",
-			CurrentValue: "default",
-			Values: []domain.ACPProbedValue{
-				{ID: "default", Name: "Default (Opus 4.6)"},
-				{ID: "claude-fable-5", Name: "Fable 5"},
-				{ID: "claude-opus-4-8", Name: "Opus 4.8"},
-				{ID: "claude-sonnet-5", Name: "Sonnet 5"},
-				{ID: "sonnet", Name: "Sonnet 4.5"},
-				{ID: "haiku", Name: "Haiku 4.5"},
-			},
-		},
-		{
-			ID:           "thought_level",
-			Category:     string(acp.SessionConfigOptionCategoryThoughtLevel),
-			Name:         "Thought Level",
-			CurrentValue: "high",
-			Values: []domain.ACPProbedValue{
-				{ID: "low", Name: "Low"},
-				{ID: "medium", Name: "Medium"},
-				{ID: "high", Name: "High (默认)"},
-				{ID: "xhigh", Name: "Extra High"},
-				{ID: "max", Name: "Max"},
-			},
-		},
-	}
+	return mapProbedOptions(sess.options), nil
 }
 
 func mapProbedOptions(options []acp.SessionConfigOption) []domain.ACPProbedOption {
@@ -677,11 +583,7 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 
 	setupCtx, cancelSetup := context.WithTimeout(runCtx, acpHandshakeTimeout)
 	applyACPConfigOptions(setupCtx, sess, config)
-	err = applyClaudeCodeModel(setupCtx, sess, config)
 	cancelSetup()
-	if err != nil {
-		return "", err
-	}
 
 	// Seed the heartbeat at send time so the watchdog measures the wait for the
 	// first update rather than time.Since(zero).
@@ -740,11 +642,7 @@ func (a ACPAnalyzer) GenerateFromImage(ctx context.Context, systemPrompt string,
 
 	setupCtx, cancelSetup := context.WithTimeout(runCtx, acpHandshakeTimeout)
 	applyACPConfigOptions(setupCtx, sess, config)
-	err = applyClaudeCodeModel(setupCtx, sess, config)
 	cancelSetup()
-	if err != nil {
-		return "", err
-	}
 
 	client.touch()
 	stall := a.stallFor(config)

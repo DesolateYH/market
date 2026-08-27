@@ -131,7 +131,7 @@ func (c ACPConfig) CommandLine() (string, []string) {
 	case AIACPAgentCodex:
 		return "npx", []string{"-y", "@zed-industries/codex-acp@0.16.0"}
 	case AIACPAgentClaudeCode:
-		return "npx", []string{"-y", "@zed-industries/claude-code-acp@0.16.2"}
+		return "npx", []string{"-y", "@agentclientprotocol/claude-agent-acp@0.70.0"}
 	default:
 		return strings.TrimSpace(c.Command), append([]string(nil), c.Args...)
 	}
@@ -140,7 +140,7 @@ func (c ACPConfig) CommandLine() (string, []string) {
 // acpDefaultStall 是 agent 完全不出声多久算卡死。
 //
 // 这个窗口原本是 3 分钟，前提是「会话在干活期间持续推送 session/update，所以静默
-// 就等于没在干活」。对 claude-code-acp 这个前提不成立：它在长推理期间**完全不流
+// 就等于没在干活」。对 Claude 的 ACP agent 这个前提不成立：它在长推理期间**完全不流
 // 式输出**。2026-08-13 实测，一次健康的调仓建议主调用耗时 5m16s，前几分钟一条
 // update 都没有，然后一次性吐出 67 条 msg、11KB 正文——3 分钟的窗口正好把还在工作
 // 的 agent 杀在中途。
@@ -198,22 +198,19 @@ func (c AIConfig) ModelLabel() string {
 	case AIProviderACP:
 		switch c.ACPConfig.Agent {
 		case AIACPAgentClaudeCode:
-			// 别名与完整 id 的真实指向以容器内 claude-code-acp@0.16.2 实测为准
-			// （2026-07-22 session/set_model + 模型自报 id 验证）：default/sonnet
-			// 是该版本内置 SDK 的旧别名映射，新模型需用完整 id。
+			// claude-agent-acp 的 model 选项是别名，不是模型 id：它把别名解析到当下
+			// 的阵容（2026-08-27 实测 sonnet→claude-sonnet-5），所以这里只翻译别名，
+			// 不再猜测别名背后是哪一代模型——猜错就是在徽章上撒谎。完整模型 id 也被
+			// 接受，此时原样显示。
 			switch c.ACPConfig.Model {
 			case "", "default":
-				return "Opus 4.6（默认）"
-			case "claude-fable-5":
-				return "Fable 5"
-			case "claude-opus-4-8":
-				return "Opus 4.8"
-			case "claude-sonnet-5":
-				return "Sonnet 5"
+				return "默认（agent 决定）"
+			case "opus[1m]":
+				return "Opus（1M 上下文）"
 			case "sonnet":
-				return "Sonnet 4.5"
+				return "Sonnet"
 			case "haiku":
-				return "Haiku 4.5"
+				return "Haiku"
 			default:
 				return c.ACPConfig.Model
 			}

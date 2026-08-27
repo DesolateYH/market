@@ -81,6 +81,8 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
   const acpCommand = useWatch({ control: form.control, name: 'acp_command' })
   const acpArgs = useWatch({ control: form.control, name: 'acp_args' })
   const acpCwd = useWatch({ control: form.control, name: 'acp_cwd' })
+  const acpModel = useWatch({ control: form.control, name: 'acp_model' })
+  const acpThoughtLevel = useWatch({ control: form.control, name: 'acp_thought_level' })
 
   const submit = form.handleSubmit((values) => {
     const update: AIConfigUpdate =
@@ -121,6 +123,8 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
 
   const modelOption = probeState.options.find((o) => o.category === 'model')
   const thoughtOption = probeState.options.find((o) => o.category === 'thought_level')
+  const modelValues = withCurrentValue(modelOption, acpModel)
+  const thoughtValues = withCurrentValue(thoughtOption, acpThoughtLevel)
 
   const prevAgentRef = useRef<string | undefined>(undefined)
   useEffect(() => {
@@ -210,7 +214,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
             {modelOption ? (
               <Select id="acp_model" {...form.register('acp_model')}>
                 <option value="">默认（不指定）</option>
-                {(modelOption.values ?? []).map((v) => (
+                {modelValues.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
                   </option>
@@ -225,7 +229,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
             {thoughtOption ? (
               <Select id="acp_thought_level" {...form.register('acp_thought_level')}>
                 <option value="">默认（不指定）</option>
-                {(thoughtOption.values ?? []).map((v) => (
+                {thoughtValues.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
                   </option>
@@ -290,6 +294,20 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
       </div>
     </form>
   )
+}
+
+// withCurrentValue keeps the saved value visible even when the agent no longer
+// advertises it. The agent's list is what it recommends, not the limit of what it
+// accepts — claude-agent-acp offers four aliases but honors full model ids too.
+// Without this, a config saved as "claude-sonnet-5" renders as a blank select and
+// the next save silently clears it, changing the model nobody asked to change.
+function withCurrentValue(
+  option: ACPProbedOption | undefined,
+  current: string | undefined,
+): { id: string; name: string }[] {
+  const values = option?.values ?? []
+  if (!current || values.some((v) => v.id === current)) return values
+  return [{ id: current, name: `${current}（已保存，agent 未列出）` }, ...values]
 }
 
 // useProbe wraps the ACP option probe with simple local state (no react-query, so
