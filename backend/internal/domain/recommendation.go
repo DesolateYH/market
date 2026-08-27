@@ -116,6 +116,27 @@ type RecommendationTarget struct {
 	IsNewSector bool   `json:"is_new_sector"`
 	Validated   bool   `json:"validated"`
 	Warning     string `json:"warning,omitempty"`
+	// Confidence is how sure the model is about this target, 0-100.
+	//
+	// A pointer because absent and zero are different claims. Every target
+	// written before this field existed has no confidence at all, and a zero
+	// would put a sentence in the model's mouth — "no conviction whatsoever" —
+	// that it never said.
+	Confidence *int `json:"confidence,omitempty"`
+	// EntryNav is the cumulative net value when this target was set, and
+	// EntryNavDate the trading day that value belongs to.
+	//
+	// Cumulative rather than unit net value: unit net value drops by the dividend
+	// on a distribution date, so a return computed from it reads a payout as a
+	// loss.
+	//
+	// Recorded at write time because this is the only moment it exists — the quote
+	// snapshot goes out of scope with the run, and there is no way to recover the
+	// number afterwards. Nothing reads these yet; the settlement that will is a
+	// later change. A target written without them can never be evaluated, so
+	// waiting costs permanently and writing them costs two columns.
+	EntryNav     *float64 `json:"entry_nav,omitempty"`
+	EntryNavDate string   `json:"entry_nav_date,omitempty"`
 }
 
 type RecommendationAction struct {

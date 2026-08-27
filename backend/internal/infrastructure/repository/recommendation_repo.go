@@ -218,12 +218,23 @@ func replaceTargets(ctx context.Context, tx *sqlx.Tx, runID string, targets []do
 		return fmt.Errorf("recommendation targets clear: %w", err)
 	}
 	for i, target := range targets {
+		// Confidence and EntryNav go in as the pointers they are: a nil reaches the
+		// driver as NULL, and NULL is what "the model did not say" has to look like
+		// on the way back out. Writing 0 instead would be a claim, and for the net
+		// value a dangerous one — the settlement that will read it divides by it.
+		var entryNavDate any
+		if target.EntryNavDate != "" {
+			entryNavDate = target.EntryNavDate
+		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO recommendation_target
-			  (recommendation_run_id, code, name, target_weight, reason, risk_note, is_new, validated, warning, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			  (recommendation_run_id, code, name, target_weight, reason, risk_note, is_new, is_new_sector,
+			   validated, warning, confidence, entry_nav, entry_nav_date, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			runID, target.Code, target.Name, target.TargetWeight, target.Reason, target.RiskNote,
-			boolInt(target.IsNew), boolInt(target.Validated), target.Warning, i); err != nil {
+			boolInt(target.IsNew), boolInt(target.IsNewSector),
+			boolInt(target.Validated), target.Warning,
+			target.Confidence, target.EntryNav, entryNavDate, i); err != nil {
 			return fmt.Errorf("recommendation target insert: %w", err)
 		}
 	}
@@ -255,16 +266,33 @@ func (r *RecommendationRepository) targetsFor(ctx context.Context, runID string)
 		Reason       string  `db:"reason"`
 		RiskNote     string  `db:"risk_note"`
 		IsNew        int     `db:"is_new"`
+		IsNewSector  int     `db:"is_new_sector"`
 		Validated    int     `db:"validated"`
 		Warning      string  `db:"warning"`
+		// Pointers so a NULL stays absent. A confidence of 0 and no confidence are
+		// different statements, and an entry net value of 0 is one the settlement
+		// would divide by.
+		Confidence   *int     `db:"confidence"`
+		EntryNav     *float64 `db:"entry_nav"`
+		EntryNavDate *string  `db:"entry_nav_date"`
 	}
 	var rows []row
-	if err := r.db.SelectContext(ctx, &rows, `SELECT code, name, target_weight, reason, risk_note, is_new, validated, warning FROM recommendation_target WHERE recommendation_run_id = ? ORDER BY position`, runID); err != nil {
+	if err := r.db.SelectContext(ctx, &rows, `SELECT code, name, target_weight, reason, risk_note, is_new, is_new_sector, validated, warning, confidence, entry_nav, entry_nav_date FROM recommendation_target WHERE recommendation_run_id = ? ORDER BY position`, runID); err != nil {
 		return nil, fmt.Errorf("recommendation targets: %w", err)
 	}
 	out := make([]domain.RecommendationTarget, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, domain.RecommendationTarget{Code: row.Code, Name: row.Name, TargetWeight: row.TargetWeight, Reason: row.Reason, RiskNote: row.RiskNote, IsNew: row.IsNew == 1, Validated: row.Validated == 1, Warning: row.Warning})
+		target := domain.RecommendationTarget{
+			Code: row.Code, Name: row.Name, TargetWeight: row.TargetWeight,
+			Reason: row.Reason, RiskNote: row.RiskNote,
+			IsNew: row.IsNew == 1, IsNewSector: row.IsNewSector == 1,
+			Validated: row.Validated == 1, Warning: row.Warning,
+			Confidence: row.Confidence, EntryNav: row.EntryNav,
+		}
+		if row.EntryNavDate != nil {
+			target.EntryNavDate = *row.EntryNavDate
+		}
+		out = append(out, target)
 	}
 	return out, nil
 }
