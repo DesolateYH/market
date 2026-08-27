@@ -73,8 +73,11 @@ func (a ACPAnalyzer) stallFor(config domain.AIConfig) time.Duration {
 
 type acpAnalysisClient struct {
 	autoApprove bool
-	mu          sync.Mutex
-	chunks      []string
+	// onDelta, when set, is handed each piece of report text as it arrives. Nil
+	// for every caller that only wants the finished text.
+	onDelta func(string)
+	mu      sync.Mutex
+	chunks  []string
 	// lastActivity is the heartbeat the stall watchdog reads: any traffic from
 	// the agent refreshes it, whether or not it contributed report text.
 	lastActivity time.Time
@@ -183,6 +186,21 @@ func updateKind(u acp.SessionUpdate) string {
 }
 
 func (c *acpAnalysisClient) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
+	text := c.record(params)
+	// Outside the lock on purpose. onDelta writes the HTTP response and can block
+	// on a slow reader; holding c.mu across it would also block the stall
+	// watchdog's lastSeen(), and a slow reader would then be diagnosed — and
+	// killed — as a hung agent.
+	if text != "" && c.onDelta != nil {
+		c.onDelta(text)
+	}
+	return nil
+}
+
+// record books one update and returns the report text it contributed, empty if
+// none. Everything that touches shared state lives here so SessionUpdate can
+// call out with the lock released.
+func (c *acpAnalysisClient) record(params acp.SessionNotification) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// Every update is a heartbeat, including thought chunks and tool events: an
@@ -199,14 +217,14 @@ func (c *acpAnalysisClient) SessionUpdate(_ context.Context, params acp.SessionN
 		c.firstUpdate = c.lastActivity
 	}
 	if params.Update.AgentMessageChunk == nil {
-		return nil
+		return ""
 	}
 	content := params.Update.AgentMessageChunk.Content
 	if content.Text == nil {
-		return nil
+		return ""
 	}
 	c.chunks = append(c.chunks, content.Text.Text)
-	return nil
+	return content.Text.Text
 }
 
 func (c *acpAnalysisClient) ReadTextFile(context.Context, acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
@@ -332,7 +350,7 @@ func resolveACPCwd(config domain.AIConfig) (string, func(), error) {
 // ctx 决定子进程的存活期（会一直用到 cleanup），握手本身另走 acpHandshakeTimeout：
 // 这两段的判据不一样——握手不产生任何流式输出，卡住就是卡住，不该跟着整轮生成的
 // 大上限一起等下去。
-func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, *acpAnalysisClient, error) {
+func startACPSession(ctx context.Context, config domain.AIConfig, onDelta func(string)) (*acpSession, *acpAnalysisClient, error) {
 	cwd, dropCwd, err := resolveACPCwd(config)
 	if err != nil {
 		return nil, nil, err
@@ -374,7 +392,7 @@ func startACPSession(ctx context.Context, config domain.AIConfig) (*acpSession, 
 	handshakeCtx, cancelHandshake := context.WithTimeout(ctx, acpHandshakeTimeout)
 	defer cancelHandshake()
 
-	client := &acpAnalysisClient{autoApprove: config.ACPConfig.AutoApprove}
+	client := &acpAnalysisClient{autoApprove: config.ACPConfig.AutoApprove, onDelta: onDelta}
 	conn := acp.NewClientSideConnection(client, stdin, stdout)
 	initialized, err := conn.Initialize(handshakeCtx, acp.InitializeRequest{
 		ProtocolVersion: acp.ProtocolVersionNumber,
@@ -457,7 +475,7 @@ func (a ACPAnalyzer) ProbeOptions(ctx context.Context, config domain.AIConfig) (
 	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
 	defer cancel()
 
-	sess, _, err := startACPSession(runCtx, config)
+	sess, _, err := startACPSession(runCtx, config, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -566,7 +584,20 @@ func classifyPromptError(promptCtx context.Context, config domain.AIConfig, err 
 	return fmt.Errorf("acp prompt: %w", err)
 }
 
+// GenerateText answers without streaming. The streaming variant below is the
+// real implementation; this is the shape every non-chat caller wants.
 func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, userPrompt string, config domain.AIConfig) (string, error) {
+	return a.GenerateTextStream(ctx, systemPrompt, userPrompt, config, nil)
+}
+
+// GenerateTextStream answers and hands each piece of the answer over as the
+// agent writes it. onDelta may be nil.
+//
+// The agent has always streamed — session/update carries the report a fragment
+// at a time, roughly twice a second once the model starts writing. Collecting
+// those fragments and returning only the join is what made a two-minute answer
+// look identical to a hang.
+func (a ACPAnalyzer) GenerateTextStream(ctx context.Context, systemPrompt string, userPrompt string, config domain.AIConfig, onDelta func(string)) (string, error) {
 	if err := config.Validate(); err != nil {
 		return "", err
 	}
@@ -575,7 +606,7 @@ func (a ACPAnalyzer) GenerateText(ctx context.Context, systemPrompt string, user
 	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
 	defer cancel()
 
-	sess, client, err := startACPSession(runCtx, config)
+	sess, client, err := startACPSession(runCtx, config, onDelta)
 	if err != nil {
 		return "", err
 	}
@@ -626,7 +657,7 @@ func (a ACPAnalyzer) GenerateFromImage(ctx context.Context, systemPrompt string,
 	runCtx, cancel := context.WithTimeout(ctx, config.ACPConfig.Timeout())
 	defer cancel()
 
-	sess, client, err := startACPSession(runCtx, config)
+	sess, client, err := startACPSession(runCtx, config, nil)
 	if err != nil {
 		return "", err
 	}
