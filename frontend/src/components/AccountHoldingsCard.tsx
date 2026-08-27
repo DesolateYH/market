@@ -7,6 +7,9 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState, InlineEmpty } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { AccountHoldingList } from '@/mobile/AccountHoldingList'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { aggregatePositions } from '@/lib/account-holdings'
 import { useQuotesByCode } from '@/lib/use-quotes'
@@ -24,6 +27,7 @@ const VISIBLE_ROWS = 8
  */
 export function AccountHoldingsCard() {
   const [expanded, setExpanded] = useState(false)
+  const isMobile = useIsMobile()
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['portfolios'],
     queryFn: listPortfolios,
@@ -36,6 +40,48 @@ export function AccountHoldingsCard() {
   const quoteByCode = useQuotesByCode(codes)
   const positions = useMemo(() => aggregatePositions(data ?? [], quoteByCode), [data, quoteByCode])
   const shown = expanded ? positions : positions.slice(0, VISIBLE_ROWS)
+
+  const foldControl = positions.length > VISIBLE_ROWS && (
+    <button
+      type="button"
+      onClick={() => setExpanded((v) => !v)}
+      className="mt-2 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+    >
+      {expanded ? '收起' : `展开其余 ${positions.length - VISIBLE_ROWS} 个标的`}
+    </button>
+  )
+
+  const footnote = (
+    <p className="mt-2 text-xs text-muted-foreground">
+      占比的分母是全部账的持仓合计（不含现金，不含已归档的账）。同一个代码在几本账里持有会合并成一行——
+      分散在多本账里的仓位，加起来可能比任何一本账里看到的都重。
+    </p>
+  )
+
+  // On a phone this card is rows off a divider, not a 560px table inside a box:
+  // the dashboard is the page the app opens on, and 「我现在持有什么」 is the
+  // reason to scroll down it. A Card here would also fight the list's full
+  // bleed — `-mx-4` is measured against the shell's padding, not a card's.
+  if (isMobile) {
+    return (
+      <section className="space-y-2">
+        <h2 className="text-xs font-medium text-muted-foreground">全部持仓</h2>
+        {isLoading ? (
+          <ListSkeleton rows={4} label="正在加载全部持仓" />
+        ) : isError ? (
+          <ErrorState hint="未能取到持仓" error={error} onRetry={() => refetch()} />
+        ) : positions.length === 0 ? (
+          <InlineEmpty hint="还没有持仓。新建一个组合并录入持仓后，这里会把所有账里的同一个标的合并起来看。" />
+        ) : (
+          <>
+            <AccountHoldingList positions={shown} />
+            {foldControl}
+            {footnote}
+          </>
+        )}
+      </section>
+    )
+  }
 
   return (
     <Card>
@@ -97,19 +143,8 @@ export function AccountHoldingsCard() {
                 ))}
               </TableBody>
             </DataTable>
-            {positions.length > VISIBLE_ROWS && (
-              <button
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                className="mt-2 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
-              >
-                {expanded ? '收起' : `展开其余 ${positions.length - VISIBLE_ROWS} 个标的`}
-              </button>
-            )}
-            <p className="mt-2 text-xs text-muted-foreground">
-              占比的分母是全部账的持仓合计（不含现金，不含已归档的账）。同一个代码在几本账里持有会合并成一行——
-              分散在多本账里的仓位，加起来可能比任何一本账里看到的都重。
-            </p>
+            {foldControl}
+            {footnote}
           </>
         )}
       </CardContent>
