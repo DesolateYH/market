@@ -1,6 +1,7 @@
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
 import { BellPlus, TrendingUp } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -10,6 +11,10 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { ErrorState, InlineEmpty, PageHeader } from '@/components/states'
 import { VerdictTimeline } from '@/components/VerdictPanel'
 import { Delta } from '@/components/Delta'
+import { ChartFrame } from '@/components/ChartFrame'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { AssetTradeList, DisclosureList, HeldInList, LedgerBookList } from '@/mobile/AssetLists'
+import { StatRow } from '@/mobile/StatRow'
 import { fetchAssetDetail, type AssetLedger } from '@/lib/ask-api'
 import { TRADE_SIDE_LABEL } from '@/lib/trade-api'
 import { formatMoney } from '@/lib/format-number'
@@ -27,25 +32,43 @@ const pct = (value: number, digits = 1) => `${value.toFixed(digits)}%`
 function NavTrendCard({ points }: { points: { date: string; net_value: number }[] }) {
   if (points.length < 2) return null
   return (
+    <ChartFrame
+      title="近期净值走势"
+      height={224}
+      note="这是单位净值：分红当日会下跌，用它算区间收益会把一次分红读成一次亏损。收益口径请看上面的累计净值。"
+    >
+      <LineChart data={points}>
+        <XAxis dataKey="date" {...chartAxisProps} />
+        <YAxis domain={['auto', 'auto']} width={56} {...chartAxisProps} />
+        <Tooltip {...chartTooltipProps} />
+        <Line type="monotone" dataKey="net_value" name="单位净值" stroke="#2563eb" dot={false} strokeWidth={2} />
+      </LineChart>
+    </ChartFrame>
+  )
+}
+
+/**
+ * A titled block: a `Card` on a desktop, a labelled section on a phone.
+ *
+ * Every section of this page is a Card, and on a 390px screen a Card's 24px each
+ * side plus the shell's 16px leaves ~310px — narrower than three of the four
+ * tables it holds. The phone version drops the box so its lists can go full
+ * bleed, and keeps the title as the section label.
+ */
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const isMobile = useIsMobile()
+  if (isMobile) {
+    return (
+      <section className="space-y-1.5">
+        <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
+        {children}
+      </section>
+    )
+  }
+  return (
     <Card>
-      <CardHeader>
-        <CardTitle>近期净值走势</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="h-56">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={points}>
-              <XAxis dataKey="date" {...chartAxisProps} />
-              <YAxis domain={['auto', 'auto']} width={56} {...chartAxisProps} />
-              <Tooltip {...chartTooltipProps} />
-              <Line type="monotone" dataKey="net_value" name="单位净值" stroke="#2563eb" dot={false} strokeWidth={2} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          这是单位净值：分红当日会下跌，用它算区间收益会把一次分红读成一次亏损。收益口径请看上面的累计净值。
-        </p>
-      </CardContent>
+      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+      <CardContent>{children}</CardContent>
     </Card>
   )
 }
@@ -58,16 +81,34 @@ function NavTrendCard({ points }: { points: { date: string; net_value: number }[
  * as a zero, the same rule the ledger tab and the mailed report follow.
  */
 function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
+  const isMobile = useIsMobile()
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>我在它上面赚到了多少</CardTitle>
-      </CardHeader>
-      <CardContent>
+    <Section title="我在它上面赚到了多少">
         {!ledger ? (
           <InlineEmpty hint="还没有这个代码的交易流水。在组合详情的「交易流水」标签里录入买入/卖出，成本和已实现盈亏就会自己算出来。" />
         ) : (
           <>
+            {isMobile ? (
+              <div>
+                <StatRow
+                  label="已实现盈亏"
+                  value={<Delta value={ledger.realized_pnl} />}
+                  hints={ledger.unamortized_books?.length
+                    ? [`不含 ${ledger.unamortized_books.join('、')}：这些账的成本摊销不出来`]
+                    : []}
+                />
+                <StatRow
+                  label="买入 / 卖出"
+                  value={`${formatMoney(ledger.buy_amount)} / ${formatMoney(ledger.sell_amount)}`}
+                  hints={ledger.dividend_amount > 0 ? [`另有分红 ${formatMoney(ledger.dividend_amount)}`] : []}
+                />
+                <StatRow
+                  label="流水区间"
+                  value={`${ledger.trade_count} 笔`}
+                  hints={ledger.first_date ? [`${ledger.first_date} 起${ledger.last_date ? ` 至 ${ledger.last_date}` : ''}`] : []}
+                />
+              </div>
+            ) : (
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
                 <p className="text-sm text-muted-foreground">已实现盈亏</p>
@@ -98,7 +139,9 @@ function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
                 </p>
               </div>
             </div>
+            )}
 
+            {isMobile ? <div className="mt-3"><LedgerBookList books={ledger.books} /></div> : (
             <DataTable className="mt-4" minWidth={420}>
               <TableHeader>
                 <TableRow className="text-left text-muted-foreground">
@@ -133,7 +176,10 @@ function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
                 ))}
               </TableBody>
             </DataTable>
-            {ledger.books
+            )}
+            {/* On a phone each reason sits on the row it explains — see
+                mobile/AssetLists — so repeating them here would say it twice. */}
+            {!isMobile && ledger.books
               .filter((book) => book.unknown)
               .map((book) => (
                 <p key={book.portfolio_id} className="mt-2 text-xs text-muted-foreground">
@@ -148,6 +194,7 @@ function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
                     ? `（共 ${ledger.trade_count} 笔，这里只列最近 ${ledger.trades.length} 笔）`
                     : ''}
                 </p>
+                {isMobile ? <AssetTradeList trades={ledger.trades} /> : (
                 <DataTable minWidth={420}>
                   <TableHeader>
                     <TableRow className="text-left text-muted-foreground">
@@ -174,6 +221,7 @@ function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
                     ))}
                   </TableBody>
                 </DataTable>
+                )}
               </div>
             ) : null}
             <p className="mt-2 text-xs text-muted-foreground">
@@ -181,8 +229,7 @@ function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
             </p>
           </>
         )}
-      </CardContent>
-    </Card>
+    </Section>
   )
 }
 
@@ -195,6 +242,7 @@ function LedgerCard({ ledger }: { ledger?: AssetLedger }) {
  * blank page.
  */
 export function AssetDetailPage() {
+  const isMobile = useIsMobile()
   const { code } = useParams()
   const query = useQuery({
     queryKey: ['asset-detail', code],
@@ -263,12 +311,27 @@ export function AssetDetailPage() {
         }
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>行情</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {detail.quote ? (
+      <Section title="行情">
+          {detail.quote ? isMobile ? (
+            <div>
+              <StatRow
+                label="单位净值"
+                value={detail.quote.net_value || '—'}
+                hints={detail.quote.date ? [`截至 ${detail.quote.date}`] : []}
+              />
+              <StatRow
+                label="累计净值"
+                value={detail.quote.accumulated_net_value || '—'}
+                hints={['含分红再投，收益按这个口径算']}
+              />
+              <StatRow
+                label="当日涨跌"
+                value={detail.quote.today_change_pct == null
+                  ? <span className="text-muted-foreground">—</span>
+                  : <Delta value={detail.quote.today_change_pct} percent />}
+              />
+            </div>
+          ) : (
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
                 <p className="text-sm text-muted-foreground">单位净值</p>
@@ -304,16 +367,11 @@ export function AssetDetailPage() {
               }
             />
           )}
-        </CardContent>
-      </Card>
+      </Section>
 
       <NavTrendCard points={trend} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>我在哪里持有它</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Section title="我在哪里持有它">
           {detail.held_in.length === 0 ? (
             <InlineEmpty
               hint={
@@ -324,6 +382,7 @@ export function AssetDetailPage() {
             />
           ) : (
             <>
+              {isMobile ? <HeldInList held={detail.held_in} /> : (
               <DataTable minWidth={360}>
                 <TableHeader>
                   <TableRow className="text-left text-muted-foreground">
@@ -346,6 +405,7 @@ export function AssetDetailPage() {
                   ))}
                 </TableBody>
               </DataTable>
+              )}
               <p className="mt-2 text-sm text-muted-foreground">
                 合计持有 <span className="font-medium tabular-nums text-foreground">{formatMoney(detail.total_amount)}</span>。
                 占比是各组合内部的比例——同样一笔钱在小组合里是重仓，在大组合里可能微不足道。
@@ -359,20 +419,16 @@ export function AssetDetailPage() {
               </p>
             </>
           )}
-        </CardContent>
-      </Card>
+      </Section>
 
       <LedgerCard ledger={detail.ledger} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>它自己重仓了什么</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Section title="它自己重仓了什么">
           {!detail.disclosure ? (
             <InlineEmpty hint="没有取到这只基金的十大重仓披露：可能是场内标的、也可能上游暂时不可用。" />
           ) : (
             <>
+              {isMobile ? <DisclosureList holdings={detail.disclosure.holdings} /> : (
               <DataTable minWidth={320}>
                 <TableHeader>
                   <TableRow className="text-left text-muted-foreground">
@@ -391,6 +447,7 @@ export function AssetDetailPage() {
                   ))}
                 </TableBody>
               </DataTable>
+              )}
               <p className="mt-2 text-xs text-muted-foreground">
                 截至 {detail.disclosure.report_date} 的十大重仓，合计占净值{' '}
                 {pct(detail.disclosure.holdings.reduce((sum, line) => sum + line.weight_pct, 0))}。
@@ -398,23 +455,13 @@ export function AssetDetailPage() {
               </p>
             </>
           )}
-        </CardContent>
-      </Card>
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>历史 AI 判断</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <VerdictTimeline verdicts={detail.verdicts} score={detail.verdict_score} />
-        </CardContent>
-      </Card>
+      <Section title="历史 AI 判断">
+        <VerdictTimeline verdicts={detail.verdicts} score={detail.verdict_score} />
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>相关资讯</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Section title="相关资讯">
           {detail.news.length === 0 ? (
             <InlineEmpty hint="最近抓到的资讯里没有提到它。资讯只保留最近 7 天，且按名称匹配。" />
           ) : (
@@ -436,8 +483,7 @@ export function AssetDetailPage() {
               ))}
             </ul>
           )}
-        </CardContent>
-      </Card>
+      </Section>
     </div>
   )
 }

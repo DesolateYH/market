@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -11,8 +11,8 @@ import { ToggleButton } from '@/components/ui/toggle'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { ChartFrame } from '@/components/ChartFrame'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { MobileChart, type ChartSeries } from '@/mobile/MobileChart'
 import { StatRow } from '@/mobile/StatRow'
 import { chartAxisProps, chartGridStroke, chartTooltipProps } from '@/lib/chart-theme'
 import { getPerformance, listBenchmarks, performanceExportUrl, recordSnapshot, type PerfRange } from '@/lib/performance-api'
@@ -58,32 +58,6 @@ type PerfStat = {
   value: ReactNode | null
   hints?: ReactNode[]
   unavailable?: string
-}
-
-/**
- * A chart in a Card on a desktop, and full-bleed with a one-line key on a phone.
- *
- * The phone half is `mobile/MobileChart`; this only chooses between the two, so
- * the recharts children are written once.
- */
-function ChartFrame({ title, series = [], height = 200, children }: {
-  title: string
-  series?: ChartSeries[]
-  height?: number
-  children: ReactNode
-}) {
-  const isMobile = useIsMobile()
-  if (isMobile) {
-    return <MobileChart title={title} series={series} height={height}>{children}</MobileChart>
-  }
-  return (
-    <Card>
-      <CardHeader><CardTitle className="text-base">{title}</CardTitle></CardHeader>
-      <CardContent>
-        <ResponsiveContainer width="100%" height={height}>{children as never}</ResponsiveContainer>
-      </CardContent>
-    </Card>
-  )
 }
 
 /** The six figures, as cards on a desktop and as rows on a phone. */

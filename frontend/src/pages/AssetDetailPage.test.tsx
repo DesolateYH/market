@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AssetDetailPage } from './AssetDetailPage'
+import { withMobileViewport } from '@/test/viewport'
 import { fetchAssetDetail, type AssetDetail } from '@/lib/ask-api'
 
 vi.mock('@/lib/ask-api', async () => {
@@ -397,5 +398,93 @@ describe('AssetDetailPage 流水明细', () => {
     })
 
     expect(await screen.findByText(/共 40 笔，这里只列最近 1 笔/)).toBeInTheDocument()
+  })
+
+  describe('在手机上', () => {
+    const withLedger: AssetDetail = {
+      ...detail,
+      ledger: {
+        trade_count: 3, buy_amount: 10000, sell_amount: 4000, dividend_amount: 120,
+        fee_amount: 2, realized_pnl: 800,
+        unamortized_books: ['卫星组合'],
+        books: [
+          { portfolio_id: 'p1', portfolio_name: '核心组合', trade_count: 2, realized_pnl: 800, buy_amount: 8000, sell_amount: 4000, dividend_amount: 120 },
+          { portfolio_id: 'p2', portfolio_name: '卫星组合', trade_count: 1, buy_amount: 2000, sell_amount: 0, dividend_amount: 0, unknown: '卖出时没记份额，成本摊销不出来' },
+        ],
+        trades: [
+          { portfolio_id: 'p1', portfolio_name: '核心组合', side: 'sell', trade_date: '2026-07-20', amount: 4000, shares: 1000 },
+          { portfolio_id: 'p2', portfolio_name: '卫星组合', side: 'buy', trade_date: '2026-01-05', amount: 2000 },
+        ],
+      },
+    }
+
+    // Every section here is a Card, and a Card's 24px each side plus the shell's
+    // 16px leaves a 390px screen ~310px — narrower than three of the four tables
+    // the page holds.
+    it('四张表全部换成列表行', async () => {
+      await withMobileViewport(async () => {
+        renderPage(withLedger)
+        await screen.findByText('我在哪里持有它')
+        expect(screen.queryByRole('table')).toBeNull()
+      })
+    })
+
+    it('持有分布的每一行指向那本账', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        const row = await screen.findByRole('link', { name: /核心组合/ })
+        expect(row).toHaveAttribute('href', '/portfolios/p1')
+        expect(row).toHaveTextContent('占该组合 60.0%')
+        expect(row).toHaveTextContent('¥6,000')
+      })
+    })
+
+    // The desktop hid this reason in a `title` attribute, which a phone has no
+    // way to show, and repeated it as a paragraph under the table. It belongs to
+    // the row it explains.
+    it('摊销不出成本的那本账，把理由写在它自己那一行下面', async () => {
+      await withMobileViewport(async () => {
+        renderPage(withLedger)
+        const reason = await screen.findByText('卖出时没记份额，成本摊销不出来')
+        // Once, not twice.
+        expect(screen.getAllByText('卖出时没记份额，成本摊销不出来')).toHaveLength(1)
+        expect(reason.previousElementSibling).toHaveTextContent('卫星组合')
+      })
+    })
+
+    // A share count of 0 would drive the cost amortization the figures above
+    // come from, so "not recorded" has to read as that and not as zero.
+    it('没记份额的流水说「份额未记」，不是 0', async () => {
+      await withMobileViewport(async () => {
+        renderPage(withLedger)
+        const row = await screen.findByRole('link', { name: /买入 · 2026-01-05/ })
+        expect(row).toHaveTextContent('份额未记')
+        expect(row).toHaveTextContent('卫星组合')
+        // And it reaches the ledger it came out of, which the desktop table named
+        // without offering a way to open.
+        expect(row).toHaveAttribute('href', '/portfolios/p2?tab=trades')
+      })
+    })
+
+    // The fund's underlying is a listed share with a page of its own, which the
+    // desktop table never offered.
+    it('十大重仓的每一行能点进那只股票', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        const row = await screen.findByRole('link', { name: /贵州茅台/ })
+        expect(row).toHaveAttribute('href', '/assets/600519')
+        expect(row).toHaveTextContent('9.77%')
+      })
+    })
+
+    it('行情的三个数字收成行，口径说明还在', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        const cumulative = await screen.findByTestId('stat-累计净值')
+        expect(cumulative).toHaveTextContent('5.1230')
+        expect(cumulative).toHaveTextContent('含分红再投，收益按这个口径算')
+        expect(screen.getByTestId('stat-当日涨跌')).toHaveTextContent('+1.24%')
+      })
+    })
   })
 })
