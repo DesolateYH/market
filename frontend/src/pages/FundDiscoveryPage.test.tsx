@@ -102,7 +102,13 @@ describe('FundDiscoveryPage', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('整体说明')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /复制/ }))
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('# 报告'))
+    // A copied report leaves the app with no AIDisclaimer element under it, so
+    // the export carries the sentence itself.
+    await waitFor(() => {
+      const copied = writeText.mock.calls[0][0] as string
+      expect(copied).toContain('# 报告')
+      expect(copied).toContain('不构成投资建议')
+    })
   })
 
   it('styles the report with the in-repo .markdown rules, not the absent typography plugin', async () => {
