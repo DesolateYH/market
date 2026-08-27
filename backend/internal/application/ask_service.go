@@ -26,6 +26,16 @@ type AskGenerator interface {
 	Ask(ctx context.Context, askCtx domain.AskContext, history []domain.AskTurn, question string, config domain.AIConfig) (string, error)
 }
 
+// askStreamer is the optional streaming half of AskGenerator.
+//
+// A type assertion rather than a second method on AskGenerator: that interface
+// has stubs across several test files, none of which needs streaming, and a
+// generator that answers all at once is not broken.
+type askStreamer interface {
+	AskStream(ctx context.Context, askCtx domain.AskContext, history []domain.AskTurn,
+		question string, config domain.AIConfig, onDelta func(string)) (string, error)
+}
+
 // AskNews yields recent headlines mentioning the user's holdings.
 type AskNews interface {
 	ListRelevantFor(ctx context.Context, userID, portfolioID string, limit int) ([]domain.NewsItem, error)
@@ -121,6 +131,13 @@ func validateAskQuestion(raw string) (string, error) {
 
 // Ask assembles the snapshot and answers.
 func (s *AskService) Ask(ctx context.Context, userID string, command AskCommand) (AskResult, error) {
+	return s.AskStream(ctx, userID, command, nil)
+}
+
+// AskStream is Ask with the answer handed over as the model writes it. onDelta
+// may be nil, which is the non-streaming path every scheduled caller takes.
+func (s *AskService) AskStream(ctx context.Context, userID string, command AskCommand,
+	onDelta func(string)) (AskResult, error) {
 	question, err := validateAskQuestion(command.Question)
 	if err != nil {
 		return AskResult{}, err
@@ -139,11 +156,25 @@ func (s *AskService) Ask(ctx context.Context, userID string, command AskCommand)
 	}
 
 	askCtx := s.buildContext(ctx, userID, command.PortfolioID, portfolio)
-	answer, err := s.generator.Ask(ctx, askCtx, toAITurns(command.History), question, aiConfig)
+	answer, err := s.askGenerator(ctx, askCtx, toAITurns(command.History), question, aiConfig, onDelta)
 	if err != nil {
 		return AskResult{}, err
 	}
 	return AskResult{Answer: answer, ContextNotes: askCtx.Notes}, nil
+}
+
+// askGenerator calls the generator, streaming where it can.
+func (s *AskService) askGenerator(ctx context.Context, askCtx domain.AskContext,
+	history []domain.AskTurn, question string, config domain.AIConfig,
+	onDelta func(string)) (string, error) {
+	if streamer, ok := s.generator.(askStreamer); ok {
+		return streamer.AskStream(ctx, askCtx, history, question, config, onDelta)
+	}
+	answer, err := s.generator.Ask(ctx, askCtx, history, question, config)
+	if err == nil && answer != "" && onDelta != nil {
+		onDelta(answer)
+	}
+	return answer, err
 }
 
 func (s *AskService) buildContext(ctx context.Context, userID, portfolioID string, portfolio domain.Portfolio) domain.AskContext {

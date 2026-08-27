@@ -40,6 +40,14 @@ func (a AskAnswerer) AskAccount(
 	ctx context.Context, acctCtx domain.AskAccountContext, history []domain.AskTurn,
 	question string, config domain.AIConfig,
 ) (string, error) {
+	return a.AskAccountStream(ctx, acctCtx, history, question, config, nil)
+}
+
+// AskAccountStream is AskAccount with the answer handed over as it is written.
+func (a AskAnswerer) AskAccountStream(
+	ctx context.Context, acctCtx domain.AskAccountContext, history []domain.AskTurn,
+	question string, config domain.AIConfig, onDelta func(string),
+) (string, error) {
 	payload, err := json.MarshalIndent(acctCtx, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("serialize ask account context: %w", err)
@@ -57,7 +65,7 @@ func (a AskAnswerer) AskAccount(
 	}
 	prompt.WriteString("\n\n【当前问题】\n" + question)
 
-	answer, err := a.generator.GenerateText(ctx, askAccountSystemPrompt, prompt.String(), config)
+	answer, err := generateMaybeStreaming(ctx, a.generator, askAccountSystemPrompt, prompt.String(), config, onDelta)
 	if err != nil {
 		return "", err
 	}

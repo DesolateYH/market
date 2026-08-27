@@ -24,6 +24,25 @@ type TextStreamer interface {
 		config domain.AIConfig, onDelta func(string)) (string, error)
 }
 
+// generateMaybeStreaming asks a TextGenerator for text, streaming it if that
+// generator happens to be able to.
+//
+// Shared by the callers that want deltas when they are available and do not care
+// when they are not. The fallback emits one delta with the whole text so those
+// callers have a single code path; empty text emits none, because the HTTP writer
+// treats the first delta as the point of no return for the status code.
+func generateMaybeStreaming(ctx context.Context, generator TextGenerator,
+	systemPrompt, userPrompt string, config domain.AIConfig, onDelta func(string)) (string, error) {
+	if streamer, ok := generator.(TextStreamer); ok {
+		return streamer.GenerateTextStream(ctx, systemPrompt, userPrompt, config, onDelta)
+	}
+	text, err := generator.GenerateText(ctx, systemPrompt, userPrompt, config)
+	if err == nil && text != "" && onDelta != nil {
+		onDelta(text)
+	}
+	return text, err
+}
+
 type AnalyzerDispatcher struct {
 	openAICompatible ProviderAnalyzer
 	acp              ProviderAnalyzer
@@ -75,14 +94,7 @@ func (d AnalyzerDispatcher) GenerateTextStream(ctx context.Context, systemPrompt
 	if err != nil {
 		return "", err
 	}
-	if streamer, ok := provider.(TextStreamer); ok {
-		return streamer.GenerateTextStream(ctx, systemPrompt, userPrompt, config, onDelta)
-	}
-	text, err := provider.GenerateText(ctx, systemPrompt, userPrompt, config)
-	if err == nil && text != "" && onDelta != nil {
-		onDelta(text)
-	}
-	return text, err
+	return generateMaybeStreaming(ctx, provider, systemPrompt, userPrompt, config, onDelta)
 }
 
 func (d AnalyzerDispatcher) AnalyzePortfolio(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) (string, error) {

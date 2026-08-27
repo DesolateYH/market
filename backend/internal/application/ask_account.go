@@ -19,6 +19,14 @@ type AskAccountGenerator interface {
 		history []domain.AskTurn, question string, config domain.AIConfig) (string, error)
 }
 
+// askAccountStreamer is the optional streaming half of AskAccountGenerator, for
+// the same reason askStreamer is optional on AskGenerator.
+type askAccountStreamer interface {
+	AskAccountStream(ctx context.Context, acctCtx domain.AskAccountContext,
+		history []domain.AskTurn, question string, config domain.AIConfig,
+		onDelta func(string)) (string, error)
+}
+
 // AskAccountPortfolios lists every book the account owns, archived included
 // (repository.PortfolioRepository).
 type AskAccountPortfolios interface {
@@ -41,6 +49,12 @@ type AskAccountTrades interface {
 // of the books and the ledger, so this call costs one model round trip and no
 // network. A question that does need a quote belongs to Ask, on one book.
 func (s *AskService) AskAccount(ctx context.Context, userID string, command AskCommand) (AskResult, error) {
+	return s.AskAccountStream(ctx, userID, command, nil)
+}
+
+// AskAccountStream is AskAccount with the answer handed over as it is written.
+func (s *AskService) AskAccountStream(ctx context.Context, userID string, command AskCommand,
+	onDelta func(string)) (AskResult, error) {
 	question, err := validateAskQuestion(command.Question)
 	if err != nil {
 		return AskResult{}, err
@@ -82,9 +96,23 @@ func (s *AskService) AskAccount(ctx context.Context, userID string, command AskC
 	}
 
 	acctCtx := domain.BuildAskAccountContext(input)
-	answer, err := s.accountGenerator.AskAccount(ctx, acctCtx, toAITurns(command.History), question, aiConfig)
+	answer, err := s.askAccountGenerator(ctx, acctCtx, toAITurns(command.History), question, aiConfig, onDelta)
 	if err != nil {
 		return AskResult{}, err
 	}
 	return AskResult{Answer: answer, ContextNotes: acctCtx.Notes}, nil
+}
+
+// askAccountGenerator calls the account generator, streaming where it can.
+func (s *AskService) askAccountGenerator(ctx context.Context, acctCtx domain.AskAccountContext,
+	history []domain.AskTurn, question string, config domain.AIConfig,
+	onDelta func(string)) (string, error) {
+	if streamer, ok := s.accountGenerator.(askAccountStreamer); ok {
+		return streamer.AskAccountStream(ctx, acctCtx, history, question, config, onDelta)
+	}
+	answer, err := s.accountGenerator.AskAccount(ctx, acctCtx, history, question, config)
+	if err == nil && answer != "" && onDelta != nil {
+		onDelta(answer)
+	}
+	return answer, err
 }

@@ -51,6 +51,14 @@ const askSystemPrompt = `你是用户自己的投资组合助理。你只能依�
 func (a AskAnswerer) Ask(
 	ctx context.Context, askCtx domain.AskContext, history []domain.AskTurn, question string, config domain.AIConfig,
 ) (string, error) {
+	return a.AskStream(ctx, askCtx, history, question, config, nil)
+}
+
+// AskStream is Ask with the answer handed over as it is written. onDelta may be nil.
+func (a AskAnswerer) AskStream(
+	ctx context.Context, askCtx domain.AskContext, history []domain.AskTurn, question string,
+	config domain.AIConfig, onDelta func(string),
+) (string, error) {
 	payload, err := json.MarshalIndent(askCtx, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("serialize ask context: %w", err)
@@ -68,7 +76,7 @@ func (a AskAnswerer) Ask(
 	}
 	prompt.WriteString("\n\n【当前问题】\n" + question)
 
-	answer, err := a.generator.GenerateText(ctx, askSystemPrompt, prompt.String(), config)
+	answer, err := generateMaybeStreaming(ctx, a.generator, askSystemPrompt, prompt.String(), config, onDelta)
 	if err != nil {
 		return "", err
 	}
