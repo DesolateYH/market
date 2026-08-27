@@ -20,6 +20,9 @@ import {
 import { getApiErrorMessage } from '@/lib/api'
 import { severityStyle } from '@/lib/severity'
 import { formatDateTime } from '@/lib/format-date'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
+import { NotificationList } from '@/mobile/NotificationList'
 
 /** Where a notification came from, so the reader can jump straight to it. */
 function detailLink(n: Notification): string | null {
@@ -41,6 +44,7 @@ function detailLink(n: Notification): string | null {
 const PAGE = 50
 
 export function NotificationsPage() {
+  const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
   const [unreadOnly, setUnreadOnly] = useState(false)
@@ -121,11 +125,25 @@ export function NotificationsPage() {
           </>
         }
       />
-      {isLoading && <Skeleton className="h-32 w-full" />}
+      {isLoading && (isMobile ? <ListSkeleton rows={5} label="正在加载通知" /> : <Skeleton className="h-32 w-full" />)}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && <EmptyState title="暂无通知。" />}
+      {/* Rows on a phone. A Card per notification fits two and a half to a screen
+          for a list of one-line events — see mobile/NotificationList for what the
+          row drops to give the title its width back. */}
+      {isMobile && data && data.length > 0 && (
+        <NotificationList
+          notifications={data}
+          linkOf={detailLink}
+          onDelete={(n) => void confirm({
+            title: '删除这条通知？',
+            confirmLabel: '删除',
+            destructive: true,
+          }).then((ok) => { if (ok) del.mutate(n.id) })}
+        />
+      )}
       <div className="space-y-3">
-        {data?.map((n) => {
+        {!isMobile && data?.map((n) => {
           const severity = severityStyle(n.severity)
           const link = detailLink(n)
           return (

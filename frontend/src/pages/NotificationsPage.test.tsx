@@ -14,6 +14,7 @@ vi.mock('@/lib/notification-api', async () => {
 })
 import { deleteNotification, deleteReadNotifications, listNotifications, markRead } from '@/lib/notification-api'
 import { acceptConfirm, rejectConfirm } from '@/test/confirm'
+import { withMobileViewport } from '@/test/viewport'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -201,5 +202,66 @@ describe('NotificationsPage', () => {
     await screen.findByRole('dialog')
     rejectConfirm()
     expect(deleteReadNotifications).not.toHaveBeenCalled()
+  })
+
+  describe('在手机上', () => {
+    const withPayload = [{
+      id: 'n1', kind: 'alert', severity: 'critical' as const,
+      title: '核心组合回撤超过 -10%', body_md: '组合回撤 -12.3%，超过阈值 -10%',
+      created_at: '2026-06-02T00:00:00Z', payload: { portfolio_id: 'p1', rule_id: 'a1' },
+    }]
+
+    // A Card per notification is ~150px, i.e. two and a half to a screen for a
+    // list of one-line events.
+    it('换成列表行，整行就是「查看详情」', async () => {
+      vi.mocked(listNotifications).mockResolvedValue(withPayload as never)
+      await withMobileViewport(async () => {
+        renderPage()
+        const row = await screen.findByRole('link', { name: /核心组合回撤超过 -10%/ })
+        expect(row).toHaveAttribute('href', '/alert-events?rule=a1')
+        expect(row).toHaveTextContent('严重')
+        expect(row).toHaveTextContent('组合回撤 -12.3%，超过阈值 -10%')
+        // The separate 「查看详情 →」 link is what the whole row now is.
+        expect(screen.queryByRole('link', { name: /查看详情/ })).toBeNull()
+      })
+    })
+
+    // The page already marks rows read as they render — that is what the bell's
+    // count means — so the button was a second way to do something that had
+    // already happened, paid for in the width of the title.
+    it('去掉每行的「标记已读」，把宽度还给标题', async () => {
+      vi.mocked(listNotifications).mockResolvedValue(withPayload as never)
+      await withMobileViewport(async () => {
+        renderPage()
+        await screen.findByText('核心组合回撤超过 -10%')
+        expect(screen.queryByRole('button', { name: '标记已读' })).toBeNull()
+        // 全部已读 is a page action and stays.
+        expect(screen.getByRole('button', { name: '全部已读' })).toBeInTheDocument()
+      })
+    })
+
+    // Deleting is the one thing here that cannot be undone, so it keeps its own
+    // control and its own confirmation.
+    it('删除仍是单独按钮，且仍要确认', async () => {
+      vi.mocked(listNotifications).mockResolvedValue(withPayload as never)
+      await withMobileViewport(async () => {
+        renderPage()
+        fireEvent.click(await screen.findByRole('button', { name: /删除通知 核心组合回撤超过 -10%/ }))
+        await screen.findByRole('dialog')
+        await acceptConfirm()
+        await waitFor(() => expect(deleteNotification).toHaveBeenCalledWith('n1'))
+      })
+    })
+
+    // An email that never arrived otherwise looks exactly like one that did.
+    it('保留「这条只到了站内」', async () => {
+      vi.mocked(listNotifications).mockResolvedValue([
+        { ...withPayload[0], delivery_error: 'SMTP 认证失败' },
+      ] as never)
+      await withMobileViewport(async () => {
+        renderPage()
+        expect(await screen.findByText(/这条只到了站内：SMTP 认证失败/)).toBeInTheDocument()
+      })
+    })
   })
 })
