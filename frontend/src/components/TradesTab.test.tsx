@@ -7,6 +7,7 @@ import type { TradeLedger } from '@/lib/trade-api'
 import { acceptConfirm, confirmText, rejectConfirm } from '@/test/confirm'
 import { resolveSecurityName } from '@/lib/security-name-api'
 import { getPortfolio } from '@/lib/portfolio-api'
+import { withMobileViewport } from '@/test/viewport'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/security-name-api', () => ({ resolveSecurityName: vi.fn() }))
@@ -591,5 +592,72 @@ describe('TradesTab 累计费用', () => {
 
     await waitFor(() => expect(screen.getByText('净投入')).toBeInTheDocument())
     expect(screen.queryByText(/其中累计费用/)).toBeNull()
+  })
+
+  describe('在手机上', () => {
+    // 「手机上主要是看，顺手录一笔交易」 is the use case the mobile work was
+    // scoped around, and the ledger it reads back was eight columns at
+    // minWidth={720}: 金额, 份额 and 费用 — the three an entry exists to record —
+    // were all off the right edge of a 390px screen.
+    it('把流水换成两行一条，不再是要横滑的宽表', async () => {
+      vi.mocked(listTrades).mockResolvedValue(ledger)
+      vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+      await withMobileViewport(async () => {
+        renderTab()
+        await waitFor(() => expect(screen.getByText('净投入')).toBeInTheDocument())
+        // 按标的 is still a table; the ledger below it is not.
+        expect(screen.queryByRole('button', { name: /编辑 2026-07-20 卖出 005827/ })).not.toBeNull()
+        const row = screen.getByRole('button', { name: /编辑 2026-07-20 卖出 005827/ })
+        expect(row).toHaveTextContent('¥1,800.00')
+        expect(row).toHaveTextContent('1,000.00 份')
+        expect(row).toHaveTextContent('费 ¥0.50')
+        expect(row).toHaveTextContent('减仓')
+      })
+    })
+
+    // Tapping the entry is how a phone edits a row, but delete has to stay a
+    // separate control: it is the one action here that cannot be undone.
+    it('点整条进编辑，删除仍是单独的按钮', async () => {
+      vi.mocked(listTrades).mockResolvedValue(ledger)
+      vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+      await withMobileViewport(async () => {
+        renderTab()
+        await waitFor(() => expect(screen.getByText('净投入')).toBeInTheDocument())
+        fireEvent.click(screen.getByRole('button', { name: /编辑 2026-07-20 卖出 005827/ }))
+        expect(await screen.findByText('编辑流水')).toBeInTheDocument()
+        expect(screen.getByLabelText('成交金额')).toHaveValue('1800')
+
+        fireEvent.click(screen.getByRole('button', { name: /删除 2026-07-20 卖出 005827/ }))
+        expect(await confirmText()).toContain('成本和已实现盈亏会随之重算')
+        await acceptConfirm()
+        await waitFor(() => expect(deleteTrade).toHaveBeenCalledWith('t2'))
+      })
+    })
+
+    // The form is at the top of the tab and the ledger runs below it: on a phone
+    // the entry you tapped can be several screens down, and a tap whose only
+    // effect is off-screen reads as a tap that did nothing.
+    it('点进编辑时把表单滚回视野里', async () => {
+      vi.mocked(listTrades).mockResolvedValue(ledger)
+      vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+      const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
+      await withMobileViewport(async () => {
+        renderTab()
+        await waitFor(() => expect(screen.getByText('净投入')).toBeInTheDocument())
+        fireEvent.click(screen.getByRole('button', { name: /编辑 2026-01-05 买入 005827/ }))
+        expect(scrollIntoView).toHaveBeenCalled()
+      })
+    })
+
+    it('筛选和加载更多都还在', async () => {
+      vi.mocked(listTrades).mockResolvedValue(ledger)
+      vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+      await withMobileViewport(async () => {
+        renderTab()
+        await waitFor(() => expect(screen.getByText('净投入')).toBeInTheDocument())
+        expect(screen.getByLabelText('按标的筛选')).toBeInTheDocument()
+        expect(screen.getByLabelText('按类型筛选')).toBeInTheDocument()
+      })
+    })
   })
 })

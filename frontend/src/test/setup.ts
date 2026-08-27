@@ -37,6 +37,12 @@ if (!('ResizeObserver' in globalThis)) {
   })
 }
 
+// jsdom does not implement scrollIntoView; anything that brings a control back
+// into view after a tap needs it (see TradesTab's startEdit).
+if (!Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = vi.fn()
+}
+
 // jsdom does not implement matchMedia; ThemeProvider and any responsive code need it.
 if (!window.matchMedia) {
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({

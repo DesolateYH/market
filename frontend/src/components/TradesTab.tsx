@@ -13,6 +13,8 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { TradeImportCard } from '@/components/TradeImportCard'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { TradeList } from '@/mobile/TradeList'
 import {
   applyCostBasis,
   createTrade,
@@ -114,6 +116,7 @@ function useResolvedName(
 
 export function TradesTab({ portfolioId }: { portfolioId: string }) {
   const queryClient = useQueryClient()
+  const isMobile = useIsMobile()
   const { confirm, confirmDialog } = useConfirm()
   const [form, setForm] = useState(emptyForm())
   // The id being corrected, or null when the form is filing a new row.
@@ -259,7 +262,19 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
     setEditingId(trade.id)
     setForm(formFromTrade(trade))
     setError('')
+    // The form is at the top of the tab and the ledger runs below it. On a
+    // desktop both are usually on screen; on a phone the entry you tapped can be
+    // several screens down, and a tap whose only effect is off-screen reads as a
+    // tap that did nothing.
+    if (isMobile) document.getElementById('trade-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
+
+  const askDelete = (trade: Trade) => void confirm({
+    title: '删除这条流水？',
+    description: '成本和已实现盈亏会随之重算。',
+    confirmLabel: '删除',
+    destructive: true,
+  }).then((ok) => { if (ok) del.mutate(trade.id) })
 
   const cancelEdit = () => {
     setEditingId(null)
@@ -289,7 +304,8 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
   return (
     <div className="space-y-4">
       {confirmDialog}
-      <Card>
+      {/* The id is what startEdit scrolls to on a phone — see there for why. */}
+      <Card id="trade-form">
         <CardHeader>
           <CardTitle className="text-base">{editingId ? '编辑流水' : '记一笔'}</CardTitle>
         </CardHeader>
@@ -504,52 +520,95 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
             </CardContent>
           </Card>
 
+          {(() => {
+          const ledgerTitle = `流水（${filtering ? `${filtered.length} / ${trades.length}` : trades.length}）`
+          const ledgerFilters = (
+            <>
+              <Label htmlFor="trade-filter-code" className="sr-only">按标的筛选</Label>
+              <Select
+                id="trade-filter-code"
+                value={codeFilter}
+                onChange={(e) => { setCodeFilter(e.target.value); setVisibleRows(TRADE_PAGE_SIZE) }}
+              >
+                <option value="">全部标的</option>
+                {basis.by_code.map((row) => (
+                  <option key={row.code} value={row.code}>{row.name || row.code}</option>
+                ))}
+              </Select>
+              <Label htmlFor="trade-filter-side" className="sr-only">按类型筛选</Label>
+              <Select
+                id="trade-filter-side"
+                value={sideFilter}
+                onChange={(e) => { setSideFilter(e.target.value); setVisibleRows(TRADE_PAGE_SIZE) }}
+              >
+                <option value="">全部类型</option>
+                {SIDES.map((side) => (
+                  <option key={side} value={side}>{TRADE_SIDE_LABEL[side]}</option>
+                ))}
+              </Select>
+              {/* A single-year ledger gets no picker: it would offer one option
+                  and crowd the two filters that do something. */}
+              {years.length > 1 && (
+                <>
+                  <Label htmlFor="trade-filter-year" className="sr-only">按年份筛选</Label>
+                  <Select
+                    id="trade-filter-year"
+                    value={yearFilter}
+                    onChange={(e) => { setYearFilter(e.target.value); setVisibleRows(TRADE_PAGE_SIZE) }}
+                  >
+                    <option value="">全部年份</option>
+                    {years.map((year) => (
+                      <option key={year} value={year}>{year} 年</option>
+                    ))}
+                  </Select>
+                </>
+              )}
+            </>
+          )
+          const ledgerFooter = (
+            <>
+              {filtered.length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  没有符合筛选条件的流水。上面的合计仍是全部流水的结果。
+                </p>
+              )}
+              {shown.length < filtered.length && (
+                <div className="mt-3 flex justify-center">
+                  <Button variant="outline" size="sm" onClick={() => setVisibleRows((n) => n + TRADE_PAGE_SIZE)}>
+                    加载更多（还有 {filtered.length - shown.length} 条）
+                  </Button>
+                </div>
+              )}
+            </>
+          )
+
+          // Two lines per entry on a phone rather than eight columns behind a
+          // sideways swipe — the three figures the entry exists to record
+          // (金额/份额/费用) were the ones off the right edge. Outside a Card, like
+          // every other phone list: `-mx-4` is measured against the shell's
+          // padding, and a card's 24px would leave the dividers floating.
+          if (isMobile) {
+            return (
+              <section className="space-y-2">
+                <h2 className="text-xs font-medium text-muted-foreground">{ledgerTitle}</h2>
+                <div className="grid grid-cols-2 gap-2">{ledgerFilters}</div>
+                <TradeList
+                  trades={shown}
+                  onEdit={startEdit}
+                  onDelete={askDelete}
+                  editingId={editingId}
+                  deleteDisabled={del.isPending}
+                />
+                {ledgerFooter}
+              </section>
+            )
+          }
+
+          return (
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-base">
-                流水（{filtering ? `${filtered.length} / ${trades.length}` : trades.length}）
-              </CardTitle>
-              <div className="flex flex-wrap items-center gap-2">
-                <Label htmlFor="trade-filter-code" className="sr-only">按标的筛选</Label>
-                <Select
-                  id="trade-filter-code"
-                  value={codeFilter}
-                  onChange={(e) => { setCodeFilter(e.target.value); setVisibleRows(TRADE_PAGE_SIZE) }}
-                >
-                  <option value="">全部标的</option>
-                  {basis.by_code.map((row) => (
-                    <option key={row.code} value={row.code}>{row.name || row.code}</option>
-                  ))}
-                </Select>
-                <Label htmlFor="trade-filter-side" className="sr-only">按类型筛选</Label>
-                <Select
-                  id="trade-filter-side"
-                  value={sideFilter}
-                  onChange={(e) => { setSideFilter(e.target.value); setVisibleRows(TRADE_PAGE_SIZE) }}
-                >
-                  <option value="">全部类型</option>
-                  {SIDES.map((side) => (
-                    <option key={side} value={side}>{TRADE_SIDE_LABEL[side]}</option>
-                  ))}
-                </Select>
-                {/* A single-year ledger gets no picker: it would offer one option
-                    and crowd the two filters that do something. */}
-                {years.length > 1 && (
-                  <>
-                    <Label htmlFor="trade-filter-year" className="sr-only">按年份筛选</Label>
-                    <Select
-                      id="trade-filter-year"
-                      value={yearFilter}
-                      onChange={(e) => { setYearFilter(e.target.value); setVisibleRows(TRADE_PAGE_SIZE) }}
-                    >
-                      <option value="">全部年份</option>
-                      {years.map((year) => (
-                        <option key={year} value={year}>{year} 年</option>
-                      ))}
-                    </Select>
-                  </>
-                )}
-              </div>
+              <CardTitle className="text-base">{ledgerTitle}</CardTitle>
+              <div className="flex flex-wrap items-center gap-2">{ledgerFilters}</div>
             </CardHeader>
             <CardContent>
               <DataTable minWidth={720}>
@@ -592,12 +651,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                           size="icon"
                           aria-label={`删除 ${trade.trade_date} ${TRADE_SIDE_LABEL[trade.side]} ${trade.code}`}
                           disabled={del.isPending}
-                          onClick={() => void confirm({
-                            title: '删除这条流水？',
-                            description: '成本和已实现盈亏会随之重算。',
-                            confirmLabel: '删除',
-                            destructive: true,
-                          }).then((ok) => { if (ok) del.mutate(trade.id) })}
+                          onClick={() => askDelete(trade)}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -606,20 +660,11 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                   ))}
                 </TableBody>
               </DataTable>
-              {filtered.length === 0 && (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  没有符合筛选条件的流水。上面的合计仍是全部流水的结果。
-                </p>
-              )}
-              {shown.length < filtered.length && (
-                <div className="mt-3 flex justify-center">
-                  <Button variant="outline" size="sm" onClick={() => setVisibleRows((n) => n + TRADE_PAGE_SIZE)}>
-                    加载更多（还有 {filtered.length - shown.length} 条）
-                  </Button>
-                </div>
-              )}
+              {ledgerFooter}
             </CardContent>
           </Card>
+          )
+          })()}
         </>
       )}
     </div>
