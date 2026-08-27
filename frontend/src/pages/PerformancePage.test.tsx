@@ -406,6 +406,25 @@ describe('PerformancePage 观测点不足', () => {
       })
     })
 
+    // Two columns fit a phone, but 320px of table inside ~310px of card content
+    // is a sideways swipe for nothing.
+    it('月度收益率也换成列表行', async () => {
+      vi.mocked(getPerformance).mockResolvedValue({
+        ...sixFigures,
+        monthly_returns: [
+          { month: '2026-01', return_pct: 3.2 },
+          { month: '2026-02', return_pct: -1.1 },
+        ],
+      } as never)
+      await withMobileViewport(async () => {
+        renderAt('/portfolios/p1/performance')
+        await screen.findByText('月度收益率')
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(screen.getByText('2026年2月')).toBeInTheDocument()
+        expect(screen.getByText('-1.10%')).toBeInTheDocument()
+      })
+    })
+
     // A Card's 24px each side plus the shell's 16px leaves a 390px screen ~300px
     // of plot; full-bleed gives back a fortnight of resolution on a 90-day series.
     it('让图表通栏，不再塞在卡片的内边距里', async () => {

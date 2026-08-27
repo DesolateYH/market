@@ -3,6 +3,7 @@ import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ScheduleDetailPage } from './ScheduleDetailPage'
+import { withMobileViewport } from '@/test/viewport'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/schedule-api', async () => {
@@ -155,5 +156,18 @@ describe('ScheduleDetailPage', () => {
     await screen.findByRole('dialog')
     acceptConfirm()
     await waitFor(() => expect(deleteSchedule).toHaveBeenCalledWith('s1'))
+  })
+
+  describe('在手机上', () => {
+    // The log line is what the list is read for, and it was the third column of
+    // three at minWidth={480}.
+    it('换成列表行，日志整句可见', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        await screen.findByText('AI 超时')
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(screen.getByText('失败')).toBeInTheDocument()
+      })
+    })
   })
 })

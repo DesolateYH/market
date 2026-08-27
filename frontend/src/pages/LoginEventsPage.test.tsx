@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { LoginEventsPage } from './LoginEventsPage'
+import { withMobileViewport } from '@/test/viewport'
 import * as api from '@/lib/login-events-api'
 
 vi.mock('@/lib/login-events-api')
@@ -63,5 +64,36 @@ describe('LoginEventsPage', () => {
     renderPage()
     expect(await screen.findByText(/加载失败/)).toBeInTheDocument()
     expect(screen.queryByText('暂无记录')).toBeNull()
+  })
+
+  describe('在手机上', () => {
+    // Five columns at minWidth={720}: IP and 设备 were off a 390px screen, and
+    // for an audit row those are half of what it is for.
+    it('换成列表行，IP 和设备都还在', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        // 「alice」 is also an option in the user filter, so scope to the row.
+        await screen.findByText('登录成功')
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(screen.getByText(/1\.1\.1\.1/)).toBeInTheDocument()
+        expect(screen.getByText('ua')).toBeInTheDocument()
+      })
+    })
+
+    it('匿名的失败尝试仍标成失败', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        expect(await screen.findByText('匿名')).toBeInTheDocument()
+        expect(screen.getByText('登录失败').className).toMatch(/text-red/)
+      })
+    })
+
+    it('空列表和加载中都还说得出话', async () => {
+      vi.mocked(api.listLoginEvents).mockResolvedValue({ items: [], total: 0 })
+      await withMobileViewport(async () => {
+        renderPage()
+        expect(await screen.findByText('暂无记录')).toBeInTheDocument()
+      })
+    })
   })
 })

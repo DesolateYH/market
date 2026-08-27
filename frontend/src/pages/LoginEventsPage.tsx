@@ -8,6 +8,8 @@ import { Select } from '@/components/ui/select'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, PageHeader } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { LoginEventList } from '@/mobile/AdminLists'
 
 const PAGE_SIZE = 50
 
@@ -24,6 +26,7 @@ const TYPE_CLASS: Record<LoginEventType, string> = {
 }
 
 export function LoginEventsPage() {
+  const isMobile = useIsMobile()
   const [userId, setUserId] = useState('')
   const [onlyFailures, setOnlyFailures] = useState(false)
   const [page, setPage] = useState(0)
@@ -86,12 +89,30 @@ export function LoginEventsPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      {/* No card on a phone: the rows are full-bleed, and a card would leave
+          their dividers short of its own edge. */}
+      <Card className={isMobile ? 'border-0 bg-transparent shadow-none' : undefined}>
         <CardContent className="overflow-x-auto p-0">
           {/* An empty table after a failed request reads as "you have no login
               history", which for an audit log is the wrong thing to believe. */}
           {isError ? (
             <ErrorState hint="无法读取访问记录" error={error} onRetry={() => void refetch()} className="m-4" />
+          ) : isMobile ? (
+            // Five columns at minWidth={720}: IP and 设备 — half of what an audit
+            // row is for — were off a 390px screen.
+            <>
+              {items.length > 0 && (
+                <LoginEventList
+                  events={items}
+                  typeLabel={(t) => TYPE_LABEL[t]}
+                  typeClass={(t) => TYPE_CLASS[t]}
+                />
+              )}
+              {isLoading && <p className="p-4 text-center text-sm text-muted-foreground">加载中…</p>}
+              {!isLoading && items.length === 0 && (
+                <p className="p-4 text-center text-sm text-muted-foreground">暂无记录</p>
+              )}
+            </>
           ) : (
           <DataTable minWidth={720}>
             <TableHeader>

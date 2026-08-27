@@ -3,6 +3,7 @@ import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { ReportRunsPage } from './ReportRunsPage'
+import { withMobileViewport } from '@/test/viewport'
 import type { ReportRun } from '@/lib/report-api'
 
 vi.mock('@/lib/report-api', async () => {
@@ -173,5 +174,41 @@ describe('ReportRunsPage 失败后重新生成', () => {
     renderPage()
 
     expect(await screen.findByRole('link', { name: '月报' })).toHaveAttribute('href', '/reports/t1/edit')
+  })
+
+  describe('在手机上', () => {
+    // The sixth column of six is the actions, so at minWidth={640} this was a
+    // list whose only purpose is getting at a file, with no way to get at it.
+    it('换成列表行，下载和删除都在屏幕里', async () => {
+      // This describe's own fixture is a failed run; 下载 only exists on a
+      // completed one.
+      vi.mocked(listRuns).mockResolvedValue([run])
+      vi.mocked(listTemplates).mockResolvedValue([
+        { id: 't1', name: '周报', output_format: 'markdown', sections: [], portfolio_ids: [], email_recipients: [], created_at: '', updated_at: '' },
+      ])
+      await withMobileViewport(async () => {
+        renderPage()
+        await screen.findByRole('link', { name: '周报' })
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(screen.getByRole('button', { name: /下载/ })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /删除本次报表/ })).toBeInTheDocument()
+        expect(screen.getByText(/MARKDOWN · 手动/)).toBeInTheDocument()
+      })
+    })
+
+    // The reason a run failed is the only thing that makes the row actionable.
+    it('失败的行写出原因，并给出重新生成', async () => {
+      vi.mocked(listRuns).mockResolvedValue([
+        { ...run, status: 'failed', error_message: 'AI 超时' },
+      ])
+      vi.mocked(listTemplates).mockResolvedValue([
+        { id: 't1', name: '周报', output_format: 'markdown', sections: [], portfolio_ids: [], email_recipients: [], created_at: '', updated_at: '' },
+      ])
+      await withMobileViewport(async () => {
+        renderPage()
+        expect(await screen.findByText('AI 超时')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /重新生成/ })).toBeInTheDocument()
+      })
+    })
   })
 })

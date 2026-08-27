@@ -12,7 +12,10 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { ChartFrame } from '@/components/ChartFrame'
+import { Section } from '@/components/Section'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { ListRow } from '@/mobile/ListRow'
+import { ListSection } from '@/mobile/ListSection'
 import { StatRow } from '@/mobile/StatRow'
 import { chartAxisProps, chartGridStroke, chartTooltipProps } from '@/lib/chart-theme'
 import { getPerformance, listBenchmarks, performanceExportUrl, recordSnapshot, type PerfRange } from '@/lib/performance-api'
@@ -299,9 +302,20 @@ export function PerformancePage() {
           </ChartFrame>
 
           {monthly.length > 1 && (
-            <Card>
-              <CardHeader><CardTitle className="text-base">月度收益率</CardTitle></CardHeader>
-              <CardContent>
+            <Section title="月度收益率" titleClassName="text-base">
+                {/* Two columns fit a phone, but not inside a Card: 320px of table
+                    in ~310px of card content is a swipe for nothing. */}
+                {isMobile ? (
+                  <ListSection>
+                    {monthly.map((m) => (
+                      <ListRow
+                        key={m.month}
+                        title={formatMonth(m.month)}
+                        value={<Delta value={m.return_pct} percent />}
+                      />
+                    ))}
+                  </ListSection>
+                ) : (
                 <DataTable minWidth={320}>
                   <TableHeader>
                     <TableRow className="text-left text-muted-foreground">
@@ -318,8 +332,8 @@ export function PerformancePage() {
                     ))}
                   </TableBody>
                 </DataTable>
-              </CardContent>
-            </Card>
+                )}
+            </Section>
           )}
 
           <div className="grid grid-cols-1 gap-4 max-md:gap-5 lg:grid-cols-2">

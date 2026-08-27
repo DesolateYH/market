@@ -9,6 +9,9 @@ import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, PageHeader } from '@/components/states'
+import { Section } from '@/components/Section'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { ScheduleRunList } from '@/mobile/AdminLists'
 import { JOB_KIND_LABELS, deleteSchedule, getSchedule, listJobRuns, runScheduleNow, type ScheduledJob } from '@/lib/schedule-api'
 import { formatDateTime } from '@/lib/format-date'
 import { describeCron } from '@/lib/cron-describe'
@@ -40,6 +43,7 @@ function runResultLink(job: ScheduledJob, log: string): { to: string; label: str
 }
 
 export function ScheduleDetailPage() {
+  const isMobile = useIsMobile()
   const { id } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -119,11 +123,14 @@ export function ScheduleDetailPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader><CardTitle>最近运行</CardTitle></CardHeader>
-        <CardContent>
+      <Section title="最近运行">
           {runs && runs.length === 0 && <p className="text-sm text-muted-foreground">尚无运行记录。</p>}
-          {runs && runs.length > 0 && (
+          {/* Rows on a phone: the log line is what the list is read for, and it
+              was the third column of three at minWidth={480}. */}
+          {runs && runs.length > 0 && isMobile && (
+            <ScheduleRunList runs={runs} linkOf={(run) => runResultLink(job, run.log)} />
+          )}
+          {runs && runs.length > 0 && !isMobile && (
             <DataTable minWidth={480}>
               <TableHeader>
                 <TableRow className="text-left text-muted-foreground">
@@ -153,8 +160,7 @@ export function ScheduleDetailPage() {
               </TableBody>
             </DataTable>
           )}
-        </CardContent>
-      </Card>
+      </Section>
     </div>
   )
 }
