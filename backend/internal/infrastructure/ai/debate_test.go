@@ -99,6 +99,32 @@ func TestDebateJudgeMustEngageWithBothSides(t *testing.T) {
 	}
 }
 
+// The deep report was the longest thing in the app — seven sections, no length
+// bound — and it is rendered by the same panel as the standard one, which folds
+// everything from the first ## down. Same contract, or the conclusion of a deep
+// analysis is the one nobody sees.
+func TestDebateJudgeReportLeadsWithTheConclusion(t *testing.T) {
+	gen := &scriptedGenerator{responses: []string{"多方观点A", "空方观点B", "报告"}}
+
+	if _, _, err := NewDebateAnalyzerWithGenerator(gen).
+		Debate(context.Background(), debateAnalysis(), domain.AIConfig{}, nil); err != nil {
+		t.Fatalf("Debate: %v", err)
+	}
+	judge := gen.calls[2].user
+	for _, needle := range []string{
+		"必须在任何 ## 标题之前", // 前端就是从第一个 ## 开始折的
+		"必须带数字与口径",     // 没有数字的依据不构成依据
+		"压缩不得牺牲口径",     // 限字不得先牺牲掉限定语
+	} {
+		if !strings.Contains(judge, needle) {
+			t.Fatalf("裁决提示词缺少报告形状约束 %q:\n%s", needle, judge)
+		}
+	}
+	if strings.Contains(judge, "固定免责声明") {
+		t.Fatalf("裁决提示词仍在要求模型写免责声明:\n%s", judge)
+	}
+}
+
 // A bull with no incentive to concede will manufacture a positive case for
 // anything, and the bear's rebuttal then lands on an argument nobody holds.
 func TestDebateAllowsTheBullToConcede(t *testing.T) {

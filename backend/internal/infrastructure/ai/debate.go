@@ -138,20 +138,33 @@ func buildBearPrompt(evidence, bull string) string {
 // Without that rule the judge tends to restate the bull case and append the bear
 // case as a "风险提示" paragraph — which is exactly the single-voice report with
 // extra steps.
+//
+// The report's shape matches the standard one (see portfolioAnalysisSystemPrompt):
+// both are rendered by ReportPanel, which shows what sits above the first `##`
+// and folds the rest. 分歧点 and 双方共识 stay their own sections — they are the
+// whole reason this mode costs three calls, and folding them into a risk
+// paragraph is the single-voice report again.
 func buildJudgePrompt(evidence, bull, bear string) string {
 	return `请综合看多方与看空方的论证，写出最终的 Markdown 分析报告。
 
-必须包含：
-1. 当前持仓结构与集中度；
-2. 数据质量与行情缺失说明；
-3. **分歧点**：双方在哪些问题上意见相反，以及你采信哪一方、依据是什么。
-   每个结论都要同时提到双方的相关论点，不能只复述其中一方；
-4. 双方都认同的结论单独列出——它们的可信度高于有分歧的部分；
-5. 主要风险；
-6. 可执行的观察清单，不要给出确定收益承诺；
-7. 固定免责声明：本报告由 AI 生成，仅供研究参考，不构成投资建议，市场数据可能延迟或不完整。
+报告的形状（硬性）：
+1. 开头先写**一句话结论**，**必须在任何 ## 标题之前**：不超过 40 字，是组合层面的判断，带上一个具体数字，不要在这里给买入卖出动作；
+2. 紧接着 3-5 条**依据 bullet**，同样必须在任何 ## 标题之前：每条不超过 30 字，**必须带数字与口径**；某条依据双方有分歧时，标出你采信了哪一方；
+3. 然后依次是这六个 ## 段落，每段不超过 150 字，用 bullet 而不是成段散文：
+## 持仓结构与集中度
+## 数据质量与行情缺失
+## 分歧点
+## 双方共识
+## 主要风险
+## 观察清单
+4. **分歧点**写双方在哪些问题上意见相反，以及你采信哪一方、依据是什么。每个结论都要同时提到双方的相关论点，不能只复述其中一方；
+5. **双方共识**把双方都认同的结论单独列出——它们的可信度高于有分歧的部分；
+6. 观察清单要可执行，但不要给出确定收益承诺；
+7. 结尾不需要免责声明，界面上已经有了。
 
 如果看空方指出了看多方遗漏的风险，报告必须包含它，即使你最终不认为它是决定性的。
+
+**压缩不得牺牲口径**：数字旁边的限定语（穿透覆盖了多少钱、字段缺失表示未知而不是 0、报告期可能落后一个季度）比字数重要。宁可少写一条依据，也不能把限定语省掉。
 
 数据：
 ` + evidence + `

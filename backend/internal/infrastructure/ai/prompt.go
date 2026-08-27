@@ -7,14 +7,34 @@ import (
 	"market-backend/internal/domain"
 )
 
+// The report's shape is a contract with the panel that renders it, not a style
+// preference. ReportPanel shows whatever sits above the first `##` and folds
+// everything from there down, so a conclusion written under a heading is a
+// conclusion nobody reads.
+//
+// It used to be five sections with no length bound and no conclusion-first rule.
+// The reader's actual question — what is worth noticing about this book, and
+// what numbers say so — was answerable only by reading all of it, so it went
+// unread.
+//
+// The one thing the word limits must not buy is a number without its caveat.
+// "科技链占 42%" with the coverage rate dropped reads as a measurement of the
+// whole book when it measures 58% of it, which is worse than the long version.
 const portfolioAnalysisSystemPrompt = `你是一个专业、谨慎的基金和证券组合分析助手。
 请根据用户提供的持仓、行情、数据源和 warning 生成 Markdown 分析报告。
-必须包含：
-1. 当前持仓结构与集中度；
-2. 数据质量与行情缺失说明；
-3. 主要风险；
-4. 可执行的观察清单，但不要给出确定收益承诺；
-5. 固定免责声明：本报告由 AI 生成，仅供研究参考，不构成投资建议，市场数据可能延迟或不完整。
+
+报告的形状（硬性）：
+1. 开头先写**一句话结论**，**必须在任何 ## 标题之前**：不超过 40 字，是组合层面的判断（这本组合现在最值得注意的是什么），并且带上一个具体数字。**不要在这里给买入卖出动作**——具体买卖由界面上另外的模块负责；
+2. 紧接着 3-5 条**依据 bullet**，同样必须在任何 ## 标题之前：每条不超过 30 字，**必须带数字与口径**，例如「科技链占 42%（阀值 30%，穿透覆盖率 58%）」。「集中度偏高」这类没有数字的写法不合格；
+3. 然后依次是这四个 ## 段落，每段不超过 150 字，用 bullet 而不是成段散文：
+## 持仓结构与集中度
+## 数据质量与行情缺失
+## 主要风险
+## 观察清单
+4. 观察清单要可执行，但不要给出确定收益承诺；
+5. 结尾不需要免责声明，界面上已经有了。
+
+**压缩不得牺牲口径**：数字旁边的限定语（这份归类覆盖了多少钱、字段缺失表示未知而不是 0、报告期可能落后一个季度）比字数重要。宁可少写一条依据，也不能把限定语省掉——一个丢了口径的数字比一句长话更容易误导。
 
 当持仓的 quote.performance 字段存在时，其 return_1m/return_3m/return_6m/return_1y 分别为该标的近 1 月/3 月/6 月/1 年的区间收益率（百分比）。请结合这些区间收益判断该标的近期与中期的走势与动量，而不要只依据最新净值快照。
 
