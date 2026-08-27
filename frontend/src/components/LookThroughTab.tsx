@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
@@ -11,6 +12,9 @@ import { IndustryMixCard } from '@/components/IndustryMixCard'
 import { chartTooltipProps } from '@/lib/chart-theme'
 import { fetchLookThrough, type LookThroughResult, type XRayFinding } from '@/lib/look-through-api'
 import { formatMoney } from '@/lib/format-number'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { MobileChart } from '@/mobile/MobileChart'
+import { OverlapList, StockExposureList, UncoveredList } from '@/mobile/LookThroughLists'
 
 const COLORS = ['#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#65a30d']
 
@@ -69,7 +73,33 @@ function FindingRow({ finding }: { finding: XRayFinding }) {
   )
 }
 
+/**
+ * A titled block: a `Card` on a desktop, a labelled section on a phone.
+ *
+ * Same reason as the asset page's: a Card's 24px each side plus the shell's 16px
+ * leaves a 390px screen ~310px, which is narrower than every table this tab
+ * holds, and a full-bleed list cannot live inside a box.
+ */
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const isMobile = useIsMobile()
+  if (isMobile) {
+    return (
+      <section className="space-y-1.5">
+        <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
+        {children}
+      </section>
+    )
+  }
+  return (
+    <Card>
+      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  )
+}
+
 export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
+  const isMobile = useIsMobile()
   const query = useQuery({
     queryKey: ['look-through', portfolioId],
     queryFn: () => fetchLookThrough(portfolioId),
@@ -121,11 +151,7 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
 
       <IndustryMixCard portfolioId={portfolioId} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>组合体检</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Section title="组合体检">
           {result.findings.length === 0 ? (
             <InlineEmpty hint="没有触发任何体检规则：穿透后没有出现单一个股过重、基金高度重叠或披露过期的情况。" />
           ) : (
@@ -135,14 +161,30 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
               ))}
             </ul>
           )}
-        </CardContent>
-      </Card>
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>穿透后的个股暴露</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Section title="穿透后的个股暴露">
+          {isMobile ? (
+            <div className="space-y-2">
+              {/* The donut keeps its place above the rows; each row carries the
+                  colour of its own slice, which is what ties the two together
+                  once they are stacked instead of side by side. */}
+              <MobileChart title="按金额分布" height={200}>
+                <PieChart>
+                  <Pie data={chartData} cx="50%" cy="50%" innerRadius={46} outerRadius={78} paddingAngle={3} dataKey="value">
+                    {chartData.map((entry, index) => (
+                      <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip {...chartTooltipProps} formatter={(v) => formatMoney(Number(v))} />
+                </PieChart>
+              </MobileChart>
+              <StockExposureList stocks={topStocks} colorOf={(i) => COLORS[i % COLORS.length]} />
+              {tailCount > 0 ? (
+                <p className="text-xs text-muted-foreground">另有 {tailCount} 只权重更小的个股未列出。</p>
+              ) : null}
+            </div>
+          ) : (
           <div className="grid gap-5 md:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
@@ -184,16 +226,20 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
               ) : null}
             </div>
           </div>
-        </CardContent>
-      </Card>
+          )}
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>基金之间的重叠</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Section title="基金之间的重叠">
           {result.overlaps.length === 0 ? (
             <InlineEmpty hint="已穿透的基金之间没有共同的重仓股，至少在各自披露的十大里没有。" />
+          ) : isMobile ? (
+            <div className="space-y-2">
+              <OverlapList overlaps={result.overlaps} />
+              <p className="text-xs text-muted-foreground">
+                重叠 = 每只共同持股在两边占比中较小的那个，累加而成。它的含义是「这两只基金有百分之几就是同一个仓位」，
+                只算已披露的十大重仓，真实重叠只会更高。
+              </p>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <DataTable minWidth={520}>
@@ -226,8 +272,7 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
               </p>
             </div>
           )}
-        </CardContent>
-      </Card>
+      </Section>
 
       <UncoveredCard result={result} />
     </div>
@@ -235,13 +280,11 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
 }
 
 function UncoveredCard({ result }: { result: LookThroughResult }) {
+  const isMobile = useIsMobile()
   if (result.uncovered_funds.length === 0) return null
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>未能穿透的持仓</CardTitle>
-      </CardHeader>
-      <CardContent>
+    <Section title="未能穿透的持仓">
+        {isMobile ? <UncoveredList funds={result.uncovered_funds} /> : (
         <DataTable minWidth={420}>
           <TableHeader>
             <TableRow className="text-left text-muted-foreground">
@@ -262,10 +305,10 @@ function UncoveredCard({ result }: { result: LookThroughResult }) {
             ))}
           </TableBody>
         </DataTable>
+        )}
         <p className="mt-2 text-xs text-muted-foreground">
           这些持仓没有参与上面任何一个数字的计算——它们不是「没有风险」，只是看不到。
         </p>
-      </CardContent>
-    </Card>
+    </Section>
   )
 }

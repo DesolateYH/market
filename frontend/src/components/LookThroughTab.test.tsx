@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { LookThroughTab } from './LookThroughTab'
+import { withMobileViewport } from '@/test/viewport'
 import { fetchLookThrough, type LookThroughResult } from '@/lib/look-through-api'
 
 vi.mock('@/lib/look-through-api', async () => {
@@ -108,5 +109,65 @@ describe('LookThroughTab', () => {
     renderTab()
 
     expect(await screen.findByText('未能取到基金持仓穿透结果')).toBeInTheDocument()
+  })
+
+  describe('在手机上', () => {
+    it('三张表都换成列表行', async () => {
+      vi.mocked(fetchLookThrough).mockResolvedValue(resolved)
+      await withMobileViewport(async () => {
+        renderTab()
+        await screen.findByText('穿透后的个股暴露')
+        expect(screen.queryByRole('table')).toBeNull()
+      })
+    })
+
+    // 经由 stays: a 2.9% position reached through one fund and through four are
+    // different risks wearing the same number.
+    it('个股行保留占比、金额和「经由」，并能点进那只股票', async () => {
+      vi.mocked(fetchLookThrough).mockResolvedValue(resolved)
+      await withMobileViewport(async () => {
+        renderTab()
+        const row = await screen.findByRole('link', { name: /贵州茅台/ })
+        expect(row).toHaveAttribute('href', '/assets/600519')
+        expect(row).toHaveTextContent('600519 · 经由 110022')
+        expect(row).toHaveTextContent('2.93%')
+        expect(row).toHaveTextContent('¥2,931')
+      })
+    })
+
+    // Stacked, the donut and the list are a screen apart, and a donut with
+    // nothing tying a slice to a name is decoration.
+    it('给每一行一个和扇区同色的点', async () => {
+      vi.mocked(fetchLookThrough).mockResolvedValue(resolved)
+      await withMobileViewport(async () => {
+        const { container } = renderTab()
+        await screen.findByRole('link', { name: /贵州茅台/ })
+        const dots = container.querySelectorAll('span.rounded-full[style*="background"]')
+        expect(dots).toHaveLength(2)
+      })
+    })
+
+    // The row names two funds and both have pages, so a whole-row link would
+    // have to pick one and silently drop the other.
+    it('重叠行把两只基金都做成链接，而不是整行指向其中一只', async () => {
+      vi.mocked(fetchLookThrough).mockResolvedValue(resolved)
+      await withMobileViewport(async () => {
+        renderTab()
+        await screen.findByText('基金之间的重叠')
+        expect(screen.getByRole('link', { name: '110022' })).toHaveAttribute('href', '/assets/110022')
+        expect(screen.getByRole('link', { name: '519068' })).toHaveAttribute('href', '/assets/519068')
+        expect(screen.getByText(/共同重仓 600519/)).toBeInTheDocument()
+      })
+    })
+
+    // These holdings are the ones every figure above leaves out, so 「为什么看不
+    // 到」 is the whole content of the section and cannot be truncated away.
+    it('未能穿透的持仓把原因整句写出来', async () => {
+      vi.mocked(fetchLookThrough).mockResolvedValue(resolved)
+      await withMobileViewport(async () => {
+        renderTab()
+        expect(await screen.findByText(/十大重仓仅占该基金净值的 0\.53%/)).toBeInTheDocument()
+      })
+    })
   })
 })
