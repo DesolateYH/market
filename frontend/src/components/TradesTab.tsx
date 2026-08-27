@@ -13,8 +13,9 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { EmptyState, ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { TradeImportCard } from '@/components/TradeImportCard'
+import { Section } from '@/components/Section'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { TradeList } from '@/mobile/TradeList'
+import { CodeBasisList, TradeList, YearlyRealizedList } from '@/mobile/TradeList'
 import {
   applyCostBasis,
   createTrade,
@@ -448,11 +449,8 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
               reading 0.00 would answer "did I make anything this year" with a
               number, when the honest answer is "you have not sold anything". */}
           {basis.by_year && basis.by_year.length > 0 ? (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">按年份（{basis.by_year.length}）</CardTitle>
-              </CardHeader>
-              <CardContent>
+            <Section title={`按年份（${basis.by_year.length}）`} titleClassName="text-base">
+                {isMobile ? <YearlyRealizedList years={basis.by_year} /> : (
                 <DataTable minWidth={420}>
                   <TableHeader>
                     <TableRow className="text-left text-muted-foreground">
@@ -475,16 +473,17 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                     ))}
                   </TableBody>
                 </DataTable>
+                )}
                 <p className="mt-2 text-xs text-muted-foreground">
                   按卖出/分红发生的年份归属，不是按买入年份摊派——成本是哪一年付的不影响钱是哪一年落袋的。各年相加等于上面的已实现盈亏。
                 </p>
-              </CardContent>
-            </Card>
+            </Section>
           ) : null}
 
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-base">按标的（{basis.by_code.length}）</CardTitle>
+          <Section
+            title={`按标的（${basis.by_code.length}）`}
+            titleClassName="text-base"
+            action={
               <Button
                 variant="outline"
                 size="sm"
@@ -499,8 +498,12 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
               >
                 {apply.isPending ? '回填中…' : '回填到持仓成本'}
               </Button>
-            </CardHeader>
-            <CardContent>
+            }
+          >
+              {/* Seven columns at minWidth={720}: on a phone 剩余成本, 剩余份额
+                  and 已实现 were all off the right edge, and 已实现 is the reason
+                  this table exists. */}
+              {isMobile ? <CodeBasisList rows={basis.by_code} /> : (
               <DataTable minWidth={720}>
                 <TableHeader>
                   <TableRow className="text-left text-muted-foreground">
@@ -517,8 +520,8 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
                   {basis.by_code.map((row) => <CodeRow key={row.code} row={row} />)}
                 </TableBody>
               </DataTable>
-            </CardContent>
-          </Card>
+              )}
+          </Section>
 
           {(() => {
           const ledgerTitle = `流水（${filtering ? `${filtered.length} / ${trades.length}` : trades.length}）`

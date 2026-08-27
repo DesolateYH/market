@@ -3,8 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Archive, BellPlus, MoreHorizontal, Trash2, TrendingDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { Section } from '@/components/Section'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { HoldingList } from '@/mobile/HoldingList'
+import { RunHistoryList } from '@/mobile/RunHistoryList'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/ui/dialog'
@@ -483,6 +485,7 @@ function AlertsTab({ id }: { id: string }) {
 // ones out, and the row delete is the only way in the UI to clear those out —
 // the standalone 分析历史 page that had it was never routed.
 function HistoryTab({ id }: { id: string }) {
+  const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['runs', id], queryFn: () => listRuns(id) })
@@ -494,11 +497,27 @@ function HistoryTab({ id }: { id: string }) {
   if (isLoading) return <Skeleton className="h-32 w-full" />
   if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />
   if (data.length === 0) return <EmptyState title="暂无分析历史" hint="发起一次分析后会记录在此" />
+  const askDelete = (r: (typeof data)[number]) => void confirm({
+    title: '删除该次分析记录？',
+    description: '删除后无法恢复。',
+    confirmLabel: '删除',
+    destructive: true,
+  }).then((ok) => { if (ok) del.mutate(r.id) })
+
   return (
-    <Card>
+    <Section title={`分析历史 (${data.length})`} titleClassName="text-base">
       {confirmDialog}
-      <CardHeader><CardTitle className="text-base">分析历史 ({data.length})</CardTitle></CardHeader>
-      <CardContent>
+      {/* Six columns at minWidth={600}: 持仓 and 警告 — what tells one run from
+          the next — were off a 390px screen, and so was the delete that clears a
+          failed run out. */}
+      {isMobile ? (
+        <RunHistoryList
+          runs={data}
+          hrefOf={(r) => `/portfolios/${id}/runs/${r.id}`}
+          onDelete={askDelete}
+          deleteDisabled={del.isPending}
+        />
+      ) : (
         <DataTable minWidth={600}>
           <TableHeader>
             <TableRow className="text-left text-muted-foreground">
@@ -526,7 +545,7 @@ function HistoryTab({ id }: { id: string }) {
                     size="icon"
                     aria-label={`删除 ${formatDateTime(r.started_at)} 的分析记录`}
                     disabled={del.isPending}
-                    onClick={() => void confirm({ title: '删除该次分析记录？', description: '删除后无法恢复。', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(r.id) })}
+                    onClick={() => askDelete(r)}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -535,8 +554,8 @@ function HistoryTab({ id }: { id: string }) {
             ))}
           </TableBody>
         </DataTable>
-      </CardContent>
-    </Card>
+      )}
+    </Section>
   )
 }
 

@@ -1,7 +1,15 @@
 import { Trash2 } from 'lucide-react'
-import { TRADE_SIDE_LABEL, type Trade, type TradeSide } from '@/lib/trade-api'
+import { Delta } from '@/components/Delta'
+import {
+  TRADE_SIDE_LABEL,
+  type CodeBasis,
+  type Trade,
+  type TradeSide,
+  type YearlyRealized,
+} from '@/lib/trade-api'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { cn } from '@/lib/utils'
+import { ListRow } from './ListRow'
 import { ListSection } from './ListSection'
 
 /** Same three colours the desktop ledger uses for the side column. */
@@ -91,6 +99,83 @@ export function TradeList({ trades, onEdit, onDelete, editingId, deleteDisabled 
           editing={trade.id === editingId}
           deleteDisabled={deleteDisabled}
         />
+      ))}
+    </ListSection>
+  )
+}
+
+/**
+ * 按标的, as rows.
+ *
+ * The desktop is seven columns at `minWidth={720}`: on a phone 剩余成本,
+ * 剩余份额 and 已实现 were all off the right edge, and 已实现 is the reason the
+ * table exists. It takes the value slot; 买/卖/分红 move under the code.
+ *
+ * A code whose cost could not be amortized keeps a dash and gets the reason on
+ * its own line. The desktop puts that reason in a cell spanning the three
+ * derived columns for the same purpose — a dash in each would read as "zero
+ * cost, zero shares, no gain", which is a different claim from "cannot say".
+ */
+export function CodeBasisList({ rows }: { rows: CodeBasis[] }) {
+  return (
+    <ListSection>
+      {rows.map((row) => (
+        <div key={row.code}>
+          <ListRow
+            title={`${row.name?.trim() || row.code}${row.closed ? '（已清仓）' : ''}`}
+            subtitle={
+              <>
+                {row.code} · 买 {formatMoney(row.buy_amount, 2)}
+                {row.sell_amount ? ` / 卖 ${formatMoney(row.sell_amount, 2)}` : ''}
+                {row.dividend_amount ? ` · 分红 ${formatMoney(row.dividend_amount, 2)}` : ''}
+              </>
+            }
+            value={
+              row.unknown || row.realized_pnl == null
+                ? <span className="text-muted-foreground">—</span>
+                : <Delta value={row.realized_pnl} digits={2} />
+            }
+            meta={
+              row.unknown ? undefined : (
+                <span className="text-muted-foreground">
+                  剩 {formatMoney(row.remaining_cost ?? 0, 2)}
+                  {row.remaining_shares == null ? '' : ` · ${formatAmount(row.remaining_shares, 2)} 份`}
+                </span>
+              )
+            }
+          />
+          {row.unknown ? (
+            <p className="px-4 pb-2 text-xs text-muted-foreground">{row.unknown}</p>
+          ) : null}
+        </div>
+      ))}
+    </ListSection>
+  )
+}
+
+/**
+ * 按年份, as rows.
+ *
+ * Attribution is by the year the money landed, not the year the cost was paid,
+ * which is why the years add up to the total above rather than to something
+ * else. The skipped codes stay on the row that excluded them.
+ */
+export function YearlyRealizedList({ years }: { years: YearlyRealized[] }) {
+  return (
+    <ListSection>
+      {years.map((year) => (
+        <div key={year.year}>
+          <ListRow
+            title={`${year.year} 年`}
+            subtitle={`${year.realizing_count} 笔卖出/分红`}
+            value={<Delta value={year.realized_pnl} digits={2} />}
+          />
+          {year.skipped_codes?.length ? (
+            <p className="px-4 pb-2 text-xs text-muted-foreground">
+              不含 {year.skipped_codes.join('、')}（无法摊销成本）
+            </p>
+          ) : null}
+        </div>
       ))}
     </ListSection>
   )

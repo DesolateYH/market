@@ -1,17 +1,16 @@
-import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
 import { BellPlus, TrendingUp } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, InlineEmpty, PageHeader } from '@/components/states'
 import { VerdictTimeline } from '@/components/VerdictPanel'
 import { Delta } from '@/components/Delta'
 import { ChartFrame } from '@/components/ChartFrame'
+import { Section } from '@/components/Section'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AssetTradeList, DisclosureList, HeldInList, LedgerBookList } from '@/mobile/AssetLists'
 import { StatRow } from '@/mobile/StatRow'
@@ -47,31 +46,6 @@ function NavTrendCard({ points }: { points: { date: string; net_value: number }[
   )
 }
 
-/**
- * A titled block: a `Card` on a desktop, a labelled section on a phone.
- *
- * Every section of this page is a Card, and on a 390px screen a Card's 24px each
- * side plus the shell's 16px leaves ~310px — narrower than three of the four
- * tables it holds. The phone version drops the box so its lists can go full
- * bleed, and keeps the title as the section label.
- */
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const isMobile = useIsMobile()
-  if (isMobile) {
-    return (
-      <section className="space-y-1.5">
-        <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
-        {children}
-      </section>
-    )
-  }
-  return (
-    <Card>
-      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
-  )
-}
 
 /**
  * LedgerCard answers "did I make money on this" — previously reachable only one

@@ -649,6 +649,76 @@ describe('TradesTab 累计费用', () => {
       })
     })
 
+    // Seven columns at minWidth={720}: 剩余成本, 剩余份额 and 已实现 were all off
+    // the right edge, and 已实现 is the reason the table exists.
+    it('把「按标的」换成列表行，已实现在右边', async () => {
+      vi.mocked(listTrades).mockResolvedValue(ledger)
+      vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+      await withMobileViewport(async () => {
+        renderTab()
+        await waitFor(() => expect(screen.getByText('净投入')).toBeInTheDocument())
+        // Scoped: the fund's name is also on the ledger rows and in the filter,
+        // and 「按标的筛选」 is a label carrying the same words as the heading.
+        const section = screen.getByRole('heading', { name: /按标的/ }).closest('section')!
+        expect(section).toHaveTextContent('005827 · 买 ¥1,000.00 / 卖 ¥1,800.00')
+        expect(section).toHaveTextContent('+299.50')
+        expect(section).toHaveTextContent('剩 ¥500.00 · 1,000.00 份')
+      })
+    })
+
+    // A dash in each of the three derived columns would read as "zero cost, zero
+    // shares, no gain", which is a different claim from "cannot say".
+    it('摊销不出成本的标的给破折号，理由单独一行', async () => {
+      vi.mocked(listTrades).mockResolvedValue({
+        ...ledger,
+        basis: {
+          ...ledger.basis,
+          by_code: [{
+            code: '005827', name: '易方达蓝筹', buy_amount: 1000, sell_amount: 1800,
+            dividend_amount: 0, fee_amount: 0, closed: false, trade_count: 2,
+            unknown: '卖出时没记份额，成本摊销不出来',
+          }],
+        },
+      })
+      vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+      await withMobileViewport(async () => {
+        renderTab()
+        expect(await screen.findByText('卖出时没记份额，成本摊销不出来')).toBeInTheDocument()
+      })
+    })
+
+    it('把「按年份」也换成列表行，跳过的标的留在那一年下面', async () => {
+      vi.mocked(listTrades).mockResolvedValue({
+        ...ledger,
+        basis: {
+          ...ledger.basis,
+          by_year: [{ year: '2026', realized_pnl: 299.5, realizing_count: 1, skipped_codes: ['110022'] }],
+        },
+      })
+      vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+      await withMobileViewport(async () => {
+        renderTab()
+        const row = (await screen.findByText('2026 年')).closest('div.flex')!
+        expect(row).toHaveTextContent('1 笔卖出/分红')
+        expect(row).toHaveTextContent('+299.50')
+        expect(screen.getByText('不含 110022（无法摊销成本）')).toBeInTheDocument()
+      })
+    })
+
+    // Nothing in this tab is a table on a phone any more.
+    it('这个标签页在手机上不再有表格', async () => {
+      vi.mocked(listTrades).mockResolvedValue({
+        ...ledger,
+        basis: { ...ledger.basis, by_year: [{ year: '2026', realized_pnl: 299.5, realizing_count: 1 }] },
+      })
+      vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)
+      await withMobileViewport(async () => {
+        renderTab()
+        await waitFor(() => expect(screen.getByText('净投入')).toBeInTheDocument())
+        expect(screen.queryByRole('table')).toBeNull()
+      })
+    })
+
     it('筛选和加载更多都还在', async () => {
       vi.mocked(listTrades).mockResolvedValue(ledger)
       vi.mocked(getPortfolio).mockResolvedValue({ id: 'p1', name: '组合', holdings: [] } as never)

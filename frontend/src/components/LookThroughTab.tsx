@@ -1,14 +1,13 @@
-import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { AlertTriangle, Info } from 'lucide-react'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, InlineEmpty } from '@/components/states'
 import { IndustryMixCard } from '@/components/IndustryMixCard'
+import { Section } from '@/components/Section'
 import { chartTooltipProps } from '@/lib/chart-theme'
 import { fetchLookThrough, type LookThroughResult, type XRayFinding } from '@/lib/look-through-api'
 import { formatMoney } from '@/lib/format-number'
@@ -70,31 +69,6 @@ function FindingRow({ finding }: { finding: XRayFinding }) {
         <p className="mt-0.5 text-sm text-muted-foreground">{finding.detail}</p>
       </div>
     </li>
-  )
-}
-
-/**
- * A titled block: a `Card` on a desktop, a labelled section on a phone.
- *
- * Same reason as the asset page's: a Card's 24px each side plus the shell's 16px
- * leaves a 390px screen ~310px, which is narrower than every table this tab
- * holds, and a full-bleed list cannot live inside a box.
- */
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const isMobile = useIsMobile()
-  if (isMobile) {
-    return (
-      <section className="space-y-1.5">
-        <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
-        {children}
-      </section>
-    )
-  }
-  return (
-    <Card>
-      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
   )
 }
 

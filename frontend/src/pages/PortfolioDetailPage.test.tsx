@@ -236,6 +236,7 @@ describe('HoldingsTab', () => {
   })
 
   it('renders a name column with a dash fallback for empty names', () => {
+
     renderHoldings(
       <HoldingsTab
         holdings={[
@@ -704,6 +705,36 @@ describe('PortfolioDetailPage history tab', () => {
     await screen.findByRole('dialog')
     acceptConfirm()
     await waitFor(() => expect(listRuns).toHaveBeenCalled())
+  })
+
+  describe('在手机上', () => {
+    // Six columns at minWidth={600}: 持仓 and 警告 — what tells one run from the
+    // next — were off a 390px screen, and so was the delete that clears a failed
+    // run out.
+    it('换成列表行，持仓数、警告数和状态都还在', async () => {
+      await withMobileViewport(async () => {
+        renderAt('/portfolios/p1?tab=history')
+        const row = await screen.findByRole('link', { name: /2026-01-02/ })
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(row).toHaveAttribute('href', '/portfolios/p1/runs/r1')
+        expect(row).toHaveTextContent('定时 · 持仓 7 · 警告 3')
+        expect(row).toHaveTextContent('已完成')
+      })
+    })
+
+    // Clearing a failed run out is the only thing this tab can do, so it cannot
+    // be the control that gets dropped.
+    it('删除仍在每行上，且仍要确认', async () => {
+      vi.mocked(deleteRun).mockResolvedValue()
+      await withMobileViewport(async () => {
+        renderAt('/portfolios/p1?tab=history')
+        const button = await screen.findByRole('button', { name: /删除 2026-01-01 .* 的分析记录/ })
+        fireEvent.click(button)
+        await screen.findByRole('dialog')
+        acceptConfirm()
+        await waitFor(() => expect(deleteRun).toHaveBeenCalledWith('r2'))
+      })
+    })
   })
 })
 
