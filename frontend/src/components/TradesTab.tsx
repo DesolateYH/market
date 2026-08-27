@@ -449,7 +449,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
               reading 0.00 would answer "did I make anything this year" with a
               number, when the honest answer is "you have not sold anything". */}
           {basis.by_year && basis.by_year.length > 0 ? (
-            <Section title={`按年份（${basis.by_year.length}）`} titleClassName="text-base">
+            <Section title={`按年份（${basis.by_year.length}）`} titleClassName="text-base" headerClassName="pb-2">
                 {isMobile ? <YearlyRealizedList years={basis.by_year} /> : (
                 <DataTable minWidth={420}>
                   <TableHeader>
@@ -483,6 +483,9 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
           <Section
             title={`按标的（${basis.by_code.length}）`}
             titleClassName="text-base"
+            // 回填到持仓成本 is a wide button beside a title that grows with the
+            // book; without the wrap it squeezes the count off a narrow desktop.
+            headerClassName="flex-wrap"
             action={
               <Button
                 variant="outline"

@@ -15,10 +15,20 @@ import { cn } from '@/lib/utils'
  * So on a phone the box goes away and the title becomes the section label, in
  * the same style the phone lists use for theirs.
  */
-export function Section({ title, titleClassName, action, children, className }: {
+export function Section({ title, titleClassName, headerClassName, action, children, className }: {
   title: string
   /** Lands on the desktop CardTitle; the phone label has one size. */
   titleClassName?: string
+  /**
+   * Lands on the desktop CardHeader.
+   *
+   * It exists because this component replaced hand-written Cards that had tuned
+   * their own headers — a `pb-2` here, a `flex-wrap` there so a long button
+   * beside a long title drops to its own line on a narrow desktop. Dropping
+   * those on the way through would have been a desktop change smuggled in by a
+   * phone refactor.
+   */
+  headerClassName?: string
   /** Right of the title on both. A sort control, a link, a button. */
   action?: ReactNode
   children: ReactNode
@@ -40,7 +50,7 @@ export function Section({ title, titleClassName, action, children, className }: 
 
   return (
     <Card className={className}>
-      <CardHeader className={action ? 'flex-row items-center justify-between gap-2' : undefined}>
+      <CardHeader className={cn(action && 'flex-row items-center justify-between gap-2', headerClassName)}>
         <CardTitle className={titleClassName}>{title}</CardTitle>
         {action}
       </CardHeader>
