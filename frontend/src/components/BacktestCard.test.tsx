@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { BacktestCard } from './BacktestCard'
+import { withMobileViewport } from '@/test/viewport'
 import { getRunBacktest, type RecommendationBacktest } from '@/lib/industry-api'
 
 vi.mock('@/lib/industry-api', async () => {
@@ -53,7 +55,8 @@ function renderCard() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <BacktestCard runId="ir1" />
+      {/* The phone rows link each pick to its asset page. */}
+      <MemoryRouter><BacktestCard runId="ir1" /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -134,5 +137,23 @@ describe('BacktestCard', () => {
     expect(await screen.findByText('这批推荐还没有一只到评估时点，所以没有可报的数字。')).toBeTruthy()
     // And no fabricated 0% average in place of the missing figure.
     expect(screen.queryByText('平均收益')).toBeNull()
+  })
+
+  describe('在手机上', () => {
+    // 收益 — the whole answer — was the sixth column of six at minWidth={640}.
+    it('换成列表行，收益在右边，两端净值和日期在名字下面', async () => {
+      vi.mocked(getRunBacktest).mockResolvedValue(result)
+      await withMobileViewport(async () => {
+        renderCard()
+        fireEvent.click(screen.getByRole('button', { name: '30 个交易日' }))
+        const row = await screen.findByRole('link', { name: /白酒A/ })
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(row).toHaveAttribute('href', '/assets/161725')
+        expect(row).toHaveTextContent('+5.00%')
+        // The working stays: a return without the window it was measured over is
+        // a claim, not a measurement.
+        expect(row).toHaveTextContent('161725 · 2026-06-01 2.0000 → 2026-07-14 2.1000')
+      })
+    })
   })
 })

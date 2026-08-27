@@ -6,6 +6,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { BacktestOutcomeList } from '@/mobile/BacktestLists'
 import { getRunBacktest, type BacktestSkipKind, type RecommendationBacktest } from '@/lib/industry-api'
 
 /** Trading-bar horizons, not calendar days — the backend counts bars in the series. */
@@ -68,6 +70,7 @@ export function BacktestCard({ runId }: { runId: string }) {
 }
 
 function Result({ data }: { data: RecommendationBacktest }) {
+  const isMobile = useIsMobile()
   const { summary, outcomes, skipped, caveats } = data
   return (
     <div className="space-y-3">
@@ -94,7 +97,10 @@ function Result({ data }: { data: RecommendationBacktest }) {
 
       <p className="text-xs text-muted-foreground">{summary.metric_note}</p>
 
-      {outcomes.length > 0 ? (
+      {/* Rows on a phone: 收益 — the whole answer — was the sixth column of six
+          at minWidth={640}. */}
+      {outcomes.length > 0 && isMobile ? <BacktestOutcomeList outcomes={outcomes} /> : null}
+      {outcomes.length > 0 && !isMobile ? (
         <DataTable minWidth={640}>
           <TableHeader>
             <TableRow className="text-left text-muted-foreground">

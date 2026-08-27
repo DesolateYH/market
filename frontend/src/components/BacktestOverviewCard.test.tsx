@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 vi.mock('@/lib/industry-api', () => ({ getBacktestOverview: vi.fn() }))
 
 import { BacktestOverviewCard } from './BacktestOverviewCard'
+import { withMobileViewport } from '@/test/viewport'
 import { getBacktestOverview } from '@/lib/industry-api'
 
 const mocked = vi.mocked(getBacktestOverview)
@@ -104,5 +105,24 @@ describe('BacktestOverviewCard', () => {
     await userEvent.click(screen.getByRole('button', { name: '30 个交易日' }))
     expect(await screen.findByText(/没有可汇总的内容/)).toBeInTheDocument()
     expect(screen.queryByText(/上涨比例/)).toBeNull()
+  })
+
+  describe('在手机上', () => {
+    // 平均收益 and 上涨比例 were the last two of five at minWidth={560}, and they
+    // are the two the rollup exists to give.
+    it('换成列表行，且每一行仍带着自己的分母', async () => {
+      mocked.mockResolvedValue(overview() as never)
+      await withMobileViewport(async () => {
+        renderCard()
+        await userEvent.click(screen.getByRole('button', { name: '30 个交易日' }))
+        const row = (await screen.findByText('半导体')).closest('div.flex')!
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(row).toHaveTextContent('+5.10%')
+        expect(row).toHaveTextContent('上涨 77.78%')
+        // An industry with three measured picks and one with nine look identical
+        // without this.
+        expect(row).toHaveTextContent('已评估 9/12 · 3 轮推荐')
+      })
+    })
   })
 })

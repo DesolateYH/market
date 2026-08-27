@@ -45,3 +45,50 @@ describe('data tables', () => {
     expect(tables.length).toBeGreaterThan(15)
   })
 })
+
+/**
+ * The widest thing a phone can show without a sideways swipe.
+ *
+ * A 390px screen, minus the shell's `px-4`, is 358px; inside a `Card` another
+ * 24px each side leaves ~310px. 360 is the generous reading — a table at or
+ * under it fits the page even if it would not fit a card.
+ */
+const PHONE_CONTENT_WIDTH = 360
+
+/**
+ * A table too wide for a phone has to have a phone presentation beside it.
+ *
+ * Every one of them started as a sideways swipe, and in almost every case the
+ * column past the right edge was the one the table existed for: 已实现 in the
+ * per-code basis, 今日 in the holdings, the whole actions column in 报表运行.
+ * They are all rows now (see `src/mobile/`), and this is what stops the next
+ * wide table from arriving without one.
+ *
+ * The check is per file rather than per table: a file that branches on
+ * `useIsMobile` somewhere is one whose author thought about a phone, which is
+ * the thing worth enforcing mechanically. Whether each individual table is on
+ * the right side of that branch is what the page's own tests assert.
+ */
+describe('tables too wide for a phone', () => {
+  const widths = (source: string) =>
+    [...source.matchAll(/<DataTable[^>]*minWidth=\{(\d+)\}/g)].map((m) => Number(m[1]))
+
+  it('come with a phone presentation', () => {
+    const offenders: string[] = []
+    for (const [path, source] of Object.entries(SOURCES)) {
+      if (isTestFile(path)) continue
+      const wide = widths(source).filter((w) => w > PHONE_CONTENT_WIDTH)
+      if (wide.length === 0) continue
+      if (source.includes('useIsMobile')) continue
+      offenders.push(`${path}: minWidth ${wide.join(', ')} with no useIsMobile branch`)
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('is actually finding wide tables to check', () => {
+    const wide = Object.entries(SOURCES)
+      .filter(([path]) => !isTestFile(path))
+      .flatMap(([, source]) => widths(source).filter((w) => w > PHONE_CONTENT_WIDTH))
+    expect(wide.length).toBeGreaterThan(10)
+  })
+})

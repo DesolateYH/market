@@ -6,6 +6,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { BacktestIndustryList } from '@/mobile/BacktestLists'
 import { getBacktestOverview, type RecommendationBacktestOverview } from '@/lib/industry-api'
 
 /** Trading-bar horizons, not calendar days — the backend counts bars in the series. */
@@ -64,6 +66,7 @@ export function BacktestOverviewCard() {
 }
 
 function Overview({ data }: { data: RecommendationBacktestOverview }) {
+  const isMobile = useIsMobile()
   const { summary, by_industry: byIndustry, caveats } = data
 
   if (data.runs_covered === 0) {
@@ -93,7 +96,10 @@ function Overview({ data }: { data: RecommendationBacktestOverview }) {
         </div>
       )}
 
-      {byIndustry.length > 0 && (
+      {/* Rows on a phone: 平均收益 and 上涨比例 were the last two of five at
+          minWidth={560}, and they are the two the rollup exists to give. */}
+      {byIndustry.length > 0 && isMobile && <BacktestIndustryList slices={byIndustry} />}
+      {byIndustry.length > 0 && !isMobile && (
         <DataTable minWidth={560}>
           <TableHeader>
             <TableRow className="text-left text-muted-foreground">
