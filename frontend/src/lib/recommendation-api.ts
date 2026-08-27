@@ -16,6 +16,14 @@ export type RecommendationTarget = {
   is_new_sector: boolean
   validated: boolean
   warning?: string
+  /** How sure the model was, 0-100. Absent for every run generated before the
+   *  field existed — and absent is not zero, so callers test `!= null`. */
+  confidence?: number
+  /** The cumulative net value when the target was set, and the trading day it
+   *  belongs to. Recorded so the targets can be settled later; nothing renders
+   *  them yet. */
+  entry_nav?: number
+  entry_nav_date?: string
 }
 
 export type RecommendationAction = {

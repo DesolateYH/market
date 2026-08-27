@@ -179,6 +179,53 @@ describe('RecommendationTab', () => {
     expect(screen.queryByText('AI 调仓说明')).not.toBeInTheDocument()
   })
 
+  /**
+   * A target resting on three corroborating kinds of evidence and one resting on a
+   * single signal must not read as equally certain. The number is the model's own,
+   * and until the scorecard exists it is unchecked — but hiding it makes every
+   * target look equally sure, which is the stronger misstatement.
+   */
+  it('shows how sure the model was about each target', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.getRecommendationRun).mockResolvedValueOnce({
+      id: 'r1', portfolio_id: 'p1', status: 'completed', risk_profile: 'balanced', cash_amount: 200,
+      total_asset_amount: 1200, report: '', warnings: [], created_at: '2026-08-27T08:00:00Z', error_message: '',
+      targets: [{ code: '510300', name: '沪深300ETF', target_weight: 0.25, reason: '宽基', risk_note: '', is_new: true, is_new_sector: false, validated: true, confidence: 85 }],
+      actions: [{ type: 'buy', code: '510300', name: '沪深300ETF', amount: 150, current_weight: 0, target_weight: 0.25, reason: '宽基', executable: true }],
+    } as never)
+    renderTab()
+    expect(await screen.findByText('置信度 85')).toBeInTheDocument()
+  })
+
+  // Every run generated before the field existed has no confidence. Rendering 0
+  // there would put a sentence in the model's mouth — "no conviction whatsoever" —
+  // that it never said.
+  it('says nothing when the model gave no confidence', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.getRecommendationRun).mockResolvedValueOnce({
+      id: 'r1', portfolio_id: 'p1', status: 'completed', risk_profile: 'balanced', cash_amount: 200,
+      total_asset_amount: 1200, report: '', warnings: [], created_at: '2026-08-27T08:00:00Z', error_message: '',
+      targets: [{ code: '510300', name: '沪深300ETF', target_weight: 0.25, reason: '宽基', risk_note: '', is_new: true, is_new_sector: false, validated: true }],
+      actions: [{ type: 'buy', code: '510300', name: '沪深300ETF', amount: 150, current_weight: 0, target_weight: 0.25, reason: '宽基', executable: true }],
+    } as never)
+    renderTab()
+    await waitFor(() => expect(screen.getByText('沪深300ETF')).toBeInTheDocument())
+    expect(screen.queryByText(/置信度/)).not.toBeInTheDocument()
+  })
+
+  // Zero is a statement the model did make, and it is the one most worth seeing.
+  it('shows a confidence of zero rather than treating it as absent', async () => {
+    const api = await import('@/lib/recommendation-api')
+    vi.mocked(api.getRecommendationRun).mockResolvedValueOnce({
+      id: 'r1', portfolio_id: 'p1', status: 'completed', risk_profile: 'balanced', cash_amount: 200,
+      total_asset_amount: 1200, report: '', warnings: [], created_at: '2026-08-27T08:00:00Z', error_message: '',
+      targets: [{ code: '510300', name: '沪深300ETF', target_weight: 0.25, reason: '宽基', risk_note: '', is_new: true, is_new_sector: false, validated: true, confidence: 0 }],
+      actions: [{ type: 'buy', code: '510300', name: '沪深300ETF', amount: 150, current_weight: 0, target_weight: 0.25, reason: '宽基', executable: true }],
+    } as never)
+    renderTab()
+    expect(await screen.findByText('置信度 0')).toBeInTheDocument()
+  })
+
   it('shows the target risk note under the action reason', async () => {
     const api = await import('@/lib/recommendation-api')
     vi.mocked(api.getRecommendationRun).mockResolvedValueOnce({

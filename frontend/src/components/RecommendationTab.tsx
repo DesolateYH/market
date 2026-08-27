@@ -9,6 +9,7 @@ import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState } from '@/components/states'
 import { useTaskCenter } from '@/components/task-center-context'
+import { ConfidenceBar } from '@/components/ConfidenceBar'
 import {
   executeRecommendation,
   getRecommendationRun,
@@ -280,6 +281,14 @@ function ActionGroup({
                 <div className="text-xs text-muted-foreground">{action.code}</div>
               </div>
               <div className="text-muted-foreground">
+                {/* Reads as "this call, at NN confidence: <reason>". It belongs
+                    with the claim, not with the money column on the right —
+                    that one answers how much to invest, not how hard the
+                    argument is. `!= null` because a confidence of 0 is a
+                    statement the model made and the one most worth seeing. */}
+                {target?.confidence != null ? (
+                  <div className="mb-0.5"><ConfidenceBar value={target.confidence} /></div>
+                ) : null}
                 {action.reason}
                 {/* The AI's reason and what the risk rules then did to the
                     amount are two different claims. Run together after a 「·」

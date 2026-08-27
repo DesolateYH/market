@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { InlineEmpty } from '@/components/states'
+import { ConfidenceBar } from '@/components/ConfidenceBar'
 import type { AssetDetail } from '@/lib/ask-api'
 import {
   listRunVerdicts,
@@ -22,17 +23,6 @@ const ACTION_CLASS: Record<VerdictAction, string> = {
   trim: 'bg-[color-mix(in_srgb,var(--down)_15%,transparent)] text-(--down)',
   hold: 'bg-muted text-muted-foreground',
   watch: 'bg-muted text-muted-foreground',
-}
-
-function ConfidenceBar({ value }: { value: number }) {
-  return (
-    <div className="flex items-center gap-2">
-      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted" aria-hidden>
-        <div className="h-full rounded-full bg-foreground/60" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
-      </div>
-      <span className="text-xs tabular-nums text-muted-foreground">置信度 {value}</span>
-    </div>
-  )
 }
 
 function VerdictCard({ verdict }: { verdict: Verdict }) {
