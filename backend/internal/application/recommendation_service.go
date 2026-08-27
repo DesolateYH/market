@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 
 	"market-backend/internal/domain"
@@ -293,8 +295,21 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 	// to that position, breaking the per-asset weight cap. The industry path
 	// already dedupes for the same reason.
 	seen := map[string]struct{}{}
+	// Counted rather than warned per target: one line at the end says a prompt
+	// regression happened, where a line per row would drown the risk-rule warnings
+	// this same list carries.
+	missingConfidence := 0
 	for _, target := range targets {
 		target.Code = domain.NormalizeCode(target.Code)
+		// Clamped rather than rejected. A model that answers 150 has still ranked
+		// this target above the others, and dropping the position over a formatting
+		// slip would cost a holding for nothing.
+		if target.Confidence != nil {
+			clamped := min(100, max(0, *target.Confidence))
+			target.Confidence = &clamped
+		} else if target.Code != "" {
+			missingConfidence++
+		}
 		if _, dup := seen[target.Code]; dup && target.Code != "" {
 			warnings = append(warnings, fmt.Sprintf("AI 重复推荐了 %s，已忽略重复项", target.Code))
 			continue
@@ -338,6 +353,17 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 		if quote.Name != "" {
 			target.Name = quote.Name
 		}
+		// Captured here because this is the only moment it exists: the quote goes
+		// out of scope with the run, and a target written without it can never be
+		// settled. Absent stays absent — a zero would be used as a divisor once the
+		// settlement lands and would report an unevaluable fund as a +∞% triumph.
+		//
+		// Cumulative net value only. Unit net value drops by the dividend on a
+		// distribution date, so a return computed from it reads a payout as a loss.
+		if nav, err := strconv.ParseFloat(strings.TrimSpace(quote.AccumulatedNetValue), 64); err == nil && nav > 0 {
+			target.EntryNav = &nav
+			target.EntryNavDate = quote.Date
+		}
 		if target.IsNew {
 			target.IsNewSector = isNewSectorTarget(target.Name, covered)
 			if warn := chaseHighWarning(quote); warn != "" {
@@ -345,6 +371,9 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 			}
 		}
 		out = append(out, target)
+	}
+	if missingConfidence > 0 {
+		warnings = append(warnings, fmt.Sprintf("AI 有 %d 只标的没给置信度", missingConfidence))
 	}
 	return out, warnings, nil
 }
