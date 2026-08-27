@@ -1,4 +1,5 @@
 import { createClient } from './http'
+import { streamPostJSON } from './stream-post'
 
 // One model call behind a snapshot the server assembles (quotes, look-through,
 // verdicts, news). The assembly alone can take several seconds.
@@ -18,17 +19,26 @@ export type AskResult = {
   context_notes: string[]
 }
 
+/**
+ * Asks one question about a portfolio.
+ *
+ * With `onDelta` the answer streams back over `fetch` and the caller sees it
+ * being written; without it the request stays on axios, which keeps every
+ * existing caller and its test untouched. Either way the resolved value is the
+ * same object, because the stream's final line carries exactly it.
+ */
 export async function askPortfolio(
   portfolioId: string,
   question: string,
   history: AskTurn[],
   signal?: AbortSignal,
+  onDelta?: (text: string) => void,
 ): Promise<AskResult> {
-  const { data } = await client.post<AskResult>(
-    `/portfolios/${encodeURIComponent(portfolioId)}/ask`,
-    { question, history },
-    { signal },
-  )
+  const path = `/portfolios/${encodeURIComponent(portfolioId)}/ask`
+  if (onDelta) {
+    return streamPostJSON<AskResult>(path, { question, history }, { signal, onDelta })
+  }
+  const { data } = await client.post<AskResult>(path, { question, history }, { signal })
   return data
 }
 

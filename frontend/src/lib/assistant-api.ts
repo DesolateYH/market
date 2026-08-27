@@ -1,4 +1,5 @@
 import { createClient } from './http'
+import { streamPostJSON } from './stream-post'
 import type { AlertMetric, AlertSeverity, Comparator } from './alert-api'
 import type { ChatMessage } from './assistant-history'
 
@@ -134,11 +135,22 @@ export type AssistantTurnResult = {
 
 export type AssistantApplyResult = { applied?: string; problems?: string[] }
 
+/**
+ * One chat turn.
+ *
+ * With `onDelta` the reply streams back over `fetch`, so the reader watches it
+ * being written instead of waiting for the whole thing; without it the request
+ * stays on axios. Only the two question intents produce prose — a proposal turn
+ * comes back as cards and simply never calls onDelta.
+ */
 export async function assistantTurn(body: {
   message: string
   portfolio_id?: string
   history: ChatMessage[]
-}, signal?: AbortSignal): Promise<AssistantTurnResult> {
+}, signal?: AbortSignal, onDelta?: (text: string) => void): Promise<AssistantTurnResult> {
+  if (onDelta) {
+    return streamPostJSON<AssistantTurnResult>('/assistant/turn', body, { signal, onDelta })
+  }
   return (await client.post<AssistantTurnResult>('/assistant/turn', body, { signal })).data
 }
 
