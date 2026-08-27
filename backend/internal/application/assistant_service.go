@@ -141,6 +141,18 @@ type AssistantTurnResult struct {
 func (s *AssistantService) Turn(
 	ctx context.Context, userID string, cmd AssistantTurnCommand,
 ) (AssistantTurnResult, error) {
+	return s.TurnStream(ctx, userID, cmd, nil)
+}
+
+// TurnStream is Turn with the answer handed over as the model writes it.
+//
+// Only the two question intents have prose to stream; a proposal intent produces
+// cards, so onDelta is not passed down those branches at all. The router call
+// itself never streams — it is a classifier answering in JSON, and its wait is
+// the silent stretch the reader sees before the first word.
+func (s *AssistantService) TurnStream(
+	ctx context.Context, userID string, cmd AssistantTurnCommand, onDelta func(string),
+) (AssistantTurnResult, error) {
 	message := strings.TrimSpace(cmd.Message)
 	if message == "" {
 		return AssistantTurnResult{}, fmt.Errorf("%w：请输入内容", domain.ErrInvalidPortfolio)
@@ -171,10 +183,10 @@ func (s *AssistantService) Turn(
 	}
 
 	if route.Intent == IntentAsk {
-		return s.answer(ctx, userID, message, route, index, history)
+		return s.answer(ctx, userID, message, route, index, history, onDelta)
 	}
 	if route.Intent == IntentAskAccount {
-		return s.answerAccount(ctx, userID, message, history)
+		return s.answerAccount(ctx, userID, message, history, onDelta)
 	}
 	if route.Intent == IntentUnknown || route.Intent == IntentImportHoldings {
 		reply := route.Reply
@@ -314,7 +326,7 @@ func (s *AssistantService) extract(
 // account-wide question has nothing to be answered from.
 func (s *AssistantService) answer(
 	ctx context.Context, userID, message string, route AssistantRoute,
-	index AssistantIndex, history []AssistantTurnMessage,
+	index AssistantIndex, history []AssistantTurnMessage, onDelta func(string),
 ) (AssistantTurnResult, error) {
 	if s.ask == nil {
 		return AssistantTurnResult{Reply: "本服务没有开启问答。", Proposals: []domain.Proposal{}}, nil
@@ -335,12 +347,15 @@ func (s *AssistantService) answer(
 		return AssistantTurnResult{Reply: whichPortfolioReply(len(index.Books)), Proposals: []domain.Proposal{}}, nil
 	}
 
-	result, err := s.ask.Ask(ctx, userID, AskCommand{
+	result, err := s.askBook(ctx, userID, AskCommand{
 		PortfolioID: portfolioID, Question: message, History: askTurnsFrom(history),
-	})
+	}, onDelta)
 	if err != nil {
 		return AssistantTurnResult{}, err
 	}
+	// The notes are appended after the model is done, so they reach the reader
+	// only in the final result — never as a delta. The drawer replaces its
+	// streaming buffer with this reply on done, so they land exactly once.
 	reply := result.Answer
 	notes := result.ContextNotes
 	if usedOnly != "" {
@@ -470,7 +485,7 @@ func (s *AssistantService) markDuplicateTrades(
 // a question about a book, and sending it to the per-book path produced 「先告诉我
 // 是哪个组合」 — a demand the question cannot satisfy.
 func (s *AssistantService) answerAccount(
-	ctx context.Context, userID, message string, history []AssistantTurnMessage,
+	ctx context.Context, userID, message string, history []AssistantTurnMessage, onDelta func(string),
 ) (AssistantTurnResult, error) {
 	if s.askAccount == nil {
 		return AssistantTurnResult{
@@ -478,9 +493,9 @@ func (s *AssistantService) answerAccount(
 			Proposals: []domain.Proposal{},
 		}, nil
 	}
-	result, err := s.askAccount.AskAccount(ctx, userID, AskCommand{
+	result, err := s.askWholeAccount(ctx, userID, AskCommand{
 		Question: message, History: askTurnsFrom(history),
-	})
+	}, onDelta)
 	if err != nil {
 		return AssistantTurnResult{}, err
 	}
@@ -490,6 +505,33 @@ func (s *AssistantService) answerAccount(
 		reply += "\n\n（" + strings.Join(result.ContextNotes, "；") + "）"
 	}
 	return AssistantTurnResult{Reply: reply, Proposals: []domain.Proposal{}}, nil
+}
+
+// assistantAskStreamer / assistantAskAccountStreamer are the optional streaming
+// halves of AssistantAsk / AssistantAskAccount. Asserted rather than required,
+// so a build wired with a non-streaming port keeps working.
+type assistantAskStreamer interface {
+	AskStream(ctx context.Context, userID string, cmd AskCommand, onDelta func(string)) (AskResult, error)
+}
+
+type assistantAskAccountStreamer interface {
+	AskAccountStream(ctx context.Context, userID string, cmd AskCommand, onDelta func(string)) (AskResult, error)
+}
+
+func (s *AssistantService) askBook(ctx context.Context, userID string, cmd AskCommand,
+	onDelta func(string)) (AskResult, error) {
+	if streamer, ok := s.ask.(assistantAskStreamer); ok && onDelta != nil {
+		return streamer.AskStream(ctx, userID, cmd, onDelta)
+	}
+	return s.ask.Ask(ctx, userID, cmd)
+}
+
+func (s *AssistantService) askWholeAccount(ctx context.Context, userID string, cmd AskCommand,
+	onDelta func(string)) (AskResult, error) {
+	if streamer, ok := s.askAccount.(assistantAskAccountStreamer); ok && onDelta != nil {
+		return streamer.AskAccountStream(ctx, userID, cmd, onDelta)
+	}
+	return s.askAccount.AskAccount(ctx, userID, cmd)
 }
 
 // askTurnsFrom pairs the drawer's flat message list back into exchanges. A trailing
