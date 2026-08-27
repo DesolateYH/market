@@ -164,7 +164,9 @@ HTTP 状态码只能在响应体之前发一次。规则：
 export async function readNDJSON(res: Response, onLine: (obj: unknown) => void): Promise<void>
 ```
 
-`askPortfolio` / `assistantTurn` / `assistantTurnWithImage` 各加一个可选的末位 `onDelta?: (text: string) => void`。不传就不订阅增量，`done` 之后照旧返回结果对象——签名向后兼容，测试和别的调用方不受影响。
+`askPortfolio` / `assistantTurn` 各加一个可选的末位 `onDelta?: (text: string) => void`。不传就不订阅增量，`done` 之后照旧返回结果对象——签名向后兼容，测试和别的调用方不受影响。
+
+**`assistantTurnWithImage` 不改**（写计划时收窄的范围）。带图那一轮产出的是识别任务和卡片，没有长文本可流；改它只会把 multipart + fetch 的复杂度引进来换零收益。后端 `TurnWithImage` 同样一行不动。
 
 `signal` 继续透传，只是从 axios config 挪到 `fetch(url, { signal })`。
 
