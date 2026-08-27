@@ -12,14 +12,22 @@ type ListRowProps = {
   value?: ReactNode
   /** Under the value. Usually a Delta. */
   meta?: ReactNode
+  /** Before the name: a checkbox, an avatar, a colour swatch. */
+  leading?: ReactNode
+  /**
+   * Set on a row that toggles rather than goes somewhere. It becomes a
+   * `aria-pressed` button and drops the chevron, which promises a destination.
+   */
+  pressed?: boolean
   to?: string
   onClick?: () => void
   className?: string
 }
 
-function Body({ title, subtitle, value, meta }: Omit<ListRowProps, 'to' | 'onClick' | 'className'>) {
+function Body({ title, subtitle, value, meta, leading }: Pick<ListRowProps, 'title' | 'subtitle' | 'value' | 'meta' | 'leading'>) {
   return (
     <>
+      {leading}
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{title}</div>
         {subtitle != null && (
@@ -48,7 +56,7 @@ function Body({ title, subtitle, value, meta }: Omit<ListRowProps, 'to' | 'onCli
  *
  * The fields a row cannot show live on the detail page `to` points at.
  */
-export function ListRow({ to, onClick, className, ...body }: ListRowProps) {
+export function ListRow({ to, onClick, className, pressed, ...body }: ListRowProps) {
   const shell = cn(
     'flex w-full items-center gap-3 px-4 py-3 text-left',
     (to || onClick) && 'active:bg-accent',
@@ -66,9 +74,10 @@ export function ListRow({ to, onClick, className, ...body }: ListRowProps) {
 
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={shell}>
+      <button type="button" onClick={onClick} aria-pressed={pressed} className={shell}>
         <Body {...body} />
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" />
+        {/* A toggle has no destination, and a chevron promises one. */}
+        {pressed == null && <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" />}
       </button>
     )
   }

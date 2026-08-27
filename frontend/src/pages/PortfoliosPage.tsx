@@ -21,11 +21,19 @@ import { openDownload } from '@/lib/auth-token'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { PortfolioList } from '@/mobile/PortfolioList'
+import { PortfolioCompare } from '@/mobile/PortfolioCompare'
+
+/** How many books a phone can put side by side before a column stops being readable. */
+const MOBILE_COMPARE_MAX = 3
 
 export function PortfoliosPage() {
   const isMobile = useIsMobile()
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
   const [comparing, setComparing] = useState<string[]>([])
+  // Selection is a mode on a phone: a checkbox on every row would cost the
+  // reading view 28px per book for something used occasionally. On a desktop the
+  // checkbox lives in the corner of each card and there is no mode at all.
+  const [picking, setPicking] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const [restoreNote, setRestoreNote] = useState('')
   const [restoreError, setRestoreError] = useState('')
@@ -110,6 +118,10 @@ export function PortfoliosPage() {
   const selected = (data ?? []).filter((p) => comparing.includes(p.id))
   const rows = selected.map((p) => compareRow(p, quoteByCode))
   const overlap = sharedCodes(selected)
+  // Beyond three the transposed columns are ~70px, which is not enough for a
+  // money figure — so the phone says to drop one rather than render something
+  // illegible. The desktop table scrolls and has no such limit.
+  const compareOverflow = isMobile && rows.length > MOBILE_COMPARE_MAX
 
   return (
     <div className="space-y-5">
@@ -118,6 +130,20 @@ export function PortfoliosPage() {
         title="组合"
         actions={
           <>
+            {/* Comparison was unreachable on a phone: the checkbox that feeds it
+                lives in the corner of a desktop card, and the phone list has no
+                cards. This is the way in. */}
+            {isMobile && (
+              <Button
+                variant={picking ? 'default' : 'outline'}
+                onClick={() => {
+                  setPicking((v) => !v)
+                  if (picking) setComparing([])
+                }}
+              >
+                {picking ? '完成对比' : '对比组合'}
+              </Button>
+            )}
             {/* Per-portfolio export is no use as a backup of an account with
                 several books. A backup nobody can enumerate is one nobody can
                 rely on, so the title names exactly what is in the file — and
@@ -172,7 +198,30 @@ export function PortfoliosPage() {
         <EmptyState icon={<Briefcase className="h-8 w-8" />} title="还没有组合。点击「新建组合」开始。" />
       )}
 
-      {rows.length >= 2 && (
+      {/* Transposed on a phone: eight columns at minWidth={640} put 今日, 已实现
+          and 合计盈亏 — the columns anyone opens a comparison for — off a 390px
+          screen. See mobile/PortfolioCompare for why it is not a row per book. */}
+      {isMobile && rows.length >= 2 && (
+        compareOverflow ? (
+          <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            手机上一次最多对比 {MOBILE_COMPARE_MAX} 个组合，再多每一列就窄到读不出金额了。
+            现在选了 {rows.length} 个，去掉 {rows.length - MOBILE_COMPARE_MAX} 个再看。
+          </p>
+        ) : (
+          <PortfolioCompare
+            rows={rows}
+            sharedCodes={overlap}
+            dayPnLBy={(id) => {
+              const row = rows.find((r) => r.id === id)!
+              return { pnl: row.dayPnL, pct: row.dayPct }
+            }}
+            realizedBy={(id) => realizedById.get(id)?.realized_pnl}
+            totalBy={(id) => realizedById.get(id)?.total_pnl}
+          />
+        )
+      )}
+
+      {!isMobile && rows.length >= 2 && (
         <Card>
           <CardHeader className="flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">对比 {rows.length} 个组合</CardTitle>
@@ -253,7 +302,12 @@ export function PortfoliosPage() {
           cards carry nine figures each, which is a screen and a half per book on
           a 390px viewport — see mobile/PortfolioList for what a row keeps. */}
       {isMobile ? (
-        <PortfolioList portfolios={visible} dayPnLOf={(p) => bookDayPnL(p.holdings, quoteByCode)} />
+        <PortfolioList
+          portfolios={visible}
+          dayPnLOf={(p) => bookDayPnL(p.holdings, quoteByCode)}
+          comparing={picking ? comparing : null}
+          onToggleCompare={toggleCompare}
+        />
       ) : (
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {visible.map((p) => {

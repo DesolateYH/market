@@ -1,6 +1,8 @@
+import { Check } from 'lucide-react'
 import { Delta } from '@/components/Delta'
 import { RISK_LABELS, type PortfolioListItem } from '@/lib/portfolio-api'
 import { formatMoney } from '@/lib/format-number'
+import { cn } from '@/lib/utils'
 import { ListRow } from './ListRow'
 import { ListSection } from './ListSection'
 
@@ -16,20 +18,45 @@ import { ListSection } from './ListSection'
  * P&L, and how many positions it holds. Everything else is one tap away on the
  * book's own page, which is where you were going anyway.
  */
-export function PortfolioList({ portfolios, dayPnLOf }: {
+export function PortfolioList({ portfolios, dayPnLOf, comparing, onToggleCompare }: {
   portfolios: PortfolioListItem[]
   dayPnLOf: (p: PortfolioListItem) => number | null
+  /**
+   * The ids picked for comparison, or null when not comparing.
+   *
+   * The desktop puts a permanent checkbox on every card. A phone row has no
+   * corner to hide one in, and a checkbox on every row costs the reading view
+   * 28px per book for something used occasionally — so selection is a mode:
+   * while it is on, a row toggles instead of navigating.
+   */
+  comparing?: string[] | null
+  onToggleCompare?: (id: string) => void
 }) {
+  const selecting = comparing != null
   return (
     <ListSection>
       {portfolios.map((p) => {
         const dayPnL = dayPnLOf(p)
         const risk = RISK_LABELS[p.risk_profile]
+        const picked = selecting && comparing.includes(p.id)
         return (
           <ListRow
             key={p.id}
-            to={`/portfolios/${p.id}`}
-            className={p.archived_at ? 'opacity-60' : undefined}
+            to={selecting ? undefined : `/portfolios/${p.id}`}
+            onClick={selecting ? () => onToggleCompare?.(p.id) : undefined}
+            pressed={selecting ? picked : undefined}
+            className={cn(p.archived_at && 'opacity-60', picked && 'bg-accent')}
+            leading={selecting ? (
+              <span
+                aria-hidden
+                className={cn(
+                  'flex size-5 shrink-0 items-center justify-center rounded border',
+                  picked ? 'border-primary bg-primary text-primary-foreground' : 'border-input',
+                )}
+              >
+                {picked ? <Check className="size-3.5" /> : null}
+              </span>
+            ) : undefined}
             title={p.name}
             subtitle={
               <>

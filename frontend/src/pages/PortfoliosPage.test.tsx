@@ -237,6 +237,89 @@ describe('PortfoliosPage comparison', () => {
     await user.click(screen.getByRole('button', { name: '清除对比' }))
     expect(screen.queryByRole('table')).toBeNull()
   })
+
+  describe('在手机上', () => {
+    // The checkbox that feeds the comparison lives in the corner of a desktop
+    // card, and the phone list has no cards — so comparison could not be
+    // reached at all from a phone.
+    it('先有一个进得去的入口，选中后行变成开关', async () => {
+      const user = userEvent.setup()
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+        // Not a checkbox on every row: that costs the reading view 28px per book.
+        expect(screen.queryByLabelText('对比 Growth')).toBeNull()
+        // Until the mode is on, a row still goes to its book.
+        expect(screen.getByRole('link', { name: /Growth/ })).toHaveAttribute('href', '/portfolios/p1')
+
+        await user.click(screen.getByRole('button', { name: '对比组合' }))
+        const row = screen.getByRole('button', { name: /Growth/ })
+        expect(row).toHaveAttribute('aria-pressed', 'false')
+        await user.click(row)
+        expect(screen.getByRole('button', { name: /Growth/ })).toHaveAttribute('aria-pressed', 'true')
+      })
+    })
+
+    // Transposed: the two figures being compared have to sit on one line, or the
+    // reader is doing in their head the thing they opened a comparison to avoid.
+    it('对比表转置：一行一个指标，一列一本账', async () => {
+      const user = userEvent.setup()
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+        await user.click(screen.getByRole('button', { name: '对比组合' }))
+        await user.click(screen.getByRole('button', { name: /Growth/ }))
+        await user.click(screen.getByRole('button', { name: /Steady/ }))
+
+        // No table at all — 640px of columns is what this replaces.
+        expect(screen.queryByRole('table')).toBeNull()
+        const totals = screen.getByText('总资产').parentElement!
+        expect(totals).toHaveTextContent('1,200')
+        expect(totals).toHaveTextContent('5,000')
+        expect(screen.getByText(/共同持仓/)).toHaveTextContent('600519')
+      })
+    })
+
+    // Four columns on a 390px screen is ~70px each, which is not enough for a
+    // money figure — say so rather than render something illegible.
+    it('超过三个组合时说清楚要去掉几个，而不是挤成一团', async () => {
+      const user = userEvent.setup()
+      vi.mocked(listPortfolios).mockResolvedValue(
+        Array.from({ length: 4 }, (_, i) => ({
+          id: `p${i}`, name: `账${i}`, cash_amount: 0, risk_profile: 'balanced',
+          holdings_count: 1, invested_amount: 1000,
+          holdings: [{ code: '600519', amount: 1000 }], created_at: 0, updated_at: 0,
+        })) as never,
+      )
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getByText('账0')).toBeInTheDocument())
+        await user.click(screen.getByRole('button', { name: '对比组合' }))
+        for (const name of ['账0', '账1', '账2', '账3']) {
+          await user.click(screen.getByRole('button', { name: new RegExp(name) }))
+        }
+        expect(screen.getByText(/一次最多对比 3 个组合/)).toHaveTextContent('去掉 1 个再看')
+      })
+    })
+
+    // Leaving the mode is also how the selection is dropped: two controls for
+    // one state is how they end up disagreeing.
+    it('「完成对比」既退出模式也清掉选择', async () => {
+      const user = userEvent.setup()
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getByText('Growth')).toBeInTheDocument())
+        await user.click(screen.getByRole('button', { name: '对比组合' }))
+        await user.click(screen.getByRole('button', { name: /Growth/ }))
+        await user.click(screen.getByRole('button', { name: /Steady/ }))
+        expect(screen.getByText('总资产')).toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', { name: '完成对比' }))
+        expect(screen.queryByText('总资产')).toBeNull()
+        expect(screen.getByRole('link', { name: /Growth/ })).toBeInTheDocument()
+      })
+    })
+  })
 })
 
 describe('PortfoliosPage backup', () => {
