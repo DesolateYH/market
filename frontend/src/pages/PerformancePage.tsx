@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -10,6 +11,9 @@ import { ToggleButton } from '@/components/ui/toggle'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { MobileChart, type ChartSeries } from '@/mobile/MobileChart'
+import { StatRow } from '@/mobile/StatRow'
 import { chartAxisProps, chartGridStroke, chartTooltipProps } from '@/lib/chart-theme'
 import { getPerformance, listBenchmarks, performanceExportUrl, recordSnapshot, type PerfRange } from '@/lib/performance-api'
 import { getApiErrorMessage } from '@/lib/api'
@@ -48,7 +52,88 @@ function findSplitSuspect(points: { t: string; cumulative_return_pct: number }[]
   return worst
 }
 
+type PerfStat = {
+  label: string
+  /** Null when the server withheld the figure; `unavailable` then says why. */
+  value: ReactNode | null
+  hints?: ReactNode[]
+  unavailable?: string
+}
+
+/**
+ * A chart in a Card on a desktop, and full-bleed with a one-line key on a phone.
+ *
+ * The phone half is `mobile/MobileChart`; this only chooses between the two, so
+ * the recharts children are written once.
+ */
+function ChartFrame({ title, series = [], height = 200, children }: {
+  title: string
+  series?: ChartSeries[]
+  height?: number
+  children: ReactNode
+}) {
+  const isMobile = useIsMobile()
+  if (isMobile) {
+    return <MobileChart title={title} series={series} height={height}>{children}</MobileChart>
+  }
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">{title}</CardTitle></CardHeader>
+      <CardContent>
+        <ResponsiveContainer width="100%" height={height}>{children as never}</ResponsiveContainer>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** The six figures, as cards on a desktop and as rows on a phone. */
+function PerfStats({ stats }: { stats: PerfStat[] }) {
+  const isMobile = useIsMobile()
+
+  if (isMobile) {
+    return (
+      <div>
+        {stats.map((stat) => (
+          <StatRow
+            key={stat.label}
+            label={stat.label}
+            // A dash rather than the note in the value slot: the notes are a
+            // sentence long and the slot is one right-aligned line. The reason
+            // moves directly underneath, where it is still the first thing read
+            // after the dash.
+            value={stat.value ?? <span className="text-muted-foreground">—</span>}
+            hints={stat.unavailable ? [stat.unavailable, ...(stat.hints ?? [])] : stat.hints}
+          />
+        ))}
+      </div>
+    )
+  }
+
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {stats.map((stat) => (
+        <Card key={stat.label} data-testid={`stat-${stat.label}`}>
+          <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">{stat.label}</CardTitle></CardHeader>
+          <CardContent>
+            {stat.value == null ? (
+              <p className="text-sm text-muted-foreground">{stat.unavailable}</p>
+            ) : (
+              <>
+                <div className="text-2xl font-bold text-foreground [&>span]:text-2xl [&>span]:font-bold">{stat.value}</div>
+                {stat.hints?.map((hint, i) => (
+                  <p key={i} className={i === 0 ? 'mt-1 text-xs text-muted-foreground' : 'text-xs text-muted-foreground'}>{hint}</p>
+                ))}
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  )
+}
+
 export function PerformancePage() {
+  const isMobile = useIsMobile()
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
   const rangeParam = params.get('range')
@@ -176,65 +261,46 @@ export function PerformancePage() {
 
       {data && data.count > 1 && (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">累计收益</CardTitle></CardHeader><CardContent><Delta className="text-2xl font-bold" value={data.cumulative_return_pct} percent /></CardContent></Card>
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">最大回撤</CardTitle></CardHeader>
-              <CardContent>
-                <Delta className="text-2xl font-bold" value={-Math.abs(data.max_drawdown_pct)} percent />
-                <p className="mt-1 text-xs text-muted-foreground">从区间内最高点回落的最大幅度（最难受的时候亏了多少）</p>
-              </CardContent>
-            </Card>
-            {bench && (
-              <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">超额收益 (对比{bench.name})</CardTitle></CardHeader>
-                <CardContent>
-                  <Delta className="text-2xl font-bold" value={bench.excess_return_pct} percent />
-                  <p className="mt-1 text-xs text-muted-foreground">本组合收益率减去基准同期收益率</p>
-                  <p className="text-xs text-muted-foreground">{bench.name} 同期 {bench.cumulative_return_pct >= 0 ? '+' : ''}{bench.cumulative_return_pct.toFixed(2)}%</p>
-                </CardContent>
-              </Card>
-            )}
-            {/* Both figures are withheld by the server rather than zeroed when the
-                window cannot support them, so the card shows the reason it was
-                given: a blank reads as an outage and a 0 reads as a flat
-                portfolio. */}
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">年化收益</CardTitle></CardHeader>
-              <CardContent>
-                {data.annualized_return_pct == null ? (
-                  <p className="text-sm text-muted-foreground">{data.annualized_return_note || '暂不给出'}</p>
-                ) : (
-                  <>
-                    <Delta className="text-2xl font-bold" value={data.annualized_return_pct} percent digits={2} />
-                    <p className="mt-1 text-xs text-muted-foreground">把区间收益折算成一整年的速度，用来和别的产品比</p>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">年化波动</CardTitle></CardHeader>
-              <CardContent>
-                {data.annualized_volatility_pct == null ? (
-                  <p className="text-sm text-muted-foreground">{data.volatility_note || '暂不给出'}</p>
-                ) : (
-                  <>
-                    <p className="text-2xl font-bold text-foreground tabular-nums">
-                      {data.annualized_volatility_pct.toFixed(2)}%
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">同样的年化收益，波动越大越难拿住</p>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">观测点</CardTitle></CardHeader>
-              <CardContent>
-                <p className="text-2xl font-bold text-foreground">{data.count}</p>
-                <p className="mt-1 text-xs text-muted-foreground">用于画曲线的市值记录天数</p>
-              </CardContent>
-            </Card>
-          </div>
+          {/* One description of the six figures, rendered as cards on a desktop
+              and as rows on a phone. Written once so the two presentations can
+              never drift into showing different numbers or different caveats.
+              Both annualised figures are withheld by the server rather than
+              zeroed when the window cannot support them, so the reason it gave
+              is shown in place of the number: a blank reads as an outage and a 0
+              reads as a flat portfolio. */}
+          <PerfStats
+            stats={[
+              { label: '累计收益', value: <Delta value={data.cumulative_return_pct} percent /> },
+              {
+                label: '最大回撤',
+                value: <Delta value={-Math.abs(data.max_drawdown_pct)} percent />,
+                hints: ['从区间内最高点回落的最大幅度（最难受的时候亏了多少）'],
+              },
+              ...(bench ? [{
+                label: `超额收益 (对比${bench.name})`,
+                value: <Delta value={bench.excess_return_pct} percent />,
+                hints: [
+                  '本组合收益率减去基准同期收益率',
+                  `${bench.name} 同期 ${bench.cumulative_return_pct >= 0 ? '+' : ''}${bench.cumulative_return_pct.toFixed(2)}%`,
+                ],
+              }] : []),
+              data.annualized_return_pct == null
+                ? { label: '年化收益', value: null, unavailable: data.annualized_return_note || '暂不给出' }
+                : {
+                  label: '年化收益',
+                  value: <Delta value={data.annualized_return_pct} percent digits={2} />,
+                  hints: ['把区间收益折算成一整年的速度，用来和别的产品比'],
+                },
+              data.annualized_volatility_pct == null
+                ? { label: '年化波动', value: null, unavailable: data.volatility_note || '暂不给出' }
+                : {
+                  label: '年化波动',
+                  value: <span className="tabular-nums">{data.annualized_volatility_pct.toFixed(2)}%</span>,
+                  hints: ['同样的年化收益，波动越大越难拿住'],
+                },
+              { label: '观测点', value: data.count, hints: ['用于画曲线的市值记录天数'] },
+            ]}
+          />
 
           {data.benchmark_error && <p className="text-sm text-muted-foreground">{data.benchmark_error}</p>}
 
@@ -248,20 +314,15 @@ export function PerformancePage() {
             </div>
           )}
 
-          <Card>
-            <CardHeader><CardTitle className="text-base">持仓市值曲线</CardTitle></CardHeader>
-            <CardContent>
-              <ResponsiveContainer width="100%" height={240}>
-                <AreaChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={chartGridStroke} />
-                  <XAxis dataKey="t" {...chartAxisProps} />
-                  <YAxis {...chartAxisProps} domain={['auto', 'auto']} />
-                  <Tooltip {...chartTooltipProps} formatter={(v) => formatMoney(Number(v))} />
-                  <Area type="monotone" dataKey="value" name="持仓市值" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.25} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
+          <ChartFrame title="持仓市值曲线" height={240}>
+            <AreaChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke={chartGridStroke} />
+              <XAxis dataKey="t" {...chartAxisProps} />
+              <YAxis {...chartAxisProps} domain={['auto', 'auto']} />
+              <Tooltip {...chartTooltipProps} formatter={(v) => formatMoney(Number(v))} />
+              <Area type="monotone" dataKey="value" name="持仓市值" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.25} />
+            </AreaChart>
+          </ChartFrame>
 
           {monthly.length > 1 && (
             <Card>
@@ -287,37 +348,35 @@ export function PerformancePage() {
             </Card>
           )}
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader><CardTitle className="text-base">累计收益率 (%)</CardTitle></CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={200}>
-                  <LineChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={chartGridStroke} />
-                    <XAxis dataKey="t" {...chartAxisProps} />
-                    <YAxis {...chartAxisProps} />
-                    <Tooltip {...chartTooltipProps} formatter={(v) => `${Number(v).toFixed(2)}%`} />
-                    {bench && <Legend />}
-                    <Line type="monotone" dataKey="ret" name="本组合" stroke="hsl(var(--primary))" dot={false} />
-                    {bench && <Line type="monotone" dataKey="bench" name={bench.name} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 3" dot={false} connectNulls={false} />}
-                  </LineChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader><CardTitle className="text-base">回撤 (%)</CardTitle></CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={200}>
-                  <AreaChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={chartGridStroke} />
-                    <XAxis dataKey="t" {...chartAxisProps} />
-                    <YAxis {...chartAxisProps} />
-                    <Tooltip {...chartTooltipProps} formatter={(v) => `${Number(v).toFixed(2)}%`} />
-                    <Area type="monotone" dataKey="dd" name="回撤" stroke="hsl(var(--down))" fill="hsl(var(--down))" fillOpacity={0.2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
+          <div className="grid grid-cols-1 gap-4 max-md:gap-5 lg:grid-cols-2">
+            <ChartFrame
+              title="累计收益率 (%)"
+              series={bench ? [
+                { label: '本组合', color: 'hsl(var(--primary))' },
+                { label: bench.name, color: 'hsl(var(--muted-foreground))', dashed: true },
+              ] : []}
+            >
+              <LineChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke={chartGridStroke} />
+                <XAxis dataKey="t" {...chartAxisProps} />
+                <YAxis {...chartAxisProps} />
+                <Tooltip {...chartTooltipProps} formatter={(v) => `${Number(v).toFixed(2)}%`} />
+                {/* Only on a desktop: on a phone the same key is one line beside
+                    the title, where it costs no plot height. */}
+                {bench && !isMobile && <Legend />}
+                <Line type="monotone" dataKey="ret" name="本组合" stroke="hsl(var(--primary))" dot={false} />
+                {bench && <Line type="monotone" dataKey="bench" name={bench.name} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 3" dot={false} connectNulls={false} />}
+              </LineChart>
+            </ChartFrame>
+            <ChartFrame title="回撤 (%)">
+              <AreaChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke={chartGridStroke} />
+                <XAxis dataKey="t" {...chartAxisProps} />
+                <YAxis {...chartAxisProps} />
+                <Tooltip {...chartTooltipProps} formatter={(v) => `${Number(v).toFixed(2)}%`} />
+                <Area type="monotone" dataKey="dd" name="回撤" stroke="hsl(var(--down))" fill="hsl(var(--down))" fillOpacity={0.2} />
+              </AreaChart>
+            </ChartFrame>
           </div>
         </>
       )}

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { PerformancePage } from './PerformancePage'
+import { withMobileViewport } from '@/test/viewport'
 
 vi.mock('@/lib/performance-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
@@ -345,5 +346,75 @@ describe('PerformancePage 观测点不足', () => {
     renderAt('/portfolios/p1/performance')
 
     expect(await screen.findByText('+10.00%')).toBeInTheDocument()
+  })
+
+  describe('在手机上', () => {
+    const sixFigures = {
+      points: twoPoints, cumulative_return_pct: 10, max_drawdown_pct: 4,
+      start_value: 1000, end_value: 1100, count: 2, source: 'daily',
+      annualized_return_pct: 12.5, annualized_volatility_pct: 8.25,
+    }
+
+    // Six Cards is 660px of box for six numbers — the whole screen, twice,
+    // before the reader reaches the curve they came for.
+    it('把六张统计卡收成行，数字和说明都不丢', async () => {
+      vi.mocked(getPerformance).mockResolvedValue(sixFigures as never)
+      await withMobileViewport(async () => {
+        renderAt('/portfolios/p1/performance')
+        const cumulative = await screen.findByTestId('stat-累计收益')
+        expect(cumulative.className).toContain('border-t')
+        expect(cumulative).toHaveTextContent('+10.00%')
+        // The caveats are why the bare number misleads, so they survive the shrink.
+        expect(screen.getByTestId('stat-最大回撤')).toHaveTextContent('最难受的时候亏了多少')
+        expect(screen.getByTestId('stat-年化波动')).toHaveTextContent('8.25%')
+      })
+    })
+
+    // A withheld figure has a sentence-long reason and the value slot is one
+    // right-aligned line, so the dash goes in the slot and the reason directly
+    // under it — where it is still the first thing read after the dash.
+    it('服务端不给年化时，行里是破折号，理由在下一行', async () => {
+      vi.mocked(getPerformance).mockResolvedValue({
+        ...sixFigures,
+        annualized_return_pct: null,
+        annualized_return_note: '观测窗口不足 30 天，年化会把一周的波动放大成一整年',
+      } as never)
+      await withMobileViewport(async () => {
+        renderAt('/portfolios/p1/performance')
+        const row = await screen.findByTestId('stat-年化收益')
+        expect(row).toHaveTextContent('—')
+        expect(row).toHaveTextContent('观测窗口不足 30 天')
+      })
+    })
+
+    // recharts' Legend is a centred row under the plot costing ~24px of the
+    // little height a phone chart has; the same key fits beside the title.
+    it('用标题旁的一行图例换掉 recharts 的图例', async () => {
+      vi.mocked(getPerformance).mockResolvedValue({
+        ...sixFigures,
+        benchmark: { code: 'sh000300', name: '沪深300', cumulative_return_pct: 5, excess_return_pct: 5, points: [] },
+      } as never)
+      await withMobileViewport(async () => {
+        const { container } = renderAt('/portfolios/p1/performance')
+        await screen.findByText('累计收益率 (%)')
+        expect(container.querySelector('.recharts-legend-wrapper')).toBeNull()
+        // 沪深300 appears in the 超额收益 label and in the key; the key is the
+        // one sitting next to the chart's title.
+        const key = screen.getByText('累计收益率 (%)').parentElement!
+        expect(key).toHaveTextContent('本组合')
+        expect(key).toHaveTextContent('沪深300')
+      })
+    })
+
+    // A Card's 24px each side plus the shell's 16px leaves a 390px screen ~300px
+    // of plot; full-bleed gives back a fortnight of resolution on a 90-day series.
+    it('让图表通栏，不再塞在卡片的内边距里', async () => {
+      vi.mocked(getPerformance).mockResolvedValue(sixFigures as never)
+      await withMobileViewport(async () => {
+        renderAt('/portfolios/p1/performance')
+        const title = await screen.findByText('持仓市值曲线')
+        expect(title.closest('section')?.className).toContain('-mx-4')
+      })
+    })
   })
 })
