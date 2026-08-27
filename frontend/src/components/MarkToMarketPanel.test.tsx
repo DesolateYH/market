@@ -13,6 +13,7 @@ vi.mock('@/lib/trade-api', async () => {
 import { applyMarkToMarket, previewMarkToMarket } from '@/lib/trade-api'
 import { toast } from 'sonner'
 import { acceptConfirm } from '@/test/confirm'
+import { withMobileViewport } from '@/test/viewport'
 
 const view: MarkToMarketView = {
   suggestions: [{
@@ -350,5 +351,53 @@ describe('MarkToMarketPanel 写入之后报的是真实数字', () => {
 
     await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled())
     expect(vi.mocked(toast)).not.toHaveBeenCalled()
+  })
+
+  describe('在手机上', () => {
+    // Six columns at minWidth={620} put 按行情 and 差额 off a 390px screen — and
+    // those are the two figures the reader is being asked to accept over their own.
+    it('换成列表行，价格来源和差额都写在行里', async () => {
+      vi.mocked(previewMarkToMarket).mockResolvedValue(view)
+      await withMobileViewport(async () => {
+        await open()
+        const row = (await screen.findByText('易方达消费')).closest('div.flex')!
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(row).toHaveTextContent('110022 · 5000 份 · 2.2 净值')
+        expect(row).toHaveTextContent('11,000')
+        expect(row).toHaveTextContent('现记 10,000')
+        expect(row).toHaveTextContent('+1,000')
+      })
+    })
+
+    // The desktop marks a large rewrite with a `!` carrying a title attribute,
+    // which is a tooltip no phone can open — on the screen where the reader is
+    // about to overwrite their own figures.
+    it('差得多的那行把提醒写出来，而不是一个带 tooltip 的感叹号', async () => {
+      vi.mocked(previewMarkToMarket).mockResolvedValue({
+        ...view,
+        suggestions: [{ ...view.suggestions[0], large_move: true }],
+        large_moves: 1,
+      })
+      await withMobileViewport(async () => {
+        await open()
+        expect(await screen.findByText('和你记的差得比较多，先核对一下')).toBeInTheDocument()
+      })
+    })
+
+    // An intraday estimate gets revised; a published NAV does not. Someone
+    // agreeing to overwrite their own figures is entitled to know which.
+    it('估算价仍然标出「(估)」', async () => {
+      vi.mocked(previewMarkToMarket).mockResolvedValue({
+        ...view,
+        suggestions: [{
+          ...view.suggestions[0],
+          basis: { price: 2.2, label: '估值', date: '2026-08-19', estimated: true },
+        }],
+      })
+      await withMobileViewport(async () => {
+        await open()
+        expect(await screen.findByText(/2\.2 估值\(估\)/)).toBeInTheDocument()
+      })
+    })
   })
 })

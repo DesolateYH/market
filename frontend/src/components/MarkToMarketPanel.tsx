@@ -13,6 +13,8 @@ import { Delta } from '@/components/Delta'
 import { applyMarkToMarket, previewMarkToMarket, type MarkToMarketView } from '@/lib/trade-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { formatAmount, formatMoney } from '@/lib/format-number'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { MarkToMarketList } from '@/mobile/PortfolioPanelLists'
 
 /**
  * MarkToMarketPanel offers to recompute each holding's 金额 from the ledger's share
@@ -48,6 +50,7 @@ function actionLabel(data: MarkToMarketView): string {
 }
 
 export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
+  const isMobile = useIsMobile()
   // The dashboard's staleness warning links straight here, so it opens the panel
   // rather than dropping the reader on a page with a folded section to hunt for.
   const [searchParams] = useSearchParams()
@@ -131,6 +134,10 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
                 ) : null}
 
                 {data.suggestions.length > 0 ? (
+                  // Rows on a phone. Six columns at minWidth={620} put 按行情 and
+                  // 差额 off a 390px screen — and those are the two figures the
+                  // reader is being asked to accept over their own.
+                  isMobile ? <MarkToMarketList suggestions={data.suggestions} /> : (
                   <DataTable minWidth={620}>
                     <TableHeader>
                       <TableRow className="text-left text-muted-foreground">
@@ -176,6 +183,7 @@ export function MarkToMarketPanel({ portfolioId }: { portfolioId?: string }) {
                       ))}
                     </TableBody>
                   </DataTable>
+                  )
                 ) : null}
 
                 {/* A position in the ledger that the book never listed is invisible

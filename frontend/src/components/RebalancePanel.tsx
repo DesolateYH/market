@@ -5,6 +5,8 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { Delta } from '@/components/Delta'
 import { alignTargets, currentWeights, equalWeights, rebalance } from '@/lib/rebalance'
 import { formatAmount, formatMoney } from '@/lib/format-number'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { RebalanceList } from '@/mobile/PortfolioPanelLists'
 
 type Holding = { code: string; name?: string; amount: number }
 
@@ -41,6 +43,7 @@ function storedTargets(portfolioId?: string): Record<string, string> | null {
 }
 
 export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Holding[]; cash?: number; portfolioId?: string }) {
+  const isMobile = useIsMobile()
   const [open, setOpen] = useState(false)
   const [plan, setPlan] = useState<Record<string, string>>(() => storedTargets(portfolioId) ?? {})
 
@@ -99,6 +102,17 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                 </label>
               ) : null}
             </div>
+            {/* Rows on a phone: five columns at minWidth={480} put 目标金额 and
+                调整 — the two the calculator exists to produce — off a 390px
+                screen. */}
+            {isMobile ? (
+              <RebalanceList
+                rows={rows}
+                targets={targets}
+                unset={unset}
+                onTarget={(code, value) => setPlan({ ...targets, [code]: value })}
+              />
+            ) : (
             <DataTable minWidth={480}>
               <TableHeader>
                 <TableRow className="text-left text-muted-foreground">
@@ -138,6 +152,7 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                 ))}
               </TableBody>
             </DataTable>
+            )}
             <p className={balanced ? 'text-sm text-muted-foreground' : 'text-sm text-destructive'}>
               {`合计 ${totalTargetWeight.toFixed(1)}%${balanced ? '' : '（需为 100%）'} · 可配置金额 ${formatMoney(investable)}`}
             </p>

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { PositionChangesCard } from './PositionChangesCard'
+import { withMobileViewport } from '@/test/viewport'
 import { getPositionChanges, type PositionChanges } from '@/lib/portfolio-api'
 
 vi.mock('@/lib/portfolio-api', async (importOriginal) => ({
@@ -94,5 +95,45 @@ describe('PositionChangesCard', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '近 7 天' }))
     await waitFor(() => expect(getPositionChanges).toHaveBeenCalledWith('p1', '7d'))
+  })
+
+  describe('在手机上', () => {
+    // The desktop prints `before → after` in one cell — two money figures side by
+    // side, and the widest thing on the row. On a phone the new amount is the
+    // value and the old one is context under it.
+    it('换成列表行，新金额在前，原金额在后', async () => {
+      await withMobileViewport(async () => {
+        renderCard(changes({
+          changes: [{
+            code: '110022', name: '易方达消费', kind: 'increased',
+            before_amount: 6000, after_amount: 9000, shares_delta: 500, attributed: true,
+          }],
+          unchanged: 2,
+        }))
+        const row = await screen.findByRole('link', { name: /易方达消费/ })
+        expect(screen.queryByRole('table')).toBeNull()
+        expect(row).toHaveAttribute('href', '/assets/110022')
+        expect(row).toHaveTextContent('加仓 · 份额 +500')
+        expect(row).toHaveTextContent('¥9,000')
+        expect(row).toHaveTextContent('原 ¥6,000')
+      })
+    })
+
+    // The desktop hid this in a title attribute, and 「份额 —」 on its own reads
+    // as zero shares rather than as an unknown.
+    it('取不到价格时写出理由，而不是留一个破折号', async () => {
+      await withMobileViewport(async () => {
+        renderCard(changes({
+          changes: [{
+            code: '005827', kind: 'increased',
+            before_amount: 1000, after_amount: 1200, attributed: false,
+          }],
+          unattributed: 1,
+        }))
+        const row = await screen.findByRole('link', { name: /005827/ })
+        // And an unattributed move is not called 加仓.
+        expect(row).toHaveTextContent('金额变多 · 当时没有价格，无法从份额判断')
+      })
+    })
   })
 })

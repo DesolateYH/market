@@ -9,6 +9,8 @@ import { ErrorState, InlineEmpty } from '@/components/states'
 import { ToggleButton } from '@/components/ui/toggle'
 import { getPositionChanges, type PositionChange } from '@/lib/portfolio-api'
 import { formatMoney } from '@/lib/format-number'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { PositionChangeList } from '@/mobile/PortfolioPanelLists'
 
 const RANGES = [
   { key: '7d', label: '近 7 天' },
@@ -48,6 +50,7 @@ function kindClass(kind: PositionChange['kind']): string {
  * nothing ever asked them.
  */
 export function PositionChangesCard({ portfolioId }: { portfolioId: string }) {
+  const isMobile = useIsMobile()
   const [range, setRange] = useState<string>('30d')
   const query = useQuery({
     queryKey: ['position-changes', portfolioId, range],
@@ -80,6 +83,16 @@ export function PositionChangesCard({ portfolioId }: { portfolioId: string }) {
           <InlineEmpty hint={`${data.from_date} 到 ${data.to_date} 之间，${data.unchanged} 个持仓都没有动过。`} />
         ) : data ? (
           <>
+            {/* Rows on a phone: the desktop prints `before → after` in one cell,
+                which is two money figures side by side and puts 金额 off a 390px
+                screen entirely. */}
+            {isMobile ? (
+              <PositionChangeList
+                changes={data.changes}
+                kindLabel={(c) => (c.attributed ? KIND_LABEL[c.kind] : UNATTRIBUTED_LABEL[c.kind])}
+                kindClass={kindClass}
+              />
+            ) : (
             <DataTable minWidth={520}>
               <TableHeader>
                 <TableRow>
@@ -116,6 +129,7 @@ export function PositionChangesCard({ portfolioId }: { portfolioId: string }) {
                 ))}
               </TableBody>
             </DataTable>
+            )}
             <p className="mt-2 text-xs text-muted-foreground">
               比较的是 {data.from_date} 与 {data.to_date} 两天的快照，另有 {data.unchanged} 个持仓没有变动。
               判断依据是<strong>份额</strong>而不是金额——金额每天都随行情变，只看金额会把上涨读成加仓。

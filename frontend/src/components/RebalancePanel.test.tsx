@@ -1,6 +1,7 @@
 import { describe, expect, it, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { RebalancePanel } from './RebalancePanel'
+import { withMobileViewport } from '@/test/viewport'
 
 const holdings = [
   { code: 'A', name: '甲基金', amount: 6000 },
@@ -157,5 +158,30 @@ describe('RebalancePanel targets vs a changed book', () => {
 
     expect(screen.queryByLabelText('C 目标权重 %')).not.toBeInTheDocument()
     expect(screen.getByText(/合计 50.0%/)).toBeInTheDocument()
+  })
+
+  describe('在手机上', () => {
+    // Five columns at minWidth={480} put 目标金额 and 调整 — the two figures the
+    // calculator exists to produce — off a 390px screen.
+    it('换成列表行，目标输入框和调整额都在一屏里', async () => {
+      await withMobileViewport(() => {
+        open()
+        expect(screen.queryByRole('table')).toBeNull()
+        const input = screen.getByLabelText('A 目标权重 %')
+        expect(input).toHaveValue(60)
+        // The row still says where the money goes: 当前 → 目标金额.
+        expect(screen.getByText(/当前 6,000 → 6,000/)).toBeInTheDocument()
+      })
+    })
+
+    it('改一个目标权重，调整额跟着动', async () => {
+      await withMobileViewport(() => {
+        open()
+        fireEvent.change(screen.getByLabelText('A 目标权重 %'), { target: { value: '50' } })
+        // 10,000 × 50% = 5,000, i.e. sell 1,000 of A.
+        expect(screen.getByText(/当前 6,000 → 5,000/)).toBeInTheDocument()
+        expect(screen.getByText('-1,000')).toBeInTheDocument()
+      })
+    })
   })
 })
