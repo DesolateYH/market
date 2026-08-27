@@ -8,6 +8,8 @@ import { AIDisclaimer } from '@/components/AIDisclaimer'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { useViewportHeight } from '@/mobile/use-viewport-height'
 import { getApiErrorMessage, isAbortError } from '@/lib/api'
 import { assistantTurn, assistantTurnWithImage, type Proposal } from '@/lib/assistant-api'
 import { compressScreenshot } from '@/lib/compress-screenshot'
@@ -46,6 +48,8 @@ const SUGGESTIONS = [
 ]
 
 export function AssistantDrawer() {
+  const isMobile = useIsMobile()
+  const viewportHeight = useViewportHeight()
   const [open, setOpen] = useState(false)
   const [bubbles, setBubbles] = useState<Bubble[]>(() => loadHistory())
   const [text, setText] = useState('')
@@ -292,6 +296,18 @@ export function AssistantDrawer() {
         // Wider than the nav rail this primitive was built for: a proposal card has
         // editable fields in it, and 16rem is not enough to read a figure in.
         className="flex w-full flex-col gap-3 sm:w-[26rem] sm:max-w-[90vw]"
+        // This drawer is the app's入口 for typing on a phone — the bottom bar's
+        // raised middle button opens it — and `inset-y-0` pins it to the LAYOUT
+        // viewport, which the soft keyboard does not shrink. So the keyboard
+        // covered the text field and the send button, i.e. the whole point of
+        // opening it. Measuring against the visual viewport instead puts the
+        // composer directly above the keys. With top, bottom and height all set,
+        // CSS drops `bottom`, so the panel keeps its top edge and gives up the
+        // height the keyboard took.
+        //
+        // Only on a phone, and only where visualViewport exists; a desktop drawer
+        // has no keyboard to dodge and would just be pinned to nothing.
+        style={isMobile && viewportHeight != null ? { height: viewportHeight } : undefined}
       >
         <div className="flex items-center justify-between gap-2 pr-10">
           <SheetTitle className="text-sm font-semibold">AI 助手</SheetTitle>

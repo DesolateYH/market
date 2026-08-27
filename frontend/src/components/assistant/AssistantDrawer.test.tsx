@@ -21,6 +21,7 @@ import { AssistantDrawer } from './AssistantDrawer'
 import { openAssistant } from '@/lib/assistant-open'
 import { assistantTurn } from '@/lib/assistant-api'
 import { getMyAIModel } from '@/lib/me-api'
+import { withMobileViewport } from '@/test/viewport'
 
 const mockedTurn = vi.mocked(assistantTurn)
 const mockedModel = vi.mocked(getMyAIModel)
@@ -298,5 +299,48 @@ describe('AssistantDrawer', () => {
     renderDrawer()
     await open()
     await waitFor(() => expect(screen.queryByText('记住了')).toBeNull())
+  })
+
+  describe('在手机上让开键盘', () => {
+    function installViewport(height: number) {
+      Object.defineProperty(window, 'visualViewport', {
+        configurable: true,
+        writable: true,
+        value: { height, addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      })
+    }
+
+    afterEach(() => {
+      // @ts-expect-error jsdom has none of its own to restore.
+      delete window.visualViewport
+    })
+
+    /**
+     * `inset-y-0` pins the panel to the LAYOUT viewport, which the soft keyboard
+     * does not shrink — so the text field and the send button, i.e. everything
+     * this drawer is opened to use, sat underneath the keys. jsdom applies no
+     * stylesheet, so what is asserted is the height the panel is given.
+     */
+    it('把面板高度按可视视口来定，键盘弹起时输入框还在上面', async () => {
+      installViewport(520)
+      mockedModel.mockResolvedValue({ provider: 'openai_compatible', model: 'gpt-4o' } as never)
+      await withMobileViewport(async () => {
+        renderDrawer()
+        await open()
+        const panel = screen.getByLabelText('跟助手说').closest('[role="dialog"]') as HTMLElement
+        expect(panel.style.height).toBe('520px')
+      })
+    })
+
+    // A desktop drawer has no keyboard to dodge, and pinning it to a measurement
+    // it does not need is how the two presentations start disagreeing.
+    it('桌面上不动它的高度', async () => {
+      installViewport(900)
+      mockedModel.mockResolvedValue({ provider: 'openai_compatible', model: 'gpt-4o' } as never)
+      renderDrawer()
+      await open()
+      const panel = screen.getByLabelText('跟助手说').closest('[role="dialog"]') as HTMLElement
+      expect(panel.style.height).toBe('')
+    })
   })
 })
