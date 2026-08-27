@@ -51,9 +51,9 @@
 
 `TestACPGenerateTextStreamHandsOverEachChunkAsItArrives` —— 假 agent 分三条 `session/update` 送 `"A"` / `"B"` / `"C"`，断言 `onDelta` 收到恰好 `["A","B","C"]`，且返回的全文是 `"ABC"`。
 
-`TestACPStreamCallbackIsNotHoldingTheClientLock` —— `onDelta` 里调一次 `client.lastSeen()`。`acpAnalysisClient.mu` 是 `sync.Mutex`，压着锁调就是自死锁，测试会挂在 3s 的 `TimeoutSeconds` 上失败。这是唯一能自动抓到锁纪律违规的办法。
+`TestACPClientCallbackRunsOutsideTheClientLock` —— 直接对手搓的 `acpAnalysisClient` 调 `SessionUpdate`，`onDelta` 里调一次 `client.lastSeen()`。`acpAnalysisClient.mu` 是 `sync.Mutex`，不可重入，压着锁调就是自死锁；用 goroutine + 2s 超时把「挂住」变成一次失败。这是唯一能自动抓到锁纪律违规的办法。
 
-第二个测试拿不到内部的 `client` 句柄，所以改成等价形式：`onDelta` 里 `time.Sleep(50ms)` 并断言整轮仍然成功——如果回调压着锁，watchdog 的 `lastSeen()` 会被堵住，配合极小的 stall 窗口会把运行判死。用 `ACPAnalyzer{stall: 30*time.Millisecond}` 触发。
+（实现时比原计划更直接：测试与 `ACPAnalyzer` 无关，只测 client 本身的不变量，不需要构造 stall 窗口。）
 
 - [ ] **Step 2: 跑测试确认失败**
 
