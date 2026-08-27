@@ -144,7 +144,7 @@ func buildRecommendationTargetsPrompt(input domain.RecommendationInput) string {
 约束：
 1. 只能推荐基金/ETF，不要推荐个股、港股、美股或加密资产；
 2. 输出字段必须为 targets, warnings 两个；不要输出 report 字段；
-3. targets 每项字段为 code, name, target_weight, reason, risk_note, is_new；
+3. targets 每项字段为 code, name, target_weight, confidence, reason, risk_note, is_new；
 4. target_weight 使用 0 到 1 的小数；
 5. 不要输出买卖金额，买卖金额由系统计算；
 6. 位置判断（硬性）：对每个加仓或新增标的，risk_note 必须同时给出两层位置——today_change_pct（当日位置，缺失表示未取到当日涨跌幅，需注明）与 return_1m/return_3m（中期位置），并归类「未追高」或「追高但有依据」（一句话写出依据）；近期已大涨且无持续上行依据的标的不得加仓，"近期涨得好"本身不构成加仓理由；
@@ -157,6 +157,7 @@ func buildRecommendationTargetsPrompt(input domain.RecommendationInput) string {
 13. 当日涨幅已达到或超过 rules.chase_block_pct 的标的，不得给出高于其当前权重的目标仓位；达到 rules.chase_trim_pct 的标的即使加仓也要在 risk_note 里写明为什么今天买而不是等回落；
 14. industry_mix 是穿透基金后组合**已经**落在各行业上的钱（slices[].weight_pct 的分母是全部持仓金额，不是已归类的部分；findings 里已经标出超阈值的行业）。对 findings 里已被标为集中的行业，不得再加仓，除非在 risk_note 里写明为什么这次要加；挑新增标的时优先避开这些行业。classified_amount / total_amount 之外的钱是**看不见**而不是没有暴露，不得据此断言"该行业没有暴露"。industry_mix 缺失时不要对行业集中度下任何结论，也不要按基金名称推断其行业方向。
 15. ledger 是这个组合已经发生的交易按代码汇总：by_code[].buy_amount / sell_amount 是累计买卖金额，by_code[].realized_pnl 是已经落袋的盈亏，by_code[].remaining_cost 是还持有部分的成本，net_invested 是净投入（只看现金，永远算得出来）。**realized_pnl 或 remaining_cost 缺失表示无法摊销成本、结果未知，绝不等于 0**。可以用它判断成本位置、是否已经反复交易同一标的、以及某个新增候选是不是刚被卖掉的东西；给出与历史相反的动作时请在 risk_note 里说明。这是历史，不得据此预测涨跌，也不得因为某标的过去亏过就把它排除在外。ledger 缺失即本次未提供交易流水，此时不要描述任何交易历史、成本来源或已实现盈亏，也不要用"你之前买在高位"这类说法支撑目标仓位。
+16. confidence 是 0-100 的整数，表示你对这条目标仓位的把握。**必须按证据强弱拉开差距**：景气度、资金面、当前位置三类证据互相印证的给 80 以上；只有单一信号、或信号互相矛盾的给 60 以下。所有目标都给同一个数值，等于没有给。
 
 输入:
 ` + string(payload)
