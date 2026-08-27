@@ -3,6 +3,7 @@ import { render, screen, waitFor, cleanup, fireEvent, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AlertEventsPage } from './AlertEventsPage'
+import { withMobileViewport } from '@/test/viewport'
 import type { AlertEvent } from '@/lib/alert-api'
 
 vi.mock('@/lib/alert-api', async () => {
@@ -279,5 +280,73 @@ describe('AlertEventsPage', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('只有一条')).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull()
+  })
+
+  describe('在手机上', () => {
+    // Seven columns at minWidth={760} on a 390px screen: this is the widest table
+    // in the app, and it is the one a notification drops you onto.
+    it('把七列换成三行，不再是要横滑的宽表', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+        expect(screen.queryByRole('table')).toBeNull()
+        // 级别、组合、规则、观测、阈值 all survive the shrink; only the columns did not.
+        // Scoped to the row: 警告 is also an option in the severity filter.
+        const row = screen.getByRole('link', { name: /AAPL 跌破阈值/ })
+        expect(within(row).getByText('警告')).toBeInTheDocument()
+        expect(within(row).getByText(/核心组合 · 茅台跌破 1600/)).toBeInTheDocument()
+        expect(within(row).getByText(/观测 1 \/ 阈值 2/)).toBeInTheDocument()
+      })
+    })
+
+    // You open an alert to see what happened to your money, not to edit the rule
+    // that noticed — so the whole row goes to the book.
+    it('让整行指向出事的那本账', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+        expect(screen.getByRole('link', { name: /AAPL 跌破阈值/ }))
+          .toHaveAttribute('href', '/portfolios/p1?tab=overview')
+      })
+    })
+
+    // The message is the field the page is opened for. A ListRow would truncate
+    // it to one line, which throws away the half that says how bad it is.
+    it('让消息换行，而不是截断', async () => {
+      vi.mocked(listAlertEvents).mockResolvedValue([
+        { ...event, message: '组合回撤 -12.3%，超过阈值 -10%，主要来自 110022 与 005827 两个持仓' },
+      ])
+      await withMobileViewport(async () => {
+        renderPage()
+        const message = await screen.findByText(/组合回撤 -12\.3%/)
+        expect(message.className).toContain('line-clamp-2')
+        expect(message.className).not.toContain('truncate')
+      })
+    })
+
+    // A deleted rule keeps its events. The name outlives the link target, so the
+    // row still says which rule fired — and says the rule is gone.
+    it('已删除的规则仍写出名字，并说明它没了', async () => {
+      vi.mocked(listAlerts).mockResolvedValue([])
+      vi.mocked(listAlertEvents).mockResolvedValue([{ ...event, rule_name: '旧的回撤规则' }])
+      await withMobileViewport(async () => {
+        renderPage()
+        expect(await screen.findByText(/旧的回撤规则（规则已删除）/)).toBeInTheDocument()
+      })
+    })
+
+    it('筛选、加载更多和导出都还在', async () => {
+      vi.mocked(listAlertEvents).mockResolvedValue(
+        Array.from({ length: 50 }, (_, i) => ({ ...event, id: `e${i}` })),
+      )
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getAllByText('AAPL 跌破阈值')).not.toHaveLength(0))
+        expect(screen.getByLabelText('组合筛选')).toBeInTheDocument()
+        expect(screen.getByLabelText('严重级别筛选')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '加载更多' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /导出 CSV/ })).toBeInTheDocument()
+      })
+    })
   })
 })

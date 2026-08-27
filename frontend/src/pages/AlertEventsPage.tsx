@@ -8,6 +8,9 @@ import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { AlertEventList } from '@/mobile/AlertEventList'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { ALERT_EXPORT_CAP, alertEventsExportUrl, listAlertEvents, listAlerts, type AlertEvent } from '@/lib/alert-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { formatDateTime } from '@/lib/format-date'
@@ -21,6 +24,7 @@ const PAGE = 50
 
 
 export function AlertEventsPage() {
+  const isMobile = useIsMobile()
   const [severity, setSeverity] = useState('all')
   // The portfolio filter lives in the URL so other pages can link straight to
   // "the events of this portfolio" instead of dumping the user on the full list.
@@ -65,6 +69,64 @@ export function AlertEventsPage() {
   const filteredRuleName =
     ruleId ? (data?.find((ev) => ev.rule_id === ruleId)?.rule_name ?? rules.data?.find((r) => r.id === ruleId)?.name) : undefined
 
+  // Shared between the two presentations below, so the phone can never end up
+  // filtering by a different set of things than the desktop.
+  const filters = (
+    <>
+      <Select
+        size="sm"
+        className="w-auto max-md:w-full max-md:flex-1"
+        value={portfolioId}
+        onChange={(e) => setPortfolioId(e.target.value)}
+        aria-label="组合筛选"
+      >
+        <option value="">全部组合</option>
+        {portfolios.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </Select>
+      <Select
+        size="sm"
+        className="w-auto max-md:w-full max-md:flex-1"
+        value={severity}
+        onChange={(e) => setSeverity(e.target.value)}
+        aria-label="严重级别筛选"
+      >
+        <option value="all">全部级别</option>
+        {Object.entries(severityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </Select>
+    </>
+  )
+
+  const loadMore = hasMore && (
+    <div className="mt-3 flex justify-center">
+      <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>
+        加载更多
+      </Button>
+    </div>
+  )
+
+  // The page shows one slice at a time; the file is the whole history behind the
+  // same filters, with the rule and 组合 names spelled out instead of the ids the
+  // rows actually store.
+  const exportBlock = (
+    <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => void openDownload(alertEventsExportUrl(
+          portfolioId || undefined,
+          severity === 'all' ? undefined : severity,
+          ruleId || undefined,
+        ))}
+      >
+        <Download className="h-4 w-4" /> 导出 CSV
+      </Button>
+      <span className="text-xs text-muted-foreground">
+        按当前筛选导出，最多 {ALERT_EXPORT_CAP.toLocaleString('zh-CN')} 条。
+        文件里写的是规则名和组合名——已删除的规则仍保留事件，那一列留空。
+      </span>
+    </div>
+  )
+
   return (
     <div className="space-y-5">
       <PageHeader title="告警事件" />
@@ -80,35 +142,29 @@ export function AlertEventsPage() {
           </button>
         </div>
       )}
-      {isLoading && <Skeleton className="h-32 w-full" />}
+      {isLoading && (isMobile ? <ListSkeleton rows={4} label="正在加载触发记录" /> : <Skeleton className="h-32 w-full" />)}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && unfiltered && <EmptyState title="还没有触发记录。" />}
-      {data && (data.length > 0 || !unfiltered) && (
+      {/* Three lines per event on a phone, not seven columns behind a sideways
+          swipe. See mobile/AlertEventList for why the message gets its own line
+          instead of being a truncated ListRow title. */}
+      {data && (data.length > 0 || !unfiltered) && isMobile && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">{filters}</div>
+          <AlertEventList
+            events={filtered}
+            portfolioNameOf={portfolioName}
+            ruleNameOf={ruleName}
+            ruleExists={(id) => !!rules.data?.some((r) => r.id === id)}
+            footer={<>{loadMore}{exportBlock}</>}
+          />
+        </div>
+      )}
+      {data && (data.length > 0 || !unfiltered) && !isMobile && (
         <Card>
           <CardHeader className="flex-row items-center justify-between gap-2">
             <CardTitle>最近触发</CardTitle>
-            <div className="flex items-center gap-2">
-              <Select
-                size="sm"
-                className="w-auto"
-                value={portfolioId}
-                onChange={(e) => setPortfolioId(e.target.value)}
-                aria-label="组合筛选"
-              >
-                <option value="">全部组合</option>
-                {portfolios.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </Select>
-              <Select
-                size="sm"
-                className="w-auto"
-                value={severity}
-                onChange={(e) => setSeverity(e.target.value)}
-                aria-label="严重级别筛选"
-              >
-                <option value="all">全部级别</option>
-                {Object.entries(severityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </Select>
-            </div>
+            <div className="flex items-center gap-2">{filters}</div>
           </CardHeader>
           <CardContent>
             {filtered.length === 0 && <p className="py-2 text-sm text-muted-foreground">没有匹配的记录。</p>}
@@ -158,33 +214,8 @@ export function AlertEventsPage() {
                 ))}
               </TableBody>
             </DataTable>
-            {hasMore && (
-              <div className="mt-3 flex justify-center">
-                <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>
-                  加载更多
-                </Button>
-              </div>
-            )}
-            {/* The page shows one slice at a time; the file is the whole history
-                behind the same filters, with the rule and 组合 names spelled out
-                instead of the ids the rows actually store. */}
-            <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void openDownload(alertEventsExportUrl(
-                  portfolioId || undefined,
-                  severity === 'all' ? undefined : severity,
-                  ruleId || undefined,
-                ))}
-              >
-                <Download className="h-4 w-4" /> 导出 CSV
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                按当前筛选导出，最多 {ALERT_EXPORT_CAP.toLocaleString('zh-CN')} 条。
-                文件里写的是规则名和组合名——已删除的规则仍保留事件，那一列留空。
-              </span>
-            </div>
+            {loadMore}
+            {exportBlock}
           </CardContent>
         </Card>
       )}
