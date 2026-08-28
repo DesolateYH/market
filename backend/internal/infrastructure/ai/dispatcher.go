@@ -24,6 +24,18 @@ type TextStreamer interface {
 		config domain.AIConfig, onDelta func(string)) (string, error)
 }
 
+// TextStreamerWithThought is the optional half of TextStreamer that can also
+// hand over the model's reasoning as it writes it, not only the answer.
+//
+// A separate interface rather than a second method on TextStreamer for the same
+// reason TextStreamer is separate from ProviderAnalyzer: only the ask panel
+// wants reasoning surfaced, and every other caller of TextStreamer must keep
+// working against a provider that never implements this.
+type TextStreamerWithThought interface {
+	GenerateTextStreamWithThought(ctx context.Context, systemPrompt string, userPrompt string,
+		config domain.AIConfig, onDelta func(string), onThought func(string)) (string, error)
+}
+
 // generateMaybeStreaming asks a TextGenerator for text, streaming it if that
 // generator happens to be able to.
 //
@@ -41,6 +53,18 @@ func generateMaybeStreaming(ctx context.Context, generator TextGenerator,
 		onDelta(text)
 	}
 	return text, err
+}
+
+// generateMaybeStreamingWithThought is generateMaybeStreaming plus onThought,
+// for the one caller (the ask panel) that wants the model's reasoning as well
+// as its answer. A generator that cannot stream thoughts still answers
+// normally; onThought then simply never fires.
+func generateMaybeStreamingWithThought(ctx context.Context, generator TextGenerator,
+	systemPrompt, userPrompt string, config domain.AIConfig, onDelta func(string), onThought func(string)) (string, error) {
+	if streamer, ok := generator.(TextStreamerWithThought); ok {
+		return streamer.GenerateTextStreamWithThought(ctx, systemPrompt, userPrompt, config, onDelta, onThought)
+	}
+	return generateMaybeStreaming(ctx, generator, systemPrompt, userPrompt, config, onDelta)
 }
 
 type AnalyzerDispatcher struct {
@@ -95,6 +119,17 @@ func (d AnalyzerDispatcher) GenerateTextStream(ctx context.Context, systemPrompt
 		return "", err
 	}
 	return generateMaybeStreaming(ctx, provider, systemPrompt, userPrompt, config, onDelta)
+}
+
+// GenerateTextStreamWithThought is GenerateTextStream plus onThought, forwarded
+// to the resolved provider where it supports it.
+func (d AnalyzerDispatcher) GenerateTextStreamWithThought(ctx context.Context, systemPrompt string, userPrompt string,
+	config domain.AIConfig, onDelta func(string), onThought func(string)) (string, error) {
+	provider, err := d.pick(config)
+	if err != nil {
+		return "", err
+	}
+	return generateMaybeStreamingWithThought(ctx, provider, systemPrompt, userPrompt, config, onDelta, onThought)
 }
 
 func (d AnalyzerDispatcher) AnalyzePortfolio(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) (string, error) {

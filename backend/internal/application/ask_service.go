@@ -36,6 +36,16 @@ type askStreamer interface {
 		question string, config domain.AIConfig, onDelta func(string)) (string, error)
 }
 
+// askThoughtStreamer is the optional half of askStreamer that can also hand
+// over the model's reasoning as it writes it. Separate from askStreamer for the
+// same reason that one is separate from AskGenerator: only the ask panel wants
+// reasoning surfaced, and every other caller must keep working against a
+// generator that never implements this.
+type askThoughtStreamer interface {
+	AskStreamWithThought(ctx context.Context, askCtx domain.AskContext, history []domain.AskTurn,
+		question string, config domain.AIConfig, onDelta func(string), onThought func(string)) (string, error)
+}
+
 // AskNews yields recent headlines mentioning the user's holdings.
 type AskNews interface {
 	ListRelevantFor(ctx context.Context, userID, portfolioID string, limit int) ([]domain.NewsItem, error)
@@ -175,6 +185,41 @@ func (s *AskService) askGenerator(ctx context.Context, askCtx domain.AskContext,
 		onDelta(answer)
 	}
 	return answer, err
+}
+
+// AskStreamWithThought is AskStream plus onThought, for the one caller (the ask
+// panel) that also wants the model's reasoning surfaced as it is written.
+func (s *AskService) AskStreamWithThought(ctx context.Context, userID string, command AskCommand,
+	onDelta func(string), onThought func(string)) (AskResult, error) {
+	question, err := validateAskQuestion(command.Question)
+	if err != nil {
+		return AskResult{}, err
+	}
+
+	portfolio, err := s.portfolios.Get(ctx, userID, command.PortfolioID)
+	if err != nil {
+		return AskResult{}, err
+	}
+	aiConfig, err := s.config.GetAIConfig(ctx, userID)
+	if err != nil {
+		return AskResult{}, fmt.Errorf("ask: load ai config: %w", err)
+	}
+	if err := aiConfig.Validate(); err != nil {
+		return AskResult{}, err
+	}
+
+	askCtx := s.buildContext(ctx, userID, command.PortfolioID, portfolio)
+	history := toAITurns(command.History)
+	var answer string
+	if streamer, ok := s.generator.(askThoughtStreamer); ok {
+		answer, err = streamer.AskStreamWithThought(ctx, askCtx, history, question, aiConfig, onDelta, onThought)
+	} else {
+		answer, err = s.askGenerator(ctx, askCtx, history, question, aiConfig, onDelta)
+	}
+	if err != nil {
+		return AskResult{}, err
+	}
+	return AskResult{Answer: answer, ContextNotes: askCtx.Notes}, nil
 }
 
 func (s *AskService) buildContext(ctx context.Context, userID, portfolioID string, portfolio domain.Portfolio) domain.AskContext {

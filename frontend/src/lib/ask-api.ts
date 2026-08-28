@@ -33,10 +33,11 @@ export async function askPortfolio(
   history: AskTurn[],
   signal?: AbortSignal,
   onDelta?: (text: string) => void,
+  onThought?: (text: string) => void,
 ): Promise<AskResult> {
   const path = `/portfolios/${encodeURIComponent(portfolioId)}/ask`
   if (onDelta) {
-    return streamPostJSON<AskResult>(path, { question, history }, { signal, onDelta })
+    return streamPostJSON<AskResult>(path, { question, history }, { signal, onDelta, onThought })
   }
   const { data } = await client.post<AskResult>(path, { question, history }, { signal })
   return data

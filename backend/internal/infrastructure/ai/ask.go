@@ -59,6 +59,15 @@ func (a AskAnswerer) AskStream(
 	ctx context.Context, askCtx domain.AskContext, history []domain.AskTurn, question string,
 	config domain.AIConfig, onDelta func(string),
 ) (string, error) {
+	return a.AskStreamWithThought(ctx, askCtx, history, question, config, onDelta, nil)
+}
+
+// AskStreamWithThought is AskStream plus onThought, handed each piece of the
+// agent's reasoning as it arrives. onThought may be nil.
+func (a AskAnswerer) AskStreamWithThought(
+	ctx context.Context, askCtx domain.AskContext, history []domain.AskTurn, question string,
+	config domain.AIConfig, onDelta func(string), onThought func(string),
+) (string, error) {
 	payload, err := json.MarshalIndent(askCtx, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("serialize ask context: %w", err)
@@ -76,7 +85,7 @@ func (a AskAnswerer) AskStream(
 	}
 	prompt.WriteString("\n\n【当前问题】\n" + question)
 
-	answer, err := generateMaybeStreaming(ctx, a.generator, askSystemPrompt, prompt.String(), config, onDelta)
+	answer, err := generateMaybeStreamingWithThought(ctx, a.generator, askSystemPrompt, prompt.String(), config, onDelta, onThought)
 	if err != nil {
 		return "", err
 	}

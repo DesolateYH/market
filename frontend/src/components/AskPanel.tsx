@@ -36,6 +36,10 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
   // The answer as it is being written. Cleared when a turn starts and when it
   // ends, so it is only ever the in-flight one.
   const [streaming, setStreaming] = useState('')
+  // The model's reasoning for the in-flight turn, same lifetime as streaming.
+  // Kept separate so it renders in its own (collapsible) block rather than
+  // bleeding into the answer text.
+  const [thought, setThought] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Held in a ref rather than in state: aborting must not wait for a render,
@@ -47,8 +51,14 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
       const controller = new AbortController()
       inFlight.current = controller
       setStreaming('')
-      return askPortfolio(portfolioId, asked, turns.slice(-MAX_TURNS), controller.signal, (text) =>
-        setStreaming((prev) => prev + text),
+      setThought('')
+      return askPortfolio(
+        portfolioId,
+        asked,
+        turns.slice(-MAX_TURNS),
+        controller.signal,
+        (text) => setStreaming((prev) => prev + text),
+        (text) => setThought((prev) => prev + text),
       )
     },
     onSuccess: (result, asked) => {
@@ -65,6 +75,7 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
     onSettled: () => {
       inFlight.current = null
       setStreaming('')
+      setThought('')
     },
   })
 
@@ -118,6 +129,15 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
             ))}
           </div>
         )}
+
+        {/* The model's reasoning, shown while it's still working and dropped once
+            the answer is done — it's process, not part of the record. */}
+        {thought ? (
+          <div className="rounded-lg border border-dashed border-muted-foreground/30 bg-muted/30 p-3">
+            <p className="text-xs font-medium text-muted-foreground">AI 思考过程</p>
+            <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{thought}</p>
+          </div>
+        ) : null}
 
         {/* The answer as it arrives, in the same renderer the finished turn uses —
             otherwise the layout jumps the moment it stops streaming. */}

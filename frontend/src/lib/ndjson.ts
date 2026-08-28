@@ -7,6 +7,7 @@
  */
 export type NDJSONEvent =
   | { type: 'delta'; text: string }
+  | { type: 'thought'; text: string }
   | { type: 'done'; result: unknown }
   | { type: 'error'; code?: string; message?: string }
 

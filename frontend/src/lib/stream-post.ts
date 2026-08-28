@@ -8,6 +8,8 @@ export type StreamPostOptions = {
   signal?: AbortSignal
   /** Called with each piece of the answer as the model writes it. */
   onDelta?: (text: string) => void
+  /** Called with each piece of the model's reasoning, where the server sends it. */
+  onThought?: (text: string) => void
 }
 
 /**
@@ -46,6 +48,10 @@ export async function streamPostJSON<T>(path: string, body: unknown, opts: Strea
   await readNDJSON(res, (event) => {
     if (event.type === 'delta') {
       opts.onDelta?.(event.text)
+      return
+    }
+    if (event.type === 'thought') {
+      opts.onThought?.(event.text)
       return
     }
     if (event.type === 'done') {

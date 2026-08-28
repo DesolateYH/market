@@ -110,6 +110,8 @@ describe('AskPanel', () => {
         // The delta callback. Passing it is what switches the request to the
         // streaming transport, so its presence is part of the contract.
         expect.any(Function),
+        // The thought callback, alongside it.
+        expect.any(Function),
       ]),
     )
   })
@@ -130,7 +132,7 @@ describe('AskPanel', () => {
 
     await waitFor(() =>
       expect(askPortfolio).toHaveBeenCalledWith(
-        'p1', '我这个组合里哪个持仓风险最大？', [], expect.any(AbortSignal), expect.any(Function),
+        'p1', '我这个组合里哪个持仓风险最大？', [], expect.any(AbortSignal), expect.any(Function), expect.any(Function),
       ),
     )
   })

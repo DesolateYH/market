@@ -52,6 +52,18 @@ func (s *ndjsonStream) Delta(text string) {
 	s.writeLocked(map[string]any{"type": "delta", "text": text})
 }
 
+// Thought writes one piece of the model's reasoning, on a wire type distinct
+// from Delta so the reader can render it separately from the answer (or ignore
+// it) rather than having it interleaved into the answer text.
+func (s *ndjsonStream) Thought(text string) {
+	if text == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.writeLocked(map[string]any{"type": "thought", "text": text})
+}
+
 // Done writes the final line, committing the stream if no delta ever arrived.
 func (s *ndjsonStream) Done(result any) {
 	s.mu.Lock()

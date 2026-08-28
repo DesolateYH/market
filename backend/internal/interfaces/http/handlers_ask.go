@@ -27,6 +27,15 @@ type askStreamUseCase interface {
 		onDelta func(string)) (application.AskResult, error)
 }
 
+// askStreamThoughtUseCase is the optional half of askStreamUseCase that also
+// hands over the model's reasoning as it writes it. This is what puts the
+// "process lines" on the wire — and only here: the assistant drawer keeps
+// using askStreamUseCase, so its answers stay exactly as before.
+type askStreamThoughtUseCase interface {
+	AskStreamWithThought(ctx context.Context, userID string, command application.AskCommand,
+		onDelta func(string), onThought func(string)) (application.AskResult, error)
+}
+
 type AskHandler struct {
 	useCase AskUseCase
 }
@@ -49,8 +58,9 @@ func (h AskHandler) Ask(c *gin.Context) {
 	}
 	command.PortfolioID = c.Param("id")
 
-	streamer, ok := h.useCase.(askStreamUseCase)
-	if !ok {
+	thoughtStreamer, hasThoughts := h.useCase.(askStreamThoughtUseCase)
+	streamer, hasStream := h.useCase.(askStreamUseCase)
+	if !hasThoughts && !hasStream {
 		result, err := h.useCase.Ask(c.Request.Context(), currentUserID(c), command)
 		if err != nil {
 			h.writeAskError(c, err)
@@ -61,7 +71,13 @@ func (h AskHandler) Ask(c *gin.Context) {
 	}
 
 	stream := newNDJSONStream(c)
-	result, err := streamer.AskStream(c.Request.Context(), currentUserID(c), command, stream.Delta)
+	var result application.AskResult
+	var err error
+	if hasThoughts {
+		result, err = thoughtStreamer.AskStreamWithThought(c.Request.Context(), currentUserID(c), command, stream.Delta, stream.Thought)
+	} else {
+		result, err = streamer.AskStream(c.Request.Context(), currentUserID(c), command, stream.Delta)
+	}
 	if err != nil {
 		// Nothing on the wire yet means the status code is still ours to choose, so
 		// the failure keeps its real one and the ordinary error body.

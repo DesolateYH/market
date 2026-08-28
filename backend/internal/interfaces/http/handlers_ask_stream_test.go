@@ -49,6 +49,31 @@ func (u streamingAskUseCase) AskStream(_ context.Context, _ string, _ applicatio
 	return application.AskResult{Answer: joined, ContextNotes: u.result.ContextNotes}, nil
 }
 
+// thoughtAskUseCase hands over both reasoning and answer pieces before it
+// returns — the shape that puts "thought" lines on the wire.
+type thoughtAskUseCase struct {
+	plainAskUseCase
+	thoughts []string
+	pieces   []string
+}
+
+func (u thoughtAskUseCase) AskStreamWithThought(_ context.Context, _ string, _ application.AskCommand,
+	onDelta func(string), onThought func(string)) (application.AskResult, error) {
+	for _, piece := range u.thoughts {
+		if onThought != nil {
+			onThought(piece)
+		}
+	}
+	joined := ""
+	for _, piece := range u.pieces {
+		joined += piece
+		if onDelta != nil {
+			onDelta(piece)
+		}
+	}
+	return application.AskResult{Answer: joined, ContextNotes: u.result.ContextNotes}, nil
+}
+
 // postAskTo drives the real router with an arbitrary use case, which the
 // fakeAskUC-typed helper in handlers_ask_test.go cannot do.
 func postAskTo(t *testing.T, useCase AskUseCase) *httptest.ResponseRecorder {
@@ -93,6 +118,30 @@ func TestAskHandlerStreamsNDJSONWhenTheUseCaseCan(t *testing.T) {
 	}
 	if streamed.Answer != "最危险的是白酒指数。" || len(streamed.ContextNotes) != 1 || streamed.ContextNotes[0] != "覆盖 62%" {
 		t.Fatalf("done.result = %+v", streamed)
+	}
+}
+
+// The ask panel is the one caller that gets the model's reasoning: a use case
+// implementing AskStreamWithThought puts "thought" lines on the wire ahead of
+// the answer's "delta" lines, on their own event type.
+func TestAskHandlerStreamsThoughtsSeparatelyFromTheAnswer(t *testing.T) {
+	rec := postAskTo(t, (thoughtAskUseCase{
+		thoughts: []string{"先看看持仓集中度……"},
+		pieces:   []string{"最危险的是白酒指数。"},
+	}))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	lines := ndjsonLines(t, rec.Body.String())
+	if len(lines) != 3 {
+		t.Fatalf("got %d lines, want a thought, a delta and a done: %q", len(lines), rec.Body.String())
+	}
+	if lines[0]["type"] != "thought" || lines[0]["text"] != "先看看持仓集中度……" {
+		t.Fatalf("thought line = %v", lines[0])
+	}
+	if lines[1]["type"] != "delta" || lines[1]["text"] != "最危险的是白酒指数。" {
+		t.Fatalf("delta line = %v", lines[1])
 	}
 }
 
