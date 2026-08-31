@@ -8,6 +8,8 @@ import { useConfirm } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleButton } from '@/components/ui/toggle'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { AlertRuleList } from '@/mobile/AlertRuleList'
 import { formatDateTime } from '@/lib/format-date'
 import {
   ALERT_FIRED_WINDOW_DAYS,
@@ -29,6 +31,15 @@ const CHANNEL_LABELS: Record<string, string> = { inapp: '站内通知', smtp: '�
 
 /** Firings per window above which a rule is more noise than signal. */
 const NOISY_THRESHOLD = 15
+
+/**
+ * How a rule notifies, as one line. Shared by both layouts so a phone and a
+ * desktop can never describe the same rule differently.
+ */
+function channelText(rule: AlertRule) {
+  return `渠道：${rule.channels.map((c) => CHANNEL_LABELS[c] ?? c).join('、')} · 冷却 ${rule.cooldown_minutes} 分钟`
+    + (rule.quiet_from && rule.quiet_to ? ` · 免打扰 ${rule.quiet_from}–${rule.quiet_to}` : '')
+}
 
 /**
  * FiredCount is how often a rule has gone off lately.
@@ -77,6 +88,7 @@ function FiredCount({ rule }: { rule: AlertRule }) {
 }
 
 export function AlertsPage() {
+  const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['alerts'], queryFn: () => listAlerts() })
@@ -114,6 +126,18 @@ export function AlertsPage() {
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
   })
+  // One definition for both layouts: a confirmation that says different things
+  // depending on which screen you are on is the worst kind of confirmation.
+  async function confirmDelete(id: string) {
+    const ok = await confirm({
+      title: '删除该告警规则？',
+      description: '它已经触发过的记录会保留在告警事件里，不会一起删掉。',
+      confirmLabel: '删除',
+      destructive: true,
+    })
+    if (ok) del.mutate(id)
+  }
+
   const test = useMutation({
     mutationFn: (id: string) => testAlert(id),
     onSuccess: (res) => toast(res.would_trigger ? '会触发' : '不会触发', { description: res.message }),
@@ -138,6 +162,18 @@ export function AlertsPage() {
         <EmptyState icon={<BellRing className="h-8 w-8" />} title="还没有告警规则。点击「新建告警」创建。" />
       )}
 
+      {isMobile ? (
+        <AlertRuleList
+          rules={data ?? []}
+          portfolioNameOf={portfolioName}
+          noteOf={(rule) => <FiredCount rule={rule} />}
+          channelText={channelText}
+          onToggle={(rule) => toggle.mutate(rule)}
+          onTest={(rule) => test.mutate(rule.id)}
+          onDuplicate={(rule) => duplicate.mutate(rule)}
+          onDelete={(rule) => void confirmDelete(rule.id)}
+        />
+      ) : (
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {data?.map((rule) => (
           <Card key={rule.id}>
@@ -145,7 +181,7 @@ export function AlertsPage() {
               <CardTitle>
                 <Link to={`/alerts/${rule.id}/edit`} className="hover:underline">{rule.name}</Link>
               </CardTitle>
-              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => void confirm({ title: '删除该告警规则？', description: '它已经触发过的记录会保留在告警事件里，不会一起删掉。', confirmLabel: '删除', destructive: true }).then((ok) => { if (ok) del.mutate(rule.id) })}>
+              <Button variant="ghost" size="icon" aria-label="删除" onClick={() => void confirmDelete(rule.id)}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </CardHeader>
@@ -168,10 +204,7 @@ export function AlertsPage() {
               <p className="text-muted-foreground">
                 {METRIC_LABELS[rule.metric]}{rule.code ? ` · ${rule.code}` : ''} · {rule.comparator === 'lt' ? '低于' : '高于'} {rule.threshold}
               </p>
-              <p className="text-xs text-muted-foreground">
-                渠道：{rule.channels.map((c) => CHANNEL_LABELS[c] ?? c).join('、')} · 冷却 {rule.cooldown_minutes} 分钟
-                {rule.quiet_from && rule.quiet_to ? ` · 免打扰 ${rule.quiet_from}–${rule.quiet_to}` : ''}
-              </p>
+              <p className="text-xs text-muted-foreground">{channelText(rule)}</p>
               {rule.last_triggered_at ? (
                 <p className="text-xs text-muted-foreground">上次触发 {formatDateTime(rule.last_triggered_at)}</p>
               ) : null}
@@ -202,6 +235,7 @@ export function AlertsPage() {
           </Card>
         ))}
       </div>
+      )}
     </div>
   )
 }

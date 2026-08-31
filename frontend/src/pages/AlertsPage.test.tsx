@@ -1,8 +1,10 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AlertsPage } from './AlertsPage'
+import { withMobileViewport } from '@/test/viewport'
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/lib/alert-api', async () => {
@@ -306,5 +308,65 @@ describe('AlertsPage 触发频率', () => {
 
     expect(await screen.findByText(/近 30 天内没有触发过/)).toBeInTheDocument()
     expect(screen.queryByText(/检查一下阈值/)).toBeNull()
+  })
+})
+
+describe('AlertsPage 手机端', () => {
+  const rule = {
+    id: 'a1', portfolio_id: 'p1', name: 'drop', metric: 'holding_price_abs', comparator: 'lt',
+    threshold: 150, code: 'AAPL', severity: 'warning', channels: ['inapp'], cooldown_minutes: 60,
+    enabled: true, created_at: '', updated_at: '',
+  }
+  beforeEach(() => {
+    vi.mocked(listAlerts).mockResolvedValue([rule] as never)
+    vi.mocked(listPortfolios).mockResolvedValue([{ id: 'p1', name: '核心组合' }] as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  /**
+   * 启用/停用 · 试跑 · 复制 · 触发记录 sat in one unwrapped flex at the bottom of
+   * each card, plus a bin icon in its header. Their labels together are wider
+   * than the ~310px a card leaves on a 390px screen, so 触发记录 was off the edge.
+   */
+  it('规则是列表行，开关留在行里，其余进菜单', async () => {
+    await withMobileViewport(async () => {
+      renderPage()
+      expect(await screen.findByText('drop')).toBeInTheDocument()
+      // The one action anyone does repeatedly stays a tap away.
+      expect(screen.getByRole('button', { name: '已启用 · 停用' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '试跑' })).toBeNull()
+      expect(screen.queryByRole('link', { name: '触发记录' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'drop 的操作' })).toBeInTheDocument()
+    })
+  })
+
+  it('菜单里的删除写明删的是规则', async () => {
+    const user = userEvent.setup()
+    await withMobileViewport(async () => {
+      renderPage()
+      // Radix opens on pointerdown, which fireEvent.click does not produce.
+      await user.click(await screen.findByRole('button', { name: 'drop 的操作' }))
+      expect(await screen.findByRole('menuitem', { name: /试跑/ })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: /复制/ })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: /触发记录/ })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: /删除规则/ })).toBeInTheDocument()
+    })
+  })
+
+  // Both readings of the firing count are misconfigurations, and the archived
+  // warning is the difference between a working rule and a dead one. Neither may
+  // be truncated away to make the row fit.
+  it('触发次数与归档提醒照常写出来', async () => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      { ...rule, recent_fired_count: 22, fired_window_days: 30, portfolio_archived: true },
+    ] as never)
+    await withMobileViewport(async () => {
+      renderPage()
+      expect(await screen.findByText(/近 30 天内触发 22 次/)).toBeInTheDocument()
+      expect(screen.getByText(/所属组合已归档/)).toBeInTheDocument()
+    })
   })
 })
