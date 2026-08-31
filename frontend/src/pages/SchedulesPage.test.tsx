@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { SchedulesPage } from './SchedulesPage'
@@ -19,6 +20,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 import { listSchedules, deleteSchedule, runScheduleNow } from '@/lib/schedule-api'
 import { toast } from 'sonner'
 import { acceptConfirm, rejectConfirm } from '@/test/confirm'
+import { withMobileViewport } from '@/test/viewport'
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -184,5 +186,55 @@ describe('SchedulesPage 上次运行的结果', () => {
     expect(await screen.findByText('尚未运行')).toBeInTheDocument()
     expect(screen.queryByText('失败')).toBeNull()
     expect(screen.queryByText('已完成')).toBeNull()
+  })
+})
+
+describe('SchedulesPage 手机端', () => {
+  beforeEach(() => {
+    vi.mocked(listSchedules).mockResolvedValue([
+      {
+        id: 's1', name: 'daily', kind: 'run_portfolio_analysis', cron_expr: '0 16 * * *',
+        payload: { portfolio_id: 'p1' }, enabled: true, created_at: '', updated_at: '',
+        last_run_at: '2026-08-30T08:00:00Z', last_run_status: 'failed', last_run_streak: 4,
+      },
+    ] as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The card grid collapses to one column on a phone, so five tasks filled the
+  // screen twice over before the one failing every night came into view.
+  it('任务是列表行，开关留在行里，立即执行与删除进菜单', async () => {
+    await withMobileViewport(async () => {
+      renderPage()
+      expect(await screen.findByRole('link', { name: 'daily' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '已启用 · 点击停用' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /立即执行/ })).toBeNull()
+      expect(screen.getByRole('button', { name: 'daily 的操作' })).toBeInTheDocument()
+    })
+  })
+
+  // A timestamp on its own made a job that fails every night read exactly like
+  // one that works; the phone row must not be where that reading comes back.
+  it('上次运行的结果和连续失败次数照常写出来', async () => {
+    await withMobileViewport(async () => {
+      renderPage()
+      await screen.findByRole('link', { name: 'daily' })
+      expect(screen.getByText(/失败/)).toBeInTheDocument()
+      expect(screen.getByText(/已连续 4 次/)).toBeInTheDocument()
+    })
+  })
+
+  it('菜单里的删除写明删的是任务', async () => {
+    const user = userEvent.setup()
+    await withMobileViewport(async () => {
+      renderPage()
+      // Radix opens on pointerdown, which fireEvent.click does not produce.
+      await user.click(await screen.findByRole('button', { name: 'daily 的操作' }))
+      expect(await screen.findByRole('menuitem', { name: /立即执行/ })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: /删除任务/ })).toBeInTheDocument()
+    })
   })
 })
