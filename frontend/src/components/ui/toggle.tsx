@@ -42,6 +42,12 @@ export type FilterChipProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
  * Two pages had byte-identical copies of this markup — the industry picker and the
  * news filters — and neither announced its state. One of them had already drifted
  * to a different active background.
+ *
+ * `px-3 py-1 text-sm` is a 28px pill, and both places that use it are a wrapped
+ * row of them: twenty industries, or the news scope filters. Missing one by 8px
+ * there does not do nothing — it selects the neighbouring industry and starts a
+ * model run on it. 44px on a phone, for the same reason every button in this app
+ * grew to `h-11`.
  */
 export const FilterChip = React.forwardRef<HTMLButtonElement, FilterChipProps>(
   ({ active, className, ...props }, ref) => {
@@ -51,7 +57,8 @@ export const FilterChip = React.forwardRef<HTMLButtonElement, FilterChipProps>(
         type="button"
         aria-pressed={active}
         className={cn(
-          'rounded-full border px-3 py-1 text-sm transition-colors',
+          'inline-flex items-center rounded-full border px-3 py-1 text-sm transition-colors',
+          'max-md:min-h-11 max-md:px-4',
           'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
           active
             ? 'border-primary bg-primary/10 text-primary'

@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { FundDiscoveryPage } from './FundDiscoveryPage'
 import { TaskCenterContext, type TaskCenterValue } from '@/components/task-center-context'
 import { listWatchlists, updateWatchlist } from '@/lib/watchlist-api'
+import { withMobileViewport } from '@/test/viewport'
 
 vi.mock('@/lib/industry-api', () => ({
   listIndustries: vi.fn().mockResolvedValue([{ key: 'baijiu', label: '食品饮料/白酒' }]),
@@ -146,4 +147,33 @@ describe('FundDiscoveryPage', () => {
     )
   })
 
+  /**
+   * The card header put 快速分析 + 加入自选 opposite the fund's name. Those two are
+   * 150px of a 390px screen, and the name they squeeze is
+   * 「招商中证白酒指数（LOF）A」 — the thing the card exists to show.
+   */
+  describe('在手机上', () => {
+    it('基金卡的两个操作各占半行，名称拿到整行', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        const analyze = await screen.findByRole('link', { name: '快速分析' })
+        expect(analyze.className).toContain('max-md:flex-1')
+        expect(screen.getByRole('button', { name: '加入自选' }).className).toContain('max-md:flex-1')
+        // The name and the code both stay readable rather than being wrapped
+        // into a column beside the buttons.
+        expect(screen.getByText(/招商中证白酒指数C/)).toBeInTheDocument()
+        expect(screen.getByText(/161725/)).toBeInTheDocument()
+      })
+    })
+
+    // A wrapped row of twenty industry pills at 28px: missing one by 8px does not
+    // do nothing, it starts a model run on the neighbouring industry.
+    it('行业筛选 chip 至少 44px 高', async () => {
+      await withMobileViewport(async () => {
+        renderPage()
+        const chip = await screen.findByRole('button', { name: '食品饮料/白酒' })
+        expect(chip.className).toContain('max-md:min-h-11')
+      })
+    })
+  })
 })

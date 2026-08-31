@@ -156,16 +156,20 @@ export function FundDiscoveryPage() {
           ) : null}
           {picks.map((pick) => (
             <Card key={pick.code}>
-              <CardHeader className="flex flex-row items-start justify-between gap-2">
-                <CardTitle className="text-base">
+              {/* The two buttons are 150px of a 390px screen, and the name they
+                  sit opposite is 「招商中证白酒指数（LOF）A」. On a phone they get
+                  their own row under it: the fund's name and code are what the
+                  card is for, and they were the part being squeezed. */}
+              <CardHeader className="gap-2 md:flex-row md:items-start md:justify-between md:space-y-0">
+                <CardTitle className="min-w-0 text-base">
                   {pick.name}
-                  <span className="ml-2 text-xs text-muted-foreground">{pick.code}{pick.fund_type ? ` · ${pick.fund_type}` : ''}</span>
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">{pick.code}{pick.fund_type ? ` · ${pick.fund_type}` : ''}</span>
                 </CardTitle>
-                <div className="flex shrink-0 gap-2">
-                  <Button asChild variant="ghost" size="sm">
+                <div className="flex gap-2 md:shrink-0">
+                  <Button asChild variant="outline" size="sm" className="max-md:flex-1">
                     <Link to={`/quick-analyze?code=${encodeURIComponent(pick.code)}`}>快速分析</Link>
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => onAddToWatchlist(pick)}>加入自选</Button>
+                  <Button variant="outline" size="sm" className="max-md:flex-1" onClick={() => onAddToWatchlist(pick)}>加入自选</Button>
                 </div>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
@@ -190,7 +194,7 @@ export function FundDiscoveryPage() {
 
           {detail.data.report ? (
             <Card>
-              <CardHeader className="flex-row items-center justify-between">
+              <CardHeader className="gap-2 md:flex-row md:items-center md:justify-between md:space-y-0">
                 <CardTitle className="text-base">整体说明</CardTitle>
                 <div className="flex gap-2">
                   <Button variant="outline" size="sm" onClick={() => copyReportMarkdown(detail.data!.report)}>
