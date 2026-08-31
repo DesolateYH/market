@@ -3,6 +3,7 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AnalysisRunDetailPage } from './AnalysisRunDetailPage'
+import { withMobileViewport } from '@/test/viewport'
 
 vi.mock('@/lib/portfolio-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/portfolio-api')>('@/lib/portfolio-api')
@@ -160,5 +161,38 @@ describe('AnalysisRunDetailPage', () => {
     const before = vi.mocked(getRun).mock.calls.length
     await vi.advanceTimersByTimeAsync(3100)
     expect(vi.mocked(getRun).mock.calls.length).toBeGreaterThan(before)
+  })
+
+  /**
+   * 概要 was seven 「标签：值」 sentences stacked into a paragraph, and the
+   * comparison row put 「¥12,000 → ¥15,000」 plus a delta opposite the fund name —
+   * about 150px of a 390px screen, leaving the name three characters wide.
+   */
+  describe('在手机上', () => {
+    it('概要是标签/值的行，不是一段七句话', async () => {
+      vi.mocked(getRun).mockResolvedValue(run('r1', '2026-07-02T00:00:00Z', [{ code: '110011', amount: 1000 }]))
+      vi.mocked(listRuns).mockResolvedValue([])
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getByTestId('stat-状态')).toBeInTheDocument())
+        expect(screen.getByTestId('stat-触发方式')).toBeInTheDocument()
+        expect(screen.getByTestId('stat-持仓数')).toHaveTextContent('1')
+      })
+    })
+
+    // The reason a run failed is the only actionable thing on the card, so it
+    // wraps instead of being squeezed into a value column.
+    it('失败原因整行显示，不挤进值那一列', async () => {
+      vi.mocked(getRun).mockResolvedValue({
+        ...run('r1', '2026-07-02T00:00:00Z', []),
+        error_message: '上游行情接口超时，未能取到任何报价',
+      } as never)
+      vi.mocked(listRuns).mockResolvedValue([])
+      await withMobileViewport(async () => {
+        renderPage()
+        expect(await screen.findByText(/上游行情接口超时/)).toBeInTheDocument()
+        expect(screen.queryByTestId('stat-错误')).toBeNull()
+      })
+    })
   })
 })

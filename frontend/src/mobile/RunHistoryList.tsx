@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import type { RunSummary } from '@/lib/portfolio-api'
+import { Delta } from '@/components/Delta'
 import { formatDateTime } from '@/lib/format-date'
+import { formatAmount } from '@/lib/format-number'
 import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
 import { ListSection } from './ListSection'
 
@@ -45,6 +47,35 @@ export function RunHistoryList({ runs, hrefOf, onDelete, deleteDisabled }: {
           >
             <Trash2 className="size-4" />
           </button>
+        </div>
+      ))}
+    </ListSection>
+  )
+}
+
+/**
+ * 与上次分析对比, as rows.
+ *
+ * The desktop row is a name opposite 「¥12,000 → ¥15,000」 and a delta. Those two
+ * are about 150px of a 390px screen, which leaves a fund name three characters
+ * wide — and the name is how you know which position moved. Two lines instead:
+ * the name gets the width, the movement gets its own row under it.
+ */
+export function HoldingChangeList({ changes }: {
+  changes: { code: string; name?: string; prev: number; curr: number; delta: number }[]
+}) {
+  return (
+    <ListSection>
+      {changes.map((c) => (
+        <div key={c.code} className="px-4 py-2.5">
+          <div className="truncate text-sm font-medium">
+            {c.name || c.code}
+            {c.name ? <span className="ml-1 text-xs font-normal text-muted-foreground">{c.code}</span> : null}
+          </div>
+          <div className="mt-0.5 flex items-baseline justify-between gap-3 text-xs tabular-nums">
+            <span className="text-muted-foreground">{formatAmount(c.prev)} → {formatAmount(c.curr)}</span>
+            <Delta value={c.delta} digits={0} />
+          </div>
         </div>
       ))}
     </ListSection>

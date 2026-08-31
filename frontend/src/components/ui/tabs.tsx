@@ -34,6 +34,9 @@ export const TabsTrigger = React.forwardRef<
     ref={ref}
     className={cn(
       'inline-flex items-center whitespace-nowrap rounded-t-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
+      // 36px is a mouse-sized target in a strip where the neighbouring tab is
+      // 4px away; the finger version is 44, like every other control here.
+      'max-md:min-h-11',
       'border-b-2 border-transparent -mb-px data-[state=active]:border-primary data-[state=active]:text-foreground',
       'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
       className,

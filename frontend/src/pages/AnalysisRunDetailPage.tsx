@@ -10,6 +10,9 @@ import { HoldingsAnalysisPanel } from '@/components/HoldingsAnalysisPanel'
 import { SourceResultsPanel } from '@/components/SourceResultsPanel'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState, PageHeader } from '@/components/states'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { StatRow } from '@/mobile/StatRow'
+import { HoldingChangeList } from '@/mobile/RunHistoryList'
 import { getRun, listRuns } from '@/lib/portfolio-api'
 import { diffHoldings } from '@/lib/holdings-diff'
 import { Delta } from '@/components/Delta'
@@ -18,6 +21,7 @@ import { formatDateTime } from '@/lib/format-date'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 
 export function AnalysisRunDetailPage() {
+  const isMobile = useIsMobile()
   const { id, runId } = useParams()
   const { data: run, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['run', runId],
@@ -63,6 +67,25 @@ export function AnalysisRunDetailPage() {
         }
       />
 
+      {/* Seven 「标签：值」 sentences stacked is a paragraph you have to read to
+          find one number in. As rows the labels line up on the left and the
+          values on the right, which is how the rest of the phone UI reads. */}
+      {isMobile ? (
+        <section className="space-y-1">
+          <h2 className="text-xs font-medium text-muted-foreground">概要</h2>
+          <div>
+            <StatRow label="状态" value={<span className={runStatusClass(run.status)}>{runStatusLabel(run.status)}</span>} />
+            <StatRow label="触发方式" value={triggerLabel(run.triggered_by)} />
+            <StatRow label="开始" value={formatDateTime(run.started_at)} />
+            {run.completed_at ? <StatRow label="完成" value={formatDateTime(run.completed_at)} /> : null}
+            <StatRow label="总额" value={formatMoney(run.summary.total_amount)} />
+            <StatRow label="持仓数" value={run.summary.holdings_count} />
+          </div>
+          {/* Wraps rather than being squeezed into a value column: the reason a
+              run failed is the only actionable thing on this card. */}
+          {run.error_message ? <p className="pt-2 text-sm text-destructive">错误：{run.error_message}</p> : null}
+        </section>
+      ) : (
       <Card>
         <CardHeader><CardTitle>概要</CardTitle></CardHeader>
         <CardContent className="space-y-1 text-sm">
@@ -75,6 +98,7 @@ export function AnalysisRunDetailPage() {
           {run.error_message && <p className="text-destructive">错误：{run.error_message}</p>}
         </CardContent>
       </Card>
+      )}
 
       {run.warnings.length > 0 && (
         <Card>
@@ -94,20 +118,24 @@ export function AnalysisRunDetailPage() {
           </CardHeader>
           <CardContent className="space-y-1 text-sm">
             <p className="text-xs text-muted-foreground">对比 {formatDateTime(prevRun.data.started_at)} 的那次分析</p>
-            {changes.map((c) => (
-              <div key={c.code} className="flex items-center justify-between border-b border-border pb-1">
-                <span className="min-w-0 truncate">
-                  {c.name}
-                  <span className="ml-1 text-xs text-muted-foreground">{c.code}</span>
-                </span>
-                <span className="flex shrink-0 items-center gap-3 tabular-nums">
-                  <span className="text-xs text-muted-foreground">
-                    {formatAmount(c.prev)} → {formatAmount(c.curr)}
+            {isMobile ? (
+              <HoldingChangeList changes={changes} />
+            ) : (
+              changes.map((c) => (
+                <div key={c.code} className="flex items-center justify-between border-b border-border pb-1">
+                  <span className="min-w-0 truncate">
+                    {c.name}
+                    <span className="ml-1 text-xs text-muted-foreground">{c.code}</span>
                   </span>
-                  <Delta value={c.delta} digits={0} />
-                </span>
-              </div>
-            ))}
+                  <span className="flex shrink-0 items-center gap-3 tabular-nums">
+                    <span className="text-xs text-muted-foreground">
+                      {formatAmount(c.prev)} → {formatAmount(c.curr)}
+                    </span>
+                    <Delta value={c.delta} digits={0} />
+                  </span>
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       ) : null}
