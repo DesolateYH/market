@@ -5,6 +5,7 @@ import { Bell, BellRing, Briefcase, CalendarClock, FileText, Newspaper, Trending
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CardAction } from '@/components/ui/card-action'
 import { PageHeader, ErrorState, EmptyState, InlineEmpty } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { getOverview } from '@/lib/dashboard-api'
@@ -64,7 +65,7 @@ function DigestTeaser() {
         <p className="text-xs text-muted-foreground">
           基于 {d.article_count} 篇 · {positives} 个行业利好 · {negatives} 个行业利空 · {formatDateTime(d.created_at)}
         </p>
-        <Link to="/news" className="text-xs text-primary hover:underline">查看解读 →</Link>
+        <CardAction to="/news">查看解读 →</CardAction>
       </CardContent>
     </Card>
   )
@@ -99,7 +100,7 @@ function HoldingNewsCard() {
             <span className="shrink-0 text-xs text-muted-foreground">{item.source_label}</span>
           </div>
         ))}
-        <Link to="/news" className="text-xs text-primary hover:underline">查看全部资讯 →</Link>
+        <CardAction to="/news">查看全部资讯 →</CardAction>
       </CardContent>
     </Card>
   )
@@ -643,7 +644,7 @@ export function DashboardPage() {
                 <p className="text-xs text-muted-foreground">{formatDateTime(n.created_at)}</p>
               </div>
             ))}
-            <Link to="/notifications" className="text-xs text-primary hover:underline">查看全部 →</Link>
+            <CardAction to="/notifications">查看全部 →</CardAction>
           </CardContent>
         </Card>
 
@@ -653,7 +654,7 @@ export function DashboardPage() {
             {data.recent_alert_events.length === 0 && (
               <InlineEmpty
                 hint="近期没有触发过告警。"
-                action={<Link to="/alerts" className="text-xs text-primary hover:underline">管理告警规则 →</Link>}
+                action={<CardAction to="/alerts">管理告警规则 →</CardAction>}
               />
             )}
             {/* A message with no rule beside it leaves "which of my rules was that"
@@ -678,7 +679,7 @@ export function DashboardPage() {
                 </p>
               </div>
             ))}
-            <Link to="/alert-events" className="text-xs text-primary hover:underline">查看全部 →</Link>
+            <CardAction to="/alert-events">查看全部 →</CardAction>
           </CardContent>
         </Card>
 
@@ -688,7 +689,7 @@ export function DashboardPage() {
             {data.upcoming_jobs.length === 0 && (
               <InlineEmpty
                 hint="没有启用中的定时任务。"
-                action={<Link to="/schedules/new" className="text-xs text-primary hover:underline">新建一个 →</Link>}
+                action={<CardAction to="/schedules/new">新建一个 →</CardAction>}
               />
             )}
             {data.upcoming_jobs.map((j) => (
@@ -707,7 +708,7 @@ export function DashboardPage() {
                 </p>
               </div>
             ))}
-            <Link to="/schedules" className="text-xs text-primary hover:underline">查看全部 →</Link>
+            <CardAction to="/schedules">查看全部 →</CardAction>
           </CardContent>
         </Card>
 
@@ -717,24 +718,22 @@ export function DashboardPage() {
             {data.recent_reports.length === 0 && (
               <InlineEmpty
                 hint="还没有生成过报表。"
-                action={<Link to="/reports" className="text-xs text-primary hover:underline">配置报表模板 →</Link>}
+                action={<CardAction to="/reports">配置报表模板 →</CardAction>}
               />
             )}
             {data.recent_reports.map((r) => (
               <div key={r.id} className="flex items-center justify-between border-b border-border pb-1">
                 <span className="text-foreground">{r.output_format.toUpperCase()} · {formatDateTime(r.generated_at)}</span>
+                {/* Inside a justify-between row, so it keeps its own width and
+                    only grows in height. */}
                 {r.status === 'completed' && (
-                  <button
-                    type="button"
-                    className="text-xs text-primary hover:underline"
-                    onClick={() => void openDownload(downloadUrl(r.id))}
-                  >
+                  <CardAction className="max-md:w-auto" onClick={() => void openDownload(downloadUrl(r.id))}>
                     下载
-                  </button>
+                  </CardAction>
                 )}
               </div>
             ))}
-            <Link to="/reports" className="text-xs text-primary hover:underline">报表中心 →</Link>
+            <CardAction to="/reports">报表中心 →</CardAction>
           </CardContent>
         </Card>
       </div>

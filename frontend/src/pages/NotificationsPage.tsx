@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -8,6 +7,7 @@ import { useConfirm } from '@/components/ui/dialog'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleButton } from '@/components/ui/toggle'
+import { CardAction } from '@/components/ui/card-action'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import {
   deleteNotification,
@@ -182,7 +182,7 @@ export function NotificationsPage() {
                   </p>
                 ) : null}
                 <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(n.created_at)}</p>
-                {link ? <Link to={link} className="mt-1 inline-block text-xs text-primary hover:underline">查看详情 →</Link> : null}
+                {link ? <CardAction to={link} className="mt-1">查看详情 →</CardAction> : null}
               </CardContent>
             </Card>
           )
