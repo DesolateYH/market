@@ -8,6 +8,7 @@ import { Select } from '@/components/ui/select'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CheckboxField } from '@/components/ui/checkbox'
+import { FormActions } from '@/components/ui/form-actions'
 import { ErrorState, PageHeader } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
@@ -168,7 +169,9 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
               <Input id="code" placeholder="如 AAPL / 000001" value={code} onChange={(e) => setCode(e.target.value)} />
             </div>
           )}
-          <div className="flex gap-3">
+          {/* Side by side is 155px each on a 390px screen, and the left one holds
+              「跌破 / 涨过 …」 in a native select that cannot truncate gracefully. */}
+          <div className="flex gap-3 max-md:flex-col max-md:gap-4">
             <div className="flex-1 space-y-2">
               <Label htmlFor="comparator">条件</Label>
               <Select id="comparator" value={comparator} onChange={(e) => setComparator(e.target.value as Comparator)}>
@@ -207,11 +210,18 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
             />
             {quietEnabled && (
               <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Label htmlFor="quiet-from" className="text-xs text-muted-foreground">免打扰开始</Label>
-                  <Input id="quiet-from" type="time" className="w-32" value={quietFrom} onChange={(e) => setQuietFrom(e.target.value)} />
-                  <Label htmlFor="quiet-to" className="text-xs text-muted-foreground">免打扰结束</Label>
-                  <Input id="quiet-to" type="time" className="w-32" value={quietTo} onChange={(e) => setQuietTo(e.target.value)} />
+                {/* Label above input rather than beside it: four inline items in a
+                    wrap row broke into four lines on a phone, each label ending up
+                    over the input it did not belong to. */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="quiet-from" className="text-xs text-muted-foreground">免打扰开始</Label>
+                    <Input id="quiet-from" type="time" className="w-full md:w-32" value={quietFrom} onChange={(e) => setQuietFrom(e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="quiet-to" className="text-xs text-muted-foreground">免打扰结束</Label>
+                    <Input id="quiet-to" type="time" className="w-full md:w-32" value={quietTo} onChange={(e) => setQuietTo(e.target.value)} />
+                  </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   该时段内触发只记录到站内告警和通知，不发邮件。跨零点可以正常填写（如 22:00–08:00）。按交易所时间（北京时间）判断。
@@ -221,7 +231,9 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
           </div>
           <CheckboxField checked={enabled} onChange={(e) => setEnabled(e.target.checked)} label="启用" />
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存'}</Button>
+          <FormActions>
+            <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存'}</Button>
+          </FormActions>
         </form>
       </CardContent>
     </Card>

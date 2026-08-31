@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { FormActions } from '@/components/ui/form-actions'
 import { ErrorState, PageHeader } from '@/components/states'
 import { PortfolioScreenshotImport } from '@/components/PortfolioScreenshotImport'
 import { parseHoldingsCSV } from '@/lib/csv-holdings'
@@ -443,14 +444,14 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
             </div>
           )}
 
-          <div className="flex gap-3">
+          <FormActions>
             <Button type="submit" disabled={mutation.isPending}>
               {mutation.isPending ? '保存中…' : '保存'}
             </Button>
             <Button type="button" variant="outline" onClick={() => navigate(-1)}>
               取消
             </Button>
-          </div>
+          </FormActions>
         </form>
       </CardContent>
     </Card>

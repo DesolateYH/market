@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
 import { CheckboxField } from '@/components/ui/checkbox'
+import { FormActions } from '@/components/ui/form-actions'
 import { ErrorState, PageHeader } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { listTemplates } from '@/lib/report-api'
@@ -176,11 +177,11 @@ function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
 
           {error && <p className="text-sm text-destructive">{error}</p>}
 
-          <div className="flex gap-3">
+          <FormActions>
             <Button type="submit" disabled={mutation.isPending}>
               {mutation.isPending ? '保存中…' : '保存'}
             </Button>
-          </div>
+          </FormActions>
         </form>
       </CardContent>
     </Card>
