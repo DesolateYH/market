@@ -64,3 +64,38 @@ describe('HoldingsEditor accessibility', () => {
     expect(amount).toHaveAttribute('step', '0.01')
   })
 })
+
+/**
+ * Two fields side by side leave 131px each inside a card on a 390px screen, and
+ * the code's placeholder — 「代码，如 005827 / AAPL」, the only help a first-time
+ * user gets — was cut off after four characters.
+ */
+describe('HoldingsEditor 手机端', () => {
+  it('代码独占一行，金额落到它下面，删除按钮竖跨两行', () => {
+    render(<Wrapper />)
+    const code = screen.getByLabelText('资产代码')
+    const amount = screen.getByLabelText('持仓金额')
+    const remove = screen.getByLabelText('删除持仓')
+    // The code's row placement is on the wrapper it shares with the name hint.
+    expect(code.parentElement!.className).toContain('max-md:row-start-1')
+    expect(amount.className).toContain('max-md:row-start-2')
+    expect(remove.className).toContain('max-md:row-span-2')
+    expect(remove.className).toContain('max-md:size-11')
+  })
+
+  // A ticker is not prose: iOS autocapitalises, autocorrects and spell-checks a
+  // text input by default, and 「005827」 typed beside a remembered word comes
+  // back as something else.
+  it('代码输入关掉自动更正与拼写检查', () => {
+    render(<Wrapper />)
+    const code = screen.getByLabelText('资产代码')
+    expect(code).toHaveAttribute('autocorrect', 'off')
+    expect(code).toHaveAttribute('spellcheck', 'false')
+    expect(code).toHaveAttribute('autocapitalize', 'characters')
+  })
+
+  it('金额输入要的是带小数点的那块键盘', () => {
+    render(<Wrapper />)
+    expect(screen.getByLabelText('持仓金额')).toHaveAttribute('inputmode', 'decimal')
+  })
+})

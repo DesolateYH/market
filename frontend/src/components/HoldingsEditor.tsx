@@ -30,7 +30,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
         <button
           type="button"
           onClick={() => onChange([...holdings, { code: '', amount: '' }])}
-          className="inline-flex items-center gap-1 rounded-md border border-input px-3 py-2 text-sm font-medium text-foreground/80 hover:bg-accent"
+          className="inline-flex items-center gap-1 rounded-md border border-input px-3 py-2 text-sm font-medium text-foreground/80 hover:bg-accent max-md:h-11 max-md:px-4"
         >
           <Plus size={16} />
           添加
@@ -39,12 +39,26 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
 
       <div className="space-y-3">
         {holdings.map((holding, index) => (
-          <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px] items-start gap-2">
-            <div className="min-w-0">
+          // Two fields side by side leave 131px each inside a card on a 390px
+          // screen, and the code's placeholder is 「代码，如 005827 / AAPL」 — the
+          // one piece of help a first-time user gets, cut off after four
+          // characters. On a phone the code takes the row and the amount goes
+          // under it; the bin sits beside both.
+          <div
+            key={index}
+            className="grid items-start gap-2 max-md:grid-cols-[minmax(0,1fr)_2.75rem] md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px]"
+          >
+            <div className="min-w-0 max-md:col-start-1 max-md:row-start-1">
               <Input
                 type="text"
                 aria-label="资产代码"
                 placeholder="代码，如 005827 / AAPL"
+                // A ticker is not prose: iOS autocapitalises, autocorrects and
+                // spell-checks this field by default, and 「005827」 typed next to
+                // a remembered word comes back as something else.
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
                 className="min-w-0 uppercase"
                 value={holding.code}
                 onChange={(event) => updateHolding(index, 'code', event.target.value)}
@@ -56,8 +70,11 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
               aria-label="持仓金额"
               min="0"
               step="0.01"
+              // type=number alone gives Android a numeric pad and iOS a full
+              // keyboard with a number row; decimal is the one with a decimal key.
+              inputMode="decimal"
               placeholder="金额"
-              className="min-w-0"
+              className="min-w-0 max-md:col-start-1 max-md:row-start-2"
               value={holding.amount}
               onChange={(event) => updateHolding(index, 'amount', event.target.value)}
             />
@@ -65,7 +82,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
               type="button"
               aria-label="删除持仓"
               onClick={() => removeHolding(index)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 max-md:col-start-2 max-md:row-span-2 max-md:row-start-1 max-md:size-11 max-md:self-center"
             >
               <Trash2 size={16} />
             </button>
