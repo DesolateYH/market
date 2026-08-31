@@ -39,7 +39,7 @@ function NotificationRow({ notification, to, onDelete }: {
           {severity.label}
         </span>
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{notification.title}</span>
-        {unread && <span aria-label="未读" className="size-2 shrink-0 rounded-full bg-indigo-500" />}
+        {unread && <span aria-label="未读" className="size-2 shrink-0 rounded-full bg-primary" />}
       </div>
       <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{notification.body_md}</p>
       {/* The in-app copy always succeeds, so an email that never arrived looks

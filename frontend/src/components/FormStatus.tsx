@@ -13,7 +13,7 @@ export function FormStatus({ saved, failed }: { saved?: boolean; failed?: boolea
       {failed ? (
         <span className="text-destructive">保存失败</span>
       ) : saved ? (
-        <span className="text-emerald-600">已保存</span>
+        <span className="text-emerald-600 dark:text-emerald-400">已保存</span>
       ) : null}
     </span>
   )

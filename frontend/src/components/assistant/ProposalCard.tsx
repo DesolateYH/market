@@ -183,7 +183,7 @@ export function ProposalCard({
       {/* An import has no confirm: the deep link is its confirmation face, and a
           button here would be a second write path to the same thing. */}
       {draft.kind === 'import_holdings' ? null : done ? (
-        <p className="text-xs font-medium text-emerald-600">{done}</p>
+        <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{done}</p>
       ) : (
         <Button type="button" size="sm" disabled={blocked} onClick={() => void requestApply()}>
           {apply.isPending ? '写入中…' : '确认'}

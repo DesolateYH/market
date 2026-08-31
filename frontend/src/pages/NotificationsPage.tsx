@@ -152,7 +152,7 @@ export function NotificationsPage() {
                 <CardTitle className="flex min-w-0 items-center gap-2 text-base">
                   <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs ${severity.cls}`}>{severity.label}</span>
                   <span className="truncate">{n.title}</span>
-                  {!n.read_at && <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-indigo-500 align-middle" />}
+                  {!n.read_at && <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-primary align-middle" />}
                 </CardTitle>
                 <div className="flex shrink-0 gap-2">
                   {!n.read_at && <Button variant="ghost" size="sm" onClick={() => read.mutate(n.id)}>标记已读</Button>}

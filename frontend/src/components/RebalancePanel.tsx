@@ -128,7 +128,7 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                     <TableCell className="font-medium">
                       {row.code}
                       {unset.includes(row.code) ? (
-                        <span className="ml-1 text-xs font-normal text-amber-600">新持仓尚未设定目标</span>
+                        <span className="ml-1 text-xs font-normal text-amber-600 dark:text-amber-400">新持仓尚未设定目标</span>
                       ) : null}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{formatAmount(row.current)}</TableCell>

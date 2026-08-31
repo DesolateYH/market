@@ -101,7 +101,7 @@ export function SimpleProposalFields({
         {/* The preview's own words. It already reports which slices it could not read;
             a second count computed here would be a second answer to one question. */}
         {info.warnings?.map((warning) => (
-          <p key={warning} className="text-xs text-amber-600">{warning}</p>
+          <p key={warning} className="text-xs text-amber-600 dark:text-amber-400">{warning}</p>
         ))}
         <Link to={target} className="text-sm underline">去导入预览确认</Link>
       </div>

@@ -31,7 +31,7 @@ export function RebalanceList({ rows, targets, unset, onTarget }: {
             <>
               当前 {formatAmount(row.current)} → {formatAmount(row.targetAmount)}
               {unset.includes(row.code) ? (
-                <span className="ml-1 text-amber-600">新持仓尚未设定目标</span>
+                <span className="ml-1 text-amber-600 dark:text-amber-400">新持仓尚未设定目标</span>
               ) : null}
             </>
           }

@@ -346,7 +346,7 @@ export function PortfolioScreenshotImport({ mode, portfolioId, adoptImportId, on
 
       {task?.status === 'canceled' && <p className="text-xs text-muted-foreground">识别已取消，可以重新上传截图。</p>}
 
-      {warnings.map((warning) => <p key={warning} className="text-xs text-amber-600">{warning}</p>)}
+      {warnings.map((warning) => <p key={warning} className="text-xs text-amber-600 dark:text-amber-400">{warning}</p>)}
       {error && <p className="text-sm text-destructive">{error}</p>}
 
       {rows.length > 0 && (
@@ -379,7 +379,7 @@ export function PortfolioScreenshotImport({ mode, portfolioId, adoptImportId, on
               <Button type="button" variant="ghost" size="icon" onClick={() => removeRow(idx)} aria-label={`删除 ${row.name}`}>
                 <Trash2 className="h-4 w-4" />
               </Button>
-              {row.warnings?.map((warning) => <p key={warning} className="text-xs text-amber-600 md:col-span-5">{warning}</p>)}
+              {row.warnings?.map((warning) => <p key={warning} className="text-xs text-amber-600 dark:text-amber-400 md:col-span-5">{warning}</p>)}
             </div>
           ))}
         </div>

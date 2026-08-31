@@ -51,7 +51,7 @@ function StageList({ progress }: { progress: AnalysisProgress }) {
             }
           >
             {state === 'done' ? (
-              <Check size={18} className="text-emerald-600" />
+              <Check size={18} className="text-emerald-600 dark:text-emerald-400" />
             ) : state === 'active' ? (
               <Loader2 size={18} className="animate-spin text-primary" />
             ) : (
