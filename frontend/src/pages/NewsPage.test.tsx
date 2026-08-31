@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { NewsPage } from './NewsPage'
+import { withMobileViewport } from '@/test/viewport'
 
 vi.mock('@/lib/news-api', async (importOriginal) => ({
   ...(await importOriginal() as object),
@@ -273,5 +274,45 @@ describe('NewsPage digest panel', () => {
     const negative = (await screen.findByText('利空')).closest('div.rounded-lg')!
     expect(negative.className).toMatch(/text-down/)
     expect(negative.className).not.toMatch(/\bred-/)
+  })
+})
+
+describe('NewsPage 手机端', () => {
+  beforeEach(() => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1', username: 'admin', role: 'admin' }, status: 'authenticated' })
+    vi.mocked(listNewsFilters).mockResolvedValue({
+      sources: [{ key: 'sina', label: '新浪财经' }, { key: 'wallstreet', label: '华尔街见闻' }],
+      categories: ['宏观', '公司', '基金'],
+    })
+    vi.mocked(listNews).mockResolvedValue([
+      { id: 'n1', title: '央行宣布降准', url: 'https://x/1', source_key: 'sina', source_label: '新浪财经', category: '宏观', published_at: 0, fetched_at: 0 },
+    ] as never)
+    vi.mocked(getNewsDigest).mockResolvedValue({ status: 'pending' } as never)
+    vi.mocked(listNewsDigests).mockResolvedValue([])
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // Three stacked filter rows, each wrapping to two or three lines of 44px
+  // pills, put 300px of controls above the first article on a 390px screen.
+  it('三排筛选各自横向滚动，不再换行堆高', async () => {
+    await withMobileViewport(async () => {
+      renderPage()
+      const scope = (await screen.findByText('范围')).parentElement!
+      expect(scope.className).toContain('max-md:overflow-x-auto')
+      for (const label of ['来源', '分类']) {
+        expect(screen.getByText(label).parentElement!.className).toContain('max-md:overflow-x-auto')
+      }
+    })
+  })
+
+  it('搜索框在手机上占满整列', async () => {
+    await withMobileViewport(async () => {
+      renderPage()
+      const search = await screen.findByLabelText('搜索资讯')
+      expect(search.className).toContain('max-md:max-w-none')
+    })
   })
 })

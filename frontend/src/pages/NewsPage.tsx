@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { Select } from '@/components/ui/select'
 import { FilterChip } from '@/components/ui/toggle'
+import { FilterRow } from '@/components/ui/filter-row'
 import { useAuth } from '@/components/auth-context'
 import { cn } from '@/lib/utils'
 import { listNews, listNewsFilters, refreshNews, getNewsDigest, listNewsDigests, refreshNewsDigest, listRelevantNews, type IndustryImpact } from '@/lib/news-api'
@@ -89,9 +90,12 @@ function DigestPanel() {
   return (
     <Card>
       <CardContent className="space-y-4 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Four items — title, 往期 picker, freshness, 生成解读 — in one wrap row
+            broke into three ragged lines on a phone. The title keeps its own
+            line there and the rest sit under it. */}
+        <div className="flex flex-wrap items-center justify-between gap-2 max-md:flex-col max-md:items-stretch">
           <h2 className="text-base font-semibold">资讯解读</h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {completedHistory.length > 1 && (
               <Select
                 size="sm"
@@ -213,32 +217,31 @@ export function NewsPage() {
         {filters.isError && (
           <p className="text-xs text-muted-foreground">筛选选项加载失败，仅显示全部资讯。</p>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">范围</span>
+        <FilterRow label="范围">
           <FilterChip active={scope === 'all'} onClick={() => setScope('all')}>全部资讯</FilterChip>
           <FilterChip active={scope === 'mine'} onClick={() => setScope('mine')}>与我持仓相关</FilterChip>
-        </div>
-        <div className={cn('flex flex-wrap items-center gap-2', scope === 'mine' && 'hidden')}>
-          <span className="text-xs text-muted-foreground">来源</span>
+        </FilterRow>
+        <FilterRow label="来源" className={cn(scope === 'mine' && 'hidden')}>
           <FilterChip active={source === ''} onClick={() => setSource('')}>全部</FilterChip>
           {filters.data?.sources.map((s) => (
             <FilterChip key={s.key} active={source === s.key} onClick={() => setSource(s.key)}>{s.label}</FilterChip>
           ))}
-        </div>
-        <div className={cn('flex flex-wrap items-center gap-2', scope === 'mine' && 'hidden')}>
-          <span className="text-xs text-muted-foreground">分类</span>
+        </FilterRow>
+        <FilterRow label="分类" className={cn(scope === 'mine' && 'hidden')}>
           <FilterChip active={category === ''} onClick={() => setCategory('')}>全部</FilterChip>
           {filters.data?.categories.map((c) => (
             <FilterChip key={c} active={category === c} onClick={() => setCategory(c)}>{c}</FilterChip>
           ))}
-        </div>
+        </FilterRow>
         <Input
           type="search"
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
           placeholder="搜索标题或摘要"
           aria-label="搜索资讯"
-          className={cn('max-w-xs', scope === 'mine' && 'hidden')}
+          // Full width on a phone: 320px inside a 358px column leaves a 38px
+          // stub of nothing on the right that reads as a layout mistake.
+          className={cn('max-w-xs max-md:max-w-none', scope === 'mine' && 'hidden')}
         />
       </div>
 
