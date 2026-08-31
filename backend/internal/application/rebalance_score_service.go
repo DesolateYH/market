@@ -118,6 +118,22 @@ func (s *RebalanceScoreService) Scorecard(ctx context.Context, userID string, ar
 	return result, nil
 }
 
+// TrackRecord is the account's settled advice, compressed to what the rebalance
+// prompt can act on, or nil when there is not enough of it yet.
+//
+// Deliberately the same window and horizon as the scorecard page defaults: the
+// two are read against each other, and a record that quietly measured a
+// different period would look like the page was lying. It also means a user who
+// has opened the page pays nothing extra here — both walk the same cached net
+// value histories.
+func (s *RebalanceScoreService) TrackRecord(ctx context.Context, userID string) (*domain.RebalanceTrackRecord, error) {
+	result, err := s.Scorecard(ctx, userID, RebalanceScorecardArgs{})
+	if err != nil {
+		return nil, err
+	}
+	return domain.BuildRebalanceTrackRecord(result.WindowDays, result.HorizonDays, result.Scorecard), nil
+}
+
 // settle returns either an outcome or the reason there isn't one, never both.
 func (s *RebalanceScoreService) settle(
 	ctx context.Context, row repository.RebalanceTargetRow, horizon int,

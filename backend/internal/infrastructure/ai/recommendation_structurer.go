@@ -158,6 +158,7 @@ func buildRecommendationTargetsPrompt(input domain.RecommendationInput) string {
 14. industry_mix 是穿透基金后组合**已经**落在各行业上的钱（slices[].weight_pct 的分母是全部持仓金额，不是已归类的部分；findings 里已经标出超阈值的行业）。对 findings 里已被标为集中的行业，不得再加仓，除非在 risk_note 里写明为什么这次要加；挑新增标的时优先避开这些行业。classified_amount / total_amount 之外的钱是**看不见**而不是没有暴露，不得据此断言"该行业没有暴露"。industry_mix 缺失时不要对行业集中度下任何结论，也不要按基金名称推断其行业方向。
 15. ledger 是这个组合已经发生的交易按代码汇总：by_code[].buy_amount / sell_amount 是累计买卖金额，by_code[].realized_pnl 是已经落袋的盈亏，by_code[].remaining_cost 是还持有部分的成本，net_invested 是净投入（只看现金，永远算得出来）。**realized_pnl 或 remaining_cost 缺失表示无法摊销成本、结果未知，绝不等于 0**。可以用它判断成本位置、是否已经反复交易同一标的、以及某个新增候选是不是刚被卖掉的东西；给出与历史相反的动作时请在 risk_note 里说明。这是历史，不得据此预测涨跌，也不得因为某标的过去亏过就把它排除在外。ledger 缺失即本次未提供交易流水，此时不要描述任何交易历史、成本来源或已实现盈亏，也不要用"你之前买在高位"这类说法支撑目标仓位。
 16. confidence 是 0-100 的整数，表示你对这条目标仓位的把握。**必须按证据强弱拉开差距**：景气度、资金面、当前位置三类证据互相印证的给 80 以上；只有单一信号、或信号互相矛盾的给 60 以下。所有目标都给同一个数值，等于没有给。
+17. track_record 是这个账号过去的调仓建议被真实净值结算出来的结果：accuracy_pct 是方向判对的比例，分母与口径写在 note 里；confidence_buckets 按低/中/高三档拆开，by_direction 按加仓/减仓拆开。它**只用于校准 confidence 这一个字段**：高置信度一档的准确率若低于低置信度一档，说明你以往最有把握的时候错得最多，这次给 80 以上必须更严格；某个方向的准确率明显偏低时，该方向的目标要更保守、置信度要更低。**不得把它当作对市场的预测**，不得因为历史准确率高就整体调高仓位或调低现金，也**不得在 reason/risk_note 里引用**它去支持或否定任何一只基金——它讲的是你的判断质量，不是任何标的的前景。样本不足的档位没有 accuracy_pct，那是"样本不够，无法判断"，不是 0，不要对它下结论。track_record 缺失表示已结算的历史样本还不够，此时不要提及任何历史准确率。
 
 输入:
 ` + string(payload)
@@ -167,6 +168,10 @@ func buildRecommendationTargetsPrompt(input domain.RecommendationInput) string {
 // already made, so the model explains a fixed set of targets instead of
 // deciding and narrating in the same breath.
 func buildRecommendationReportPrompt(input domain.RecommendationInput, targets []domain.RecommendationTarget) string {
+	// The track record calibrates a decision, and the decisions are already made.
+	// Left in, it becomes something to narrate — "本次建议的历史准确率为 41%" reads
+	// as a claim about the holdings, built out of a fact about the model.
+	input.TrackRecord = nil
 	payload, _ := json.MarshalIndent(trimForPrompt(input), "", "  ")
 	decided, _ := json.MarshalIndent(targets, "", "  ")
 	return `以下目标仓位已经定好，请据此写一份 Markdown 报告。**不要改动目标仓位，也不要输出 JSON。**

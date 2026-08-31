@@ -238,6 +238,20 @@ func main() {
 		},
 	})
 
+	// A fund's net value history is ~400KB and gains one bar a day, and a backtest
+	// walks every pick of a run — cache it like index closes. The verdict
+	// scorecard, the rebalance scorecard and the track record the rebalance prompt
+	// reads all walk the same histories, so they share one cache.
+	fundNavHistory := marketdata.NewCachingFundNavHistory(marketProvider, 30*time.Minute)
+
+	// Settles past 调仓建议 against what the prices did, so the confidence recorded
+	// on every target since 2026-08-27 has something to check it against. Built
+	// before the rebalance because the rebalance reads its track record.
+	rebalanceScoreService := application.NewRebalanceScoreService(application.RebalanceScoreServiceArgs{
+		Targets: recommendationRepo,
+		Nav:     fundNavHistory,
+	})
+
 	recommendationService := application.NewRecommendationService(application.RecommendationServiceArgs{
 		Portfolios:  portfolioRepo,
 		Runs:        recommendationRepo,
@@ -250,6 +264,10 @@ func main() {
 		Names:       nameResolver,
 		IndustryMix: industryMixService,
 		Trades:      tradeRepo,
+		// How the earlier advice actually turned out, so the model can calibrate the
+		// confidence it puts on this round rather than assigning it from scratch
+		// every time.
+		TrackRecord: rebalanceScoreService,
 	})
 
 	industryRunRepo := repository.NewIndustryRunRepository(conn)
@@ -263,10 +281,6 @@ func main() {
 		Flows:      sectorFlows,
 	})
 
-	// A fund's net value history is ~400KB and gains one bar a day, and a backtest
-	// walks every pick of a run — cache it like index closes. The verdict
-	// scorecard walks the same histories, so both share one cache.
-	fundNavHistory := marketdata.NewCachingFundNavHistory(marketProvider, 30*time.Minute)
 	backtestService := application.NewRecommendationBacktestService(application.RecommendationBacktestServiceArgs{
 		Runs:     industryRunRepo,
 		RunList:  industryRunRepo,
@@ -280,15 +294,6 @@ func main() {
 		Store:     verdictRepo,
 		Generator: ai.NewVerdictStructurer(),
 		Nav:       fundNavHistory,
-	})
-
-	// Settles past 调仓建议 against what the prices did, so the confidence recorded
-	// on every target since 2026-08-27 has something to check it against. Shares
-	// the same net value cache as the backtest and the verdict scorecard — all
-	// three walk the same fund histories.
-	rebalanceScoreService := application.NewRebalanceScoreService(application.RebalanceScoreServiceArgs{
-		Targets: recommendationRepo,
-		Nav:     fundNavHistory,
 	})
 
 	newsService := application.NewNewsService(application.NewsServiceArgs{

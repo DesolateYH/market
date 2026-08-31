@@ -53,6 +53,20 @@ type RecommendationServiceArgs struct {
 	// and what has already been taken off the table. Optional: without it the
 	// prompt forbids reasoning about trading history.
 	Trades RecommendationTrades // optional
+	// TrackRecord is how the account's earlier advice actually turned out, so the
+	// model can calibrate the confidence it puts on this round's targets.
+	// Optional: without it the prompt forbids mentioning any track record.
+	TrackRecord RecommendationTrackRecord // optional
+}
+
+// RecommendationTrackRecord settles this account's earlier rebalance advice
+// (application.RebalanceScoreService).
+//
+// Its own narrow interface rather than a dependency on the concrete service:
+// the settlement walks net value histories upstream, and every fake in the
+// rebalance tests would otherwise have to grow one.
+type RecommendationTrackRecord interface {
+	TrackRecord(ctx context.Context, userID string) (*domain.RebalanceTrackRecord, error)
 }
 
 // RecommendationTrades reads one book's ledger (repository.TradeRepository).
@@ -73,6 +87,7 @@ type RecommendationService struct {
 	names       HoldingNameResolver
 	industryMix RecommendationIndustryMix
 	trades      RecommendationTrades
+	trackRecord RecommendationTrackRecord
 }
 
 // RecommendationIndustryMix files a book's holdings into industries. Optional:
@@ -100,6 +115,7 @@ func NewRecommendationService(args RecommendationServiceArgs) *RecommendationSer
 		names:       args.Names,
 		industryMix: args.IndustryMix,
 		trades:      args.Trades,
+		trackRecord: args.TrackRecord,
 	}
 }
 
@@ -248,6 +264,21 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, userID 
 			input.Ledger = &basis
 		}
 	}
+	// How the account's earlier advice actually turned out. Best-effort and
+	// deliberately non-fatal: this is one more piece of evidence, and settling
+	// history walks a net value series per code upstream. A failure leaves the
+	// prompt forbidding any mention of a track record, which is the safe state —
+	// an empty record would read as "you have never been right".
+	if s.trackRecord != nil {
+		recordCtx, cancelRecord := context.WithTimeout(ctx, trackRecordBudget)
+		record, err := s.trackRecord.TrackRecord(recordCtx, userID)
+		cancelRecord()
+		if err != nil {
+			log.Printf("recommendation: track record for %s: %v", userID, err)
+		} else if record != nil {
+			input.TrackRecord = record
+		}
+	}
 	draft, err := s.ai.RecommendTargets(ctx, input, aiConfig)
 	if err != nil {
 		return domain.RecommendationRun{}, err
@@ -279,6 +310,12 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, userID 
 		Warnings:         warnings,
 	}, nil
 }
+
+// trackRecordBudget bounds the settlement of past advice. It walks one net value
+// history per distinct code, and the rebalance the user asked for must not wait
+// on a hint behind a slow upstream. Running out costs the calibration, not the
+// run.
+const trackRecordBudget = 45 * time.Second
 
 // validateTargets returns the validated targets and any warnings, or an error
 // if validation itself could not be carried out (see the err branch below).

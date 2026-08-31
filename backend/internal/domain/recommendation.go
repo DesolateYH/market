@@ -175,6 +175,15 @@ type RecommendationInput struct {
 	// prompt then forbids reasoning about trading history rather than letting the
 	// model narrate one to justify a target weight.
 	Ledger *LedgerBasis `json:"ledger,omitempty"`
+	// TrackRecord is how this account's earlier rebalance advice was settled by
+	// the prices that followed. Nil means there is not yet enough of one to act
+	// on, and the prompt then forbids mentioning it — an empty record would read
+	// as "you have never been right".
+	//
+	// It calibrates one field, the confidence, and the prompt says so explicitly:
+	// it is a fact about the model's own judgement, not about any fund, so it may
+	// never be cited as a reason to hold or drop a position.
+	TrackRecord *RebalanceTrackRecord `json:"track_record,omitempty"`
 }
 
 // SectorCandidateGroup is one uncovered industry the system pre-screened for
