@@ -34,7 +34,7 @@ func TestVerdictStructurerParsesStrictJSON(t *testing.T) {
 	gen := &fakeVerdictGenerator{response: `{"verdicts":[{"code":"110022","name":"易方达消费行业股票","action":"trim","confidence":72,"horizon_days":20,"key_assumption":"白酒三季度动销不及预期","rationale":"近 3 月跑输同类，资金面持续净流出"}]}`}
 	structurer := NewVerdictStructurerWithGenerator(gen)
 
-	drafts, err := structurer.Verdicts(context.Background(), sampleAnalysis(),
+	drafts, err := structurer.Verdicts(context.Background(), sampleAnalysis(), nil,
 		domain.AIConfig{Provider: domain.AIProviderOpenAICompatible, APIKey: "k", BaseURL: "http://x"})
 	if err != nil {
 		t.Fatalf("Verdicts: %v", err)
@@ -55,7 +55,7 @@ func TestVerdictStructurerToleratesAFencedCodeBlock(t *testing.T) {
 	gen := &fakeVerdictGenerator{response: "```json\n{\"verdicts\":[{\"code\":\"110022\",\"action\":\"hold\",\"confidence\":50}]}\n```"}
 	structurer := NewVerdictStructurerWithGenerator(gen)
 
-	drafts, err := structurer.Verdicts(context.Background(), sampleAnalysis(), domain.AIConfig{})
+	drafts, err := structurer.Verdicts(context.Background(), sampleAnalysis(), nil, domain.AIConfig{})
 	if err != nil {
 		t.Fatalf("模型习惯性加代码围栏，应能剥掉: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestVerdictStructurerReportsAParseFailure(t *testing.T) {
 	gen := &fakeVerdictGenerator{response: "抱歉，我无法完成这个请求。"}
 	structurer := NewVerdictStructurerWithGenerator(gen)
 
-	if _, err := structurer.Verdicts(context.Background(), sampleAnalysis(), domain.AIConfig{}); err == nil {
+	if _, err := structurer.Verdicts(context.Background(), sampleAnalysis(), nil, domain.AIConfig{}); err == nil {
 		t.Fatal("解析不出 JSON 时必须报错，调用方据此保留报告并记 warning")
 	}
 }
@@ -77,7 +77,7 @@ func TestVerdictStructurerPropagatesTheGeneratorError(t *testing.T) {
 	wanted := errors.New("上游 429")
 	structurer := NewVerdictStructurerWithGenerator(&fakeVerdictGenerator{err: wanted})
 
-	if _, err := structurer.Verdicts(context.Background(), sampleAnalysis(), domain.AIConfig{}); !errors.Is(err, wanted) {
+	if _, err := structurer.Verdicts(context.Background(), sampleAnalysis(), nil, domain.AIConfig{}); !errors.Is(err, wanted) {
 		t.Fatalf("上游错误应原样传出，得到 %v", err)
 	}
 }
@@ -89,7 +89,7 @@ func TestVerdictStructurerPropagatesTheGeneratorError(t *testing.T) {
 func TestVerdictPromptCarriesTheConstraintsThatMakeScoringPossible(t *testing.T) {
 	gen := &fakeVerdictGenerator{response: `{"verdicts":[]}`}
 	structurer := NewVerdictStructurerWithGenerator(gen)
-	if _, err := structurer.Verdicts(context.Background(), sampleAnalysis(), domain.AIConfig{}); err != nil {
+	if _, err := structurer.Verdicts(context.Background(), sampleAnalysis(), nil, domain.AIConfig{}); err != nil {
 		t.Fatalf("Verdicts: %v", err)
 	}
 

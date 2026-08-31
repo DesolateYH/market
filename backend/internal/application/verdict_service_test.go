@@ -18,7 +18,12 @@ type stubVerdictStore struct {
 	saveErr    error
 	byRun      []domain.Verdict
 	since      []domain.Verdict
-	outcomes   []repository.VerdictOutcomeRow
+	sinceErr   error
+	// sinceHadDeadline records whether the settlement that read this was bounded.
+	// The analysis it hangs off has no deadline of its own, so a slow upstream
+	// here would hold up the judgements the whole feature exists to write.
+	sinceHadDeadline bool
+	outcomes         []repository.VerdictOutcomeRow
 }
 
 func (s *stubVerdictStore) ReplaceForRun(_ context.Context, userID, runID string, verdicts []domain.Verdict) error {
@@ -29,8 +34,9 @@ func (s *stubVerdictStore) ReplaceForRun(_ context.Context, userID, runID string
 func (s *stubVerdictStore) ListByRun(context.Context, string, string) ([]domain.Verdict, error) {
 	return s.byRun, nil
 }
-func (s *stubVerdictStore) ListSince(context.Context, string, time.Time, int) ([]domain.Verdict, error) {
-	return s.since, nil
+func (s *stubVerdictStore) ListSince(ctx context.Context, _ string, _ time.Time, _ int) ([]domain.Verdict, error) {
+	_, s.sinceHadDeadline = ctx.Deadline()
+	return s.since, s.sinceErr
 }
 func (s *stubVerdictStore) ListByCode(context.Context, string, string, int) ([]domain.Verdict, error) {
 	return s.byRun, nil
@@ -41,11 +47,13 @@ func (s *stubVerdictStore) UpsertOutcome(_ context.Context, outcome repository.V
 }
 
 type stubVerdictGenerator struct {
-	drafts []domain.VerdictDraft
-	err    error
+	drafts    []domain.VerdictDraft
+	err       error
+	gotRecord *domain.VerdictTrackRecord
 }
 
-func (s *stubVerdictGenerator) Verdicts(context.Context, domain.PortfolioAnalysis, domain.AIConfig) ([]domain.VerdictDraft, error) {
+func (s *stubVerdictGenerator) Verdicts(_ context.Context, _ domain.PortfolioAnalysis, record *domain.VerdictTrackRecord, _ domain.AIConfig) ([]domain.VerdictDraft, error) {
+	s.gotRecord = record
 	return s.drafts, s.err
 }
 

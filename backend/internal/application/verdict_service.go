@@ -14,7 +14,7 @@ import (
 // VerdictGenerator turns one analysis into structured judgements
 // (ai.VerdictStructurer).
 type VerdictGenerator interface {
-	Verdicts(ctx context.Context, analysis domain.PortfolioAnalysis, config domain.AIConfig) ([]domain.VerdictDraft, error)
+	Verdicts(ctx context.Context, analysis domain.PortfolioAnalysis, record *domain.VerdictTrackRecord, config domain.AIConfig) ([]domain.VerdictDraft, error)
 }
 
 // VerdictStore persists judgements and their settlements
@@ -77,7 +77,21 @@ func (s *VerdictService) RecordForRun(ctx context.Context, userID, runID string,
 	if s == nil || s.store == nil || s.generator == nil {
 		return nil
 	}
-	drafts, err := s.generator.Verdicts(ctx, analysis, config)
+	// How the earlier judgements actually turned out, so the model calibrates its
+	// confidence against its own record instead of assigning it from scratch every
+	// week. Best-effort and bounded: settling walks one net value history per code,
+	// and the judgements this call exists to write must not wait on a hint. A
+	// failure leaves the record absent, which is the state where the prompt says
+	// nothing about history.
+	recordCtx, cancelRecord := context.WithTimeout(ctx, verdictTrackRecordBudget)
+	record, recordErr := s.TrackRecord(recordCtx, userID)
+	cancelRecord()
+	if recordErr != nil {
+		log.Printf("verdict track record for %s: %v", userID, recordErr)
+		record = nil
+	}
+
+	drafts, err := s.generator.Verdicts(ctx, analysis, record, config)
 	if err != nil {
 		return []string{"结构化判断生成失败，本次报告不带可对账的判断：" + err.Error()}
 	}
@@ -131,6 +145,25 @@ func (s *VerdictService) RecordForRun(ctx context.Context, userID, runID string,
 		return append(warnings, "结构化判断保存失败："+err.Error())
 	}
 	return warnings
+}
+
+// verdictTrackRecordBudget bounds the settlement of past judgements. It walks one
+// net value history per distinct code; running out costs the calibration, not the
+// judgements.
+const verdictTrackRecordBudget = 45 * time.Second
+
+// TrackRecord is this account's settled judgement history, compressed to what the
+// structuring prompt can act on, or nil when there is not enough of it yet.
+//
+// Deliberately the same window as the scorecard page default: the two are read
+// against each other, and a record that quietly measured a different period would
+// look like the page was lying.
+func (s *VerdictService) TrackRecord(ctx context.Context, userID string) (*domain.VerdictTrackRecord, error) {
+	result, err := s.Scorecard(ctx, userID, DefaultScorecardWindowDays)
+	if err != nil {
+		return nil, err
+	}
+	return domain.BuildVerdictTrackRecord(result.WindowDays, result.Scorecard), nil
 }
 
 // ListByRun returns one analysis's judgements, actionable ones first.
