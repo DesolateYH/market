@@ -330,21 +330,43 @@ func SummarizeVerdicts(outcomes []VerdictOutcome, skipped []VerdictSkip) Verdict
 	return card
 }
 
+// confidenceSample is the least a settled call has to expose to be bucketed.
+//
+// The buckets, the sample floor and the withheld-ratio rule are shared with the
+// rebalance scorecard through this type on purpose: two scorecards that split on
+// confidence differently would eventually disagree about what 高置信度 means,
+// and the whole point of the split is comparing one against the other.
+type confidenceSample struct {
+	Confidence int
+	Correct    *bool
+	ReturnPct  float64
+}
+
 func summarizeConfidenceBuckets(outcomes []VerdictOutcome) []ConfidenceBucket {
+	samples := make([]confidenceSample, 0, len(outcomes))
+	for _, outcome := range outcomes {
+		samples = append(samples, confidenceSample{
+			Confidence: outcome.Confidence, Correct: outcome.Correct, ReturnPct: outcome.ReturnPct,
+		})
+	}
+	return summarizeConfidenceBucketsFrom(samples)
+}
+
+func summarizeConfidenceBucketsFrom(samples []confidenceSample) []ConfidenceBucket {
 	buckets := make([]ConfidenceBucket, 0, len(confidenceBuckets))
 	for _, def := range confidenceBuckets {
 		bucket := ConfidenceBucket{Label: def.label, Min: def.min, Max: def.max}
 		returns := []float64{}
-		for _, outcome := range outcomes {
-			if outcome.Confidence < def.min || outcome.Confidence > def.max {
+		for _, sample := range samples {
+			if sample.Confidence < def.min || sample.Confidence > def.max {
 				continue
 			}
 			bucket.Scored++
-			returns = append(returns, outcome.ReturnPct)
+			returns = append(returns, sample.ReturnPct)
 			switch {
-			case outcome.Correct == nil:
+			case sample.Correct == nil:
 				bucket.FlatCount++
-			case *outcome.Correct:
+			case *sample.Correct:
 				bucket.CorrectCount++
 			default:
 				bucket.WrongCount++
