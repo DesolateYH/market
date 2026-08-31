@@ -35,7 +35,7 @@ export function ConfigPanel({ config, onChange, onSave }: ConfigPanelProps) {
           API Base URL
           <input
             type="text"
-            className="mt-1 w-full rounded-md border border-input px-3 py-2 text-sm outline-hidden focus:border-ring"
+            className="mt-1 w-full rounded-md border border-input px-3 py-2 text-sm outline-hidden focus:border-ring max-md:text-base"
             value={config.base_url}
             onChange={(event) => onChange({ ...config, base_url: event.target.value })}
             placeholder="https://api.openai.com/v1"
@@ -45,7 +45,7 @@ export function ConfigPanel({ config, onChange, onSave }: ConfigPanelProps) {
           API Key
           <input
             type="password"
-            className="mt-1 w-full rounded-md border border-input px-3 py-2 text-sm outline-hidden focus:border-ring"
+            className="mt-1 w-full rounded-md border border-input px-3 py-2 text-sm outline-hidden focus:border-ring max-md:text-base"
             value={config.api_key}
             onChange={(event) => onChange({ ...config, api_key: event.target.value })}
           />
@@ -54,7 +54,7 @@ export function ConfigPanel({ config, onChange, onSave }: ConfigPanelProps) {
           Model Name
           <input
             type="text"
-            className="mt-1 w-full rounded-md border border-input px-3 py-2 text-sm outline-hidden focus:border-ring"
+            className="mt-1 w-full rounded-md border border-input px-3 py-2 text-sm outline-hidden focus:border-ring max-md:text-base"
             value={config.model_name}
             onChange={(event) => onChange({ ...config, model_name: event.target.value })}
           />
@@ -63,7 +63,7 @@ export function ConfigPanel({ config, onChange, onSave }: ConfigPanelProps) {
           TuShare Token
           <input
             type="password"
-            className="mt-1 w-full rounded-md border border-input px-3 py-2 text-sm outline-hidden focus:border-ring"
+            className="mt-1 w-full rounded-md border border-input px-3 py-2 text-sm outline-hidden focus:border-ring max-md:text-base"
             value={config.tushare_token}
             onChange={(event) => onChange({ ...config, tushare_token: event.target.value })}
             placeholder="可选，A 股/ETF 数据源"

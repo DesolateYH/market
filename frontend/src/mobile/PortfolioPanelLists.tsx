@@ -41,10 +41,14 @@ export function RebalanceList({ rows, targets, unset, onTarget }: {
                 type="number"
                 step="0.01"
                 min="0"
+                // 16px so focusing it does not zoom the page, and the decimal pad
+                // rather than the full keyboard: this is a phone-only component
+                // whose whole job is typing a percentage.
+                inputMode="decimal"
                 value={targets[row.code] ?? ''}
                 aria-label={`${row.code} 目标权重 %`}
                 onChange={(e) => onTarget(row.code, e.target.value)}
-                className="w-16 rounded-md border border-border bg-background px-2 py-1 text-right text-sm"
+                className="h-11 w-20 rounded-md border border-border bg-background px-2 py-1 text-right text-sm max-md:text-base"
               />
               <span className="text-xs text-muted-foreground">%</span>
             </span>

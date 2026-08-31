@@ -148,7 +148,10 @@ export function HoldingsTab({ holdings, quoteByCode, cash, portfolioId }: {
             onChange={(e) => setFilter(e.target.value)}
             placeholder="筛选代码或名称"
             aria-label="筛选持仓"
-            className="h-8 w-44 rounded-md border border-input bg-background px-2 text-sm"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            className="h-8 w-44 rounded-md border border-input bg-background px-2 text-sm max-md:h-11 max-md:w-full max-md:text-base"
           />
         )}
       </CardHeader>

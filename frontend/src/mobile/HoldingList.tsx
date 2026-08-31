@@ -161,7 +161,12 @@ export function HoldingList({ holdings, quoteByCode, cash }: {
           onChange={(e) => setFilter(e.target.value)}
           placeholder="筛选代码或名称"
           aria-label="筛选持仓"
-          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+          // A code is not prose, and 16px is what iOS needs not to zoom the page
+          // on focus — this is a phone-only component and it had neither.
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm max-md:text-base"
         />
       )}
       <ListSection

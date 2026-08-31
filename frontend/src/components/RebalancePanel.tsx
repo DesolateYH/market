@@ -142,7 +142,8 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
                         // Save the whole aligned map, so one edit also adopts the
                         // seeded rows and forgets codes that are no longer held.
                         onChange={(e) => setPlan({ ...targets, [row.code]: e.target.value })}
-                        className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
+                        inputMode="decimal"
+                        className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm max-md:text-base"
                       />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{formatAmount(row.targetAmount)}</TableCell>
