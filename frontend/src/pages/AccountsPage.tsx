@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState, PageHeader } from '@/components/states'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AccountList } from '@/mobile/AdminLists'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
 
 export function AccountsPage() {
   const isMobile = useIsMobile()
@@ -156,7 +157,7 @@ export function AccountsPage() {
           <CardTitle className="text-base">已有账号</CardTitle>
         </CardHeader>
         <CardContent>
-          {accountsLoading && <Skeleton className="h-24 w-full" />}
+          {accountsLoading && (isMobile ? <ListSkeleton rows={3} label="正在加载账号" /> : <Skeleton className="h-24 w-full" />)}
           {/* Silently rendering an empty list would look like "no accounts
               exist" — on this page that invites creating a duplicate admin. */}
           {accountsFailed && <ErrorState hint="无法读取账号列表" error={accountsError} onRetry={() => void refetchAccounts()} />}

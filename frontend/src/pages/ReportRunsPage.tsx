@@ -12,6 +12,7 @@ import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } fro
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { ReportRunList } from '@/mobile/AdminLists'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { deleteReportRun, downloadUrl, listRuns, listTemplates, renderTemplate } from '@/lib/report-api'
 import { formatDateTime } from '@/lib/format-date'
 import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
@@ -105,7 +106,7 @@ export function ReportRunsPage() {
     <div className="space-y-5">
       {confirmDialog}
       <PageHeader title="报表生成记录" />
-      {isLoading && <Skeleton className="h-32 w-full" />}
+      {isLoading && (isMobile ? <ListSkeleton rows={4} label="正在加载生成记录" /> : <Skeleton className="h-32 w-full" />)}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && <EmptyState title="还没有生成记录。" />}
       {data && data.length > 0 && (

@@ -17,6 +17,7 @@ import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { WatchlistRowActions } from '@/mobile/WatchlistRowActions'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { relativeTime } from '@/lib/relative-time'
 import { QUOTES_QUERY_KEY, useQuotes } from '@/lib/use-quotes'
 import { addHolding, listPortfolios, type HoldingInput } from '@/lib/portfolio-api'
@@ -378,7 +379,7 @@ export function WatchlistsPage() {
         </CardContent>
       </Card>
 
-      {isLoading && <Skeleton className="h-32 w-full" />}
+      {isLoading && (isMobile ? <ListSkeleton rows={4} label="正在加载观察名单" /> : <Skeleton className="h-32 w-full" />)}
 
       {isError && <ErrorState error={listError} onRetry={() => refetch()} />}
 

@@ -369,4 +369,18 @@ describe('AlertsPage 手机端', () => {
       expect(screen.getByText(/所属组合已归档/)).toBeInTheDocument()
     })
   })
+
+  // A grey slab that turns into full-bleed rows moves everything under it the
+  // moment the request lands, and on a phone that is the rest of the screen.
+  it('加载态就是行的形状，不是一块灰板', async () => {
+    let resolve: (v: unknown) => void = () => {}
+    vi.mocked(listAlerts).mockReturnValue(new Promise((r) => { resolve = r as never }) as never)
+    await withMobileViewport(async () => {
+      renderPage()
+      // role=status is a live region, not name-from-content, so the label is
+      // asserted as text — the same way ListSkeleton's own test does.
+      expect(await screen.findByText('正在加载告警规则')).toBeInTheDocument()
+      resolve([])
+    })
+  })
 })

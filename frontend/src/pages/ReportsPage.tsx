@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { ReportTemplateList } from '@/mobile/ConfigLists'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { FORMAT_LABELS, createTemplate, deleteTemplate, listTemplates, renderTemplate, type ReportTemplate } from '@/lib/report-api'
 import { getApiErrorMessage } from '@/lib/api'
 
@@ -76,7 +77,7 @@ export function ReportsPage() {
         }
       />
 
-      {isLoading && <Skeleton className="h-32 w-full" />}
+      {isLoading && (isMobile ? <ListSkeleton rows={3} label="正在加载报表模板" /> : <Skeleton className="h-32 w-full" />)}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && (
         <EmptyState icon={<FileText className="h-8 w-8" />} title="还没有报表模板。点击「新建模板」创建。" />

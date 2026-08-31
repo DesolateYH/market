@@ -10,6 +10,7 @@ import { ToggleButton } from '@/components/ui/toggle'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AlertRuleList } from '@/mobile/AlertRuleList'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { formatDateTime } from '@/lib/format-date'
 import {
   ALERT_FIRED_WINDOW_DAYS,
@@ -156,7 +157,7 @@ export function AlertsPage() {
         启用的规则每 15 分钟自动检查一次，不需要额外配置调度。触发后按各自的冷却时间和免打扰时段决定是否通知。
       </p>
 
-      {isLoading && <Skeleton className="h-32 w-full" />}
+      {isLoading && (isMobile ? <ListSkeleton rows={4} label="正在加载告警规则" /> : <Skeleton className="h-32 w-full" />)}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
       {data && data.length === 0 && (
         <EmptyState icon={<BellRing className="h-8 w-8" />} title="还没有告警规则。点击「新建告警」创建。" />

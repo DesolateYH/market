@@ -10,6 +10,7 @@ import { ToggleButton } from '@/components/ui/toggle'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { ScheduleList } from '@/mobile/ConfigLists'
+import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { formatDateTime } from '@/lib/format-date'
 import { describeCron } from '@/lib/cron-describe'
 import { runStatusClass, runStatusLabel } from '@/lib/run-labels'
@@ -114,7 +115,7 @@ export function SchedulesPage() {
         }
       />
 
-      {isLoading && <Skeleton className="h-32 w-full" />}
+      {isLoading && (isMobile ? <ListSkeleton rows={4} label="正在加载调度任务" /> : <Skeleton className="h-32 w-full" />)}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
 
       {data && data.length === 0 && (

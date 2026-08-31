@@ -237,4 +237,16 @@ describe('SchedulesPage 手机端', () => {
       expect(screen.getByRole('menuitem', { name: /删除任务/ })).toBeInTheDocument()
     })
   })
+
+  it('加载态就是行的形状，不是一块灰板', async () => {
+    let resolve: (v: unknown) => void = () => {}
+    vi.mocked(listSchedules).mockReturnValue(new Promise((r) => { resolve = r as never }) as never)
+    await withMobileViewport(async () => {
+      renderPage()
+      // role=status is a live region, not name-from-content, so the label is
+      // asserted as text — the same way ListSkeleton's own test does.
+      expect(await screen.findByText('正在加载调度任务')).toBeInTheDocument()
+      resolve([])
+    })
+  })
 })
