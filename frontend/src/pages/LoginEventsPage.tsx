@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select } from '@/components/ui/select'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { CheckboxField } from '@/components/ui/checkbox'
 import { ErrorState, PageHeader } from '@/components/states'
 import { formatDateTime } from '@/lib/format-date'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -75,17 +76,14 @@ export function LoginEventsPage() {
               ))}
             </Select>
           </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={onlyFailures}
-              onChange={(e) => {
-                setOnlyFailures(e.target.checked)
-                setPage(0)
-              }}
-            />
-            仅失败尝试
-          </label>
+          <CheckboxField
+            checked={onlyFailures}
+            onChange={(e) => {
+              setOnlyFailures(e.target.checked)
+              setPage(0)
+            }}
+            label="仅失败尝试"
+          />
         </CardContent>
       </Card>
 

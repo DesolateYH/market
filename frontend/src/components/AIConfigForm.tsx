@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
+import { CheckboxField } from '@/components/ui/checkbox'
 import { FormStatus } from '@/components/FormStatus'
 import { probeACPOptions, type AIConfigView, type AIConfigUpdate, type ACPProbedOption } from '@/lib/settings-api'
 
@@ -270,10 +271,12 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
                   {...form.register('acp_args')}
                 />
               </div>
-              <div className="md:col-span-2 flex items-center gap-2 text-sm">
-                <input id="acp_auto_approve" type="checkbox" {...form.register('acp_auto_approve')} />
-                <Label htmlFor="acp_auto_approve">Auto Approve ACP Permission Requests</Label>
-              </div>
+              <CheckboxField
+                id="acp_auto_approve"
+                className="md:col-span-2"
+                label="Auto Approve ACP Permission Requests"
+                {...form.register('acp_auto_approve')}
+              />
             </>
           )}
         </>

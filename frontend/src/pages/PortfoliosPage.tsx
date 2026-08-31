@@ -7,6 +7,7 @@ import { useConfirm } from '@/components/ui/dialog'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { CheckboxField } from '@/components/ui/checkbox'
 import { EmptyState, ErrorState, PageHeader } from '@/components/states'
 import { Delta } from '@/components/Delta'
 import { backupUrl, listPortfolios, restoreBackup, RISK_LABELS, type RiskProfile } from '@/lib/portfolio-api'
@@ -316,15 +317,16 @@ export function PortfoliosPage() {
           return (
           <div key={p.id} className="relative">
             {/* Outside the Link: ticking a box must not navigate away. */}
-            <label className="absolute right-3 top-3 z-10 flex cursor-pointer items-center gap-1 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
-                aria-label={`对比 ${p.name}`}
-                checked={comparing.includes(p.id)}
-                onChange={() => toggleCompare(p.id)}
-              />
-              对比
-            </label>
+            {/* The row cannot grow to 44px here — it is pinned over the card's
+                own header — so padding does the same job: the target is the label
+                plus its padding, which is what a finger lands on. */}
+            <CheckboxField
+              className="absolute right-1 top-1 z-10 gap-1 p-2 text-xs text-muted-foreground max-md:min-h-0"
+              aria-label={`对比 ${p.name}`}
+              checked={comparing.includes(p.id)}
+              onChange={() => toggleCompare(p.id)}
+              label="对比"
+            />
             <Link to={`/portfolios/${p.id}`}>
             <Card className={cn('transition-colors hover:border-border', p.archived_at && 'opacity-70')}>
               <CardHeader className="flex-row items-center justify-between gap-2 pr-20">

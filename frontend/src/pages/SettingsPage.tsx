@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
+import { CheckboxField } from '@/components/ui/checkbox'
 import { InlineEmpty, PageHeader } from '@/components/states'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { FormStatus } from '@/components/FormStatus'
@@ -92,14 +93,11 @@ function InformationSourcesCard({ initial }: { initial: SourceConfig }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={config.market_quotes_enabled}
-            onChange={(e) => setConfig((c) => ({ ...c, market_quotes_enabled: e.target.checked }))}
-          />
-          启用行情数据（基础量化论据，建议保持开启）
-        </label>
+        <CheckboxField
+          checked={config.market_quotes_enabled}
+          onChange={(e) => setConfig((c) => ({ ...c, market_quotes_enabled: e.target.checked }))}
+          label="启用行情数据（基础量化论据，建议保持开启）"
+        />
 
         <div className="space-y-3">
           {config.information_sources.map((src, i) => {
@@ -108,10 +106,12 @@ function InformationSourcesCard({ initial }: { initial: SourceConfig }) {
             return (
               <div key={src.id} className="space-y-3 rounded-lg border border-border p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-sm font-medium">
-                    <input type="checkbox" checked={src.enabled} onChange={(e) => updateSource(i, { enabled: e.target.checked })} />
-                    启用
-                  </label>
+                  <CheckboxField
+                    className="font-medium"
+                    checked={src.enabled}
+                    onChange={(e) => updateSource(i, { enabled: e.target.checked })}
+                    label="启用"
+                  />
                   <button
                     type="button"
                     onClick={() => removeSource(i)}
@@ -384,16 +384,12 @@ export function SettingsPage() {
             {/* Off by default. A silent fallback is how a low-accuracy reading
                 gets handed back as a successful import — rows, names, plausible
                 totals, and nothing on screen saying where the numbers came from. */}
-            <div className="md:col-span-2 space-y-1">
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" {...ocrForm.register('allow_fallback')} />
-                AI 读图失败时，改用 OCR 再试一次
-              </label>
-              <p className="text-xs text-muted-foreground">
-                不勾选时，读图失败就直接报错——截图还在服务器上，重试不用重新上传。
-                勾选后得到的结果会标注「来自 OCR」，金额需要逐行核对。
-              </p>
-            </div>
+            <CheckboxField
+              className="md:col-span-2 max-md:items-start"
+              label="AI 读图失败时，改用 OCR 再试一次"
+              hint="不勾选时，读图失败就直接报错——截图还在服务器上，重试不用重新上传。勾选后得到的结果会标注「来自 OCR」，金额需要逐行核对。"
+              {...ocrForm.register('allow_fallback')}
+            />
             <div className="md:col-span-2 flex items-center gap-3">
               <Button type="submit" disabled={ocrMutation.isPending}>
                 {ocrMutation.isPending ? '提交中…' : '提交 OCR 配置'}
@@ -499,12 +495,11 @@ export function SettingsPage() {
               <Label htmlFor="smtp_to">收件人</Label>
               <Input id="smtp_to" placeholder="me@example.com" {...smtpForm.register('to')} />
             </div>
-            <div className="md:col-span-2 flex items-center gap-4">
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" {...smtpForm.register('enabled')} />
-                启用邮件通知
-              </label>
-            </div>
+            <CheckboxField
+              className="md:col-span-2"
+              label="启用邮件通知"
+              {...smtpForm.register('enabled')}
+            />
             <div className="md:col-span-2 flex items-center gap-3">
               <Button type="submit" disabled={smtpMutation.isPending}>
                 {smtpMutation.isPending ? '提交中…' : '提交 SMTP 配置'}

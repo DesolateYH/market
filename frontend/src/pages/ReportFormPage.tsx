@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
+import { CheckboxField } from '@/components/ui/checkbox'
 import { ErrorState, PageHeader } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
@@ -85,10 +86,12 @@ function ReportForm({ isEdit, initial, onDone }: FormProps) {
             <Label>区块</Label>
             <div className="flex flex-wrap gap-3 text-sm">
               {SECTIONS.map((s) => (
-                <label key={s} className="flex items-center gap-2">
-                  <input type="checkbox" checked={sections.includes(s)} onChange={() => setSections((cur) => toggle(cur, s))} />
-                  {SECTION_LABELS[s]}
-                </label>
+                <CheckboxField
+                  key={s}
+                  checked={sections.includes(s)}
+                  onChange={() => setSections((cur) => toggle(cur, s))}
+                  label={SECTION_LABELS[s]}
+                />
               ))}
             </div>
           </div>
@@ -96,10 +99,12 @@ function ReportForm({ isEdit, initial, onDone }: FormProps) {
             <Label>组合（可多选）</Label>
             <div className="flex flex-wrap gap-3 text-sm">
               {portfolios?.map((p) => (
-                <label key={p.id} className="flex items-center gap-2">
-                  <input type="checkbox" checked={portfolioIds.includes(p.id)} onChange={() => setPortfolioIds((cur) => toggle(cur, p.id))} />
-                  {p.name}
-                </label>
+                <CheckboxField
+                  key={p.id}
+                  checked={portfolioIds.includes(p.id)}
+                  onChange={() => setPortfolioIds((cur) => toggle(cur, p.id))}
+                  label={p.name}
+                />
               ))}
               {portfolios && portfolios.length === 0 && <span className="text-muted-foreground">先创建组合</span>}
             </div>

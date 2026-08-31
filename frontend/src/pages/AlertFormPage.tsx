@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CheckboxField } from '@/components/ui/checkbox'
 import { ErrorState, PageHeader } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
@@ -188,8 +189,8 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
           <div className="space-y-2">
             <Label>通知渠道</Label>
             <div className="flex gap-4 text-sm">
-              <label className="flex items-center gap-2"><input type="checkbox" checked={channels.includes('inapp')} onChange={() => toggleChannel('inapp')} /> 站内</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={channels.includes('smtp')} onChange={() => toggleChannel('smtp')} /> 邮件</label>
+              <CheckboxField checked={channels.includes('inapp')} onChange={() => toggleChannel('inapp')} label="站内" />
+              <CheckboxField checked={channels.includes('smtp')} onChange={() => toggleChannel('smtp')} label="邮件" />
             </div>
           </div>
           <div className="space-y-2">
@@ -198,15 +199,12 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
             <p className="text-xs text-muted-foreground">触发后在这段时间内不再重复通知。填 0 表示每次检查命中都提醒。</p>
           </div>
           <div className="space-y-2">
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                id="quiet-enabled"
-                type="checkbox"
-                checked={quietEnabled}
-                onChange={(e) => setQuietEnabled(e.target.checked)}
-              />
-              免打扰时段
-            </label>
+            <CheckboxField
+              id="quiet-enabled"
+              checked={quietEnabled}
+              onChange={(e) => setQuietEnabled(e.target.checked)}
+              label="免打扰时段"
+            />
             {quietEnabled && (
               <>
                 <div className="flex flex-wrap items-center gap-2">
@@ -221,7 +219,7 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
               </>
             )}
           </div>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> 启用</label>
+          <CheckboxField checked={enabled} onChange={(e) => setEnabled(e.target.checked)} label="启用" />
           {error && <p className="text-sm text-destructive">{error}</p>}
           <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存'}</Button>
         </form>

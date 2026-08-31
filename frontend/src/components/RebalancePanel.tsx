@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { CheckboxField } from '@/components/ui/checkbox'
 import { Delta } from '@/components/Delta'
 import { alignTargets, currentWeights, equalWeights, rebalance } from '@/lib/rebalance'
 import { formatAmount, formatMoney } from '@/lib/format-number'
@@ -91,15 +92,13 @@ export function RebalancePanel({ holdings, cash, portfolioId }: { holdings: Hold
               <Button size="sm" variant="outline" onClick={() => setPlan(toDraft(equalWeights(holdings.map((h) => h.code))))}>等权</Button>
               <Button size="sm" variant="outline" onClick={() => setPlan(currentWeights(holdings))}>重置</Button>
               {cash ? (
-                <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={withCash}
-                    onChange={(e) => setWithCash(e.target.checked)}
-                    aria-label={`纳入现金 ${formatMoney(cash)}`}
-                  />
-                  纳入现金 {formatMoney(cash)}
-                </label>
+                <CheckboxField
+                  className="gap-1.5 text-muted-foreground"
+                  checked={withCash}
+                  onChange={(e) => setWithCash(e.target.checked)}
+                  aria-label={`纳入现金 ${formatMoney(cash)}`}
+                  label={`纳入现金 ${formatMoney(cash)}`}
+                />
               ) : null}
             </div>
             {/* Rows on a phone: five columns at minWidth={480} put 目标金额 and

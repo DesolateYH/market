@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
+import { CheckboxField } from '@/components/ui/checkbox'
 import { ErrorState, PageHeader } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { listTemplates } from '@/lib/report-api'
@@ -171,10 +172,7 @@ function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
             <p className="text-xs text-muted-foreground">时间按北京时间。</p>
           </div>
 
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-            启用
-          </label>
+          <CheckboxField checked={enabled} onChange={(e) => setEnabled(e.target.checked)} label="启用" />
 
           {error && <p className="text-sm text-destructive">{error}</p>}
 
