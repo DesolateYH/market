@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { useAuth } from '@/components/auth-context'
 import { assetCommand, filterCommands, type Command } from '@/lib/command-search'
 import { OPEN_COMMAND_PALETTE } from '@/lib/command-palette-open'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { useViewportHeight } from '@/mobile/use-viewport-height'
 import { cn } from '@/lib/utils'
 
 const PAGES: Command[] = [
@@ -41,6 +43,10 @@ const ADMIN_PAGES: Command[] = [
  */
 export function CommandPalette() {
   const { user } = useAuth()
+  const isMobile = useIsMobile()
+  // The soft keyboard shrinks only the visual viewport, so it is what the result
+  // list has to be measured against — see mobile/use-viewport-height.
+  const viewportHeight = useViewportHeight()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -111,10 +117,19 @@ export function CommandPalette() {
     navigate(to)
   }
 
+  // A phone opens it against the top edge, not a sixth of the way down. The
+  // input autofocuses, so the keyboard is up before the first paint is read, and
+  // 15vh of nothing above the panel is 15vh taken off the list below it.
+  const listMaxHeight = isMobile && viewportHeight ? Math.max(120, viewportHeight - 140) : undefined
+
   return (
     <div
+      data-testid="command-palette-overlay"
       // px-4 so the panel does not sit flush against both edges of a phone.
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[15vh]"
+      className={cn(
+        'fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4',
+        'pt-[calc(0.5rem+var(--sa-top))] md:pt-[15vh]',
+      )}
       onClick={() => setOpen(false)}
     >
       <div
@@ -128,7 +143,10 @@ export function CommandPalette() {
             value={query}
             placeholder="跳转到页面或组合…"
             aria-label="跳转到页面或组合"
-            className="h-11 w-full bg-transparent text-sm outline-hidden"
+            // 16px on a phone: iOS zooms the whole page on focusing anything
+            // smaller and never zooms back out. Every shared input already does
+            // this; this one is hand-written and was missed.
+            className="h-11 w-full bg-transparent text-sm outline-hidden max-md:text-base"
             onChange={(e) => {
               setQuery(e.target.value)
               setActive(0)
@@ -146,8 +164,26 @@ export function CommandPalette() {
               if (e.key === 'Enter' && results[active]) go(results[active].to)
             }}
           />
+          {/* The backdrop is the desktop's dismiss. On a phone the keyboard
+              covers most of it and there is no Escape key to fall back on. */}
+          {isMobile ? (
+            <button
+              type="button"
+              aria-label="关闭"
+              onClick={() => setOpen(false)}
+              className="-mr-1 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
         </div>
-        <ul className="max-h-72 overflow-y-auto py-1">
+        <ul
+          className="max-h-72 overflow-y-auto py-1"
+          // Measured against the visual viewport on a phone so the last row sits
+          // above the keyboard rather than behind it; 140px is the input row plus
+          // the panel's own chrome and the top inset.
+          style={listMaxHeight ? { maxHeight: listMaxHeight } : undefined}
+        >
           {results.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted-foreground">没有匹配项</li>}
           {results.map((c, i) => (
             <li key={c.id}>
@@ -157,6 +193,7 @@ export function CommandPalette() {
                 onClick={() => go(c.to)}
                 className={cn(
                   'flex w-full items-center justify-between gap-2 px-4 py-2 text-left text-sm',
+                  'max-md:min-h-11',
                   i === active ? 'bg-accent text-accent-foreground' : 'text-foreground',
                 )}
               >

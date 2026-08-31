@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { CommandPalette } from './CommandPalette'
 import { AuthContext } from './auth-context'
+import { withMobileViewport } from '@/test/viewport'
+import { OPEN_COMMAND_PALETTE } from '@/lib/command-palette-open'
 
 vi.mock('@/lib/portfolio-api', () => ({
   listPortfolios: vi.fn().mockResolvedValue([{ id: 'p1', name: '核心组合' }]),
@@ -183,5 +185,67 @@ describe('CommandPalette 标的跳转', () => {
     await user.type(await screen.findByPlaceholderText(/跳转/), '组合')
 
     expect(screen.queryByText(/标的详情/)).toBeNull()
+  })
+
+  /**
+   * The panel opened at `pt-[15vh]` with a 288px result list. On a phone the soft
+   * keyboard comes up the moment the input takes focus — which is immediately,
+   * this thing autofocuses — and the bottom two thirds of the list were behind
+   * it, along with the backdrop that is the only way to dismiss it.
+   */
+  describe('在手机上', () => {
+    it('贴着顶部打开，并避开状态栏', async () => {
+      await withMobileViewport(async () => {
+        renderPalette()
+        window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE))
+        const input = await screen.findByLabelText('跳转到页面或组合')
+        const overlay = input.closest('[data-testid="command-palette-overlay"]')!
+        expect(overlay.className).toContain('pt-[calc(0.5rem+var(--sa-top))]')
+        // 15vh survives, but only from `md` up.
+        expect(overlay.className).toContain('md:pt-[15vh]')
+        expect(overlay.className.split(/\s+/)).not.toContain('pt-[15vh]')
+      })
+    })
+
+    // iOS zooms the whole page on focusing anything under 16px and does not zoom
+    // back out. Every other input in the app is already `max-md:text-base`; this
+    // one is hand-written and was missed.
+    it('输入框在手机上是 16px，聚焦不会把整页放大', async () => {
+      await withMobileViewport(async () => {
+        renderPalette()
+        window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE))
+        const input = await screen.findByLabelText('跳转到页面或组合')
+        expect(input.className).toContain('max-md:text-base')
+      })
+    })
+
+    it('结果行至少 44px 高', async () => {
+      await withMobileViewport(async () => {
+        renderPalette()
+        window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE))
+        const row = await screen.findByRole('button', { name: '财经资讯' })
+        expect(row.className).toContain('max-md:min-h-11')
+      })
+    })
+
+    // The backdrop is the desktop's dismiss, and on a phone the keyboard covers
+    // most of it. There is no Escape key either.
+    it('有一个看得见的关闭按钮', async () => {
+      const user = userEvent.setup()
+      await withMobileViewport(async () => {
+        renderPalette()
+        window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE))
+        const close = await screen.findByRole('button', { name: '关闭' })
+        await user.click(close)
+        expect(screen.queryByLabelText('跳转到页面或组合')).toBeNull()
+      })
+    })
+
+    it('桌面上不加那个关闭按钮，背景点击一直够用', async () => {
+      renderPalette()
+      window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE))
+      await screen.findByLabelText('跳转到页面或组合')
+      expect(screen.queryByRole('button', { name: '关闭' })).toBeNull()
+    })
   })
 })
