@@ -22,8 +22,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState, PageHeader } from '@/components/states'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { AccountList } from '@/mobile/AdminLists'
 
 export function AccountsPage() {
+  const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const { confirm, confirmDialog } = useConfirm()
   const { prompt, promptDialog } = usePrompt()
@@ -138,7 +141,10 @@ export function AccountsPage() {
                 required
               />
             </div>
-            <Button type="submit" disabled={create.isPending}>
+            {/* Full width on a phone: the row above it is three stacked fields,
+                and a button sized to its own label floats mid-column with no
+                edge to line up against. */}
+            <Button type="submit" className="max-md:w-full" disabled={create.isPending}>
               创建账号
             </Button>
           </form>
@@ -154,32 +160,41 @@ export function AccountsPage() {
           {/* Silently rendering an empty list would look like "no accounts
               exist" — on this page that invites creating a duplicate admin. */}
           {accountsFailed && <ErrorState hint="无法读取账号列表" error={accountsError} onRetry={() => void refetchAccounts()} />}
-          <ul className="flex flex-col divide-y divide-border">
-            {(accounts ?? []).map((a) => (
-              <li key={a.id} className="flex items-center justify-between gap-2 py-2">
-                <span className="text-sm">
-                  {a.name}
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    {a.role === 'admin' ? '管理员' : '普通用户'}
+          {isMobile ? (
+            <AccountList
+              accounts={accounts ?? []}
+              onConfigure={setAiUserId}
+              onResetPassphrase={(id) => void handleResetPassphrase(id)}
+              onDelete={(id) => void handleDelete(id)}
+            />
+          ) : (
+            <ul className="flex flex-col divide-y divide-border">
+              {(accounts ?? []).map((a) => (
+                <li key={a.id} className="flex items-center justify-between gap-2 py-2">
+                  <span className="text-sm">
+                    {a.name}
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {a.role === 'admin' ? '管理员' : '普通用户'}
+                    </span>
                   </span>
-                </span>
-                <span className="flex gap-2">
-                  {/* Names the drawer's real scope: the TuShare token that
-                      powers A-share quotes is in there too, and users hunt for
-                      it under 全局设置 otherwise. */}
-                  <Button type="button" variant="outline" onClick={() => setAiUserId(a.id)}>
-                    AI 与数据源配置
-                  </Button>
-                  <Button type="button" variant="outline" onClick={() => void handleResetPassphrase(a.id)}>
-                    重置口令
-                  </Button>
-                  <Button type="button" variant="destructive" onClick={() => handleDelete(a.id)}>
-                    删除
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
+                  <span className="flex gap-2">
+                    {/* Names the drawer's real scope: the TuShare token that
+                        powers A-share quotes is in there too, and users hunt for
+                        it under 全局设置 otherwise. */}
+                    <Button type="button" variant="outline" onClick={() => setAiUserId(a.id)}>
+                      AI 与数据源配置
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => void handleResetPassphrase(a.id)}>
+                      重置口令
+                    </Button>
+                    <Button type="button" variant="destructive" onClick={() => handleDelete(a.id)}>
+                      删除
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </CardContent>
       </Card>
 

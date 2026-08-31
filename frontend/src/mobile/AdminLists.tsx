@@ -1,8 +1,15 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { KeyRound, MoreHorizontal, Settings2, Trash2 } from 'lucide-react'
 import { formatDateTime } from '@/lib/format-date'
 import type { LoginEvent } from '@/lib/login-events-api'
 import { runStatusClass, runStatusLabel, triggerLabel } from '@/lib/run-labels'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { ListSection } from './ListSection'
 
 /**
@@ -120,6 +127,63 @@ export function LoginEventList({ events, typeLabel, typeClass }: {
             {formatDateTime(event.createdAt)} · {event.ip}
           </p>
           <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{event.userAgent}</p>
+        </div>
+      ))}
+    </ListSection>
+  )
+}
+
+/**
+ * 已有账号, as rows with their three actions behind one control.
+ *
+ * On a desktop the row is a name opposite 「AI 与数据源配置」「重置口令」「删除」.
+ * Those three labels alone are wider than a 390px screen, so on a phone they
+ * overflowed the card — and the one that ran off the edge was 删除, which takes
+ * the account's portfolios, trades, alerts and reports with it.
+ *
+ * A menu also lets the destructive item say what it destroys: 删除账号 rather
+ * than 删除, which in a row of three buttons could have meant any of them.
+ */
+export function AccountList({ accounts, onConfigure, onResetPassphrase, onDelete }: {
+  accounts: { id: string; name: string; role: string }[]
+  onConfigure: (id: string) => void
+  onResetPassphrase: (id: string) => void
+  onDelete: (id: string) => void
+}) {
+  return (
+    <ListSection>
+      {accounts.map((account) => (
+        <div key={account.id} className="flex items-center gap-3 px-4 py-2.5">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-medium">{account.name}</div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              {account.role === 'admin' ? '管理员' : '普通用户'}
+            </div>
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`${account.name} 的操作`}
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
+              >
+                <MoreHorizontal className="size-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onSelect={() => onConfigure(account.id)}>
+                <Settings2 className="size-4" /> AI 与数据源配置
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onResetPassphrase(account.id)}>
+                <KeyRound className="size-4" /> 重置口令
+              </DropdownMenuItem>
+              {/* The only irreversible item in the menu, and the only one
+                  coloured: the other two are recoverable mistakes. */}
+              <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => onDelete(account.id)}>
+                <Trash2 className="size-4" /> 删除账号
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       ))}
     </ListSection>

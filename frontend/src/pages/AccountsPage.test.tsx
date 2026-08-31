@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AccountsPage } from './AccountsPage'
+import { withMobileViewport } from '@/test/viewport'
 import * as api from '@/lib/accounts-api'
 import { toast } from 'sonner'
 
@@ -153,5 +154,35 @@ describe('AccountsPage', () => {
     renderPage()
     expect(await screen.findByText(/加载失败/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+
+  /**
+   * Three full-width buttons — AI 与数据源配置 / 重置口令 / 删除 — sat in one
+   * unwrapped row opposite the name. On a 390px screen that is well past the card,
+   * and the third of them deletes an account and everything it owns.
+   */
+  describe('在手机上', () => {
+    it('把每个账号的三个操作收进一个菜单', async () => {
+      vi.mocked(api.listAccounts).mockResolvedValue([{ id: 'a1', name: '小李', role: 'user' }])
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getByText('小李')).toBeInTheDocument())
+        // The buttons are gone from the row; one labelled trigger replaces them.
+        expect(screen.queryByRole('button', { name: 'AI 与数据源配置' })).toBeNull()
+        expect(screen.queryByRole('button', { name: '删除' })).toBeNull()
+        expect(screen.getByRole('button', { name: '小李 的操作' })).toBeInTheDocument()
+      })
+    })
+
+    // 名字 / 角色 / 口令 stacked and then a 创建账号 button: on a phone the
+    // submit has to be reachable without hunting for it beside a field.
+    it('新建账号表单在手机上是整宽的一列，提交按钮也整宽', async () => {
+      vi.mocked(api.listAccounts).mockResolvedValue([])
+      await withMobileViewport(async () => {
+        renderPage()
+        const submit = await screen.findByRole('button', { name: '创建账号' })
+        expect(submit.className).toContain('max-md:w-full')
+      })
+    })
   })
 })
