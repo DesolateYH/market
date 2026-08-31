@@ -17,8 +17,24 @@ import {
   type VerdictScorecardResult,
   type VerdictSkipKind,
 } from '@/lib/verdict-api'
+import { RebalanceScorecard } from '@/components/RebalanceScorecard'
 
 const WINDOWS = [90, 180, 365] as const
+
+/**
+ * The two things this app predicts, kept apart.
+ *
+ * 分析判断 is "was the report's read on this holding right"; 调仓建议 is "was the
+ * weight it told me to move to right". They come from different prompts, settle
+ * on different rows and can be right and wrong independently — one blended
+ * accuracy would let the good half carry the bad one. Both loads are expensive
+ * (one net value history per distinct code), so only the visible one runs.
+ */
+const VIEWS = [
+  { key: 'verdict', label: '分析判断' },
+  { key: 'rebalance', label: '调仓建议' },
+] as const
+type ScorecardView = (typeof VIEWS)[number]['key']
 
 const SKIP_GROUP_LABEL: Record<VerdictSkipKind, string> = {
   not_directional: '维持/观察，没有方向',
@@ -310,18 +326,28 @@ function SkippedCard({ result }: { result: VerdictScorecardResult }) {
 
 export function VerdictScorecardPage() {
   const [windowDays, setWindowDays] = useState<number>(180)
+  const [view, setView] = useState<ScorecardView>('verdict')
   const query = useQuery({
     queryKey: ['verdict-scorecard', windowDays],
     queryFn: () => fetchVerdictScorecard(windowDays),
     staleTime: 10 * 60 * 1000,
+    enabled: view === 'verdict',
   })
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="判断记分卡"
-        subtitle="每次分析给出的结构化判断，在各自的评估窗口到期后与真实净值对账的结果。"
+        subtitle="分析给出的结构化判断与调仓建议给出的目标仓位，在各自的评估窗口到期后与真实净值对账的结果。"
       />
+
+      <div className="flex flex-wrap gap-2">
+        {VIEWS.map((item) => (
+          <ToggleButton key={item.key} pressed={view === item.key} onClick={() => setView(item.key)}>
+            {item.label}
+          </ToggleButton>
+        ))}
+      </div>
 
       <div className="flex flex-wrap gap-2">
         {WINDOWS.map((days) => (
@@ -335,7 +361,9 @@ export function VerdictScorecardPage() {
         ))}
       </div>
 
-      {query.isLoading ? (
+      {view === 'rebalance' ? (
+        <RebalanceScorecard windowDays={windowDays} />
+      ) : query.isLoading ? (
         <div className="space-y-4" role="status" aria-label="正在结算判断">
           <Skeleton label="" className="h-40 w-full" />
           <Skeleton label="" className="h-48 w-full" />

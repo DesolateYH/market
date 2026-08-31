@@ -282,6 +282,15 @@ func main() {
 		Nav:       fundNavHistory,
 	})
 
+	// Settles past 调仓建议 against what the prices did, so the confidence recorded
+	// on every target since 2026-08-27 has something to check it against. Shares
+	// the same net value cache as the backtest and the verdict scorecard — all
+	// three walk the same fund histories.
+	rebalanceScoreService := application.NewRebalanceScoreService(application.RebalanceScoreServiceArgs{
+		Targets: recommendationRepo,
+		Nav:     fundNavHistory,
+	})
+
 	newsService := application.NewNewsService(application.NewsServiceArgs{
 		Fetcher:    news.NewFetcher(10 * time.Second),
 		Repo:       newsRepo,
@@ -765,6 +774,7 @@ func main() {
 		LookThroughHandler:    httpapi.NewLookThroughHandler(lookThroughService),
 		IndustryMixHandler:    httpapi.NewIndustryMixHandler(industryMixService),
 		VerdictHandler:        httpapi.NewVerdictHandler(verdictService),
+		RebalanceScoreHandler: httpapi.NewRebalanceScoreHandler(rebalanceScoreService),
 		AskHandler:            httpapi.NewAskHandler(askService),
 		AssetDetailHandler:    httpapi.NewAssetDetailHandler(assetDetailService),
 		AssistantHandler:      httpapi.NewAssistantHandler(assistantService),

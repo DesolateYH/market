@@ -60,6 +60,7 @@ type RouterArgs struct {
 	LookThroughHandler    LookThroughHandler
 	IndustryMixHandler    IndustryMixHandler
 	VerdictHandler        VerdictHandler
+	RebalanceScoreHandler RebalanceScoreHandler
 	AskHandler            AskHandler
 	AssetDetailHandler    AssetDetailHandler
 	AssistantHandler      AssistantHandler
@@ -276,6 +277,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/benchmarks", args.PerformanceHandler.ListBenchmarks)
 		api.GET("/verdicts", args.VerdictHandler.ListByCode)
 		api.GET("/verdict-scorecard", args.VerdictHandler.Scorecard)
+		api.GET("/rebalance-scorecard", args.RebalanceScoreHandler.Scorecard)
 		api.GET("/dashboard/overview", args.DashboardHandler.Overview)
 
 		api.GET("/report-templates", args.ReportHandler.ListTemplates)

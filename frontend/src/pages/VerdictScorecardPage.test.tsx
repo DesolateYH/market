@@ -1,14 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { VerdictScorecardPage } from './VerdictScorecardPage'
 import { withMobileViewport } from '@/test/viewport'
 import { fetchVerdictScorecard, type VerdictScorecardResult } from '@/lib/verdict-api'
+import { fetchRebalanceScorecard } from '@/lib/rebalance-score-api'
 
 vi.mock('@/lib/verdict-api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/verdict-api')>('@/lib/verdict-api')
   return { ...actual, fetchVerdictScorecard: vi.fn() }
+})
+
+vi.mock('@/lib/rebalance-score-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/rebalance-score-api')>('@/lib/rebalance-score-api')
+  return { ...actual, fetchRebalanceScorecard: vi.fn() }
 })
 
 const result: VerdictScorecardResult = {
@@ -198,6 +204,42 @@ describe('VerdictScorecardPage', () => {
         // The note has to come first in the document, not just be present.
         expect(note.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       })
+    })
+  })
+
+  // Two scorecards answering two questions: "was the report's read on this
+  // holding right" and "was the weight it told me to move to right". Blending
+  // them into one accuracy would let a good half carry a bad one.
+  describe('两张记分卡', () => {
+    it('默认只加载分析判断那张，不去打调仓建议的接口', async () => {
+      vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+      renderPage()
+
+      await screen.findByText('方向准确率')
+      expect(fetchRebalanceScorecard).not.toHaveBeenCalled()
+    })
+
+    it('切到调仓建议后按同一个窗口取数', async () => {
+      vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+      vi.mocked(fetchRebalanceScorecard).mockResolvedValue({
+        window_days: 180,
+        horizon_days: 20,
+        scorecard: {
+          targets_total: 0, scored_count: 0, correct_count: 0, wrong_count: 0, flat_count: 0,
+          not_directional_count: 0, pending_count: 0, excluded_count: 0,
+          accuracy_pct: null, avg_return_pct: null, confidence_buckets: [],
+          no_confidence_count: 0, by_direction: [], denominator_note: '', caveats: [],
+        },
+        outcomes: [],
+        skipped: [],
+      })
+      renderPage()
+      await screen.findByText('方向准确率')
+
+      fireEvent.click(screen.getByRole('button', { name: '调仓建议' }))
+
+      expect(await screen.findByText('这个窗口里还没有调仓建议')).toBeInTheDocument()
+      expect(fetchRebalanceScorecard).toHaveBeenCalledWith(180)
     })
   })
 })
