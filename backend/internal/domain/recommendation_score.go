@@ -94,6 +94,14 @@ const (
 	RebalanceSkipNotDirectional RebalanceSkipKind = "not_directional"
 	// RebalanceSkipNotDue — the horizon has not elapsed yet. Answerable later.
 	RebalanceSkipNotDue RebalanceSkipKind = "not_due"
+	// RebalanceSkipNotValidated — the code failed validation and shipped as a watch
+	// item, so no rebalance was ever advised. Scoring it would credit or blame the
+	// model for a trade the system refused to make.
+	RebalanceSkipNotValidated RebalanceSkipKind = "not_validated"
+	// RebalanceSkipNoCurrentWeight — nothing recorded what the book held in this
+	// code at the time, so there is no gap to read a direction out of. Reading the
+	// missing weight as 0 would turn every 维持 into a brand new position.
+	RebalanceSkipNoCurrentWeight RebalanceSkipKind = "no_current_weight"
 	// RebalanceSkipNoEntryDate — no trading day was recorded for the run, so there
 	// is no bar to start counting from.
 	RebalanceSkipNoEntryDate RebalanceSkipKind = "no_entry_date"

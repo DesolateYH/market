@@ -297,6 +297,83 @@ func (r *RecommendationRepository) targetsFor(ctx context.Context, runID string)
 	return out, nil
 }
 
+// RebalanceTargetRow is one target of one finished run, carrying the two things
+// the target row alone cannot answer: what the book already held in that code,
+// and which day the advice was given.
+//
+// The held weight lives on the action row because that is where it was computed.
+// It is a pointer: a run whose actions were never written has no weight at all,
+// and reading that as 0 would turn every 维持 into a brand new position.
+type RebalanceTargetRow struct {
+	RunID         string
+	PortfolioID   string
+	Code          string
+	Name          string
+	TargetWeight  float64
+	CurrentWeight *float64
+	Validated     bool
+	Confidence    *int
+	// RunAt is completed_at, falling back to created_at for rows written before
+	// completion stamped one. It dates the advice; the settlement turns it into a
+	// trading day in the market's own timezone.
+	RunAt time.Time
+}
+
+// ListTargetsSince returns every target this account was advised since the given
+// time, newest run first.
+//
+// Only completed and executed runs: a run still going or one that failed
+// produced no advice anybody could act on, and counting its targets would put
+// rows in a denominator that were never shown to anyone.
+//
+// The held weight comes from a correlated subquery rather than a join. The
+// action table is keyed by (run, type, code), so a code that appears under two
+// action types would multiply the target row — and a target counted twice is a
+// vote counted twice.
+func (r *RecommendationRepository) ListTargetsSince(ctx context.Context, userID string, since time.Time, limit int) ([]RebalanceTargetRow, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	type row struct {
+		RunID         string   `db:"run_id"`
+		PortfolioID   string   `db:"portfolio_id"`
+		Code          string   `db:"code"`
+		Name          string   `db:"name"`
+		TargetWeight  float64  `db:"target_weight"`
+		CurrentWeight *float64 `db:"current_weight"`
+		Validated     int      `db:"validated"`
+		Confidence    *int     `db:"confidence"`
+		RunAt         int64    `db:"run_at"`
+	}
+	var rows []row
+	if err := r.db.SelectContext(ctx, &rows, `
+		SELECT t.recommendation_run_id AS run_id, r.portfolio_id, t.code, t.name, t.target_weight,
+		       (SELECT a.current_weight FROM recommendation_action a
+		         WHERE a.recommendation_run_id = t.recommendation_run_id AND a.code = t.code
+		         ORDER BY a.position LIMIT 1) AS current_weight,
+		       t.validated, t.confidence,
+		       COALESCE(r.completed_at, r.created_at) AS run_at
+		FROM recommendation_target t
+		JOIN recommendation_run r ON r.recommendation_run_id = t.recommendation_run_id
+		WHERE r.user_id = ? AND r.status IN (?, ?) AND COALESCE(r.completed_at, r.created_at) >= ?
+		ORDER BY run_at DESC, t.position ASC
+		LIMIT ?`,
+		userID, string(domain.RecommendationRunCompleted), string(domain.RecommendationRunExecuted),
+		since.Unix(), limit); err != nil {
+		return nil, fmt.Errorf("recommendation targets since: %w", err)
+	}
+	out := make([]RebalanceTargetRow, 0, len(rows))
+	for _, item := range rows {
+		out = append(out, RebalanceTargetRow{
+			RunID: item.RunID, PortfolioID: item.PortfolioID, Code: item.Code, Name: item.Name,
+			TargetWeight: item.TargetWeight, CurrentWeight: item.CurrentWeight,
+			Validated: item.Validated == 1, Confidence: item.Confidence,
+			RunAt: time.Unix(item.RunAt, 0).UTC(),
+		})
+	}
+	return out, nil
+}
+
 func (r *RecommendationRepository) actionsFor(ctx context.Context, runID string) ([]domain.RecommendationAction, error) {
 	type row struct {
 		Type          string  `db:"action_type"`
