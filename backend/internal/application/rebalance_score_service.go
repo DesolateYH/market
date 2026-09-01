@@ -115,6 +115,12 @@ func (s *RebalanceScoreService) Scorecard(ctx context.Context, userID string, ar
 		result.Outcomes = append(result.Outcomes, *outcome)
 	}
 	result.Scorecard = domain.SummarizeRebalanceTargets(result.Outcomes, result.Skipped)
+	// Same disclosure as the judgement scorecard: the read is capped and ordered
+	// newest first, so past the cap these counts are about the rows that were
+	// read rather than the window that was asked for.
+	if len(rows) >= maxRebalanceTargets {
+		result.Scorecard = result.Scorecard.NoteScanCap(maxRebalanceTargets)
+	}
 	return result, nil
 }
 

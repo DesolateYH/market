@@ -269,6 +269,13 @@ type VerdictScorecard struct {
 
 	DenominatorNote string   `json:"denominator_note"`
 	Caveats         []string `json:"caveats"`
+	// ScanTruncated reports that the read hit its row cap, so every count above
+	// describes the rows that were read rather than the window that was asked
+	// for. See NoteScanCap.
+	ScanTruncated bool `json:"scan_truncated"`
+	// ScanLimit is that cap, so a reader of the numbers can see the size of the
+	// bite rather than only that one was taken.
+	ScanLimit int `json:"scan_limit,omitempty"`
 }
 
 // SummarizeVerdicts builds the scorecard from settled outcomes and the verdicts

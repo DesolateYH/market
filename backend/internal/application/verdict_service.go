@@ -222,6 +222,12 @@ func (s *VerdictService) Scorecard(ctx context.Context, userID string, windowDay
 		result.Outcomes = append(result.Outcomes, *outcome)
 	}
 	result.Scorecard = domain.SummarizeVerdicts(result.Outcomes, result.Skipped)
+	// The read is capped and ordered newest first, while the window runs to two
+	// years: past the cap the counts describe the rows that were read, not the
+	// window that was asked for, and the page has to say so.
+	if len(verdicts) >= maxScorecardVerdicts {
+		result.Scorecard = result.Scorecard.NoteScanCap(maxScorecardVerdicts)
+	}
 	return result, nil
 }
 

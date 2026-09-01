@@ -70,5 +70,10 @@ func BuildRebalanceTrackRecord(windowDays, horizonDays int, card RebalanceScorec
 			"统计窗口为最近 %d 天内生成的建议，每个目标按其生成日之后第 %d 根净值 K 线结算。"+
 			"样本不足的档位没有 accuracy_pct，那不是 0。",
 		decided, card.ScoredCount, card.FlatCount, windowDays, horizonDays)
+	// The cap qualifies the ratio the prompt is about to calibrate against, so it
+	// travels with it — see the verdict side for the same clause.
+	if card.ScanTruncated {
+		record.Note += " " + scanCapNote(card.ScanLimit)
+	}
 	return record
 }

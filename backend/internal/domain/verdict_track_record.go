@@ -58,5 +58,11 @@ func BuildVerdictTrackRecord(windowDays int, card VerdictScorecard) *VerdictTrac
 			"统计窗口为最近 %d 天内做出的判断，每条按其各自的评估窗口（horizon_days 根净值 K 线）结算。"+
 			"维持/观察没有方向，不计入准确率，它们的条数单列。样本不足的档位没有 accuracy_pct，那不是 0。",
 		decided, card.ScoredCount, card.FlatCount, windowDays)
+	// The cap qualifies the ratio the prompt is about to calibrate against, so it
+	// travels with it. A number measured over an unannounced subsample is exactly
+	// what the confidence rule must not take at face value.
+	if card.ScanTruncated {
+		record.Note += " " + scanCapNote(card.ScanLimit)
+	}
 	return record
 }
