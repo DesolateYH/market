@@ -85,7 +85,11 @@ func (s *PortfolioSnapshotService) RecordAll(ctx context.Context) (int, error) {
 		if err := ctx.Err(); err != nil {
 			return recorded, err
 		}
-		if len(item.Portfolio.Holdings) == 0 {
+		// Cash counts toward the recorded value, so a book parked entirely in cash
+		// still moves the curve — skipping it left the asset trend short of the
+		// 总资产 shown beside it. A book with neither is the only one worth skipping:
+		// it would pin a run of zeros onto the trend.
+		if len(item.Portfolio.Holdings) == 0 && item.Portfolio.CashAmount <= 0 {
 			continue
 		}
 		latest, ok, err := s.snapshots.LatestTradeDate(ctx, item.Portfolio.ID)

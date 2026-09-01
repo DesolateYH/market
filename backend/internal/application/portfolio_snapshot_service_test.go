@@ -209,7 +209,27 @@ func TestSnapshotService_SkipsEmptyPortfolios(t *testing.T) {
 		t.Fatalf("RecordAll: %v", err)
 	}
 	if n != 0 || len(store.written) != 0 {
-		t.Fatalf("a portfolio with no holdings has no value to record: n=%d rows=%d", n, len(store.written))
+		t.Fatalf("a portfolio with neither holdings nor cash has no value to record: n=%d rows=%d", n, len(store.written))
+	}
+}
+
+func TestSnapshotService_RecordsACashOnlyPortfolio(t *testing.T) {
+	// 总资产 counts this book's cash, so leaving it out of the sweep made the asset
+	// trend on the same screen short by exactly that amount.
+	portfolios := &fakeOwnedPortfolios{items: []repository.OwnedPortfolio{owned("u1", "p1", 5000)}}
+	store := &fakeSnapshotStore{}
+	svc := snapshotSvc(t, portfolios, store, &fakeQuoteFetcher{}, time.Date(2026, 3, 4, 8, 0, 0, 0, time.UTC))
+
+	n, err := svc.RecordAll(context.Background())
+	if err != nil {
+		t.Fatalf("RecordAll: %v", err)
+	}
+	if n != 1 || len(store.written) != 1 {
+		t.Fatalf("a book holding only cash still has a value to record: n=%d rows=%d", n, len(store.written))
+	}
+	row := store.written[0]
+	if row.TotalValue != 5000 || row.CashAmount != 5000 {
+		t.Fatalf("row = %+v, want total and cash of 5000", row)
 	}
 }
 
