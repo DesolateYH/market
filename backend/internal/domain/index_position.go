@@ -108,3 +108,64 @@ func trailingReturnPct(closes []IndexClose, bars int) *float64 {
 	}
 	return &pct
 }
+
+/*
+IndexReturnBetween is what the broad market did over the same two trading days a
+settlement measured a fund across.
+
+It exists so a hit rate can be read against something. A 加仓 call that returned
++2% in a month the market rose 6% is scored correct today, and so is every other
+add in that month — a bull run reads as skill, and the calibration loop then
+tells the model its high-confidence adds keep working.
+
+Located by date rather than by bar count, because the fund's own entry and
+evaluation bars are the two days in question and the index may have traded on a
+day the fund did not publish. ok is false when either end falls outside the
+series, which is a missing comparison rather than a zero one — reported as absent
+so it can never be read as "the market did nothing".
+*/
+func IndexReturnBetween(closes []IndexClose, fromDate, toDate string) (float64, bool) {
+	if fromDate == "" || toDate == "" {
+		return 0, false
+	}
+	sorted := make([]IndexClose, 0, len(closes))
+	for _, c := range closes {
+		if c.Close > 0 {
+			sorted = append(sorted, c)
+		}
+	}
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Date.Before(sorted[j].Date) })
+
+	from, ok := closeOnOrAfter(sorted, fromDate)
+	if !ok {
+		return 0, false
+	}
+	to, ok := closeOnOrAfter(sorted, toDate)
+	if !ok {
+		return 0, false
+	}
+	return ReturnPctBetween(from, to)
+}
+
+// closeOnOrAfter is the first close on or after a day, the same rule EvalBarAfter
+// uses to locate an entry bar — so the two ends of the comparison are found the
+// same way the two ends of the fund's own window were.
+func closeOnOrAfter(sorted []IndexClose, day string) (float64, bool) {
+	for _, c := range sorted {
+		if c.Date.Format("2006-01-02") >= day {
+			return c.Close, true
+		}
+	}
+	return 0, false
+}
+
+// ExcessOver is the return a settlement earned above the market over the same
+// days. Both halves are reported: the excess alone hides whether a good number
+// came from a good call or a good year.
+func ExcessOver(returnPct float64, closes []IndexClose, fromDate, toDate string) (market, excess float64, ok bool) {
+	market, ok = IndexReturnBetween(closes, fromDate, toDate)
+	if !ok {
+		return 0, 0, false
+	}
+	return market, round2(returnPct - market), true
+}

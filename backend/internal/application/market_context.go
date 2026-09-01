@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"log"
 
 	"market-backend/internal/domain"
 )
@@ -57,6 +58,14 @@ func loadMarketContext(ctx context.Context, flows MarketContextProvider, index I
 			name = b.Name
 		}
 		closes, err := index.DailyCloses(ctx, symbol, marketPositionBars)
+		// Trimmed to the window this block is about. The cache hands back whatever
+		// it holds once it reaches far enough, and the scorecard asks for a much
+		// longer span off the same entry — so without this the drawdown and the
+		// percentile would silently be measured over three years or one, depending
+		// on which caller warmed the cache first.
+		if len(closes) > marketPositionBars {
+			closes = closes[len(closes)-marketPositionBars:]
+		}
 		if err != nil {
 			warnings = append(warnings, "未获取到大盘指数行情，本次建议不包含大盘位置信号")
 		} else if position, ok := domain.BuildIndexPosition(symbol, name, closes); ok {
@@ -75,4 +84,29 @@ func loadMarketContext(ctx context.Context, flows MarketContextProvider, index I
 		return nil, warnings
 	}
 	return &mc, warnings
+}
+
+// scorecardIndexBars is how much index history a scorecard needs: the longest
+// window a reader can ask for is two years, plus a horizon of up to a year of
+// trading bars on top. Asking once for the whole span means the scorecard, the
+// market-position block and the performance page's benchmark curve all share one
+// cached series.
+const scorecardIndexBars = 800
+
+// loadScorecardIndex reads the broad market's closes for a settlement to be
+// measured against, or nil.
+//
+// Best-effort on purpose: an excess column that cannot be computed is absent on
+// every row, which the scorecard's own caveat explains, and that is a better
+// answer than failing a card whose accuracy figures are perfectly good.
+func loadScorecardIndex(ctx context.Context, index IndexCloseSource) []domain.IndexClose {
+	if index == nil {
+		return nil
+	}
+	closes, err := index.DailyCloses(ctx, domain.DefaultBenchmarkCode, scorecardIndexBars)
+	if err != nil {
+		log.Printf("scorecard: index history: %v", err)
+		return nil
+	}
+	return closes
 }

@@ -47,13 +47,18 @@ type VerdictServiceArgs struct {
 	Store     VerdictStore
 	Generator VerdictGenerator
 	Nav       VerdictNavHistory
-	Now       func() time.Time
+	// Index is the broad market's daily closes, so each settled judgement can be
+	// read against what holding the market would have done over the same days.
+	// Optional: without it the excess column is absent rather than zero.
+	Index IndexCloseSource // optional
+	Now   func() time.Time
 }
 
 type VerdictService struct {
 	store     VerdictStore
 	generator VerdictGenerator
 	nav       VerdictNavHistory
+	index     IndexCloseSource
 	now       func() time.Time
 }
 
@@ -62,7 +67,7 @@ func NewVerdictService(args VerdictServiceArgs) *VerdictService {
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &VerdictService{store: args.Store, generator: args.Generator, nav: args.Nav, now: now}
+	return &VerdictService{store: args.Store, generator: args.Generator, nav: args.Nav, index: args.Index, now: now}
 }
 
 // RecordForRun asks the model to compress one analysis into judgements and
@@ -213,8 +218,12 @@ func (s *VerdictService) Scorecard(ctx context.Context, userID string, windowDay
 	seriesByCode := map[string][]domain.FundNetValuePoint{}
 	failedCodes := map[string]struct{}{}
 
+	// One index read for the whole card; see loadScorecardIndex for why a failure
+	// here costs the excess column rather than the scorecard.
+	indexCloses := loadScorecardIndex(ctx, s.index)
+
 	for _, verdict := range verdicts {
-		outcome, skip := s.settle(ctx, userID, verdict, seriesByCode, failedCodes)
+		outcome, skip := s.settle(ctx, userID, verdict, indexCloses, seriesByCode, failedCodes)
 		if skip != nil {
 			result.Skipped = append(result.Skipped, *skip)
 			continue
@@ -234,6 +243,7 @@ func (s *VerdictService) Scorecard(ctx context.Context, userID string, windowDay
 // settle returns either an outcome or the reason there isn't one, never both.
 func (s *VerdictService) settle(
 	ctx context.Context, userID string, verdict domain.Verdict,
+	indexCloses []domain.IndexClose,
 	seriesByCode map[string][]domain.FundNetValuePoint, failedCodes map[string]struct{},
 ) (*domain.VerdictOutcome, *domain.VerdictSkip) {
 	skip := func(kind domain.VerdictSkipKind, reason string) *domain.VerdictSkip {
@@ -296,6 +306,9 @@ func (s *VerdictService) settle(
 		EntryTradeDate: entry.Date, EntryNav: entry.NetValue,
 		EvalTradeDate: eval.Date, EvalNav: eval.NetValue,
 		ReturnPct: returnPct, Correct: domain.ScoreVerdict(verdict.Action, returnPct),
+	}
+	if market, excess, ok := domain.ExcessOver(returnPct, indexCloses, entry.Date, eval.Date); ok {
+		outcome.MarketReturnPct, outcome.ExcessReturnPct = &market, &excess
 	}
 	if err := s.store.UpsertOutcome(ctx, repository.VerdictOutcomeRow{
 		VerdictID: outcome.VerdictID, UserID: userID,
@@ -380,12 +393,16 @@ func (s *VerdictService) ScoreByCode(ctx context.Context, userID, code string) (
 	}
 
 	score := VerdictCodeScore{Total: len(verdicts), Outcomes: []domain.VerdictOutcome{}}
+	// The same market comparison the account-wide card makes: "has this analysis
+	// been right about the thing I am looking at" is worth as little as the global
+	// hit rate if a rising market answers it.
+	indexCloses := loadScorecardIndex(ctx, s.index)
 	seriesByCode := map[string][]domain.FundNetValuePoint{}
 	failedCodes := map[string]struct{}{}
 	var returnSum float64
 
 	for _, verdict := range verdicts {
-		outcome, skip := s.settle(ctx, userID, verdict, seriesByCode, failedCodes)
+		outcome, skip := s.settle(ctx, userID, verdict, indexCloses, seriesByCode, failedCodes)
 		if skip != nil {
 			switch skip.Kind {
 			case domain.VerdictSkipNotDirectional:

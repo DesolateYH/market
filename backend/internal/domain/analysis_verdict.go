@@ -172,6 +172,17 @@ type VerdictOutcome struct {
 	EvalTradeDate  string        `json:"eval_trade_date"`
 	EvalNav        float64       `json:"eval_nav"`
 	ReturnPct      float64       `json:"return_pct"`
+	// MarketReturnPct is what the broad index did over the same two trading days,
+	// and ExcessReturnPct is this settlement minus it. Both absent together when
+	// the index series does not reach the window — a missing comparison, not a
+	// market that did nothing.
+	//
+	// Reported beside the return rather than in place of it: a hit rate on its own
+	// cannot tell a good call from a good month, and in a rising market every 加仓
+	// scores correct, which is the shape that teaches the calibration loop that
+	// high confidence keeps working.
+	MarketReturnPct *float64 `json:"market_return_pct,omitempty"`
+	ExcessReturnPct *float64 `json:"excess_return_pct,omitempty"`
 	// Correct is nil when the move was exactly zero — see ScoreVerdict.
 	Correct *bool `json:"correct"`
 }
@@ -267,6 +278,19 @@ type VerdictScorecard struct {
 	ConfidenceBuckets []ConfidenceBucket `json:"confidence_buckets"`
 	ByAction          []ActionBreakdown  `json:"by_action"`
 
+	// AvgExcessReturnPct is the average return above the broad index over the same
+	// windows, across the settled rows where the comparison could be made. Absent
+	// when none of them could — never zero, which would read as "exactly matched
+	// the market".
+	//
+	// It is here because the accuracy above cannot tell a good call from a good
+	// month: in a rising market every 加仓 is scored correct, and the calibration
+	// loop then reads a bull run as the model's own high-confidence skill.
+	AvgExcessReturnPct *float64 `json:"avg_excess_return_pct"`
+	// ExcessComparedCount is the denominator for it. The comparison needs an index
+	// bar at both ends, so it is not always every settled row.
+	ExcessComparedCount int `json:"excess_compared_count"`
+
 	DenominatorNote string   `json:"denominator_note"`
 	Caveats         []string `json:"caveats"`
 	// ScanTruncated reports that the read hit its row cap, so every count above
@@ -316,6 +340,7 @@ func SummarizeVerdicts(outcomes []VerdictOutcome, skipped []VerdictSkip) Verdict
 		"区间收益按累计净值计算（含分红再投），窗口是净值序列里的第 N 根 K 线，不是自然日加减。",
 		"区间涨跌恰好为零的判断单列，不计入准确率的分子与分母：它既不是判断对了也不是判断错了。",
 		"这是「判断方向对不对」，不是「照着做能赚多少」：它不含仓位、成本与交易摩擦。",
+		"「超额」= 该笔的区间收益 − 同期沪深300 涨跌，用来把大盘的涨跌从判断里分出来。它回答的是「有没有比直接拿着大盘更好」，不是同类基金基准；宽基指数对债基、QDII 这类标的并不合适。另外基金收益按累计净值（含分红再投），沪深300 是价格指数（不含成分股分红），所以超额被系统性高估约每年 2%。取不到指数区间的那几笔不参与这个平均，分母单列。",
 	}
 	card.DenominatorNote = fmt.Sprintf(
 		"准确率分母为 %d 条已分出对错的方向性判断（另有 %d 条恰好持平不计对错；共 %d 条判断，其中 %d 条为维持/观察不计方向，%d 条还不到评估时点，%d 条无法评估）",
@@ -334,6 +359,21 @@ func SummarizeVerdicts(outcomes []VerdictOutcome, skipped []VerdictSkip) Verdict
 	}
 	avg := round2(sum(returns) / float64(len(returns)))
 	card.AvgReturnPct = &avg
+	// Above the market over the same windows, on the rows where the comparison
+	// exists. Averaged over its own denominator rather than over every settled
+	// row: filling the gaps with zeros would quietly pull the number toward the
+	// market's own return.
+	excess := make([]float64, 0, len(outcomes))
+	for _, outcome := range outcomes {
+		if outcome.ExcessReturnPct != nil {
+			excess = append(excess, *outcome.ExcessReturnPct)
+		}
+	}
+	card.ExcessComparedCount = len(excess)
+	if len(excess) > 0 {
+		avgExcess := round2(sum(excess) / float64(len(excess)))
+		card.AvgExcessReturnPct = &avgExcess
+	}
 	return card
 }
 

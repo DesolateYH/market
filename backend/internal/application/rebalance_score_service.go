@@ -47,13 +47,18 @@ const (
 type RebalanceScoreServiceArgs struct {
 	Targets RebalanceTargetSource
 	Nav     RebalanceNavHistory
-	Now     func() time.Time
+	// Index is the broad market's daily closes, so each settled target can be read
+	// against what holding the market would have done over the same days.
+	// Optional: without it the excess column is absent rather than zero.
+	Index IndexCloseSource // optional
+	Now   func() time.Time
 }
 
 // RebalanceScoreService settles past 调仓建议 against what the prices did.
 type RebalanceScoreService struct {
 	targets RebalanceTargetSource
 	nav     RebalanceNavHistory
+	index   IndexCloseSource
 	now     func() time.Time
 }
 
@@ -62,7 +67,7 @@ func NewRebalanceScoreService(args RebalanceScoreServiceArgs) *RebalanceScoreSer
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &RebalanceScoreService{targets: args.Targets, nav: args.Nav, now: now}
+	return &RebalanceScoreService{targets: args.Targets, nav: args.Nav, index: args.Index, now: now}
 }
 
 type RebalanceScorecardArgs struct {
@@ -106,8 +111,13 @@ func (s *RebalanceScoreService) Scorecard(ctx context.Context, userID string, ar
 	seriesByCode := map[string][]domain.FundNetValuePoint{}
 	failedCodes := map[string]struct{}{}
 
+	// One index read for the whole card, best-effort: a comparison that cannot be
+	// made leaves the excess column absent on every row, which the caveat explains,
+	// rather than failing a scorecard that is otherwise complete.
+	indexCloses := loadScorecardIndex(ctx, s.index)
+
 	for _, row := range rows {
-		outcome, skip := s.settle(ctx, row, horizon, seriesByCode, failedCodes)
+		outcome, skip := s.settle(ctx, row, horizon, indexCloses, seriesByCode, failedCodes)
 		if skip != nil {
 			result.Skipped = append(result.Skipped, *skip)
 			continue
@@ -143,6 +153,7 @@ func (s *RebalanceScoreService) TrackRecord(ctx context.Context, userID string) 
 // settle returns either an outcome or the reason there isn't one, never both.
 func (s *RebalanceScoreService) settle(
 	ctx context.Context, row repository.RebalanceTargetRow, horizon int,
+	indexCloses []domain.IndexClose,
 	seriesByCode map[string][]domain.FundNetValuePoint, failedCodes map[string]struct{},
 ) (*domain.RebalanceTargetOutcome, *domain.RebalanceTargetSkip) {
 	direction := domain.RebalanceDirectionFlat
@@ -206,14 +217,18 @@ func (s *RebalanceScoreService) settle(
 		return nil, skip(domain.RebalanceSkipNavUnavailable, "净值数据异常（非正数），无法计算收益")
 	}
 
-	return &domain.RebalanceTargetOutcome{
+	outcome := &domain.RebalanceTargetOutcome{
 		RunID: row.RunID, PortfolioID: row.PortfolioID, Code: row.Code, Name: row.Name,
 		Direction: direction, CurrentWeight: *row.CurrentWeight, TargetWeight: row.TargetWeight,
 		Confidence: row.Confidence, HorizonDays: horizon,
 		EntryTradeDate: entry.Date, EntryNav: entry.NetValue,
 		EvalTradeDate: eval.Date, EvalNav: eval.NetValue,
 		ReturnPct: returnPct, Correct: domain.ScoreRebalanceTarget(direction, returnPct),
-	}, nil
+	}
+	if market, excess, ok := domain.ExcessOver(returnPct, indexCloses, entry.Date, eval.Date); ok {
+		outcome.MarketReturnPct, outcome.ExcessReturnPct = &market, &excess
+	}
+	return outcome, nil
 }
 
 func normalizeRebalanceWindow(windowDays int) (int, error) {

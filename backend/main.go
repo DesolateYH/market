@@ -250,6 +250,7 @@ func main() {
 	rebalanceScoreService := application.NewRebalanceScoreService(application.RebalanceScoreServiceArgs{
 		Targets: recommendationRepo,
 		Nav:     fundNavHistory,
+		Index:   indexHistory,
 	})
 
 	recommendationService := application.NewRecommendationService(application.RecommendationServiceArgs{
@@ -296,6 +297,7 @@ func main() {
 		Store:     verdictRepo,
 		Generator: ai.NewVerdictStructurer(),
 		Nav:       fundNavHistory,
+		Index:     indexHistory,
 	})
 
 	newsService := application.NewNewsService(application.NewsServiceArgs{
