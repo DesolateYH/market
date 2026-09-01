@@ -54,16 +54,20 @@ type IndustryFundServiceArgs struct {
 	Runs       IndustryRunRepo
 	Config     IndustryAIConfigSource
 	Flows      MarketContextProvider // optional
-	Now        func() time.Time
+	// IndexCloses backs the market-position half of market_context; see
+	// loadMarketContext. Optional and independent of Flows.
+	IndexCloses IndexCloseSource // optional
+	Now         func() time.Time
 }
 
 type IndustryFundService struct {
-	shortlist IndustryShortlistBuilder
-	ai        IndustryFundAI
-	runs      IndustryRunRepo
-	config    IndustryAIConfigSource
-	flows     MarketContextProvider
-	now       func() time.Time
+	shortlist   IndustryShortlistBuilder
+	ai          IndustryFundAI
+	runs        IndustryRunRepo
+	config      IndustryAIConfigSource
+	flows       MarketContextProvider
+	indexCloses IndexCloseSource
+	now         func() time.Time
 }
 
 func NewIndustryFundService(args IndustryFundServiceArgs) *IndustryFundService {
@@ -75,7 +79,8 @@ func NewIndustryFundService(args IndustryFundServiceArgs) *IndustryFundService {
 		shortlist: IndustryShortlistBuilder{
 			Candidates: args.Candidates, Quotes: args.Quotes, Cache: args.Cache, Now: now,
 		},
-		ai: args.AI, runs: args.Runs, config: args.Config, flows: args.Flows, now: now,
+		ai: args.AI, runs: args.Runs, config: args.Config, flows: args.Flows,
+		indexCloses: args.IndexCloses, now: now,
 	}
 }
 
@@ -124,7 +129,7 @@ func (s *IndustryFundService) buildRun(ctx context.Context, industry domain.Indu
 	if len(scored) == 0 {
 		return domain.IndustryFundRun{}, fmt.Errorf("该行业暂未找到候选基金或行情获取失败，请稍后重试")
 	}
-	marketContext, contextWarnings := loadMarketContext(ctx, s.flows)
+	marketContext, contextWarnings := loadMarketContext(ctx, s.flows, s.indexCloses)
 	draft, err := s.ai.CurateFunds(ctx, domain.IndustryCurationInput{
 		Industry: industry, Candidates: scored, MarketContext: marketContext,
 	}, aiConfig)

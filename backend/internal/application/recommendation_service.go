@@ -38,14 +38,18 @@ type RecommendationQuoteProvider interface {
 }
 
 type RecommendationServiceArgs struct {
-	Portfolios  PortfolioRepo
-	Runs        RecommendationRepo
-	Config      ConfigSource
-	AI          RecommendationAI
-	Validator   FundETFValidator
-	Quotes      RecommendationQuoteProvider
-	Flows       MarketContextProvider // optional
-	Explorer    *SectorExplorer       // optional
+	Portfolios PortfolioRepo
+	Runs       RecommendationRepo
+	Config     ConfigSource
+	AI         RecommendationAI
+	Validator  FundETFValidator
+	Quotes     RecommendationQuoteProvider
+	Flows      MarketContextProvider // optional
+	// IndexCloses is the broad-market daily close series behind the position
+	// block of market_context. Optional: without it the prompt is told the market
+	// position signal is missing rather than left to infer one from sector flows.
+	IndexCloses IndexCloseSource // optional
+	Explorer    *SectorExplorer  // optional
 	Now         func() time.Time
 	Names       HoldingNameResolver
 	IndustryMix RecommendationIndustryMix // optional
@@ -82,6 +86,7 @@ type RecommendationService struct {
 	validator   FundETFValidator
 	quotes      RecommendationQuoteProvider
 	flows       MarketContextProvider
+	indexCloses IndexCloseSource
 	explorer    *SectorExplorer
 	now         func() time.Time
 	names       HoldingNameResolver
@@ -110,6 +115,7 @@ func NewRecommendationService(args RecommendationServiceArgs) *RecommendationSer
 		validator:   args.Validator,
 		quotes:      args.Quotes,
 		flows:       args.Flows,
+		indexCloses: args.IndexCloses,
 		explorer:    args.Explorer,
 		now:         now,
 		names:       args.Names,
@@ -232,7 +238,7 @@ func (s *RecommendationService) buildRecommendation(ctx context.Context, userID 
 		positions = append(positions, domain.CurrentPosition{Code: holding.Code, Name: quote.Name, Amount: holding.Amount})
 		total += holding.Amount
 	}
-	marketContext, contextWarnings := loadMarketContext(ctx, s.flows)
+	marketContext, contextWarnings := loadMarketContext(ctx, s.flows, s.indexCloses)
 	sectorGroups, exploreWarnings := s.explorer.Explore(ctx, positions, marketContext, aiConfig)
 	for _, group := range sectorGroups {
 		for _, candidate := range group.Candidates {

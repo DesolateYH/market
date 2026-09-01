@@ -12,17 +12,67 @@ type MarketContextProvider interface {
 	SectorFlows(ctx context.Context) (domain.MarketContext, error)
 }
 
-// loadMarketContext fetches the sector-flow snapshot, degrading to nil plus a
-// warning instead of failing the run: a recommendation without 资金面 signal
-// is still useful, but the user must know the signal is missing rather than
-// have the AI improvise one.
-func loadMarketContext(ctx context.Context, flows MarketContextProvider) (*domain.MarketContext, []string) {
-	if flows == nil {
-		return nil, nil
+// IndexCloseSource yields an index's daily closes, oldest first
+// (marketdata.CachingIndexHistory).
+//
+// Its own narrow interface rather than a method on MarketContextProvider: the
+// two answer different upstreams, and one of them failing must not take the
+// other's signal down with it.
+type IndexCloseSource interface {
+	DailyCloses(ctx context.Context, symbol string, bars int) ([]domain.IndexClose, error)
+}
+
+// marketPositionBars is how much history the broad-market position is read over:
+// about a year of trading. It is also what the performance page's benchmark
+// curve asks for, so the two share one cache entry.
+const marketPositionBars = 250
+
+/*
+loadMarketContext assembles what the prompts get to say about the market today.
+
+Each half degrades to a warning rather than failing the run, and separately: a
+recommendation without the day's money flows is still worth having, one without
+the market's position is still worth having, and the user has to know which
+signal is missing rather than have the model improvise it. Returning nil for the
+whole context because one of two upstreams was down is what would throw away the
+half that answered.
+*/
+func loadMarketContext(ctx context.Context, flows MarketContextProvider, index IndexCloseSource) (*domain.MarketContext, []string) {
+	var (
+		mc       domain.MarketContext
+		anything bool
+		warnings []string
+	)
+	if flows != nil {
+		if got, err := flows.SectorFlows(ctx); err != nil {
+			warnings = append(warnings, "未获取到当日板块资金流向数据，本次建议不包含资金面信号")
+		} else {
+			mc, anything = got, true
+		}
 	}
-	mc, err := flows.SectorFlows(ctx)
-	if err != nil {
-		return nil, []string{"未获取到当日板块资金流向数据，本次建议不包含资金面信号"}
+	if index != nil {
+		symbol := domain.DefaultBenchmarkCode
+		name := symbol
+		if b, ok := domain.LookupBenchmark(symbol); ok {
+			name = b.Name
+		}
+		closes, err := index.DailyCloses(ctx, symbol, marketPositionBars)
+		if err != nil {
+			warnings = append(warnings, "未获取到大盘指数行情，本次建议不包含大盘位置信号")
+		} else if position, ok := domain.BuildIndexPosition(symbol, name, closes); ok {
+			mc.Index, anything = &position, true
+			// The prompts are told to cite as_of whenever they lean on this block.
+			// With flows down, the index's own trading day is the only date the
+			// context has, and leaving it blank would leave the citation unanswerable.
+			if mc.AsOf == "" {
+				mc.AsOf = position.Date
+			}
+		} else {
+			warnings = append(warnings, "大盘指数历史过短，本次建议不包含大盘位置信号")
+		}
 	}
-	return &mc, nil
+	if !anything {
+		return nil, warnings
+	}
+	return &mc, warnings
 }

@@ -260,6 +260,7 @@ func main() {
 		Validator:   marketdata.NewFundETFValidator(marketProvider),
 		Quotes:      marketProvider,
 		Flows:       sectorFlows,
+		IndexCloses: indexHistory,
 		Explorer:    sectorExplorer,
 		Names:       nameResolver,
 		IndustryMix: industryMixService,
@@ -272,13 +273,14 @@ func main() {
 
 	industryRunRepo := repository.NewIndustryRunRepository(conn)
 	industryFundService := application.NewIndustryFundService(application.IndustryFundServiceArgs{
-		Candidates: marketdata.NewFundSearcher(0),
-		Quotes:     marketProvider,
-		Cache:      marketCacheRepo,
-		AI:         ai.NewIndustryFundStructurer(),
-		Runs:       industryRunRepo,
-		Config:     settingsService,
-		Flows:      sectorFlows,
+		Candidates:  marketdata.NewFundSearcher(0),
+		Quotes:      marketProvider,
+		Cache:       marketCacheRepo,
+		AI:          ai.NewIndustryFundStructurer(),
+		Runs:        industryRunRepo,
+		Config:      settingsService,
+		Flows:       sectorFlows,
+		IndexCloses: indexHistory,
 	})
 
 	backtestService := application.NewRecommendationBacktestService(application.RecommendationBacktestServiceArgs{

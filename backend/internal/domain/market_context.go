@@ -18,5 +18,10 @@ type MarketContext struct {
 	AsOf        string       `json:"as_of"`
 	TopInflows  []SectorFlow `json:"top_inflows"`
 	TopOutflows []SectorFlow `json:"top_outflows"`
-	Note        string       `json:"note,omitempty"`
+	// Index is where the broad market stands, which the flows above cannot say:
+	// they report where money went today, not whether it went there at a one-year
+	// high or eighteen percent into a drawdown. Absent when the close series could
+	// not be read — see IndexPosition.
+	Index *IndexPosition `json:"index,omitempty"`
+	Note  string         `json:"note,omitempty"`
 }
