@@ -3,6 +3,8 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -157,12 +159,70 @@ func TestQuoteBatch_IgnoresBlanksAndCapsTheRequest(t *testing.T) {
 	for i := 0; i < maxBatchQuoteCodes+8; i++ {
 		codes = append(codes, "C"+string(rune('a'+i%26))+string(rune('a'+i/26)))
 	}
-	_, failed := svc.Quotes(context.Background(), "u1", codes)
+	_, unresolved := svc.Quotes(context.Background(), "u1", codes)
 	if int(atomic.LoadInt32(&quotes.calls)) > maxBatchQuoteCodes {
 		t.Fatalf("expected at most %d upstream calls, got %d", maxBatchQuoteCodes, quotes.calls)
 	}
-	if len(failed) > maxBatchQuoteCodes {
-		t.Fatalf("failed list should be capped too, got %d", len(failed))
+	// The cap bounds the fetching, not the reporting: nothing here could be
+	// priced, so every real code comes back unresolved — and only the real ones,
+	// since the two blanks are not codes anybody asked about.
+	if len(unresolved) != maxBatchQuoteCodes+8 {
+		t.Fatalf("expected the %d real codes reported back, got %d", maxBatchQuoteCodes+8, len(unresolved))
+	}
+}
+
+// An over-cap request used to lose its tail without a trace: the extra codes came
+// back neither quoted nor reported, so an 80-holding page showed 60 prices, an
+// empty failure list, and nothing to tell the user the other 20 were never asked.
+func TestQuoteBatch_AccountsForEveryCodeOverTheCap(t *testing.T) {
+	const extra = 5
+	requested := make([]string, 0, maxBatchQuoteCodes+extra)
+	priced := map[string]domain.AssetQuote{}
+	for i := 0; i < maxBatchQuoteCodes+extra; i++ {
+		code := fmt.Sprintf("C%03d", i)
+		requested = append(requested, code)
+		priced[code] = domain.AssetQuote{Code: code, Price: 1}
+	}
+	svc := newBatchService(&batchQuotes{byCode: priced}, &batchCache{}, batchConfig{}, 1_700_000_000)
+
+	got, unresolved := svc.Quotes(context.Background(), "u1", requested)
+
+	for _, code := range requested {
+		if _, ok := got[code]; ok {
+			continue
+		}
+		if !slices.Contains(unresolved, code) {
+			t.Fatalf("%s vanished: neither quoted nor reported back", code)
+		}
+	}
+}
+
+// The two ways a code comes back unpriced need different things from the caller:
+// a failure is worth re-sending, a code over the cap comes back over the cap every
+// time. Merged into one list, a "retry" button would loop forever on the tail.
+func TestQuoteBatch_SeparatesTheCodesItSkippedFromTheOnesThatFailed(t *testing.T) {
+	const extra = 3
+	requested := make([]string, 0, maxBatchQuoteCodes+extra)
+	priced := map[string]domain.AssetQuote{}
+	for i := 0; i < maxBatchQuoteCodes+extra; i++ {
+		code := fmt.Sprintf("C%03d", i)
+		requested = append(requested, code)
+		priced[code] = domain.AssetQuote{Code: code, Price: 1}
+	}
+	// One code inside the cap is attempted and errors, so both lists are in play.
+	delete(priced, requested[7])
+	svc := newBatchService(&batchQuotes{byCode: priced}, &batchCache{}, batchConfig{}, 1_700_000_000)
+
+	batch := svc.Resolve(context.Background(), "u1", requested)
+
+	if !slices.Equal(batch.Failed, []string{requested[7]}) {
+		t.Fatalf("failed = %v, want only the code that was tried and errored", batch.Failed)
+	}
+	if !slices.Equal(batch.Skipped, requested[maxBatchQuoteCodes:]) {
+		t.Fatalf("skipped = %v, want the %d codes past the cap", batch.Skipped, extra)
+	}
+	if len(batch.Quotes) != maxBatchQuoteCodes-1 {
+		t.Fatalf("got %d quotes, want the rest of the capped batch priced", len(batch.Quotes))
 	}
 }
 

@@ -7,24 +7,30 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"market-backend/internal/application"
 	"market-backend/internal/domain"
 )
 
 type fakeQuoteBatch struct {
-	quotes map[string]domain.AssetQuote
-	failed []string
-	got    []string
+	quotes  map[string]domain.AssetQuote
+	failed  []string
+	skipped []string
+	got     []string
 }
 
-func (f *fakeQuoteBatch) Quotes(_ context.Context, _ string, codes []string) (map[string]domain.AssetQuote, []string) {
+func (f *fakeQuoteBatch) Resolve(_ context.Context, _ string, codes []string) application.QuoteBatch {
 	f.got = codes
-	return f.quotes, f.failed
+	return application.QuoteBatch{Quotes: f.quotes, Failed: f.failed, Skipped: f.skipped}
 }
 
+// A code left out because the request was over the cap is not a failure: retrying
+// leaves it out again. It reaches the browser under its own name so a page over
+// the cap can ask for the rest instead of showing them as unpriced holdings.
 func TestBatchQuotesSplitsCodesAndReportsFailures(t *testing.T) {
 	uc := &fakeQuoteBatch{
-		quotes: map[string]domain.AssetQuote{"AAPL": {Code: "AAPL", Name: "Apple"}},
-		failed: []string{"BOGUS"},
+		quotes:  map[string]domain.AssetQuote{"AAPL": {Code: "AAPL", Name: "Apple"}},
+		failed:  []string{"BOGUS"},
+		skipped: []string{"OVERCAP"},
 	}
 	r := newTestRouter(RouterArgs{
 		PortfolioUseCase:  settingsTestPortfolioUseCase{},
@@ -44,13 +50,17 @@ func TestBatchQuotesSplitsCodesAndReportsFailures(t *testing.T) {
 		t.Fatalf("codes not split: %v", uc.got)
 	}
 	var body struct {
-		Quotes map[string]domain.AssetQuote `json:"quotes"`
-		Failed []string                     `json:"failed"`
+		Quotes  map[string]domain.AssetQuote `json:"quotes"`
+		Failed  []string                     `json:"failed"`
+		Skipped []string                     `json:"skipped"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	if body.Quotes["AAPL"].Name != "Apple" || len(body.Failed) != 1 || body.Failed[0] != "BOGUS" {
 		t.Fatalf("unexpected body: %+v", body)
+	}
+	if len(body.Skipped) != 1 || body.Skipped[0] != "OVERCAP" {
+		t.Fatalf("over-cap codes did not reach the browser: %+v", body)
 	}
 }

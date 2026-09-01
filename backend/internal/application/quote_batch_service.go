@@ -59,10 +59,43 @@ func NewQuoteBatchService(args QuoteBatchServiceArgs) *QuoteBatchService {
 	}
 }
 
+// QuoteBatch is one batched read: the quotes that resolved, keyed by the
+// requested code, and the requested codes that came back without one. The
+// latter are two lists because they ask the caller for different things.
+type QuoteBatch struct {
+	Quotes map[string]domain.AssetQuote
+	// Failed were attempted and did not arrive — an upstream error, or the
+	// request's own budget running out first. Asking again may well work.
+	// Sorted, because goroutine completion order is not a stable response.
+	Failed []string
+	// Skipped were never attempted: the request was longer than
+	// maxBatchQuoteCodes. Re-sending the same list skips the same tail every
+	// time, so these only resolve if the caller splits the batch — which is why
+	// they are kept out of Failed, where a "retry" button would loop on them
+	// forever. In request order, which is already stable.
+	Skipped []string
+}
+
 // Quotes returns the quotes it could resolve, keyed by the requested code, plus
-// the codes that could not be fetched (sorted, for a stable response).
+// every requested code that came back without one (sorted, for a stable
+// response). Callers that need to know why — retryable failure, or over the
+// per-request cap — use Resolve.
 func (s *QuoteBatchService) Quotes(ctx context.Context, userID string, codes []string) (map[string]domain.AssetQuote, []string) {
+	batch := s.Resolve(ctx, userID, codes)
+	// The union of both kinds: this list answers "which codes have no price",
+	// and both kinds answer yes. Leaving either out would put a requested code
+	// in neither return value, which is how the over-cap tail used to vanish.
+	unresolved := make([]string, 0, len(batch.Failed)+len(batch.Skipped))
+	unresolved = append(unresolved, batch.Failed...)
+	unresolved = append(unresolved, batch.Skipped...)
+	sort.Strings(unresolved)
+	return batch.Quotes, unresolved
+}
+
+// Resolve is Quotes with the two kinds of miss kept apart; see QuoteBatch.
+func (s *QuoteBatchService) Resolve(ctx context.Context, userID string, codes []string) QuoteBatch {
 	wanted := make([]string, 0, len(codes))
+	skipped := make([]string, 0)
 	seen := make(map[string]bool, len(codes))
 	for _, raw := range codes {
 		code := domain.NormalizeCode(strings.TrimSpace(raw))
@@ -70,13 +103,16 @@ func (s *QuoteBatchService) Quotes(ctx context.Context, userID string, codes []s
 			continue
 		}
 		seen[code] = true
-		wanted = append(wanted, code)
 		if len(wanted) == maxBatchQuoteCodes {
-			break
+			// Name what the cap left out. Dropping it made an 80-holding page
+			// look like 20 codes simply have no market data.
+			skipped = append(skipped, code)
+			continue
 		}
+		wanted = append(wanted, code)
 	}
 	if len(wanted) == 0 {
-		return map[string]domain.AssetQuote{}, []string{}
+		return QuoteBatch{Quotes: map[string]domain.AssetQuote{}, Failed: []string{}, Skipped: skipped}
 	}
 
 	var token string
@@ -122,7 +158,7 @@ func (s *QuoteBatchService) Quotes(ctx context.Context, userID string, codes []s
 	}
 	wg.Wait()
 	sort.Strings(failed)
-	return out, failed
+	return QuoteBatch{Quotes: out, Failed: failed, Skipped: skipped}
 }
 
 func (s *QuoteBatchService) one(ctx context.Context, code, token string) (domain.AssetQuote, error) {

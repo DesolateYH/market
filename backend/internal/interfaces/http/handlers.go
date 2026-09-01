@@ -127,7 +127,7 @@ func (h Handler) AnalyzePortfolio(c *gin.Context) {
 
 // QuoteBatchUseCase resolves several quotes in one call (application.QuoteBatchService).
 type QuoteBatchUseCase interface {
-	Quotes(ctx context.Context, userID string, codes []string) (map[string]domain.AssetQuote, []string)
+	Resolve(ctx context.Context, userID string, codes []string) application.QuoteBatch
 }
 
 type QuoteBatchHandler struct {
@@ -142,6 +142,10 @@ func NewQuoteBatchHandler(u QuoteBatchUseCase) QuoteBatchHandler {
 // per-code endpoint stays for single lookups.
 func (h QuoteBatchHandler) List(c *gin.Context) {
 	raw := strings.Split(c.Query("codes"), ",")
-	quotes, failed := h.useCase.Quotes(c.Request.Context(), currentUserID(c), raw)
-	c.JSON(http.StatusOK, gin.H{"quotes": quotes, "failed": failed})
+	batch := h.useCase.Resolve(c.Request.Context(), currentUserID(c), raw)
+	// "skipped" travels beside "failed" rather than inside it: those codes were
+	// never asked upstream, so re-sending this request skips them again. A page
+	// holding more than the per-request cap has to ask for the rest separately,
+	// and until it does it can at least say so instead of showing them unpriced.
+	c.JSON(http.StatusOK, gin.H{"quotes": batch.Quotes, "failed": batch.Failed, "skipped": batch.Skipped})
 }
