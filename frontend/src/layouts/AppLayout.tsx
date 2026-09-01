@@ -9,6 +9,7 @@ import { useAndroidBack } from '@/mobile/use-android-back'
 import { useScrolled } from '@/mobile/use-scrolled'
 import { UpdatePrompt } from '@/mobile/UpdatePrompt'
 import { BuildInfo } from '@/components/BuildInfo'
+import { OfflineBar } from '@/components/OfflineBar'
 import { ChangePassphraseDialog } from '@/components/ChangePassphraseDialog'
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer'
 import { CommandPalette } from '@/components/CommandPalette'
@@ -361,6 +362,11 @@ export function AppLayout() {
             at rest, so the answer is order rather than more padding — and the
             banner is still outside every page, which is the point of it. */}
         <DefaultPassphraseBanner />
+
+        {/* Under the header for the same reason as the banner above it, and
+            below it in the order because a dropped network is the more
+            immediately actionable of the two. */}
+        <OfflineBar />
 
         {/* The phone's bottom padding clears the 3.5rem bar plus the gesture area;
             without it the last row of every list sits under the nav. */}

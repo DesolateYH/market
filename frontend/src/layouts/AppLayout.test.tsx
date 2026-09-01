@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest'
 import { lazy, type ReactNode } from 'react'
 import { act, render, screen, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query'
 import { RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from '@/components/theme-provider'
 import { TaskCenterContext, type TaskCenterValue } from '@/components/task-center-context'
@@ -427,5 +427,22 @@ describe('AppLayout 滚动位置', () => {
     // (0, 0) specifically: a page with nothing filed under its path opens at its
     // own top, not wherever the previous one had been scrolled to.
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0)
+  })
+})
+
+// The bar is about the whole app rather than a route, so it lives in the shell
+// beside the passphrase banner. Mounted here, it is the only place a reader ever
+// learns the figures on screen stopped being current.
+describe('AppLayout 断网提示', () => {
+  afterEach(() => {
+    act(() => onlineManager.setOnline(true))
+  })
+
+  it('断网时在页面之外说出来', () => {
+    renderLayout('user')
+    expect(screen.queryByText(/网络已断开/)).toBeNull()
+
+    act(() => onlineManager.setOnline(false))
+    expect(screen.getByText(/网络已断开/)).toBeInTheDocument()
   })
 })

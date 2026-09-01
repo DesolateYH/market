@@ -24,7 +24,23 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       retry: 1,
-      refetchOnWindowFocus: false,
+      /**
+       * Refetch when the app comes back into view.
+       *
+       * This was `false` from the commit that first mounted the provider — a
+       * boilerplate default rather than a decision — and on a phone it is the
+       * wrong one. Switching away and back is how the app is re-entered there,
+       * dozens of times a day, and it was the one moment the screen was
+       * guaranteed to still be showing whatever it had when the reader left.
+       * For a screen made of prices that is not a stale cache, it is a wrong
+       * number with no label.
+       *
+       * Cheap, and not the noisy old behaviour: react-query v5 drives this off
+       * `visibilitychange` alone, so it does not fire when a window merely
+       * regains keyboard focus, and staleTime above still gates it — leaving
+       * and returning inside 30s costs nothing.
+       */
+      refetchOnWindowFocus: true,
     },
   },
   queryCache: new QueryCache({
