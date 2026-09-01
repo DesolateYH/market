@@ -49,6 +49,7 @@ const result: VerdictScorecardResult = {
       verdict_id: 'v1', run_id: 'r1', code: '110022', name: '易方达消费', action: 'add',
       confidence: 85, horizon_days: 20, entry_trade_date: '2026-07-01', entry_nav: 2.0,
       eval_trade_date: '2026-07-29', eval_nav: 2.1, return_pct: 5, correct: true,
+      market_return_pct: 8, excess_return_pct: -3,
     },
   ],
   skipped: [
@@ -229,6 +230,27 @@ describe('VerdictScorecardPage', () => {
     await withMobileViewport(async () => {
       renderPage()
       expect(await screen.findByText('同期大盘之上')).toBeInTheDocument()
+    })
+  })
+
+  /**
+   * A settled row that says +5% without saying the index did +8% is the
+   * headline's problem one level down: the reader cannot tell a good call from a
+   * good month on the row where they are actually looking.
+   */
+  it('每条结算行都带上同期大盘与超额', async () => {
+    vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+    renderPage()
+    const row = (await screen.findByText('易方达消费')).closest('tr')!
+    expect(row).toHaveTextContent('大盘 8.00%')
+    expect(row).toHaveTextContent('-3.00%')
+  })
+
+  it('手机上同一条信息挂在区间那一行', async () => {
+    vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+    await withMobileViewport(async () => {
+      renderPage()
+      expect(await screen.findByText(/2026-07-01 → 2026-07-29 · 大盘 8.00% · 超额 -3.00%/)).toBeInTheDocument()
     })
   })
 

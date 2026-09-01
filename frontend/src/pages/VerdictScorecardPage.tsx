@@ -262,7 +262,7 @@ function SettledTable({ result }: { result: VerdictScorecardResult }) {
         <CardTitle>已结算的判断</CardTitle>
       </CardHeader>
       <CardContent>
-        <DataTable minWidth={620}>
+        <DataTable minWidth={700}>
           <TableHeader>
             <TableRow className="text-left text-muted-foreground">
               <TableHead className="font-medium">代码</TableHead>
@@ -271,6 +271,7 @@ function SettledTable({ result }: { result: VerdictScorecardResult }) {
               <TableHead className="text-right font-medium">置信度</TableHead>
               <TableHead className="font-medium">区间</TableHead>
               <TableHead className="text-right font-medium">涨跌</TableHead>
+              <TableHead className="text-right font-medium">超额</TableHead>
               <TableHead className="text-right font-medium">结果</TableHead>
             </TableRow>
           </TableHeader>
@@ -290,6 +291,20 @@ function SettledTable({ result }: { result: VerdictScorecardResult }) {
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   <Delta value={outcome.return_pct} percent />
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {outcome.excess_return_pct == null ? (
+                    <span className="text-muted-foreground">—</span>
+                  ) : (
+                    <>
+                      <Delta value={outcome.excess_return_pct} percent />
+                      {/* The market's own move under the difference: without it
+                          "超额 -4%" cannot be told from a fund that fell. */}
+                      <span className="block text-xs text-muted-foreground">
+                        大盘 {outcome.market_return_pct == null ? '—' : `${outcome.market_return_pct.toFixed(2)}%`}
+                      </span>
+                    </>
+                  )}
                 </TableCell>
                 <TableCell className="text-right">
                   {outcome.correct == null ? (

@@ -109,6 +109,12 @@ export function SettledList({ outcomes }: { outcomes: VerdictOutcome[] }) {
           </div>
           <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
             {outcome.entry_trade_date} → {outcome.eval_trade_date}
+            {/* The market's own move over the same two days, on the same line as
+                the window it belongs to. A row that says +2% without saying the
+                index did +6% is the headline's problem one level down. */}
+            {outcome.excess_return_pct != null && (
+              <> · 大盘 {outcome.market_return_pct?.toFixed(2)}% · 超额 {outcome.excess_return_pct.toFixed(2)}%</>
+            )}
           </div>
         </Link>
       ))}
