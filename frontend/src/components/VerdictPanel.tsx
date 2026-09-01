@@ -192,9 +192,17 @@ function ScoreLine({ score }: { score: VerdictCodeScore }) {
           {/* Withheld below the sample floor: an average over two calls looks like
               a measurement and is an anecdote. */}
           {score.avg_return_pct != null ? `，平均 ${score.avg_return_pct.toFixed(1)}%` : ''}
+          {/* The raw average cannot tell a good call from a good quarter: a run
+              of adds through a rising market answers it on its own. */}
+          {score.avg_excess_return_pct != null
+            ? `（同期大盘之上 ${score.avg_excess_return_pct.toFixed(1)}%，${score.excess_compared_count} 次可比）`
+            : ''}
         </>
       )}
       {excluded.length > 0 ? `另有 ${excluded.join('、')}。` : ''}
+      {/* Past the cap `total` above is the rows that were read, not this code's
+          whole history, and it is printed as if it were. */}
+      {score.scan_truncated ? `只统计了最近 ${score.scan_limit} 次判断，更早的没有计入。` : ''}
     </p>
   )
 }

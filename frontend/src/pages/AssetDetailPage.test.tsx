@@ -137,6 +137,7 @@ describe('AssetDetailPage', () => {
       verdict_score: {
         total: 1, scored: 1, correct_count: 1, wrong_count: 0, flat_count: 0,
         not_directional: 0, pending_count: 0, unscorable_count: 0,
+        excess_compared_count: 0, scan_truncated: false,
         outcomes: [{ verdict_id: 'v1', return_pct: 6.2, correct: true, eval_trade_date: '2026-06-30' }],
       },
     })
@@ -157,7 +158,8 @@ describe('AssetDetailPage', () => {
       }] as never,
       verdict_score: {
         total: 5, scored: 0, correct_count: 0, wrong_count: 0, flat_count: 0,
-        not_directional: 2, pending_count: 2, unscorable_count: 1, outcomes: [],
+        not_directional: 2, pending_count: 2, unscorable_count: 1,
+        excess_compared_count: 0, scan_truncated: false, outcomes: [],
       },
     })
 
@@ -165,6 +167,33 @@ describe('AssetDetailPage', () => {
     expect(screen.getByText(/2 次维持\/观察不计方向/)).toBeInTheDocument()
     expect(screen.getByText(/2 次还没到评估时点/)).toBeInTheDocument()
     expect(screen.getByText(/1 次取不到净值无法评估/)).toBeInTheDocument()
+  })
+
+  /**
+   * 我在它上面判对过几次 is really asking whether any of it beat holding the
+   * market: a run of adds through a rising quarter answers the raw average on
+   * its own. And past the scan cap the count beside it is the rows that were
+   * read, not this code's history.
+   */
+  it('把大盘涨跌从这只标的的平均收益里分出来，并说出扫描上限', async () => {
+    renderPage({
+      ...detail,
+      verdicts: [{
+        id: 'v1', run_id: 'r1', code: '110022', name: '易方达消费', action: 'add',
+        confidence: 80, horizon_days: 20, key_assumption: '动销回暖', rationale: '估值合理',
+        nav_at_verdict: 3.5, verdict_date: '2026-06-01', created_at: '2026-06-01T00:00:00Z',
+      }] as never,
+      verdict_score: {
+        total: 50, scored: 6, correct_count: 4, wrong_count: 2, flat_count: 0,
+        not_directional: 0, pending_count: 0, unscorable_count: 0,
+        avg_return_pct: 3.2, avg_excess_return_pct: -1.4, excess_compared_count: 6,
+        scan_truncated: true, scan_limit: 50,
+        outcomes: [{ verdict_id: 'v1', return_pct: 6.2, correct: true, eval_trade_date: '2026-06-30' }],
+      },
+    })
+
+    expect(await screen.findByText(/同期大盘之上 -1.4%，6 次可比/)).toBeInTheDocument()
+    expect(screen.getByText(/只统计了最近 50 次判断/)).toBeInTheDocument()
   })
 
   // An average over two calls looks like a measurement and is an anecdote, so the
@@ -180,6 +209,7 @@ describe('AssetDetailPage', () => {
       verdict_score: {
         total: 1, scored: 1, correct_count: 1, wrong_count: 0, flat_count: 0,
         not_directional: 0, pending_count: 0, unscorable_count: 0,
+        excess_compared_count: 0, scan_truncated: false,
         outcomes: [{ verdict_id: 'v1', return_pct: 6.2, correct: true, eval_trade_date: '2026-06-30' }],
       },
     })

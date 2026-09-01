@@ -371,6 +371,21 @@ type VerdictCodeScore struct {
 	UnscorableCount int `json:"unscorable_count"`
 	// AvgReturnPct is nil below codeScoreSampleFloor settled calls.
 	AvgReturnPct *float64 `json:"avg_return_pct,omitempty"`
+	// AvgExcessReturnPct is that average with the broad index's own move over the
+	// same windows taken out, and ExcessComparedCount is its denominator — which
+	// is not always Scored, because the comparison needs an index bar at both
+	// ends. Held to the same sample floor for the same reason.
+	//
+	// "有没有比直接拿着大盘更好" is the question 我在它上面判对过几次 is really being
+	// asked, and a run of adds through a rising quarter answers the raw one on its
+	// own.
+	AvgExcessReturnPct  *float64 `json:"avg_excess_return_pct,omitempty"`
+	ExcessComparedCount int      `json:"excess_compared_count"`
+	// ScanTruncated reports that the read hit maxCodeVerdicts, so Total is the
+	// rows that were read rather than everything ever judged about this code.
+	ScanTruncated bool `json:"scan_truncated"`
+	// ScanLimit is that cap, so the reader can see the size of the bite.
+	ScanLimit int `json:"scan_limit,omitempty"`
 	// Outcomes is the settlement per judgement, newest first as the store returns
 	// them, so a timeline can label its own rows.
 	Outcomes []domain.VerdictOutcome `json:"outcomes"`
@@ -393,13 +408,18 @@ func (s *VerdictService) ScoreByCode(ctx context.Context, userID, code string) (
 	}
 
 	score := VerdictCodeScore{Total: len(verdicts), Outcomes: []domain.VerdictOutcome{}}
+	// Filling the scan means Total describes the rows that were read, not the
+	// history — the same disclosure the account-wide card makes.
+	if len(verdicts) >= maxCodeVerdicts {
+		score.ScanTruncated, score.ScanLimit = true, maxCodeVerdicts
+	}
 	// The same market comparison the account-wide card makes: "has this analysis
 	// been right about the thing I am looking at" is worth as little as the global
 	// hit rate if a rising market answers it.
 	indexCloses := loadScorecardIndex(ctx, s.index)
 	seriesByCode := map[string][]domain.FundNetValuePoint{}
 	failedCodes := map[string]struct{}{}
-	var returnSum float64
+	var returnSum, excessSum float64
 
 	for _, verdict := range verdicts {
 		outcome, skip := s.settle(ctx, userID, verdict, indexCloses, seriesByCode, failedCodes)
@@ -416,6 +436,10 @@ func (s *VerdictService) ScoreByCode(ctx context.Context, userID, code string) (
 		}
 		score.Scored++
 		returnSum += outcome.ReturnPct
+		if outcome.ExcessReturnPct != nil {
+			score.ExcessComparedCount++
+			excessSum += *outcome.ExcessReturnPct
+		}
 		switch {
 		case outcome.Correct == nil:
 			score.FlatCount++
@@ -429,6 +453,12 @@ func (s *VerdictService) ScoreByCode(ctx context.Context, userID, code string) (
 	if score.Scored >= codeScoreSampleFloor {
 		avg := returnSum / float64(score.Scored)
 		score.AvgReturnPct = &avg
+	}
+	// Its own denominator, not Scored: averaging the gaps in as zeros would drag
+	// the excess toward the market exactly where the comparison is missing.
+	if score.ExcessComparedCount >= codeScoreSampleFloor {
+		avgExcess := excessSum / float64(score.ExcessComparedCount)
+		score.AvgExcessReturnPct = &avgExcess
 	}
 	return score, nil
 }

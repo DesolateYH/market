@@ -106,6 +106,17 @@ export type AssetDetail = {
     pending_count: number
     unscorable_count: number
     avg_return_pct?: number
+    /**
+     * The same average with the broad index's own move over those windows taken
+     * out, and its own denominator — the comparison needs an index bar at both
+     * ends. Absent below the same sample floor, and absent entirely when the
+     * index could not be read: a 0 would claim these calls matched the market.
+     */
+    avg_excess_return_pct?: number
+    excess_compared_count: number
+    /** The read is capped; past it `total` is the rows read, not the history. */
+    scan_truncated: boolean
+    scan_limit?: number
     outcomes: { verdict_id: string; return_pct: number; correct: boolean | null; eval_trade_date: string }[]
   }
   news: { id: string; title: string; url: string; source: string; published_at: string }[]
