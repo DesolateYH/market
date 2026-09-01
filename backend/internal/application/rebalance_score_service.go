@@ -161,14 +161,13 @@ func (s *RebalanceScoreService) settle(
 		return nil, skip(domain.RebalanceSkipNotDirectional, "目标仓位与当时持仓一致，没有方向，不计入准确率")
 	}
 
-	// The entry bar is the run's own Shanghai calendar day, not the day the quote
+	// The entry bar comes from when the run finished, not from the day the quote
 	// it was built on belonged to. A fund's net value for a day publishes that
 	// night, so entering on the quote's day would buy at a price nobody could
-	// transact at and hand every target a free day of return.
-	entryDate := ""
-	if !row.RunAt.IsZero() {
-		entryDate = row.RunAt.In(marketLocation()).Format("2006-01-02")
-	}
+	// transact at and hand every target a free day of return — and past the
+	// subscription cutoff the run's own day is that same free day, which is what
+	// domain.EntryBarDate rolls forward.
+	entryDate := domain.EntryBarDate(row.RunAt, marketLocation())
 	if entryDate == "" {
 		return nil, skip(domain.RebalanceSkipNoEntryDate, "这条建议没有记录生成日期，无法定位入场 bar")
 	}

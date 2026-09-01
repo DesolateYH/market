@@ -242,7 +242,17 @@ func (s *VerdictService) settle(
 		return nil, skip(domain.VerdictSkipNotDirectional,
 			fmt.Sprintf("%s 没有方向，不计入准确率", verdict.Action.Label()))
 	}
-	if verdict.VerdictDate == "" {
+	// The entry bar comes from when the judgement was written, because that is the
+	// only field that knows whether the market was still open: past the
+	// subscription cutoff the order is confirmed at the next day's net value, and
+	// scoring it at this day's grades the call on a move it already knew about.
+	// verdict_date stays the day it was made — that is what the page shows, and it
+	// is the fallback for rows written before the timestamp was consulted here.
+	entryDate := domain.EntryBarDate(verdict.CreatedAt, marketLocation())
+	if entryDate == "" {
+		entryDate = verdict.VerdictDate
+	}
+	if entryDate == "" {
 		return nil, skip(domain.VerdictSkipNoEntryNav, "判断当时未记录交易日，无法定位入场 bar")
 	}
 
@@ -260,14 +270,14 @@ func (s *VerdictService) settle(
 		series = fetched
 	}
 
-	entry, eval, err := domain.EvalBarAfter(series, verdict.VerdictDate, verdict.HorizonDays)
+	entry, eval, err := domain.EvalBarAfter(series, entryDate, verdict.HorizonDays)
 	switch {
 	case errors.Is(err, domain.ErrBacktestNotDue):
 		return nil, skip(domain.VerdictSkipNotDue,
 			fmt.Sprintf("还不到评估时点（%s 判断，需满 %d 个交易日）", verdict.VerdictDate, verdict.HorizonDays))
 	case err != nil:
 		return nil, skip(domain.VerdictSkipNavUnavailable,
-			fmt.Sprintf("净值序列中定位不到判断日 %s，无法评估", verdict.VerdictDate))
+			fmt.Sprintf("净值序列中定位不到入场日 %s，无法评估", entryDate))
 	}
 	returnPct, ok := domain.ReturnPctBetween(entry.NetValue, eval.NetValue)
 	if !ok {
