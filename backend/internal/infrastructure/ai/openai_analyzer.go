@@ -13,6 +13,25 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
+// openAIRequestCeiling is the absolute wall clock one HTTP call to the provider
+// may take. It is a backstop, not a judgement about how long an answer should
+// need: go-openai's default config hands the client an &http.Client{}, whose
+// zero Timeout means a provider that accepts the connection and then goes quiet
+// — a black-holed gateway, a load balancer with nothing behind it — is waited
+// on forever.
+//
+// Forever is expensive here. The async analysis path runs on a
+// context.Background() with only a cancel on it, and the task registry has two
+// workers, so two such calls take the whole queue down until someone finds the
+// stuck tasks and cancels them by hand. The screenshot import is the one caller
+// that already bounds itself (a per-slice deadline), and it sits well inside
+// this.
+//
+// Ten minutes is far above any healthy completion — both entrances cap their
+// own output at a few thousand tokens — while still being a number. A var so a
+// test does not have to sit through it.
+var openAIRequestCeiling = 10 * time.Minute
+
 type OpenAIAnalyzer struct{}
 
 func NewOpenAIAnalyzer() OpenAIAnalyzer {
@@ -36,6 +55,7 @@ func (a OpenAIAnalyzer) GenerateText(ctx context.Context, systemPrompt string, u
 	if modelName == "" {
 		modelName = openai.GPT4o
 	}
+	clientConfig.HTTPClient = &http.Client{Timeout: openAIRequestCeiling}
 
 	client := openai.NewClientWithConfig(clientConfig)
 	resp, err := client.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
@@ -77,6 +97,7 @@ func (a OpenAIAnalyzer) GenerateFromImage(ctx context.Context, systemPrompt stri
 	if modelName == "" {
 		modelName = openai.GPT4o
 	}
+	clientConfig.HTTPClient = &http.Client{Timeout: openAIRequestCeiling}
 
 	client := openai.NewClientWithConfig(clientConfig)
 	request := openai.ChatCompletionRequest{
