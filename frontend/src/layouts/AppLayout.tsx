@@ -16,7 +16,6 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { openAssistant } from '@/lib/assistant-open'
 import { openCommandPalette } from '@/lib/command-palette-open'
 import { pageTitleFrom } from '@/lib/page-title'
-import { scrollRestorationKey } from '@/lib/scroll-restoration'
 import { cn } from '@/lib/utils'
 import { ModelBadge } from '@/components/ModelBadge'
 import { NotificationBell } from '@/components/NotificationBell'
@@ -392,11 +391,18 @@ export function AppLayout() {
       {isMobile && <BottomNav />}
 
       {/* Nothing was restoring the scroll position, which a data router does not
-          do on its own. Every page therefore opened wherever the previous one had
-          been scrolled to, and going back lost the reader's place — both of which
-          a phone feels hardest, because a list there is several screens tall. See
-          lib/scroll-restoration for why the key is the pathname. */}
-      <ScrollRestoration getKey={scrollRestorationKey} />
+          do on its own: every page opened wherever the previous one had been
+          scrolled to, and going back lost the reader's place. A phone feels both
+          hardest, because a list there is several screens tall.
+
+          The router's own key, deliberately. Keying on the pathname instead
+          sounds better — a `?tab=` change would keep its place rather than
+          jumping to the top — and is worse where it counts: it turns every entry
+          into a page into a restoration, so re-opening a portfolio dropped the
+          reader past its header, summary and tab bar, at an offset from some
+          earlier visit. Landing at the top of a tab you just chose is the
+          expected answer anyway; the tab strip is near the top of the page. */}
+      <ScrollRestoration />
 
       <TaskCenter />
       <CommandPalette />
