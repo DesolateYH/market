@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -59,6 +60,34 @@ func TestValidateAlertRule(t *testing.T) {
 	}
 	if err := ValidateAlertRule(AlertRule{PortfolioID: "p1", Name: "r", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT, Code: ""}); err == nil {
 		t.Fatal("holding metric without code should fail")
+	}
+}
+
+func TestValidateAlertRuleRejectsANonNumericThreshold(t *testing.T) {
+	// A NaN threshold compares false against every observation, so the rule sits
+	// in the list looking enabled and never fires. validateAlertPatch has rejected
+	// this since the assistant learned to edit thresholds; the create paths — the
+	// form, the assistant's create_alert, and a restored backup — did not.
+	base := AlertRule{PortfolioID: "p1", Name: "r", Metric: MetricHoldingPriceAbs, Comparator: ComparatorLT, Code: "AAPL"}
+	for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		rule := base
+		rule.Threshold = bad
+		err := ValidateAlertRule(rule)
+		if err == nil {
+			t.Fatalf("threshold %v should be rejected", bad)
+		}
+		if !strings.Contains(err.Error(), "阈值") {
+			t.Fatalf("threshold %v: message should name 阈值, got %v", bad, err)
+		}
+	}
+	// Zero and negatives are ordinary thresholds — a stop-loss is written as -15 —
+	// so the guard must reject only the values that are not numbers.
+	for _, good := range []float64{0, -15, -0.0001, 1e12} {
+		rule := base
+		rule.Threshold = good
+		if err := ValidateAlertRule(rule); err != nil {
+			t.Fatalf("threshold %v should be accepted, got %v", good, err)
+		}
 	}
 }
 

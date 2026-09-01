@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -159,6 +160,13 @@ func ValidateAlertRule(r AlertRule) error {
 	}
 	if !r.Comparator.Valid() {
 		return fmt.Errorf("%w：未知比较方式 %q", ErrInvalidAlert, r.Comparator)
+	}
+	// The metrics range from a price to a percentage, so there is no bound worth
+	// placing on a threshold — only the requirement that it be a number. A NaN
+	// compares false against every observation, so the rule would sit in the list
+	// reading as enabled and never fire, with nothing on screen to explain why.
+	if math.IsNaN(r.Threshold) || math.IsInf(r.Threshold, 0) {
+		return fmt.Errorf("%w：阈值不是一个有效的数字", ErrInvalidAlert)
 	}
 	if r.Metric.RequiresCode() && strings.TrimSpace(r.Code) == "" {
 		return fmt.Errorf("%w：指标 %q 需要填写标的代码", ErrInvalidAlert, r.Metric)
