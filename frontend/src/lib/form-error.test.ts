@@ -23,25 +23,43 @@ const isTestFile = (path: string) => path.endsWith('.test.tsx')
 const isFormErrorPrimitive = (path: string) => path.endsWith('components/ui/form-error.tsx')
 
 /**
- * Specifically a destructive paragraph whose whole content is a local error
- * variable — the shape every hand-written submit error had. Two narrowings, both
- * deliberate. `text-destructive` on its own is far broader than this rule: a
- * failed-run label, a delete item in a menu and a negative return all wear the
- * same colour and none of them answers a button. And a dotted path
- * (`sourceResult.error`, `task.error`) is a field of a row in a list — describing
- * something that happened, not announcing something the reader just caused, and
- * an alert per row would be a page that shouts.
+ * A destructive paragraph whose whole content is a local error variable — the
+ * shape every hand-written "the request came back with this" line had.
+ *
+ * `text-destructive` on its own is far broader than this rule: a failed-run
+ * label, a delete item in a menu and a negative return all wear the same colour
+ * and none of them answers a button.
  */
 const HAND_WRITTEN = /<p[^>]*\btext-destructive\b[^>]*>\s*\{[\w$]*(?:[Ee]rror|Err)\}\s*<\/p>/g
+
+/**
+ * The other half of the same rule: what react-hook-form hands back when the
+ * resolver rejects the values, `{form.formState.errors.base_url.message}`.
+ *
+ * The line this rule draws is who the paragraph is talking to, not whether it
+ * contains a dot. The first version drew it at the dot — "a dotted path is a
+ * field of a row in a list" — and a field error is a dotted path that is the
+ * exact opposite: the resolver's answer to the 保存 the reader just pressed, the
+ * one case role="alert" exists for. Five of them stayed silent for as long as
+ * the dot was the test, in the form where 填错 base_url 是最容易犯的错.
+ *
+ * Still exempt, now for the stated reason rather than for their shape:
+ * `sourceResult.error`, `task.error`, `run.error_message` are fields of one row
+ * in a list. They report something that happened on its own, nobody is waiting
+ * on them with their finger still on a button, and an alert per row is a page
+ * that shouts.
+ */
+const FIELD_ERROR = /<p[^>]*\btext-destructive\b[^>]*>\s*\{[^{}]*\bformState\.errors\b[^{}]*\}\s*<\/p>/g
 
 describe('form errors', () => {
   it('go through the primitive that announces them', () => {
     const offenders: string[] = []
     for (const [path, source] of Object.entries(SOURCES)) {
       if (isTestFile(path) || isFormErrorPrimitive(path)) continue
-      const hits = source.match(HAND_WRITTEN) ?? []
-      if (hits.length > 0) {
-        offenders.push(`${path} — ${hits.length} hand-written destructive line(s); use <FormError error={…}>`)
+      for (const rule of [HAND_WRITTEN, FIELD_ERROR]) {
+        for (const hit of source.match(rule) ?? []) {
+          offenders.push(`${path}: ${hit.trim()} — use <FormError error={…}>`)
+        }
       }
     }
     expect(offenders).toEqual([])
@@ -52,5 +70,12 @@ describe('form errors', () => {
       .filter(([path]) => !isTestFile(path))
       .flatMap(([, source]) => source.match(/<FormError[\s/>]/g) ?? [])
     expect(uses.length).toBeGreaterThan(12)
+  })
+
+  it('is actually looking at field errors too, not just at whole-submit ones', () => {
+    const wired = Object.entries(SOURCES)
+      .filter(([path]) => !isTestFile(path))
+      .flatMap(([, source]) => source.match(/<FormError[^>]*\bformState\.errors\b/g) ?? [])
+    expect(wired.length).toBeGreaterThan(4)
   })
 })

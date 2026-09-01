@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 import { CheckboxField } from '@/components/ui/checkbox'
+import { FormError } from '@/components/ui/form-error'
 import { FormStatus } from '@/components/FormStatus'
 import { probeACPOptions, type AIConfigView, type AIConfigUpdate, type ACPProbedOption } from '@/lib/settings-api'
 
@@ -164,9 +165,10 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
           <div className="space-y-2">
             <Label htmlFor="base_url">API Base URL</Label>
             <Input id="base_url" {...form.register('base_url')} />
-            {form.formState.errors.base_url && (
-              <p className="text-xs text-destructive">{form.formState.errors.base_url.message}</p>
-            )}
+            {/* A rejected submit never reaches onSave, so FormStatus below stays
+                blank; these lines are the only answer 保存 gets, and they have to
+                be spoken rather than merely turn red. */}
+            <FormError error={form.formState.errors.base_url?.message} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="api_key">API Key {apiKeySet && <span className="text-xs text-muted-foreground">(已配置)</span>}</Label>
@@ -180,9 +182,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
           <div className="space-y-2">
             <Label htmlFor="model_name">Model Name</Label>
             <Input id="model_name" {...form.register('model_name')} />
-            {form.formState.errors.model_name && (
-              <p className="text-xs text-destructive">{form.formState.errors.model_name.message}</p>
-            )}
+            <FormError error={form.formState.errors.model_name?.message} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="tushare_token">
@@ -206,9 +206,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
               <option value="claude_code_cli">Claude Code CLI</option>
               <option value="custom">Custom ACP Agent</option>
             </Select>
-            {form.formState.errors.acp_agent && (
-              <p className="text-xs text-destructive">{form.formState.errors.acp_agent.message}</p>
-            )}
+            <FormError error={form.formState.errors.acp_agent?.message} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="acp_model">Model</Label>
@@ -255,9 +253,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
               <div className="space-y-2">
                 <Label htmlFor="acp_command">ACP Command</Label>
                 <Input id="acp_command" placeholder="custom agent command" {...form.register('acp_command')} />
-                {form.formState.errors.acp_command && (
-                  <p className="text-xs text-destructive">{form.formState.errors.acp_command.message}</p>
-                )}
+                <FormError error={form.formState.errors.acp_command?.message} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="acp_cwd">ACP CWD</Label>

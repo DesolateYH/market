@@ -185,7 +185,12 @@ describe('SettingsPage (global settings only)', () => {
     await user.clear(screen.getByLabelText('端口'))
     await user.click(screen.getByRole('button', { name: /提交 SMTP 配置/ }))
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('65535'))
+    // By element rather than by role: every field that can be rejected now keeps
+    // its own alert region mounted and empty, so `getByRole('alert')` matches
+    // several. What this test is about is that the port's message lands inside
+    // one of them.
+    const message = await screen.findByText(/65535/)
+    expect(message.closest('[role="alert"]')).not.toBeNull()
     expect(updateSettings).not.toHaveBeenCalled()
   })
 

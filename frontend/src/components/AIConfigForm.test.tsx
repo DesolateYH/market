@@ -121,6 +121,32 @@ describe('AIConfigForm', () => {
     )
   })
 
+  /**
+   * 填错 base_url 点保存 is the everyday way this form fails, and handleSubmit
+   * swallows the submit when it does: onSave never runs, so FormStatus stays
+   * blank and nothing moves except a red line the reader may not be looking at.
+   * That line was a bare paragraph with no role, so a screen reader got the same
+   * nothing as a button that does not work.
+   */
+  it('announces why 保存 was rejected, from a region that predates the rejection', async () => {
+    const user = userEvent.setup()
+    const onSave = renderForm(openaiInitial)
+    const before = screen.getAllByRole('alert').length
+    expect(before).toBeGreaterThan(0)
+
+    const baseURL = screen.getByLabelText(/API Base URL/i)
+    await user.clear(baseURL)
+    await user.type(baseURL, 'not-a-url')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    const message = await screen.findByText('请输入有效的 URL')
+    expect(message.closest('[role="alert"]')).not.toBeNull()
+    // Same regions, now with text in one of them — a region that appears
+    // together with its message is announced by nothing.
+    expect(screen.getAllByRole('alert')).toHaveLength(before)
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   it('keeps a live region mounted so 已保存 is announced', async () => {
     const { rerender } = render(
       <AIConfigForm initial={openaiInitial} onSave={vi.fn()} saving={false} saved={false} saveError={false} />,

@@ -362,9 +362,7 @@ export function SettingsPage() {
             <div className="space-y-2">
               <Label htmlFor="ocr_region">Region</Label>
               <Input id="ocr_region" placeholder="ap-guangzhou" {...ocrForm.register('region')} />
-              {ocrForm.formState.errors.region && (
-                <p className="text-xs text-destructive">{ocrForm.formState.errors.region.message}</p>
-              )}
+              <FormError error={ocrForm.formState.errors.region?.message} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="ocr_secret_id">
