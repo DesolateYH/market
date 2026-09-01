@@ -659,6 +659,55 @@ describe('DashboardPage 已归档的账', () => {
     })
   })
 
+  // 总资产 leaves retired books out and says so. 今日的两张卡did not: archiving a
+  // 100k book dropped the balance by 100k while its swings kept moving 今日盈亏,
+  // and codes only that book held kept showing up in 今日异动.
+  const oneLiveOneArchived = () => {
+    vi.mocked(getOverview).mockResolvedValue({
+      portfolio_count: 1, archived_count: 1, total_invested: 10000, total_cash: 0,
+      recent_analysis_count: 0, unread_notifications: 0, latest_notifications: [],
+      active_alert_count: 0, recent_alert_events: [], upcoming_jobs: [], recent_reports: [],
+    } as never)
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '在用', holdings: [{ code: 'AAPL', name: '苹果', amount: 10000 }] },
+      {
+        id: 'p2', name: '退休', archived_at: '2026-08-01T00:00:00Z',
+        holdings: [
+          { code: '600519', name: '茅台', amount: 10000 },
+          // No quote for this one, so it only ever showed up in the denominator.
+          { code: '110011', name: '易方达', amount: 5000 },
+        ],
+      },
+    ] as never)
+    vi.mocked(getQuotes).mockResolvedValue({
+      AAPL: { code: 'AAPL', name: 'AAPL', price: 110, close: 100 },
+      '600519': { code: '600519', name: '茅台', price: 80, close: 100 },
+    } as never)
+  }
+
+  it('今日盈亏的金额和覆盖分母都不含已归档的账', async () => {
+    oneLiveOneArchived()
+    renderPage()
+
+    const card = await screen.findByTestId('stat-今日盈亏')
+    // 10000 × +10% on the live book alone. Folding the retired one in read
+    // −1,000 / −5.00%: a loss on money the user no longer manages here.
+    await waitFor(() => expect(within(card).getByText('+1,000')).toBeInTheDocument())
+    expect(within(card).getByText('+10.00%')).toBeInTheDocument()
+    // The coverage line is over the live book too — 1 of 1, so it stays silent
+    // rather than confessing to 「已覆盖 2/3」 about holdings it should not count.
+    expect(within(card).queryByText(/已覆盖/)).toBeNull()
+  })
+
+  it('今日异动不列只在已归档账里持有的代码', async () => {
+    oneLiveOneArchived()
+    renderPage()
+
+    const card = await screen.findByTestId('movers-card')
+    await waitFor(() => expect(within(card).getByText('苹果')).toBeInTheDocument())
+    expect(within(card).queryByText('茅台')).toBeNull()
+  })
+
   it('没有归档的账时不提这件事', async () => {
     vi.mocked(getOverview).mockResolvedValue({
       portfolio_count: 1, total_invested: 6000, total_cash: 1000,

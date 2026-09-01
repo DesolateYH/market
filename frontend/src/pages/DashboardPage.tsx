@@ -311,8 +311,13 @@ export function DashboardPage() {
   // Day P&L is priced client-side from live quotes, so it needs the holdings
   // (the overview endpoint only carries totals).
   const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: listPortfolios })
+  // Live books only, matching 总资产 above (the overview leaves archived books out
+  // of every holdings figure it returns) and 全部持仓 below. Everything derived
+  // from this list is about today — the day move, its coverage denominator, the
+  // movers — and today is about money still being managed: archiving a book made
+  // the balance drop by its full value while its swings kept moving 今日盈亏.
   const holdings = useMemo(
-    () => (portfolios.data ?? []).flatMap((p) => p.holdings),
+    () => (portfolios.data ?? []).filter((p) => !p.archived_at).flatMap((p) => p.holdings),
     [portfolios.data],
   )
   const codes = useMemo(() => Array.from(new Set(holdings.map((h) => h.code))), [holdings])
