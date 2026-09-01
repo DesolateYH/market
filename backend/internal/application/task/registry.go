@@ -15,7 +15,9 @@ import (
 	"market-backend/internal/domain"
 )
 
-var ErrNotRetryable = errors.New("task not retryable")
+// ErrNotRetryable is handed to the user as the body of a 409, so it says which
+// tasks can be retried rather than restating that this one cannot.
+var ErrNotRetryable = errors.New("只有失败或已取消的任务可以重试")
 
 type Config struct {
 	Workers   int
@@ -106,7 +108,7 @@ func (r *Registry) Snapshot() []TaskView {
 
 // ErrQueueFull means the backlog is at capacity. Enqueue is called on the HTTP
 // request path, so it must never park the handler waiting for a worker.
-var ErrQueueFull = errors.New("task queue is full")
+var ErrQueueFull = errors.New("任务队列已满，请等前面的任务跑完再试")
 
 // EnqueueChecked accepts a task, or reports ErrQueueFull rather than blocking.
 func (r *Registry) EnqueueChecked(spec Spec) (string, error) {
@@ -305,8 +307,9 @@ func (t *Task) viewOrEmpty() TaskView {
 }
 
 // ErrTaskNotFound means the task does not exist, or belongs to someone else.
-// One error for both so a caller cannot probe for other accounts' task ids.
-var ErrTaskNotFound = errors.New("task not found")
+// One error for both so a caller cannot probe for other accounts' task ids —
+// which is also why its text says nothing about ownership.
+var ErrTaskNotFound = errors.New("任务不存在或已被清除")
 
 // ownedBy reports whether the task exists and belongs to userID. Callers hold
 // r.mu. Every task records its owner at enqueue; nothing used to check it, so a
@@ -432,7 +435,8 @@ func (r *Registry) Retry(id string) (string, error) {
 	return r.Enqueue(spec), nil
 }
 
-var ErrTaskActive = errors.New("task still active")
+// ErrTaskActive is handed to the user as the body of a 409 by the clear route.
+var ErrTaskActive = errors.New("任务还在进行中，结束后才能清除")
 
 // Clear removes a terminal task and publishes a removal event. Errors if active.
 func (r *Registry) Clear(id string) error {
