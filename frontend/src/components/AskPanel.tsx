@@ -107,7 +107,7 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
             {turns.map((turn, index) => (
               <li key={index} className="rounded-lg border border-border p-3">
                 <p className="text-sm font-medium text-foreground">{turn.question}</p>
-                <div className="prose prose-sm mt-2 max-w-none dark:prose-invert">
+                <div className="markdown mt-2">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{turn.answer}</ReactMarkdown>
                 </div>
               </li>
@@ -143,7 +143,7 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
             otherwise the layout jumps the moment it stops streaming. */}
         {streaming ? (
           <div className="rounded-lg border border-dashed border-border p-3">
-            <div className="prose prose-sm max-w-none dark:prose-invert">
+            <div className="markdown">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{streaming}</ReactMarkdown>
             </div>
           </div>
