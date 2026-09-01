@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -432,6 +433,49 @@ func TestListPortfoliosHoldingsIsAlwaysAnArray(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if !strings.Contains(rec.Body.String(), `"holdings":[]`) {
 		t.Fatalf("expected an empty array, got %s", rec.Body.String())
+	}
+}
+
+func TestListPortfoliosCarriesArchivedAt(t *testing.T) {
+	// Every archive-aware thing the browser does reads this one field off the
+	// list: the "显示已归档" toggle, the dimmed card, the account-wide holdings
+	// total that leaves archived books out, and the assistant's list of books it
+	// may write to. Dropping it from the projection turned all of them off while
+	// the archive itself kept working, so a retired book stayed in every total.
+	at := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	mgmt := &fakePortfolioMgmt{listResult: []domain.Portfolio{
+		{ID: "p1", Name: "退役组合", ArchivedAt: &at},
+		{ID: "p2", Name: "在用组合"},
+	}}
+	r := newPortfolioRouter(t, mgmt, &fakeAnalysisUC{}, &fakeHistory{})
+	req := httptest.NewRequest(http.MethodGet, "/api/portfolios", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var items []struct {
+		ID         string `json:"id"`
+		ArchivedAt string `json:"archived_at"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected two portfolios, got %+v", items)
+	}
+	// The detail endpoint marshals domain.Portfolio directly, so the list has to
+	// agree with it: the browser slices the first ten characters for the date.
+	if items[0].ArchivedAt != "2026-03-04T05:06:07Z" {
+		t.Fatalf("archived book: archived_at=%q", items[0].ArchivedAt)
+	}
+	// A live book must have no key at all, not a zero timestamp: the browser
+	// treats any present value as "this one is retired".
+	if items[1].ArchivedAt != "" {
+		t.Fatalf("live book should have no archived_at, got %q", items[1].ArchivedAt)
+	}
+	if strings.Count(rec.Body.String(), "archived_at") != 1 {
+		t.Fatalf("expected archived_at only on the archived book, got %s", rec.Body.String())
 	}
 }
 

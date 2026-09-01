@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"market-backend/internal/application"
 	"market-backend/internal/domain"
@@ -105,6 +106,18 @@ type portfolioListItem struct {
 	Holdings       []portfolioListHolding `json:"holdings"`
 	CreatedAt      int64                  `json:"created_at"`
 	UpdatedAt      int64                  `json:"updated_at"`
+	// ArchivedAt travels even though this is a trimmed projection: it is the only
+	// thing that tells the list a book is retired, and everything the browser
+	// does about archiving reads it from here — the 显示已归档 toggle, the dimmed
+	// card, the account-wide holdings total that leaves those books out, and the
+	// set of books the assistant may write to. Left out, the archive kept working
+	// server-side while every one of those quietly behaved as if nothing had been
+	// retired.
+	//
+	// A time, not a Unix second like the two above, because the detail endpoint
+	// marshals domain.Portfolio directly and the browser reads both through the
+	// same type.
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
 }
 
 func (h PortfolioHandler) List(c *gin.Context) {
@@ -127,6 +140,7 @@ func (h PortfolioHandler) List(c *gin.Context) {
 			CashAmount: p.CashAmount, RiskProfile: string(p.RiskProfile.Normalized()),
 			HoldingsCount: len(p.Holdings), InvestedAmount: invested, Holdings: holdings,
 			CreatedAt: p.CreatedAt.Unix(), UpdatedAt: p.UpdatedAt.Unix(),
+			ArchivedAt: p.ArchivedAt,
 		})
 	}
 	c.JSON(http.StatusOK, out)
