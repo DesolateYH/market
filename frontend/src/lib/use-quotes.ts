@@ -20,9 +20,10 @@ export type QuotesState = {
 }
 
 /**
- * Best-effort live quotes for a set of codes, resolved in one batched request
- * (the server shares a short-lived cache across callers). Codes that fail are
- * simply absent. The TuShare token stays server-side.
+ * Best-effort live quotes for a set of codes, batched into as few requests as
+ * the server's per-request cap allows (it shares a short-lived cache across
+ * callers). Codes that fail are simply absent. The TuShare token stays
+ * server-side.
  *
  * Returns the query state alongside the map: an empty map means three different
  * things — still loading, request failed, nothing could be priced — and a caller
