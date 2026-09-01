@@ -43,6 +43,12 @@ if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = vi.fn()
 }
 
+// jsdom does not implement scrollTo either — it logs "Not implemented" to the
+// virtual console for every call. The router's ScrollRestoration calls it on
+// every navigation, so without this the output of any test that mounts the
+// layout is buried under the notice.
+window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
+
 // jsdom does not implement matchMedia; ThemeProvider and any responsive code need it.
 if (!window.matchMedia) {
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({

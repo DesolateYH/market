@@ -1,4 +1,4 @@
-import { describe, expect, it, afterEach, vi } from 'vitest'
+import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest'
 import { lazy, type ReactNode } from 'react'
 import { act, render, screen, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -366,5 +366,66 @@ describe('AppLayout 初始口令提醒', () => {
   it('普通用户不显示这条', () => {
     renderLayout('user', <div>home</div>, { using_default_passphrase: true })
     expect(screen.queryByText(/管理员仍在使用初始口令/)).toBeNull()
+  })
+})
+
+/**
+ * Nothing was restoring the scroll position: a data router does not do it until
+ * something asks, so opening a page from row 25 of a list landed a thousand
+ * pixels down, and going back lost the reader's place. See
+ * lib/scroll-restoration for why the key is the pathname.
+ */
+describe('AppLayout 滚动位置', () => {
+  beforeEach(() => {
+    vi.mocked(window.scrollTo).mockClear()
+  })
+
+  function renderTwoPageApp() {
+    const authStub: AuthContextValue = {
+      user: { id: 'u1', name: 'tester', role: 'user' },
+      status: 'authenticated',
+      login: vi.fn(),
+      logout: vi.fn(),
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/',
+          element: <AppLayout />,
+          children: [
+            { index: true, element: <div>home-content</div>, handle: { title: '仪表盘' } },
+            { path: 'second', element: <div>second-content</div>, handle: { title: '第二页' } },
+          ],
+        },
+      ],
+      { initialEntries: ['/'] },
+    )
+    render(
+      <ThemeProvider>
+        <QueryClientProvider client={qc}>
+          <AuthContext.Provider value={authStub}>
+            <TaskCenterContext.Provider value={taskCenterStub}>
+              <RouterProvider router={router} />
+            </TaskCenterContext.Provider>
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      </ThemeProvider>,
+    )
+    return router
+  }
+
+  it('打开另一个页面时回到顶部', async () => {
+    const router = renderTwoPageApp()
+    vi.mocked(window.scrollTo).mockClear()
+
+    await act(async () => {
+      await router.navigate('/second')
+    })
+
+    expect(screen.getByText('second-content')).toBeInTheDocument()
+    // (0, 0) specifically: a page with nothing filed under its path opens at its
+    // own top, not wherever the previous one had been scrolled to.
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0)
   })
 })

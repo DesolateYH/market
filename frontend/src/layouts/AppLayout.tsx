@@ -1,5 +1,5 @@
 import { Suspense, useState } from 'react'
-import { NavLink, Outlet, useMatches } from 'react-router-dom'
+import { NavLink, Outlet, ScrollRestoration, useMatches } from 'react-router-dom'
 import { KeyRound, LogOut, MessageSquare, Search, TrendingUp, User } from 'lucide-react'
 import { useAuth } from '@/components/auth-context'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -15,6 +15,7 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { openAssistant } from '@/lib/assistant-open'
 import { openCommandPalette } from '@/lib/command-palette-open'
 import { pageTitleFrom } from '@/lib/page-title'
+import { scrollRestorationKey } from '@/lib/scroll-restoration'
 import { cn } from '@/lib/utils'
 import { ModelBadge } from '@/components/ModelBadge'
 import { NotificationBell } from '@/components/NotificationBell'
@@ -383,6 +384,13 @@ export function AppLayout() {
       </SidebarInset>
 
       {isMobile && <BottomNav />}
+
+      {/* Nothing was restoring the scroll position, which a data router does not
+          do on its own. Every page therefore opened wherever the previous one had
+          been scrolled to, and going back lost the reader's place — both of which
+          a phone feels hardest, because a list there is several screens tall. See
+          lib/scroll-restoration for why the key is the pathname. */}
+      <ScrollRestoration getKey={scrollRestorationKey} />
 
       <TaskCenter />
       <CommandPalette />
