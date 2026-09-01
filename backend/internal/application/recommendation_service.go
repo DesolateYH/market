@@ -336,6 +336,10 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 	// regression happened, where a line per row would drown the risk-rule warnings
 	// this same list carries.
 	missingConfidence := 0
+	// Blank codes are counted for the same reason and for one more: "" is a code
+	// as far as (run_id, code) is concerned, so two of them fail the insert and
+	// roll back a run that otherwise had real advice in it.
+	emptyCodes := 0
 	for _, target := range targets {
 		target.Code = domain.NormalizeCode(target.Code)
 		// Clamped rather than rejected. A model that answers 150 has still ranked
@@ -347,20 +351,25 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 		} else if target.Code != "" {
 			missingConfidence++
 		}
-		if _, dup := seen[target.Code]; dup && target.Code != "" {
-			warnings = append(warnings, fmt.Sprintf("AI 重复推荐了 %s，已忽略重复项", target.Code))
-			continue
-		}
-		if target.Code != "" {
-			seen[target.Code] = struct{}{}
-		}
 		if target.Code == "" {
+			// The first blank row is kept: it is how a prompt regression shows up
+			// on the page instead of silently shortening the list. Every one after
+			// it is dropped, because a second row keyed on (run_id, "") fails the
+			// insert and takes the whole run down with it.
+			emptyCodes++
+			if emptyCodes > 1 {
+				continue
+			}
 			target.Validated = false
 			target.Warning = "代码为空"
-			warnings = append(warnings, "AI 推荐了空代码标的")
 			out = append(out, target)
 			continue
 		}
+		if _, dup := seen[target.Code]; dup {
+			warnings = append(warnings, fmt.Sprintf("AI 重复推荐了 %s，已忽略重复项", target.Code))
+			continue
+		}
+		seen[target.Code] = struct{}{}
 		_, exists := existing[target.Code]
 		target.IsNew = !exists
 		if s.validator == nil {
@@ -411,6 +420,12 @@ func (s *RecommendationService) validateTargets(ctx context.Context, targets []d
 	}
 	if missingConfidence > 0 {
 		warnings = append(warnings, fmt.Sprintf("AI 有 %d 只标的没给置信度", missingConfidence))
+	}
+	switch {
+	case emptyCodes == 1:
+		warnings = append(warnings, "AI 推荐了空代码标的")
+	case emptyCodes > 1:
+		warnings = append(warnings, fmt.Sprintf("AI 推荐了 %d 个空代码标的，只保留了第一个", emptyCodes))
 	}
 	return out, warnings, nil
 }
