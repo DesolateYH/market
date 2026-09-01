@@ -13,7 +13,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select } from '@/components/ui/select'
 import { CheckboxField } from '@/components/ui/checkbox'
-import { InlineEmpty, PageHeader } from '@/components/states'
+import { FormError } from '@/components/ui/form-error'
+import { ErrorState, InlineEmpty, PageHeader } from '@/components/states'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { FormStatus } from '@/components/FormStatus'
 import { fetchSettings, sendTestEmail, testDigestAI, updateSettings, type SettingsView } from '@/lib/settings-api'
@@ -22,7 +23,13 @@ import type { InformationSource, InformationSourceType, SourceConfig } from '@/t
 
 const smtpFormSchema = z.object({
   host: z.string(),
-  port: z.coerce.number().int().min(1).max(65535),
+  // The default zod copy for these is English and talks about "Number", which is
+  // not what the reader typed into a field called 端口.
+  port: z.coerce
+    .number()
+    .int('端口必须是整数')
+    .min(1, '端口需填 1–65535 之间的整数')
+    .max(65535, '端口需填 1–65535 之间的整数'),
   username: z.string(),
   password: z.string(),
   from: z.string(),
@@ -192,7 +199,7 @@ function InformationSourcesCard({ initial }: { initial: SourceConfig }) {
 
 export function SettingsPage() {
   const queryClient = useQueryClient()
-  const { data, isLoading, isError, error } = useQuery<SettingsView>({
+  const { data, isLoading, isError, error, refetch } = useQuery<SettingsView>({
     queryKey: ['settings'],
     queryFn: fetchSettings,
   })
@@ -296,7 +303,7 @@ export function SettingsPage() {
   })
 
   if (isLoading) return <Skeleton className="h-32 w-full" />
-  if (isError) return <p className="text-sm text-destructive">加载失败: {String(error)}</p>
+  if (isError) return <ErrorState hint="无法读取全局设置" error={error} onRetry={() => void refetch()} />
 
   const smtpPasswordSet = data?.smtp_config?.password_set
 
@@ -471,6 +478,10 @@ export function SettingsPage() {
             <div className="space-y-2">
               <Label htmlFor="smtp_port">端口</Label>
               <Input id="smtp_port" type="number" placeholder="587" {...smtpForm.register('port')} />
+              {/* A rejected submit never reaches the mutation, so FormStatus
+                  below stays blank — this line is the only thing that separates
+                  a bad port from a button that does nothing. */}
+              <FormError error={smtpForm.formState.errors.port?.message} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="smtp_username">用户名</Label>

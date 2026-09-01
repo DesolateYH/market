@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { AxiosError, AxiosHeaders } from 'axios'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -167,6 +168,39 @@ describe('SettingsPage (global settings only)', () => {
 
     await waitFor(() => expect(updateSettings).toHaveBeenCalled())
     expect(vi.mocked(updateSettings).mock.calls[0][0].ocr_config).toMatchObject({ allow_fallback: true })
+  })
+
+  /**
+   * A rejected submit that says nothing is indistinguishable from a dead button.
+   *
+   * 端口 is the only SMTP field zod can reject, and `handleSubmit` swallows the
+   * whole submit when it does: the mutation never runs, so 提交中… / 已保存 /
+   * 保存失败 all stay exactly as they were. Whatever is on screen has to name the
+   * field and be announced, because focus stays on the button.
+   */
+  it('says why a bad SMTP port did not save', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await waitFor(() => screen.getByLabelText('端口'))
+    await user.clear(screen.getByLabelText('端口'))
+    await user.click(screen.getByRole('button', { name: /提交 SMTP 配置/ }))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('65535'))
+    expect(updateSettings).not.toHaveBeenCalled()
+  })
+
+  /** getApiErrorMessage exists so nobody is shown the exception's toString. */
+  it('explains a failed load without quoting the raw exception', async () => {
+    const config = { headers: new AxiosHeaders() }
+    const err = new AxiosError('Request failed with status code 500')
+    err.config = config
+    err.response = { status: 500, statusText: '', data: {}, headers: {}, config }
+    vi.mocked(fetchSettings).mockRejectedValue(err)
+
+    renderPage()
+    expect(await screen.findByText('加载失败')).toBeInTheDocument()
+    expect(screen.getByText(/服务器出错了（500）/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/AxiosError|Request failed with status code/)
   })
 
   it('announces a save result from a live region that predates the save', async () => {
