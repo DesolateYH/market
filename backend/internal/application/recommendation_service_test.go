@@ -760,3 +760,125 @@ func TestGenerateWithoutExplorerBehavesAsBefore(t *testing.T) {
 		t.Fatalf("运行应正常完成，实际 %+v", repo.store[id])
 	}
 }
+
+// Executing a 调仓 moves 金额 but the row keeps its old 成本 and 持有收益, and
+// MarkExecuted writes all three back. The dashboard then adds up a 持有收益 that
+// describes a position size the book no longer holds, on a row where
+// 金额 − 成本 says something else entirely.
+func TestApplyRecommendationActionsRewritesCostAndGainWithTheAmount(t *testing.T) {
+	holdingByCode := func(t *testing.T, p domain.Portfolio, code string) domain.Holding {
+		t.Helper()
+		for _, h := range p.Holdings {
+			if h.Code == code {
+				return h
+			}
+		}
+		t.Fatalf("%s is not in the book: %+v", code, p.Holdings)
+		return domain.Holding{}
+	}
+
+	t.Run("selling part of a position amortizes its cost by what is left", func(t *testing.T) {
+		got, err := applyRecommendationActions(domain.Portfolio{
+			Holdings: []domain.Holding{{Code: "110022", Amount: 10000, CostAmount: 8000, HoldingGain: 2000}},
+		}, []domain.RecommendationAction{sellAction("110022", 5000)})
+		if err != nil {
+			t.Fatalf("applyRecommendationActions: %v", err)
+		}
+		h := holdingByCode(t, got, "110022")
+		if h.Amount != 5000 {
+			t.Fatalf("金额 = %v, want 5000", h.Amount)
+		}
+		if h.CostAmount != 4000 {
+			t.Fatalf("成本 = %v, want 4000 (half the position left, half the cost)", h.CostAmount)
+		}
+		if h.HoldingGain != 1000 {
+			t.Fatalf("持有收益 = %v, want 1000 (= 金额 − 成本)", h.HoldingGain)
+		}
+	})
+
+	t.Run("buying more raises the cost by what the new money paid", func(t *testing.T) {
+		got, err := applyRecommendationActions(domain.Portfolio{
+			CashAmount: 5000,
+			Holdings:   []domain.Holding{{Code: "110022", Amount: 10000, CostAmount: 8000, HoldingGain: 2000}},
+		}, []domain.RecommendationAction{buyAction("110022", 2000)})
+		if err != nil {
+			t.Fatalf("applyRecommendationActions: %v", err)
+		}
+		h := holdingByCode(t, got, "110022")
+		if h.Amount != 12000 {
+			t.Fatalf("金额 = %v, want 12000", h.Amount)
+		}
+		if h.CostAmount != 10000 {
+			t.Fatalf("成本 = %v, want 10000 (the new money went in at today's price)", h.CostAmount)
+		}
+		if h.HoldingGain != 2000 {
+			t.Fatalf("持有收益 = %v, want 2000 (= 金额 − 成本)", h.HoldingGain)
+		}
+	})
+
+	// A cost of 0 is "not recorded", not "acquired for free". Whatever 持有收益 the
+	// row was carrying was about the old position size, so it cannot survive.
+	t.Run("a row with no cost recorded does not keep its old gain", func(t *testing.T) {
+		got, err := applyRecommendationActions(domain.Portfolio{
+			Holdings: []domain.Holding{{Code: "110022", Amount: 10000, HoldingGain: 2000}},
+		}, []domain.RecommendationAction{sellAction("110022", 5000)})
+		if err != nil {
+			t.Fatalf("applyRecommendationActions: %v", err)
+		}
+		h := holdingByCode(t, got, "110022")
+		if h.CostAmount != 0 {
+			t.Fatalf("成本 = %v, want it left unknown at 0", h.CostAmount)
+		}
+		if h.HoldingGain != 0 {
+			t.Fatalf("持有收益 = %v, want 0: 2000 was the gain on a position twice this size", h.HoldingGain)
+		}
+	})
+
+	// Adding to a position whose cost is unknown cannot produce a known cost: the
+	// old shares were paid for too. Calling the new money the whole cost would
+	// report the entire old position as profit.
+	t.Run("buying into a row with no cost recorded leaves the cost unknown", func(t *testing.T) {
+		got, err := applyRecommendationActions(domain.Portfolio{
+			CashAmount: 5000,
+			Holdings:   []domain.Holding{{Code: "110022", Amount: 10000, HoldingGain: 2000}},
+		}, []domain.RecommendationAction{buyAction("110022", 1000)})
+		if err != nil {
+			t.Fatalf("applyRecommendationActions: %v", err)
+		}
+		h := holdingByCode(t, got, "110022")
+		if h.CostAmount != 0 {
+			t.Fatalf("成本 = %v, want it left unknown at 0", h.CostAmount)
+		}
+		if h.HoldingGain != 0 {
+			t.Fatalf("持有收益 = %v, want 0", h.HoldingGain)
+		}
+	})
+
+	t.Run("a newly opened position is worth exactly what it cost", func(t *testing.T) {
+		got, err := applyRecommendationActions(domain.Portfolio{CashAmount: 3000},
+			[]domain.RecommendationAction{buyAction("510300", 3000)})
+		if err != nil {
+			t.Fatalf("applyRecommendationActions: %v", err)
+		}
+		h := holdingByCode(t, got, "510300")
+		if h.CostAmount != 3000 || h.HoldingGain != 0 {
+			t.Fatalf("成本 = %v 持有收益 = %v, want 3000 and 0", h.CostAmount, h.HoldingGain)
+		}
+	})
+
+	// Only the rows the 调仓 moved. BuildBookPnL reads the stored 持有收益 on purpose,
+	// because a hand-edited row is allowed to disagree with 金额 − 成本; rewriting a
+	// row no action touched would silently overwrite that.
+	t.Run("rows the actions did not touch are left exactly as they were", func(t *testing.T) {
+		untouched := domain.Holding{Code: "110011", Amount: 4000, CostAmount: 3000, HoldingGain: 1234}
+		got, err := applyRecommendationActions(domain.Portfolio{
+			Holdings: []domain.Holding{untouched, {Code: "110022", Amount: 10000, CostAmount: 8000, HoldingGain: 2000}},
+		}, []domain.RecommendationAction{sellAction("110022", 5000)})
+		if err != nil {
+			t.Fatalf("applyRecommendationActions: %v", err)
+		}
+		if h := holdingByCode(t, got, "110011"); h != untouched {
+			t.Fatalf("untouched row changed: %+v, want %+v", h, untouched)
+		}
+	})
+}

@@ -501,6 +501,11 @@ func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.Rec
 	// cents are a property of what gets stored, so the rounding happens once, at
 	// the end; the epsilon then only has to absorb float64 representation error.
 	const epsilon = 1e-6
+	// The codes an executable action actually moved. Only their 成本/持有收益 get
+	// rewritten below: BuildBookPnL reads the stored 持有收益 rather than
+	// re-subtracting, precisely so a hand-edited row may disagree with 金额 − 成本,
+	// and a 调仓 that never touched that row has no business overruling it.
+	touched := map[string]bool{}
 	for _, action := range ordered {
 		if !action.Executable {
 			continue
@@ -515,8 +520,17 @@ func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.Rec
 			if holding.Amount+epsilon < action.Amount {
 				return domain.Portfolio{}, ErrRecommendationConflict
 			}
+			// Cost follows the money out, by the share that left. This is the moving
+			// weighted average BuildLedgerBasis amortizes with: what is sold and what
+			// stays are the same asset at the same price, so splitting by 金额 splits
+			// by shares. Leaving the whole cost on a shrunken position would report a
+			// loss the reader never took.
+			if holding.Amount > 0 && holding.CostAmount > 0 {
+				holding.CostAmount *= (holding.Amount - action.Amount) / holding.Amount
+			}
 			holding.Amount -= action.Amount
 			cash += action.Amount
+			touched[code] = true
 			amounts[code] = holding
 		case domain.RecommendationActionBuy:
 			if cash+epsilon < action.Amount {
@@ -526,8 +540,17 @@ func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.Rec
 				holding = domain.Holding{Code: code, Name: action.Name}
 				order = append(order, code)
 			}
+			// The new money buys at today's price, so it costs exactly what it spent.
+			// Added onto a position whose cost is unrecorded it buys nothing knowable:
+			// a 0 cost is an empty form field, not shares acquired for free, and
+			// calling the top-up the whole row's cost would book the old position's
+			// entire value as profit.
+			if holding.Amount <= 0 || holding.CostAmount > 0 {
+				holding.CostAmount += action.Amount
+			}
 			holding.Amount += action.Amount
 			cash -= action.Amount
+			touched[code] = true
 			amounts[code] = holding
 		}
 	}
@@ -535,6 +558,17 @@ func applyRecommendationActions(portfolio domain.Portfolio, actions []domain.Rec
 	for _, code := range order {
 		holding := amounts[code]
 		holding.Amount = domainAmountRound(holding.Amount)
+		if touched[code] {
+			holding.CostAmount = domainAmountRound(holding.CostAmount)
+			// 持有收益 is 金额 − 成本 everywhere else in the app, and this row's 金额 just
+			// moved. Only where a cost exists — a gain against a zero cost would report
+			// the whole position as profit — and zeroed otherwise, because the figure
+			// standing there describes a position size the book no longer holds.
+			holding.HoldingGain = 0
+			if holding.CostAmount > 0 {
+				holding.HoldingGain = domainAmountRound(holding.Amount - holding.CostAmount)
+			}
+		}
 		if holding.Amount > 0.009 {
 			holdings = append(holdings, holding)
 		}
