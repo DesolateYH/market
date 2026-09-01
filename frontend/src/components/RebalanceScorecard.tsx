@@ -52,6 +52,11 @@ function Headline({ result }: { result: RebalanceScorecardResult }) {
             hints={[`已结算目标在 ${result.horizon_days} 个交易日窗口内的净值变化`]}
           />
           <StatRow
+            label="同期大盘之上"
+            value={scorecard.avg_excess_return_pct == null ? '—' : <Delta value={scorecard.avg_excess_return_pct} percent />}
+            hints={[`扣掉同期沪深300 的涨跌后剩下的部分（${scorecard.excess_compared_count} 笔可比）`]}
+          />
+          <StatRow
             label="尚未结算"
             value={scorecard.pending_count}
             hints={['还不到评估时点，会自己变成结果']}
@@ -68,7 +73,7 @@ function Headline({ result }: { result: RebalanceScorecardResult }) {
       </CardHeader>
       <CardContent>
         <p className="text-sm text-muted-foreground">{scorecard.denominator_note}</p>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <p className="text-sm text-muted-foreground">方向判对的比例</p>
             <p className="mt-1 text-3xl font-bold tabular-nums">{pct(scorecard.accuracy_pct)}</p>
@@ -81,6 +86,15 @@ function Headline({ result }: { result: RebalanceScorecardResult }) {
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               已结算目标在 {result.horizon_days} 个交易日窗口内的净值变化
+            </p>
+          </div>
+          <div>
+            <p className="text-sm text-muted-foreground">同期大盘之上</p>
+            <p className="mt-1 text-3xl font-bold tabular-nums">
+              {scorecard.avg_excess_return_pct == null ? '—' : <Delta value={scorecard.avg_excess_return_pct} percent />}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              扣掉同期沪深300 的涨跌后剩下的部分（{scorecard.excess_compared_count} 笔可比）
             </p>
           </div>
           <div>

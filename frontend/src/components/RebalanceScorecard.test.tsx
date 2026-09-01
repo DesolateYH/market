@@ -24,6 +24,8 @@ const result: RebalanceScorecardResult = {
     excluded_count: 1,
     accuracy_pct: 66.67,
     avg_return_pct: 1.4,
+    avg_excess_return_pct: -1.2,
+    excess_compared_count: 3,
     confidence_buckets: [
       { label: '低（0-59）', min: 0, max: 59, scored: 5, correct_count: 4, wrong_count: 1, flat_count: 0, accuracy_pct: 80, avg_return_pct: 2.2 },
       { label: '中（60-79）', min: 60, max: 79, scored: 0, correct_count: 0, wrong_count: 0, flat_count: 0, accuracy_pct: null, avg_return_pct: null },

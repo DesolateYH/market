@@ -48,6 +48,13 @@ export type VerdictOutcome = {
   return_pct: number
   /** null when the move was exactly flat: neither right nor wrong. */
   correct: boolean | null
+  /**
+   * What the broad index did over the same two trading days, and this row minus
+   * it. Both absent together when the index series does not reach the window —
+   * a missing comparison, not a market that did nothing.
+   */
+  market_return_pct?: number | null
+  excess_return_pct?: number | null
 }
 
 export type VerdictSkipKind = 'not_directional' | 'not_due' | 'no_entry_nav' | 'nav_unavailable'
@@ -96,6 +103,14 @@ export type VerdictScorecard = {
   excluded_count: number
   accuracy_pct: number | null
   avg_return_pct: number | null
+  /**
+   * Average return above the broad index over the same windows, across the rows
+   * where the comparison could be made. null when none could — never 0, which
+   * would read as "exactly matched the market".
+   */
+  avg_excess_return_pct: number | null
+  /** Its denominator: the comparison needs an index bar at both ends. */
+  excess_compared_count: number
   confidence_buckets: ConfidenceBucket[]
   by_action: ActionBreakdown[]
   denominator_note: string

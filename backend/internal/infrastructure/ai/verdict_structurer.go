@@ -60,7 +60,7 @@ func buildVerdictUserPrompt(analysis domain.PortfolioAnalysis, record *domain.Ve
 6. rationale 一到两句，引用报告里的具体证据（区间收益、排名、资金面、穿透暴露等），不要复述报告的整段文字；
 7. **不要为了显得果断而把所有持仓都推向某个方向**：证据不足时 hold 或 watch 就是正确答案，它们不会被计入方向准确率，硬凑方向只会让这份判断更不可信；
 8. 判断必须与报告结论一致：报告里说要减的标的不能在这里写 add。
-9. track_record 是这个账号过去的结构化判断被真实净值结算出来的结果：accuracy_pct 是方向判对的比例，分母与口径写在 note 里；confidence_buckets 按低/中/高三档拆开，by_action 按 add/trim/hold/watch/exit 拆开（其中 hold 与 watch 只有条数，没有准确率，因为它们本来就不计方向）。它**只用于校准 confidence 与是否给方向**：高置信度一档的准确率若低于低置信度一档，说明以往最有把握的时候错得最多，这次给 80 以上必须更严格；某个方向（add/trim/exit）的准确率明显偏低时，该方向要更保守——证据不足时改判 hold 或 watch，这正是第 7 条的做法。**不得把它当作对市场的预测**，也**不得在 rationale/key_assumption 里引用**它去支持或否定任何一只基金——它讲的是判断质量，不是任何标的的前景。样本不足的档位没有 accuracy_pct，那是"样本不够，无法判断"，不是 0。track_record 缺失表示已结算的历史样本还不够，此时不要提及任何历史准确率。
+9. track_record 是这个账号过去的结构化判断被真实净值结算出来的结果：accuracy_pct 是方向判对的比例，分母与口径写在 note 里；confidence_buckets 按低/中/高三档拆开，by_action 按 add/trim/hold/watch/exit 拆开（其中 hold 与 watch 只有条数，没有准确率，因为它们本来就不计方向）。它**只用于校准 confidence 与是否给方向**：高置信度一档的准确率若低于低置信度一档，说明以往最有把握的时候错得最多，这次给 80 以上必须更严格；某个方向（add/trim/exit）的准确率明显偏低时，该方向要更保守——证据不足时改判 hold 或 watch，这正是第 7 条的做法。**不得把它当作对市场的预测**，也**不得在 rationale/key_assumption 里引用**它去支持或否定任何一只基金——它讲的是判断质量，不是任何标的的前景。样本不足的档位没有 accuracy_pct，那是"样本不够，无法判断"，不是 0。track_record.avg_excess_return_pct 是这些判断在扣掉同期沪深300 涨跌之后剩下的收益：准确率本身分不清「判断好」和「行情好」，牛市里每一次加仓都会被判对。它明显为负时，说明以往判对的那些其实没有跑赢直接持有大盘，本次给 80 以上的置信度必须更严格；它为正也不构成整体加仓的理由。缺失表示取不到指数区间，不是 0。track_record 缺失表示已结算的历史样本还不够，此时不要提及任何历史准确率。
 
 分析数据（analysis 是本次分析，track_record 是历史战绩，可能缺失）：
 ` + string(payload), nil

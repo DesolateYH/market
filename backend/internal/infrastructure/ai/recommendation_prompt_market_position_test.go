@@ -73,3 +73,37 @@ func TestRecommendationTargetsPromptOmitsTheIndexWhenThereIsNone(t *testing.T) {
 		t.Fatalf("没有大盘数据时不该出现 index 字段:\n%s", prompt)
 	}
 }
+
+/*
+The excess reaches the prompt with what it is for.
+
+Accuracy on its own cannot tell a good call from a good quarter — in a rising
+market every 加仓 settles correct — so a record calibrated on the hit rate alone
+teaches the model confidence the market earned. The excess is the correction, and
+it has to arrive fenced the same way the rest of the record is: it scales
+confidence, it is not a reason to add or to go to cash.
+*/
+func TestRecommendationTargetsPromptExplainsTheExcessReturn(t *testing.T) {
+	accuracy, excess := 62.5, -3.1
+	prompt := buildRecommendationTargetsPrompt(domain.RecommendationInput{
+		TrackRecord: &domain.RebalanceTrackRecord{
+			WindowDays: 180, HorizonDays: 20, ScoredCount: 17, CorrectCount: 11, WrongCount: 6,
+			AccuracyPct: &accuracy, AvgExcessReturnPct: &excess,
+			Note: "准确率分母为 17 个已分出对错的方向性目标",
+		},
+	})
+	if !strings.Contains(prompt, `"avg_excess_return_pct"`) {
+		t.Fatalf("超额没有进入输入载荷:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, "-3.1") {
+		t.Fatalf("超额数值没有进入载荷:\n%s", prompt)
+	}
+	for _, want := range []string{
+		"分不清「判断好」和「行情好」",
+		"它为正也不构成整体加仓的理由",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("提示词缺少约束 %q", want)
+		}
+	}
+}

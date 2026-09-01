@@ -30,6 +30,8 @@ const result: VerdictScorecardResult = {
     excluded_count: 1,
     accuracy_pct: 62.5,
     avg_return_pct: 1.8,
+    avg_excess_return_pct: -1.2,
+    excess_compared_count: 3,
     confidence_buckets: [
       { label: '低（0-59）', min: 0, max: 59, scored: 6, correct_count: 4, wrong_count: 2, flat_count: 0, accuracy_pct: 66.67, avg_return_pct: 2.1 },
       { label: '中（60-79）', min: 60, max: 79, scored: 2, correct_count: 1, wrong_count: 1, flat_count: 0, accuracy_pct: null, avg_return_pct: null },
@@ -210,6 +212,26 @@ describe('VerdictScorecardPage', () => {
   // Two scorecards answering two questions: "was the report's read on this
   // holding right" and "was the weight it told me to move to right". Blending
   // them into one accuracy would let a good half carry a bad one.
+  /**
+   * The hit rate cannot tell a good call from a good quarter: in a rising market
+   * every 加仓 settles correct. The excess is the correction, and it belongs on
+   * the headline beside the accuracy rather than buried in the caveats.
+   */
+  it('把同期大盘之外的部分放在准确率旁边', async () => {
+    vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+    renderPage()
+    expect(await screen.findByText('同期大盘之上')).toBeInTheDocument()
+    expect(screen.getByText(/3 笔可比/)).toBeInTheDocument()
+  })
+
+  it('手机上也在，同一个位置', async () => {
+    vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
+    await withMobileViewport(async () => {
+      renderPage()
+      expect(await screen.findByText('同期大盘之上')).toBeInTheDocument()
+    })
+  })
+
   describe('两张记分卡', () => {
     it('默认只加载分析判断那张，不去打调仓建议的接口', async () => {
       vi.mocked(fetchVerdictScorecard).mockResolvedValue(result)
@@ -227,7 +249,8 @@ describe('VerdictScorecardPage', () => {
         scorecard: {
           targets_total: 0, scored_count: 0, correct_count: 0, wrong_count: 0, flat_count: 0,
           not_directional_count: 0, pending_count: 0, excluded_count: 0,
-          accuracy_pct: null, avg_return_pct: null, confidence_buckets: [],
+          accuracy_pct: null, avg_return_pct: null, avg_excess_return_pct: null, excess_compared_count: 0,
+          confidence_buckets: [],
           no_confidence_count: 0, by_direction: [], denominator_note: '', caveats: [],
         },
         outcomes: [],
