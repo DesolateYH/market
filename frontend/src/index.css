@@ -76,18 +76,24 @@
   /* Markdown report typography (used by every AI-written surface). Preflight
      strips heading sizes, list markers and hr/p margins, so anything an LLM can
      emit has to be restyled here — there is no typography plugin. */
-  @apply text-sm leading-relaxed text-foreground;
+  /* One step larger on a phone, at every level.
+     14px is a desktop reading size next to a sidebar and a table; the AI report
+     is the longest text in the app and on a phone it is the whole screen, which
+     is the one place 16px is the floor rather than a preference. Every heading
+     moves up with it — leaving h3 and h4 where they were would have collapsed
+     them into the body size and taken the outline of a long report with them. */
+  @apply text-sm leading-relaxed text-foreground max-md:text-base;
   & h1 {
-    @apply mb-3 mt-4 text-xl font-bold;
+    @apply mb-3 mt-4 text-xl font-bold max-md:text-2xl;
   }
   & h2 {
-    @apply mb-2 mt-4 text-lg font-semibold;
+    @apply mb-2 mt-4 text-lg font-semibold max-md:text-xl;
   }
   & h3 {
-    @apply mb-2 mt-3 text-base font-semibold;
+    @apply mb-2 mt-3 text-base font-semibold max-md:text-lg;
   }
   & h4 {
-    @apply mb-1 mt-3 text-sm font-semibold;
+    @apply mb-1 mt-3 text-sm font-semibold max-md:text-base;
   }
   & p {
     @apply my-2;
@@ -126,10 +132,10 @@
     @apply border border-border px-2 py-1 text-left;
   }
   & code {
-    @apply rounded bg-muted px-1 py-0.5 text-xs;
+    @apply rounded bg-muted px-1 py-0.5 text-xs max-md:text-sm;
   }
   & pre {
-    @apply my-3 overflow-x-auto rounded bg-muted p-3 text-xs;
+    @apply my-3 overflow-x-auto rounded bg-muted p-3 text-xs max-md:text-sm;
   }
   & pre code {
     @apply bg-transparent p-0;

@@ -64,3 +64,33 @@ describe('the base layer a phone needs', () => {
     expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/)
   })
 })
+
+/**
+ * The report is the longest text in the app, and on a phone it is the whole
+ * screen. 14px is a desktop reading size, chosen next to a sidebar and a table;
+ * there is nothing beside it here.
+ *
+ * Read out of the CSS for the same reason as the block above: `markdown` is a
+ * Tailwind utility applied to a container, so no component test can observe the
+ * size the text ends up at — jsdom applies no stylesheet.
+ */
+describe('the markdown utility on a phone', () => {
+  const markdown = css.slice(css.indexOf('@utility markdown'))
+
+  it('reads the body at 16px rather than 14', () => {
+    expect(markdown).toMatch(/@apply text-sm leading-relaxed text-foreground max-md:text-base;/)
+  })
+
+  /**
+   * Every heading moves up with the body. Leaving h3 (text-base) and h4
+   * (text-sm) where they were would have put them at or below the phone's body
+   * size — which takes the outline off a long report exactly where the reader
+   * most needs to skim it.
+   */
+  it('moves every heading level up with it, so the outline survives', () => {
+    for (const [tag, size] of [['h1', 'text-2xl'], ['h2', 'text-xl'], ['h3', 'text-lg'], ['h4', 'text-base']]) {
+      const block = markdown.slice(markdown.indexOf(`& ${tag} {`))
+      expect(block.slice(0, block.indexOf('}'))).toContain(`max-md:${size}`)
+    }
+  })
+})
