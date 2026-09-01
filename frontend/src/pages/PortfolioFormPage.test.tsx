@@ -21,7 +21,7 @@ vi.mock('@/lib/portfolio-api', () => ({
   updatePortfolio: vi.fn(),
 }))
 
-import { createPortfolio } from '@/lib/portfolio-api'
+import { createPortfolio, getPortfolio, updatePortfolio } from '@/lib/portfolio-api'
 
 type HoldingRow = {
   code: string
@@ -454,5 +454,70 @@ describe('PortfolioFormPage cost from gain', () => {
     await user.type(screen.getByPlaceholderText('成本'), '999')
     await user.type(screen.getByPlaceholderText('持有收益'), '200')
     expect(screen.queryByRole('button', { name: /成本/ })).toBeNull()
+  })
+})
+
+// A position that is exactly flat is a recorded number, not a blank box. The
+// three optional fields all run through the same branch, so one row carrying
+// 0 in each covers them — 0 is a value the form's own validator accepts (it
+// only turns away a negative cost).
+describe('PortfolioFormPage editing a holding whose gains are 0', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  const flatHolding = {
+    id: 'p1',
+    name: '核心组合',
+    description: '',
+    cash_amount: 0,
+    risk_profile: 'balanced' as const,
+    holdings: [{ code: '005827', name: '易方达蓝筹精选', amount: 10000, cost_amount: 0, yesterday_gain: 0, holding_gain: 0 }],
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+
+  function renderEditForm() {
+    vi.mocked(getPortfolio).mockResolvedValue(flatHolding)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = createMemoryRouter(
+      [
+        { path: '/portfolios/:id/edit', element: <PortfolioFormPage /> },
+        { path: '/portfolios/:id', element: <p>组合详情页</p> },
+      ],
+      { initialEntries: ['/portfolios/p1/edit'] },
+    )
+    return render(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+  }
+
+  it('shows the 0 in the box rather than an empty field', async () => {
+    renderEditForm()
+    expect(((await screen.findByPlaceholderText('成本')) as HTMLInputElement).value).toBe('0')
+    expect((screen.getByPlaceholderText('昨日收益') as HTMLInputElement).value).toBe('0')
+    expect((screen.getByPlaceholderText('持有收益') as HTMLInputElement).value).toBe('0')
+  })
+
+  // The PUT replaces the whole book, so a field missing from the body is a
+  // field erased — a 「+0」 in the detail page turns into 「—」 after a save
+  // that only meant to change the name.
+  it('keeps the 0 in the PUT body when nothing was edited', async () => {
+    const user = userEvent.setup()
+    renderEditForm()
+    await user.click(await screen.findByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(updatePortfolio).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(updatePortfolio).mock.calls[0][1].holdings[0]).toEqual({
+      code: '005827',
+      name: '易方达蓝筹精选',
+      amount: 10000,
+      cost_amount: 0,
+      yesterday_gain: 0,
+      holding_gain: 0,
+    })
   })
 })

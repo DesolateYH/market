@@ -68,9 +68,14 @@ function toHoldingDrafts(holdings: HoldingInput[]): HoldingDraft[] {
         code: h.code,
         name: h.name ?? '',
         amount: String(h.amount),
-        cost_amount: h.cost_amount ? String(h.cost_amount) : '',
-        yesterday_gain: h.yesterday_gain ? String(h.yesterday_gain) : '',
-        holding_gain: h.holding_gain ? String(h.holding_gain) : '',
+        // == null, not truthiness: 0 is a real record — a position exactly at
+        // break-even, or a day that closed flat. Blanking it here made the
+        // submit drop the field (optNum('') is undefined), and the PUT replaces
+        // the whole book, so 「+0」 in the detail page became 「—」 after a save
+        // that only meant to rename the portfolio.
+        cost_amount: h.cost_amount == null ? '' : String(h.cost_amount),
+        yesterday_gain: h.yesterday_gain == null ? '' : String(h.yesterday_gain),
+        holding_gain: h.holding_gain == null ? '' : String(h.holding_gain),
       }))
     : [emptyHoldingDraft()]
 }
