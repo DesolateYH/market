@@ -23,6 +23,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { PortfolioList } from '@/mobile/PortfolioList'
 import { PortfolioCompare } from '@/mobile/PortfolioCompare'
+import { FormError } from '@/components/ui/form-error'
 
 /** How many books a phone can put side by side before a column stops being readable. */
 const MOBILE_COMPARE_MAX = 3
@@ -186,7 +187,7 @@ export function PortfoliosPage() {
       />
 
       {restoreNote && <p className="text-sm text-muted-foreground">{restoreNote}</p>}
-      {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
+      <FormError error={restoreError} />
 
       {/* A phone waits in the shape of the list it is waiting for; the desktop's
           card grid has no shape worth imitating in grey. */}

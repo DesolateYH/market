@@ -13,6 +13,7 @@ import { ErrorState, PageHeader } from '@/components/states'
 import { PortfolioScreenshotImport } from '@/components/PortfolioScreenshotImport'
 import { parseHoldingsCSV } from '@/lib/csv-holdings'
 import { getApiErrorMessage } from '@/lib/api'
+import { FormError } from '@/components/ui/form-error'
 // Mirrors the server's limits (domain.MaxNameRunes / MaxDescriptionRunes /
 // MaxCodeRunes) so a long paste is stopped at the keyboard rather than after
 // a round trip.
@@ -432,7 +433,7 @@ export function PortfolioForm({ portfolioId, isEdit, initial }: FormProps) {
             </Button>
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <FormError error={error} />
 
           {blocker.state === 'blocked' && (
             <div role="alertdialog" aria-label="未保存的修改" className="rounded-md border border-primary/40 bg-primary/5 p-3">

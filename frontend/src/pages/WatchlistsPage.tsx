@@ -32,6 +32,7 @@ import {
 } from '@/lib/watchlist-api'
 import type { AssetQuote } from '@/types'
 import { getApiErrorMessage } from '@/lib/api'
+import { FormError } from '@/components/ui/form-error'
 
 function QuoteRow({
   code,
@@ -371,7 +372,7 @@ export function WatchlistsPage() {
               value={codesInput}
               onChange={(e) => setCodesInput(e.target.value)}
             />
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            <FormError error={error} />
             <Button type="submit" disabled={create.isPending}>
               <Plus className="h-4 w-4" /> 创建
             </Button>

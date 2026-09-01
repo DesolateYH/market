@@ -10,6 +10,7 @@ import { AlertPatchFields } from './AlertPatchFields'
 import { HoldingsProposalFields } from './HoldingsProposalFields'
 import { SimpleProposalFields } from './SimpleProposalFields'
 import { TradeProposalFields } from './TradeProposalFields'
+import { FormError } from '@/components/ui/form-error'
 
 const KIND_LABEL: Record<Proposal['kind'], string> = {
   add_trade: '记一笔流水',
@@ -178,7 +179,7 @@ export function ProposalCard({
           ))}
         </ul>
       )}
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      <FormError error={error} className="text-xs" />
 
       {/* An import has no confirm: the deep link is its confirmation face, and a
           button here would be a second write path to the same thing. */}

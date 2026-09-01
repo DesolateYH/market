@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
+import { FormError } from '@/components/ui/form-error'
 
 export function ChangePassphraseDialog({
   open,
@@ -75,7 +76,7 @@ function PassphraseForm() {
         />
       </div>
       {/* Focus stays on 保存, so both outcomes need announcing. */}
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      <FormError error={error} />
       {done ? <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">口令已更新</p> : null}
       <Button type="submit" disabled={submitting} className="mt-1">
         {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}

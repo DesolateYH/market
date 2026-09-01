@@ -14,6 +14,7 @@ import { listPortfolios } from '@/lib/portfolio-api'
 import { listTemplates } from '@/lib/report-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { describeCron } from '@/lib/cron-describe'
+import { FormError } from '@/components/ui/form-error'
 import {
   CRON_PRESETS,
   JOB_KIND_LABELS,
@@ -175,7 +176,7 @@ function ScheduleForm({ isEdit, initial, onDone }: FormProps) {
 
           <CheckboxField checked={enabled} onChange={(e) => setEnabled(e.target.checked)} label="启用" />
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <FormError error={error} />
 
           <FormActions>
             <Button type="submit" disabled={mutation.isPending}>

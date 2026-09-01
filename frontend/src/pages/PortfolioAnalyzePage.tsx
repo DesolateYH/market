@@ -13,6 +13,7 @@ import { getPortfolio, getRun } from '@/lib/portfolio-api'
 import { getMyAIModel } from '@/lib/me-api'
 import { getApiErrorMessage } from '@/lib/api'
 import { isAnalysisStage, type AnalysisProgress } from '@/types'
+import { FormError } from '@/components/ui/form-error'
 
 function RunResult({ runId }: { runId: string }) {
   const { data: run } = useQuery({
@@ -129,7 +130,7 @@ export function PortfolioAnalyzePage() {
           <Button onClick={onAnalyze} disabled={isAnalyzing || !aiConfigured}>
             {isAnalyzing ? '分析中…' : deep ? '开始深度分析' : '开始分析'}
           </Button>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <FormError error={error} />
         </CardContent>
       </Card>
 

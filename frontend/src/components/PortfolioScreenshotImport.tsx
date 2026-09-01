@@ -14,6 +14,7 @@ import { getApiErrorMessage } from '@/lib/api'
 import { compressScreenshot } from '@/lib/compress-screenshot'
 import { sliceScreenshot } from '@/lib/slice-screenshot'
 import { useTaskCenter } from './task-center-context'
+import { FormError } from '@/components/ui/form-error'
 
 type DraftRow = ImportedHoldingPreview & { code: string; amountText: string }
 type ApplyMode = 'append' | 'replace'
@@ -347,7 +348,7 @@ export function PortfolioScreenshotImport({ mode, portfolioId, adoptImportId, on
       {task?.status === 'canceled' && <p className="text-xs text-muted-foreground">识别已取消，可以重新上传截图。</p>}
 
       {warnings.map((warning) => <p key={warning} className="text-xs text-amber-600 dark:text-amber-400">{warning}</p>)}
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <FormError error={error} />
 
       {rows.length > 0 && (
         <div className="space-y-2">

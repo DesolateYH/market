@@ -4,6 +4,7 @@ import { Loader2, Plus, Trash2 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { resolveSecurityName } from '@/lib/security-name-api'
 import type { HoldingDraft } from '../types'
+import { FormError } from '@/components/ui/form-error'
 
 type HoldingsEditorProps = {
   holdings: HoldingDraft[]
@@ -106,7 +107,7 @@ export function HoldingsEditor({ holdings, error, isAnalyzing, onChange, onAnaly
         )}
       </button>
 
-      {error ? <p className="mt-3 text-sm text-destructive">{error}</p> : null}
+      <FormError error={error} className="mt-3" />
     </section>
   )
 }

@@ -5,6 +5,7 @@ import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { FormError } from '@/components/ui/form-error'
 
 export const Dialog = DialogPrimitive.Root
 export const DialogTrigger = DialogPrimitive.Trigger
@@ -233,7 +234,7 @@ export function usePrompt() {
           />
           {/* Inline, and while the value is still there to fix — the native
               prompt could only reject after it had thrown the input away. */}
-          {error && <p role="status" className="text-sm text-destructive">{error}</p>}
+          <FormError error={error} />
           <div className="flex flex-wrap justify-end gap-2 pt-1">
             <Button type="button" variant="outline" size="sm" onClick={() => settle(null)}>取消</Button>
             <Button type="submit" size="sm">{options?.confirmLabel ?? '确定'}</Button>

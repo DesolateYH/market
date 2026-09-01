@@ -32,6 +32,7 @@ import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage, isConflictError } from '@/lib/api'
 import { getPortfolio } from '@/lib/portfolio-api'
 import { resolveSecurityName } from '@/lib/security-name-api'
+import { FormError } from '@/components/ui/form-error'
 
 const SIDES: TradeSide[] = ['buy', 'sell', 'dividend']
 
@@ -368,7 +369,7 @@ export function TradesTab({ portfolioId }: { portfolioId: string }) {
           <p className="text-xs text-muted-foreground">
             只买不卖时，成本由金额直接算出，份额可以不填。一旦有卖出，份额是摊销成本的唯一依据——缺了就只能显示「无法计算」，不会拿 0 顶替。
           </p>
-          {error && <p role="status" className="text-sm text-destructive">{error}</p>}
+          <FormError error={error} />
           <div className="flex flex-wrap gap-2">
             <Button onClick={submit} disabled={create.isPending || update.isPending}>
               {create.isPending || update.isPending ? '保存中…' : editingId ? '保存修改' : '记一笔'}

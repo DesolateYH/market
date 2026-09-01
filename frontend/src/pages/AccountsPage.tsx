@@ -25,6 +25,7 @@ import { ErrorState, PageHeader } from '@/components/states'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AccountList } from '@/mobile/AdminLists'
 import { ListSkeleton } from '@/mobile/ListSkeleton'
+import { FormError } from '@/components/ui/form-error'
 
 export function AccountsPage() {
   const isMobile = useIsMobile()
@@ -101,7 +102,7 @@ export function AccountsPage() {
       {confirmDialog}
       {promptDialog}
       <PageHeader title="账号管理" />
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <FormError error={error} />
 
       <Card>
         <CardHeader>

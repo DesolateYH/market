@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { FormError } from '@/components/ui/form-error'
 
 type LocationState = { from?: { pathname?: string } }
 
@@ -66,7 +67,7 @@ export function LoginPage() {
             </div>
             {/* role=alert: focus stays on the submit button, so a message merely
                 inserted into the DOM is never announced. */}
-            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+            <FormError error={error} />
             <Button type="submit" disabled={submitting} className="mt-1">
               {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               登录

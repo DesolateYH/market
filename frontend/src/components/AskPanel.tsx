@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { AIDisclaimer } from '@/components/AIDisclaimer'
 import { askPortfolio, type AskTurn } from '@/lib/ask-api'
 import { getApiErrorMessage, isAbortError } from '@/lib/api'
+import { FormError } from '@/components/ui/form-error'
 
 // Mirrors the server's MaxAskHistoryTurns. Sending more would be silently
 // truncated there, and the input box should not imply otherwise.
@@ -182,7 +183,7 @@ export function AskPanel({ portfolioId }: { portfolioId: string }) {
           {ask.isPending ? '正在思考' : ''}
         </div>
 
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        <FormError error={error} />
 
         {notes.length > 0 ? (
           // What the answer could not draw on is part of the answer. Without it

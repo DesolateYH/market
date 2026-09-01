@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { getApiErrorMessage } from '@/lib/api'
 import { openDownload } from '@/lib/auth-token'
+import { FormError } from '@/components/ui/form-error'
 import {
   TRADE_IMPORT_MAX_BYTES,
   importTrades,
@@ -146,7 +147,7 @@ export function TradeImportCard({ portfolioId, onImported }: { portfolioId: stri
           份额留空表示没记录，不会当成 0。选好文件会先试算一遍，确认后才写入。
         </p>
 
-        {error && <p role="status" className="text-sm text-destructive">{error}</p>}
+        <FormError error={error} />
 
         {preview && (
           <div className="space-y-2 rounded-md border border-border p-3">

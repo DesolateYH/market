@@ -12,6 +12,7 @@ import { FormActions } from '@/components/ui/form-actions'
 import { ErrorState, PageHeader } from '@/components/states'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { getApiErrorMessage } from '@/lib/api'
+import { FormError } from '@/components/ui/form-error'
 import {
   FORMAT_LABELS,
   SECTION_LABELS,
@@ -114,7 +115,7 @@ function ReportForm({ isEdit, initial, onDone }: FormProps) {
             <Label htmlFor="recipients">邮件收件人（逗号分隔，可选）</Label>
             <Input id="recipients" placeholder="me@example.com" value={recipients} onChange={(e) => setRecipients(e.target.value)} />
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <FormError error={error} />
           <FormActions>
             <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存'}</Button>
           </FormActions>

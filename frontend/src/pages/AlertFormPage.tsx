@@ -25,6 +25,7 @@ import {
   type Comparator,
 } from '@/lib/alert-api'
 import { buildAlertPreview, comparatorOptionLabel, metricIsPercent } from '@/lib/alert-preview'
+import { FormError } from '@/components/ui/form-error'
 
 const METRICS: AlertMetric[] = [
   'holding_price_abs',
@@ -230,7 +231,7 @@ function AlertForm({ isEdit, initial, prefill, onDone }: FormProps) {
             )}
           </div>
           <CheckboxField checked={enabled} onChange={(e) => setEnabled(e.target.checked)} label="启用" />
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <FormError error={error} />
           <FormActions>
             <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? '保存中…' : '保存'}</Button>
           </FormActions>
