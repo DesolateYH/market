@@ -265,15 +265,21 @@ func (s *AssetDetailService) Detail(ctx context.Context, userID, code string) (A
 	// fund, an index ETF, an offshore name) simply has no industry to show.
 	//
 	// The name check is the six-digit collision guard: 000001 is 华夏成长混合 to
-	// the fund API and 平安银行 to the exchange, and this page knows both names.
-	// 「所属行业 银行Ⅱ」 printed under the title 华夏成长混合 is worse than nothing.
-	if s.industries != nil {
+	// the fund API and 平安银行 to the exchange. 「所属行业 银行Ⅱ」 printed under
+	// the title 华夏成长混合 is worse than nothing.
+	//
+	// It needs a name of our own to check against, and there is not always one:
+	// with the quote source down and the code held nowhere, NamesAgree has
+	// nothing to contradict and agrees with anything. The board listing is not
+	// itself evidence — a fund code colliding with a listed stock is the whole
+	// reason this guard exists — so with nothing to compare, the honest answer
+	// is no industry and no name. The failed quote is already reported, and the
+	// name drives the news search further down, so adopting it would also fill
+	// the page with headlines about the other instrument.
+	if s.industries != nil && detail.Name != "" {
 		industries, _ := s.industries.StockIndustries(ctx, []string{normalized}, 10*time.Second)
 		if industry, ok := industries[normalized]; ok && domain.NamesAgree(detail.Name, industry.Name) {
 			detail.Industry = industry.Industry
-			if detail.Name == "" {
-				detail.Name = industry.Name
-			}
 		}
 	}
 

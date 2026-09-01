@@ -239,7 +239,14 @@ func TestAssetDetailNamesTheIndustryOfAShare(t *testing.T) {
 	industries := &stubAssetIndustry{industries: map[string]domain.StockIndustry{
 		"600519": {Code: "600519", Name: "贵州茅台", Industry: "白酒Ⅱ"},
 	}}
-	svc := NewAssetDetailService(AssetDetailServiceArgs{Industries: industries})
+	// Held somewhere, so the page has a name of its own for the exchange's to
+	// agree with. Without one there is nothing for the collision guard to check.
+	svc := NewAssetDetailService(AssetDetailServiceArgs{
+		Industries: industries,
+		Portfolios: stubAssetPortfolios{portfolios: []domain.Portfolio{
+			{ID: "p1", Name: "组合", Holdings: []domain.Holding{{Code: "600519", Name: "贵州茅台", Amount: 1000}}},
+		}},
+	})
 
 	detail, err := svc.Detail(context.Background(), "u1", "600519")
 	if err != nil {
@@ -290,6 +297,34 @@ func TestAssetDetailRefusesAnIndustryForACodeWhoseNamesDisagree(t *testing.T) {
 	}
 	if detail.Name != "华夏成长混合" {
 		t.Fatalf("name = %q; the exchange's name must not overwrite the holding's", detail.Name)
+	}
+}
+
+// The collision guard reads a name against a name. With no name of our own —
+// the quote failed and nobody holds the code — NamesAgree has nothing to
+// contradict and says yes, and the page adopts both the industry and the name
+// from whatever the exchange board happens to list under those six digits.
+func TestAssetDetailRefusesAnIndustryWhenItHasNoNameToCheckAgainst(t *testing.T) {
+	industries := &stubAssetIndustry{industries: map[string]domain.StockIndustry{
+		"000001": {Code: "000001", Name: "平安银行", Industry: "银行Ⅱ"},
+	}}
+	svc := NewAssetDetailService(AssetDetailServiceArgs{
+		Industries: industries,
+		Quotes:     stubAskQuotes{failFor: map[string]bool{"000001": true}},
+		Portfolios: stubAssetPortfolios{},
+	})
+
+	detail, err := svc.Detail(context.Background(), "u1", "000001")
+	if err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if detail.Industry != "" {
+		t.Fatalf("industry = %q with no name to check the exchange's against", detail.Industry)
+	}
+	// The name drives the news search too, so adopting it would also fill the
+	// page with 平安银行 headlines under a title nobody confirmed.
+	if detail.Name != "000001" {
+		t.Fatalf("name = %q; the exchange's name is a guess when we have nothing to compare", detail.Name)
 	}
 }
 
