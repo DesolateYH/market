@@ -46,7 +46,7 @@ const result: RecommendationBacktest = {
   ],
   skipped: [
     { code: '005827', name: '新基C', kind: 'not_due', reason: '还不到评估时点（推荐至今 12 个交易日，需要 30 个）' },
-    { code: '519674', name: '老基D', kind: 'no_entry_nav', reason: '这条推荐生成时还没有记录净值' },
+    { code: '519674', name: '老基D', kind: 'no_entry_nav', reason: '这一轮推荐没有记录生成时间，无法定位入场 bar' },
   ],
   caveats: ['净值按累计净值口径，已含分红。'],
 }
@@ -104,7 +104,7 @@ describe('BacktestCard', () => {
     renderCard()
     fireEvent.click(screen.getByRole('button', { name: '30 个交易日' }))
     expect(await screen.findByText(/新基C（005827）· 还不到评估时点/)).toBeTruthy()
-    expect(screen.getByText(/老基D（519674）· 推荐时没有记录净值/)).toBeTruthy()
+    expect(screen.getByText(/老基D（519674）· 没有记录生成时间/)).toBeTruthy()
   })
 
   // The metric is 上涨比例, not 胜率, because there is no baseline to beat. The

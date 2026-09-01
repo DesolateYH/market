@@ -160,34 +160,6 @@ func TestBacktestRunWillNotReportAPartialWindow(t *testing.T) {
 	}
 }
 
-func TestBacktestRunExcludesAPickWithNoRecordedEntryPrice(t *testing.T) {
-	nav := &fakeNavHistory{byCode: map[string][]domain.FundNetValuePoint{"161725": sixBars("161725")}}
-	store := &fakeOutcomeStore{}
-	// A run generated before entry prices were captured: no net value, no date.
-	historical := domain.IndustryFundPick{Code: "161725", Name: "白酒A"}
-	svc := newBacktestService(completedRun(historical), nav, store)
-
-	got, err := svc.BacktestRun(context.Background(), "u1", "ir1", 5)
-	if err != nil {
-		t.Fatalf("BacktestRun: %v", err)
-	}
-	if len(got.Outcomes) != 0 {
-		t.Fatalf("a pick with no entry price was scored anyway: %+v", got.Outcomes)
-	}
-	if len(got.Skipped) != 1 || got.Skipped[0].Kind != domain.BacktestSkipNoEntryNav || got.Skipped[0].Reason == "" {
-		t.Fatalf("skipped = %+v, want one explained no_entry_nav", got.Skipped)
-	}
-	// Excluded, never defaulted: it must not be counted as a 0% result, and it
-	// must not be quietly dropped from the denominator either.
-	if got.Summary.ExcludedCount != 1 || got.Summary.PicksTotal != 1 || got.Summary.AvgReturnPct != nil {
-		t.Fatalf("summary = %+v", got.Summary)
-	}
-	// And we must not have gone to the network for a pick we cannot anchor.
-	if nav.calls != 0 {
-		t.Fatalf("fetched net value history %d times for an unanchorable pick", nav.calls)
-	}
-}
-
 func TestBacktestRunExcludesAFundWhoseHistoryCannotBeRead(t *testing.T) {
 	nav := &fakeNavHistory{
 		byCode: map[string][]domain.FundNetValuePoint{"161725": sixBars("161725")},
@@ -222,7 +194,10 @@ func TestBacktestRunExcludesAFundWhoseHistoryCannotBeRead(t *testing.T) {
 // anchored, and must not silently become "the first bar we do have".
 func TestBacktestRunExcludesAnEntryDayOutsideTheSeries(t *testing.T) {
 	nav := &fakeNavHistory{byCode: map[string][]domain.FundNetValuePoint{"161725": sixBars("161725")}}
-	svc := newBacktestService(completedRun(pick("161725", "白酒A", 2.0, "2027-01-01")), nav, &fakeOutcomeStore{})
+	// The run, not the pick, is what dates the entry now, so that is where the
+	// out-of-range day has to go.
+	future := runAt(time.Date(2027, 1, 1, 1, 0, 0, 0, time.UTC), pick("161725", "白酒A", 2.0, "2026-06-01"))
+	svc := newBacktestService(future, nav, &fakeOutcomeStore{})
 
 	got, err := svc.BacktestRun(context.Background(), "u1", "ir1", 5)
 	if err != nil {

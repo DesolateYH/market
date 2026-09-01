@@ -15,7 +15,7 @@ const HORIZONS = [10, 30, 60] as const
 
 const SKIP_LABEL: Record<BacktestSkipKind, string> = {
   not_due: '还不到评估时点',
-  no_entry_nav: '推荐时没有记录净值',
+  no_entry_nav: '没有记录生成时间',
   nav_unavailable: '净值取不到',
 }
 

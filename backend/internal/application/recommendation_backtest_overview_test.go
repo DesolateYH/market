@@ -54,8 +54,11 @@ func overviewFixture(t *testing.T) (*RecommendationBacktestService, *fakeBacktes
 	t.Helper()
 	entry := 1.0
 	runs := map[string]domain.IndustryFundRun{
+		// 09:00 Shanghai on the first bar of every series, so the entry bar is that
+		// day. The run's own timestamp is what anchors the settlement.
 		"r1": {
 			ID: "r1", IndustryKey: "semi", IndustryLabel: "半导体",
+			CreatedAt: time.Date(2026, 1, 5, 1, 0, 0, 0, time.UTC),
 			Picks: []domain.IndustryFundPick{
 				{Code: "A", Name: "甲", EntryNav: &entry, EntryNavDate: "2026-01-05"},
 				{Code: "B", Name: "乙", EntryNav: &entry, EntryNavDate: "2026-01-05"},
@@ -63,10 +66,11 @@ func overviewFixture(t *testing.T) (*RecommendationBacktestService, *fakeBacktes
 		},
 		"r2": {
 			ID: "r2", IndustryKey: "medical", IndustryLabel: "医药",
+			CreatedAt: time.Date(2026, 1, 5, 1, 0, 0, 0, time.UTC),
 			Picks: []domain.IndustryFundPick{
 				{Code: "C", Name: "丙", EntryNav: &entry, EntryNavDate: "2026-01-05"},
-				// No entry nav: permanently unevaluable, and it must not shrink the
-				// denominator silently.
+				// No net value history at all: permanently unevaluable, and it must
+				// not shrink the denominator silently.
 				{Code: "D", Name: "丁"},
 			},
 		},

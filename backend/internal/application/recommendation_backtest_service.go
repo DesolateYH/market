@@ -46,7 +46,7 @@ const (
 // the first one contradicts what the fund's own page shows.
 var backtestCaveats = []string{
 	"收益按累计净值（含分红再投）计算，与推荐列表中展示的单位净值不是同一口径：分红当日单位净值会下跌，用它算收益会把一次分红读成一次亏损。",
-	"评估时点取真实净值序列中入场那一天之后的第 N 根 bar，不做日期加减，因此节假日与停牌日不会被当成交易日。",
+	"入场取推荐生成当天的净值；生成于当日 15:00 之后的，按次日净值入场（开放式基金的申购确认时点）。评估时点是入场那一天之后的第 N 根真实 bar，不做日期加减，因此节假日与停牌日不会被当成交易日。",
 	"回测只衡量推荐之后的净值变化，不含申购赎回费、也不假设任何调仓；它衡量的是选基方向，不是一份可执行的收益。",
 }
 
@@ -128,8 +128,12 @@ func (s *RecommendationBacktestService) backtestLoadedRun(ctx context.Context, u
 		Skipped:  []domain.RecommendationSkip{},
 		Caveats:  backtestCaveats,
 	}
+	// One entry bar for the whole run: every pick in it was written at the same
+	// moment, and the day the advice could first be acted on is a property of that
+	// moment, not of whichever quote each pick happened to carry.
+	entryDate := domain.EntryBarDate(run.CreatedAt, marketLocation())
 	for _, p := range run.Picks {
-		outcome, skip := s.measure(ctx, userID, run.ID, p, horizon)
+		outcome, skip := s.measure(ctx, userID, run.ID, entryDate, p, horizon)
 		if skip != nil {
 			out.Skipped = append(out.Skipped, *skip)
 			continue
@@ -141,27 +145,32 @@ func (s *RecommendationBacktestService) backtestLoadedRun(ctx context.Context, u
 }
 
 // measure returns either an outcome or the reason there isn't one, never both.
-func (s *RecommendationBacktestService) measure(ctx context.Context, userID, runID string, p domain.IndustryFundPick, horizon int) (*domain.RecommendationOutcome, *domain.RecommendationSkip) {
+func (s *RecommendationBacktestService) measure(ctx context.Context, userID, runID, entryDate string, p domain.IndustryFundPick, horizon int) (*domain.RecommendationOutcome, *domain.RecommendationSkip) {
 	skip := func(kind domain.BacktestSkipKind, reason string) *domain.RecommendationSkip {
 		return &domain.RecommendationSkip{Code: p.Code, Name: p.Name, Kind: kind, Reason: reason}
 	}
 	// No anchor, no measurement — and no upstream fetch either, since there would
-	// be nothing to locate in what came back.
-	if p.EntryNav == nil || p.EntryNavDate == "" {
-		return nil, skip(domain.BacktestSkipNoEntryNav, "推荐当时未记录净值，无法回测（这一轮推荐早于净值留痕上线）")
+	// be nothing to locate in what came back. The pick's own captured net value is
+	// deliberately not the anchor: it is the last figure published when the run
+	// went out, so it was already history by the time anyone read the
+	// recommendation, and entering there hands every pick the move it was made
+	// after. That also means a run from before net values were captured is
+	// perfectly measurable — its date is all this needs.
+	if entryDate == "" {
+		return nil, skip(domain.BacktestSkipNoEntryNav, "这一轮推荐没有记录生成时间，无法定位入场 bar")
 	}
 	series, err := s.nav.FundNavHistory(ctx, p.Code)
 	if err != nil {
 		return nil, skip(domain.BacktestSkipNavUnavailable, "净值历史暂时取不到，本次无法评估")
 	}
-	entry, eval, err := domain.EvalBarAfter(series, p.EntryNavDate, horizon)
+	entry, eval, err := domain.EvalBarAfter(series, entryDate, horizon)
 	switch {
 	case errors.Is(err, domain.ErrBacktestNotDue):
 		return nil, skip(domain.BacktestSkipNotDue,
-			fmt.Sprintf("还不到评估时点（%s 推荐，需满 %d 个交易日）", p.EntryNavDate, horizon))
+			fmt.Sprintf("还不到评估时点（%s 推荐，需满 %d 个交易日）", entryDate, horizon))
 	case err != nil:
 		return nil, skip(domain.BacktestSkipNavUnavailable,
-			fmt.Sprintf("净值序列中定位不到入场交易日 %s，无法评估", p.EntryNavDate))
+			fmt.Sprintf("净值序列中定位不到入场交易日 %s，无法评估", entryDate))
 	}
 	returnPct, ok := domain.ReturnPctBetween(entry.NetValue, eval.NetValue)
 	if !ok {
