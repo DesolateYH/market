@@ -307,8 +307,18 @@ func (s *ReportService) buildData(ctx context.Context, userID string, tpl domain
 		}
 		// Left nil when there are no trades: the renderers read nil as "no ledger"
 		// and omit the lines entirely, rather than printing a realized P&L of 0.
+		//
+		// A read that failed leaves it nil too, but says so: omitting the lines
+		// silently makes a database blip look like a book that never sold
+		// anything, and the report is mailed and archived with nothing beside it
+		// to correct that. The upstream detail is a server fact and only logged.
 		if s.trades != nil {
-			if trades, err := s.trades.ListByPortfolio(ctx, userID, pid); err == nil && len(trades) > 0 {
+			trades, err := s.trades.ListByPortfolio(ctx, userID, pid)
+			if err != nil {
+				log.Printf("report: ledger for %s: %v", pid, err)
+				sec.LedgerError = "交易流水这次没读出来，已实现盈亏、净投入与累计费用暂不显示（不代表这本账没有流水）"
+			}
+			if err == nil && len(trades) > 0 {
 				basis := domain.BuildLedgerBasis(chronological(trades))
 				sec.Ledger = &reportgen.LedgerSummary{
 					RealizedPnL:  basis.RealizedPnL,

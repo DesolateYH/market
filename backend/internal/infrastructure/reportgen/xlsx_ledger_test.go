@@ -98,6 +98,38 @@ func TestXLSXOmitsTheLedgerSheetsWithoutTrades(t *testing.T) {
 	}
 }
 
+// A spreadsheet is picked precisely to do arithmetic on the numbers, so the one
+// place the failed read can be said is the row where those numbers would have
+// been — a note kept on another sheet is a note nobody reads.
+func TestXLSXSaysWhenTheLedgerCouldNotBeRead(t *testing.T) {
+	data := ledgerReportData(nil)
+	data.Portfolios[0].LedgerError = "交易流水这次没读出来，已实现盈亏与累计费用暂不显示"
+
+	f := renderWorkbook(t, data, []string{string(domain.SectionPerformance)})
+	if !hasSheet(f, "Ledger") {
+		t.Fatalf("a failed read still needs a Ledger row saying so; got %v", f.GetSheetList())
+	}
+	body := sheetText(t, f, "Ledger")
+	if !strings.Contains(body, "主组合") || !strings.Contains(body, "没读出来") {
+		t.Fatalf("the Ledger sheet does not say the read failed:\n%s", body)
+	}
+	// Empty cells, not zeroes: a 0 here is both a claim nobody produced and a
+	// number a spreadsheet will average into nonsense.
+	for _, cell := range []string{"B2", "C2", "D2", "E2"} {
+		got, err := f.GetCellValue("Ledger", cell)
+		if err != nil {
+			t.Fatalf("cell %s: %v", cell, err)
+		}
+		if got != "" {
+			t.Fatalf("cell %s = %q, want empty for a ledger that was never read:\n%s", cell, got, body)
+		}
+	}
+	// A year table for a ledger nobody read would be a table of nothing.
+	if hasSheet(f, "LedgerByYear") {
+		t.Fatalf("expected no LedgerByYear sheet; got %v", f.GetSheetList())
+	}
+}
+
 // A book with trades but nothing sold gets the totals but no year table, for the
 // same reason the Markdown report skips it.
 func TestXLSXOmitsTheYearlySheetWhenNothingWasSold(t *testing.T) {

@@ -67,6 +67,25 @@ func TestReportOmitsTheLedgerLinesWhenThereAreNoTrades(t *testing.T) {
 	}
 }
 
+// 「读不到」和「没有」会导出相反的结论。Omitting the ledger lines for a failed read
+// tells the reader their book banked nothing and paid no fees, and an archived
+// file has nothing beside it to correct that.
+func TestReportSaysWhenTheLedgerCouldNotBeRead(t *testing.T) {
+	data := ledgerReportData(nil)
+	data.Portfolios[0].LedgerError = "交易流水这次没读出来，已实现盈亏与累计费用暂不显示"
+
+	for _, renderer := range []Renderer{MarkdownRenderer{}, HTMLRenderer{}} {
+		body := renderToString(t, renderer, data, "out")
+		if !strings.Contains(body, "没读出来") {
+			t.Fatalf("%s: the failed read was not stated:\n%s", renderer.Format(), body)
+		}
+		// Still no figures: the note explains the gap, it does not fill it.
+		if strings.Contains(body, "已实现盈亏: ") || strings.Contains(body, "已实现盈亏:</") {
+			t.Fatalf("%s: a figure was rendered for a ledger that was never read:\n%s", renderer.Format(), body)
+		}
+	}
+}
+
 // The same denominator rule as everywhere else: a total that quietly drops the
 // codes it could not amortize reads as complete.
 func TestReportNamesTheCodesLeftOutOfRealizedPnL(t *testing.T) {

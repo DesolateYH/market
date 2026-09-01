@@ -90,6 +90,9 @@ func (HTMLRenderer) Render(data ReportData, sections []string, outPath string) e
 				fmt.Fprintf(&b, "<li>%s 同期: %.2f%%</li><li>超额收益: %.2f%%</li>",
 					html.EscapeString(p.BenchmarkName), p.BenchmarkReturnPct, p.ExcessReturnPct)
 			}
+			if p.LedgerError != "" {
+				fmt.Fprintf(&b, "<li class=\"sev\">⚠️ %s</li>", html.EscapeString(p.LedgerError))
+			}
 			if p.Ledger != nil {
 				fmt.Fprintf(&b, "<li>已实现盈亏: %.2f（来自 %d 条流水）</li><li>净投入: %.2f</li>",
 					p.Ledger.RealizedPnL, p.Ledger.TradeCount, p.Ledger.NetInvested)

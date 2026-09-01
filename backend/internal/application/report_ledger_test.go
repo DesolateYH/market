@@ -77,17 +77,36 @@ func TestReportServiceFeedsTheLedgerIntoTheReport(t *testing.T) {
 	}
 }
 
-func TestReportServiceOmitsTheLedgerWhenTheresNoneAndWhenItFails(t *testing.T) {
-	for name, trades := range map[string]fakeReportTrades{
-		"no trades":  {},
-		"read fails": {err: os.ErrClosed},
-	} {
-		body := renderWithTrades(t, trades)
-		if strings.Contains(body, "已实现盈亏") {
-			t.Fatalf("%s: expected no ledger lines:\n%s", name, body)
-		}
-		if !strings.Contains(body, "累计收益率") {
-			t.Fatalf("%s: the rest of the report must still render:\n%s", name, body)
-		}
+func TestReportServiceOmitsTheLedgerWhenThereAreNoTrades(t *testing.T) {
+	body := renderWithTrades(t, fakeReportTrades{})
+	if strings.Contains(body, "已实现盈亏") {
+		t.Fatalf("expected no ledger lines:\n%s", body)
+	}
+	if !strings.Contains(body, "累计收益率") {
+		t.Fatalf("the rest of the report must still render:\n%s", body)
+	}
+}
+
+// A read that failed and a book with no trades used to render identically: the
+// ledger lines were simply gone. So a scheduled report generated during a
+// database blip arrived with no realized P&L and no fee total, and not a word
+// saying why — for an account whose books are full of trades. The dashboard
+// grew LedgerError for exactly this; the mailed copy is the one read with
+// nothing beside it to correct the impression.
+func TestReportServiceSaysWhenTheLedgerCouldNotBeRead(t *testing.T) {
+	body := renderWithTrades(t, fakeReportTrades{err: os.ErrClosed})
+	if !strings.Contains(body, "没读出来") {
+		t.Fatalf("the failed ledger read must be stated in the report:\n%s", body)
+	}
+	// No figure gets invented to go with it.
+	if strings.Contains(body, "已实现盈亏: ") || strings.Contains(body, "净投入: ") {
+		t.Fatalf("expected no ledger figures after a failed read:\n%s", body)
+	}
+	// The upstream error is a server fact, not something to hand a report reader.
+	if strings.Contains(body, os.ErrClosed.Error()) {
+		t.Fatalf("the raw upstream error leaked into the report:\n%s", body)
+	}
+	if !strings.Contains(body, "累计收益率") {
+		t.Fatalf("the rest of the report must still render:\n%s", body)
 	}
 }

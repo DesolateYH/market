@@ -76,6 +76,9 @@ func (MarkdownRenderer) Render(data ReportData, sections []string, outPath strin
 			if p.BenchmarkName != "" {
 				fmt.Fprintf(&b, "- %s 同期: %.2f%%\n- 超额收益: %.2f%%\n", p.BenchmarkName, p.BenchmarkReturnPct, p.ExcessReturnPct)
 			}
+			if p.LedgerError != "" {
+				fmt.Fprintf(&b, "- ⚠️ %s\n", p.LedgerError)
+			}
 			if p.Ledger != nil {
 				fmt.Fprintf(&b, "- 已实现盈亏: %.2f（来自 %d 条流水）\n- 净投入: %.2f\n",
 					p.Ledger.RealizedPnL, p.Ledger.TradeCount, p.Ledger.NetInvested)

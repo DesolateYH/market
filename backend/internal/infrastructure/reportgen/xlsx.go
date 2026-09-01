@@ -163,14 +163,19 @@ func (XLSXRenderer) Render(data ReportData, sections []string, outPath string) e
 // that only describe what is still held. The sheets appear only for books that
 // have a ledger: a header row over no data reads as "nothing was banked", which
 // is the same wrong claim a 0.00 would make.
+//
+// A book whose ledger could not be read gets a row too, with empty figures and
+// the reason in 备注. Dropping it would put a failed read and a book with no
+// trades in the same place — nowhere — and this sheet is where the numbers are
+// read, so a note kept anywhere else is a note nobody sees.
 func writeLedgerSheets(f *excelize.File, data ReportData) {
 	var withLedger, withYears []PortfolioSection
 	for _, p := range data.Portfolios {
-		if p.Ledger == nil {
+		if p.Ledger == nil && p.LedgerError == "" {
 			continue
 		}
 		withLedger = append(withLedger, p)
-		if len(p.Ledger.ByYear) > 0 {
+		if p.Ledger != nil && len(p.Ledger.ByYear) > 0 {
 			withYears = append(withYears, p)
 		}
 	}
@@ -180,12 +185,17 @@ func writeLedgerSheets(f *excelize.File, data ReportData) {
 
 	sheet := "Ledger"
 	_, _ = f.NewSheet(sheet)
-	f.SetSheetRow(sheet, "A1", &[]any{"组合", "已实现盈亏", "净投入", "累计费用", "流水笔数", "未摊销成本的标的"})
+	f.SetSheetRow(sheet, "A1", &[]any{"组合", "已实现盈亏", "净投入", "累计费用", "流水笔数", "未摊销成本的标的", "备注"})
 	row := 2
 	for _, p := range withLedger {
+		if p.Ledger == nil {
+			f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{p.Name, nil, nil, nil, nil, nil, p.LedgerError})
+			row++
+			continue
+		}
 		f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &[]any{
 			p.Name, p.Ledger.RealizedPnL, p.Ledger.NetInvested, p.Ledger.FeeTotal, p.Ledger.TradeCount,
-			strings.Join(p.Ledger.SkippedCodes, "、"),
+			strings.Join(p.Ledger.SkippedCodes, "、"), nil,
 		})
 		row++
 	}

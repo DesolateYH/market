@@ -62,6 +62,13 @@ type PortfolioSection struct {
 	// struct would render as "已实现盈亏 0.00", telling the reader their selling
 	// made them nothing rather than that nothing was recorded.
 	Ledger *LedgerSummary
+	// LedgerError is set when the ledger could not be read, and leaves Ledger nil.
+	// Without it a failed read is indistinguishable from having no trades: the
+	// realized P&L and the fee total simply vanish from the file, and a reader
+	// whose book is full of trades has nothing telling them why. Same reason the
+	// dashboard carries one — 「读不到」和「没有」会导出相反的结论 — and it matters
+	// more here, because this copy is read away from the app.
+	LedgerError string
 	// IndustryMix is nil when the mix could not be computed — the classifier was
 	// unreachable, or the book holds nothing. An empty table would read as "0% in
 	// every industry" rather than "not known".
