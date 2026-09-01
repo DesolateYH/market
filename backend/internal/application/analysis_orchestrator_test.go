@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -346,5 +347,53 @@ func TestOrchestratorStillAnalysesWhenTheLedgerCannotBeRead(t *testing.T) {
 	}
 	if analyzer.gotCmd.Ledger != nil {
 		t.Fatalf("ledger = %+v after a failed read", analyzer.gotCmd.Ledger)
+	}
+}
+
+/*
+The analysis is handed the room the book is sitting in.
+
+Every risk sentence the report writes is a claim about the market, and it was
+making them from the holdings alone. Derived by the orchestrator rather than the
+analysis service for the same reason as the ledger: the command carries holdings,
+not a portfolio, so the service has nowhere to fetch it from.
+*/
+func TestOrchestratorHandsTheAnalysisTheMarketContext(t *testing.T) {
+	orch, _, _, analyzer, pid := orchestratorWithPortfolio(t, []domain.Holding{{Code: "AAPL", Amount: 100}})
+	orch.flows = fakeMarketFlows{mc: domain.MarketContext{
+		AsOf: "2026-08-31 14:30", TopInflows: []domain.SectorFlow{{Name: "电子"}},
+	}}
+	orch.indexCloses = &fakeIndexCloses{closes: risingIndexCloses(260)}
+
+	if _, err := orch.RunAndPersist(context.Background(), testUserID, pid, domain.TriggeredByManual); err != nil {
+		t.Fatalf("RunAndPersist: %v", err)
+	}
+	if analyzer.gotCmd.MarketContext == nil || analyzer.gotCmd.MarketContext.Index == nil {
+		t.Fatalf("市场环境没有传给分析：%+v", analyzer.gotCmd.MarketContext)
+	}
+}
+
+// A signal that could not be read has to travel with the report. Left silent,
+// the absence looks like the model chose not to mention the market.
+func TestOrchestratorReportsAMissingMarketSignalOnTheRun(t *testing.T) {
+	orch, runRepo, _, _, pid := orchestratorWithPortfolio(t, []domain.Holding{{Code: "AAPL", Amount: 100}})
+	orch.flows = fakeMarketFlows{err: errors.New("upstream down")}
+
+	runID, err := orch.RunAndPersist(context.Background(), testUserID, pid, domain.TriggeredByManual)
+	if err != nil {
+		t.Fatalf("RunAndPersist: %v", err)
+	}
+	completed, ok := runRepo.completed[runID]
+	if !ok {
+		t.Fatalf("run %s was not completed", runID)
+	}
+	found := false
+	for _, w := range completed.Warnings {
+		if strings.Contains(w, "板块资金流向") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("缺失的信号没有跟着报告一起出现：%v", completed.Warnings)
 	}
 }

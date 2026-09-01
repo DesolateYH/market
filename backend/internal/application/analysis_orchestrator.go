@@ -64,6 +64,10 @@ type AnalysisOrchestratorArgs struct {
 	AlertEvaluator AlertEvaluator
 	Verdicts       VerdictRecorder
 	Trades         OrchestratorTrades
+	// Flows and IndexCloses are the two halves of the market context handed to
+	// the report. Both optional and independent — see loadMarketContext.
+	Flows       MarketContextProvider // optional
+	IndexCloses IndexCloseSource      // optional
 }
 
 type AnalysisOrchestrator struct {
@@ -75,6 +79,8 @@ type AnalysisOrchestrator struct {
 	alertEvaluator AlertEvaluator
 	verdicts       VerdictRecorder
 	trades         OrchestratorTrades
+	flows          MarketContextProvider
+	indexCloses    IndexCloseSource
 }
 
 func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrator {
@@ -87,6 +93,8 @@ func NewAnalysisOrchestrator(args AnalysisOrchestratorArgs) *AnalysisOrchestrato
 		alertEvaluator: args.AlertEvaluator,
 		verdicts:       args.Verdicts,
 		trades:         args.Trades,
+		flows:          args.Flows,
+		indexCloses:    args.IndexCloses,
 	}
 }
 
@@ -141,13 +149,19 @@ func (o *AnalysisOrchestrator) RunModeAndPersist(ctx context.Context, userID, po
 		}
 	}
 
+	// The room the book is sitting in. Best-effort like the ledger: a report that
+	// calls a position risky, or a drawdown an opportunity, is making a claim
+	// about the market, and without this it was making it from the holdings alone.
+	marketContext, contextWarnings := loadMarketContext(ctx, o.flows, o.indexCloses)
+
 	analysis, err := o.analyzer.AnalyzePortfolio(ctx, AnalyzePortfolioCommand{
-		Holdings:     portfolio.Holdings,
-		AIConfig:     aiConfig,
-		SourceConfig: sourceConfig,
-		Mode:         mode,
-		OnProgress:   progress,
-		Ledger:       ledger,
+		Holdings:      portfolio.Holdings,
+		AIConfig:      aiConfig,
+		SourceConfig:  sourceConfig,
+		Mode:          mode,
+		OnProgress:    progress,
+		Ledger:        ledger,
+		MarketContext: marketContext,
 	})
 	if err != nil {
 		cleanupCtx, cancelCleanup := cleanupContext(ctx)
@@ -158,6 +172,10 @@ func (o *AnalysisOrchestrator) RunModeAndPersist(ctx context.Context, userID, po
 		}
 		return runID, err
 	}
+
+	// A missing market signal has to reach the reader with the report, or the
+	// absence looks like the model chose not to mention the market.
+	analysis.Warnings = append(analysis.Warnings, contextWarnings...)
 
 	observedAt := time.Now().Unix()
 	for _, h := range analysis.Holdings {

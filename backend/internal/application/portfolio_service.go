@@ -83,6 +83,9 @@ type AnalyzePortfolioCommand struct {
 	// carries holdings rather than a portfolio id, so the service cannot fetch it.
 	// Nil for a quick analysis, which has no book and therefore no ledger.
 	Ledger *domain.LedgerBasis `json:"ledger,omitempty"`
+	// MarketContext is where the market stands, derived by the caller for the same
+	// reason as Ledger. Nil leaves the prompt saying the signal is missing.
+	MarketContext *domain.MarketContext `json:"market_context,omitempty"`
 	// OnProgress, when non-nil, is invoked synchronously as the analysis
 	// enters each stage. It must not block for long.
 	OnProgress func(domain.AnalysisProgress) `json:"-"`
@@ -123,11 +126,12 @@ func (s PortfolioService) AnalyzePortfolio(ctx context.Context, command AnalyzeP
 			TotalAmount:   totalAmount,
 			HoldingsCount: len(command.Holdings),
 		},
-		Holdings:    make([]domain.AnalyzedHolding, 0, len(command.Holdings)),
-		Ledger:      command.Ledger,
-		Warnings:    []string{},
-		DataSources: []string{},
-		GeneratedAt: time.Now().UTC(),
+		Holdings:      make([]domain.AnalyzedHolding, 0, len(command.Holdings)),
+		Ledger:        command.Ledger,
+		MarketContext: command.MarketContext,
+		Warnings:      []string{},
+		DataSources:   []string{},
+		GeneratedAt:   time.Now().UTC(),
 	}
 	dataSources := map[string]struct{}{}
 

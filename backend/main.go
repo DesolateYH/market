@@ -405,6 +405,8 @@ func main() {
 		AlertEvaluator: alertService,
 		Verdicts:       verdictService,
 		Trades:         tradeRepo,
+		Flows:          sectorFlows,
+		IndexCloses:    indexHistory,
 	})
 
 	taskRegistry := task.New(task.Config{

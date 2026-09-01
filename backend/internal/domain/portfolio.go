@@ -400,6 +400,12 @@ type PortfolioAnalysis struct {
 	// and therefore no ledger — the prompt says so rather than letting the model
 	// narrate a trading history it cannot see.
 	Ledger *LedgerBasis `json:"ledger,omitempty"`
+	// MarketContext is the room the book is sitting in: where the broad market
+	// stands and where the day's money went. Nil means it could not be read, and
+	// the prompt says so — a report that calls a position risky or a drawdown a
+	// buying opportunity is making a claim about the market, and without this it
+	// was making it from the holdings alone.
+	MarketContext *MarketContext `json:"market_context,omitempty"`
 	// Mode is how the report was produced; Debate carries the two sides when it
 	// was an argument. Nil Debate with Mode=debate means the debate was attempted
 	// and fell back — the warnings say why.

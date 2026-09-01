@@ -101,6 +101,38 @@ const ledgerGuidance = "\n\nledger 是这个组合已经发生的交易，按代
 	"请用它来判断成本位置、是否已经反复交易同一标的、以及某个「新想法」其实是不是刚卖掉的东西。" +
 	"但这是历史：不要据此推断未来涨跌，也不要因为某标的过去亏过就断言它现在更差。"
 
+// marketContextGuidance places the book in the room it is sitting in.
+//
+// The report was written from the holdings alone. Every sentence it produces
+// about risk — this position is extended, that drawdown is an opportunity, the
+// watch list should widen — is a claim about the market, and it was being made
+// with no idea whether the index was at a one-year high or eighteen percent off
+// it. The same concentration reads differently in those two rooms.
+//
+// Two fences. The day's flows describe one day and nothing further: extrapolated,
+// they turn a report about a book into a tip about a sector. And the index
+// position is where the market is, not where it is going — this report has no
+// business forecasting it, and 观察清单 is the section that would quietly become
+// a market call.
+const marketContextGuidance = "\n\nmarket_context 是这本组合所处的市场环境：\n" +
+	"- index 是大盘（沪深300）的位置：close/date 是最新收盘与交易日，" +
+	"return_1m/3m/1y 是按交易日 bar 数算的区间涨跌（缺失表示历史不够长，不是没涨跌），" +
+	"drawdown_pct 是距 window_bars 根 bar 内最高收盘的回撤（0 表示就在高点），" +
+	"percentile_pct 是最新收盘在这段窗口里的分位（100 = 窗口新高，0 = 窗口新低）；\n" +
+	"- top_inflows / top_outflows 是**当日**板块主力资金净流入流出，as_of 是数据截止时间。\n" +
+	"请用它给「主要风险」与「观察清单」定调：大盘处在高分位且回撤接近 0 时，同样的集中度更值得警惕；" +
+	"大盘深度回撤且分位很低时，单只标的的下跌更可能是系统性的，要和标的自身的问题分开说。\n" +
+	"两条硬性限制：**当日资金流只描述当天**，不得据此外推趋势或推荐板块；" +
+	"**不得预测指数点位或大盘方向**，「观察清单」里不得出现对大盘的判断。" +
+	"引用其中任何数字时都要注明 as_of 或 index.date。"
+
+// marketContextAbsentNote is the same guard as the three above: a model asked
+// about risk with no market data will supply the market from somewhere, and
+// "大盘目前处于高位" invented out of nothing reads exactly like evidence.
+const marketContextAbsentNote = "\n\n注意：本次未取到市场环境数据（market_context 缺失）。" +
+	"请不要对大盘位置、指数涨跌或板块资金流向下任何结论，也不要用「当前市场」「近期行情」这类说法支撑判断；" +
+	"只依据持仓本身的数据作答。"
+
 // ledgerAbsentNote is the same guard as lookThroughAbsentNote and
 // industryMixAbsentNote: a model handed holdings and no ledger will discuss "your
 // recent trading" from nothing, and it reads like evidence.
@@ -126,6 +158,11 @@ func BuildPortfolioAnalysisMessages(analysis domain.PortfolioAnalysis) (string, 
 		systemPrompt += ledgerAbsentNote
 	} else {
 		systemPrompt += ledgerGuidance
+	}
+	if analysis.MarketContext == nil {
+		systemPrompt += marketContextAbsentNote
+	} else {
+		systemPrompt += marketContextGuidance
 	}
 	return systemPrompt, fmt.Sprintf("请分析以下投资组合数据：\n%s", string(portfolioJSON)), nil
 }
