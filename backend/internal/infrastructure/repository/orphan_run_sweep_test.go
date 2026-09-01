@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"market-backend/internal/domain"
@@ -197,34 +198,80 @@ func TestSweepOrphanRunsCoversReportAndJobRuns(t *testing.T) {
 	}
 }
 
-// The sweep is only correct because every table that can hold 'running' is in it.
-// Missing one is invisible until a restart lands mid-run, months later, so the
-// list is checked against the schema rather than trusted.
+// runStateCoverage records, for every table the schema gives a status column, why
+// it is or is not swept at boot.
+//
+// The list in orphan_run_sweep.go is the whole correctness of the sweep, and a
+// missing entry is invisible until a restart lands mid-run months later —
+// report_run and job_run were both missed exactly that way. So the candidates are
+// read out of the migrated schema rather than typed here: adding a table with a
+// status column means writing a line below and deciding which side it falls on,
+// which is the moment the decision is cheap.
+var runStateCoverage = map[string]string{
+	"analysis_run":                "swept",
+	"recommendation_run":          "swept",
+	"industry_recommendation_run": "swept",
+	"report_run":                  "swept",
+	"job_run":                     "swept",
+
+	// Written once, at the end, as completed or failed — domain.DigestStatus has
+	// no running member, so there is no in-flight row for a restart to strand.
+	"news_digest": "never written as 'running': the row is inserted after the work finishes",
+}
+
 func TestSweepOrphanRunsCoversEveryTableWithARunningState(t *testing.T) {
 	runs, _, _ := newSweepTestDB(t)
 	ctx := context.Background()
 
-	// Every table whose schema comments a 'running' status, per the migrations.
-	wantTables := map[string]bool{
-		"analysis_run": true, "recommendation_run": true,
-		"industry_recommendation_run": true, "report_run": true, "job_run": true,
+	var tables []string
+	if err := runs.db.SelectContext(ctx, &tables,
+		`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`); err != nil {
+		t.Fatalf("list tables: %v", err)
 	}
-	covered := map[string]bool{}
+	candidates := map[string]bool{}
+	for _, table := range tables {
+		var columns []string
+		// Table names come from sqlite_master, not from input.
+		if err := runs.db.SelectContext(ctx, &columns,
+			fmt.Sprintf(`SELECT name FROM pragma_table_info('%s')`, table)); err != nil {
+			t.Fatalf("columns of %s: %v", table, err)
+		}
+		for _, column := range columns {
+			if column == "status" {
+				candidates[table] = true
+			}
+		}
+	}
+	// A glob that matches nothing passes every rule it is given.
+	if len(candidates) < 5 {
+		t.Fatalf("only %d tables with a status column found; the scan has drifted from the schema", len(candidates))
+	}
+
+	for table := range candidates {
+		if _, decided := runStateCoverage[table]; !decided {
+			t.Errorf("%s has a status column and nobody has said whether it can hold 'running'. "+
+				"Either add it to runTables, or list it in runStateCoverage with the reason it stays "+
+				"out — a run table nobody decided about spins on the page forever after a restart.", table)
+		}
+	}
+
+	swept := map[string]bool{}
 	for _, target := range runTables {
-		covered[target.table] = true
-	}
-	for table := range wantTables {
-		if !covered[table] {
-			t.Errorf("%s can hold a 'running' row and is not swept — a restart mid-run "+
-				"leaves it spinning on the page forever", table)
+		swept[target.table] = true
+		if !candidates[target.table] {
+			t.Errorf("%s is swept but the schema has no status column for it", target.table)
 		}
 	}
-	for table := range covered {
-		if !wantTables[table] {
-			t.Errorf("%s is swept but is not in the known list; if it is a new run table, "+
-				"add it here so the next one is noticed too", table)
+	for table, position := range runStateCoverage {
+		if !candidates[table] {
+			t.Errorf("runStateCoverage still lists %s, which the schema no longer has", table)
+			continue
+		}
+		if (position == "swept") != swept[table] {
+			t.Errorf("%s is recorded as %q but runTables says swept=%v", table, position, swept[table])
 		}
 	}
+
 	// And the sweep must actually run against each of them.
 	if _, err := SweepOrphanRuns(ctx, runs.db); err != nil {
 		t.Fatalf("SweepOrphanRuns: %v", err)
