@@ -55,12 +55,17 @@ function Tab({ to, label, icon: Icon, end }: (typeof tabs)[number]) {
  * 16 draws the app edge to edge whether or not it asks to. The horizontal pair
  * is for landscape: nothing locks the orientation, and a bar pinned to
  * `inset-x-0` otherwise puts its first tab under the camera cutout.
+ *
+ * The background is opaque, and that is load-bearing rather than a style choice —
+ * it used to be `bg-background/80 backdrop-blur-xl` and the whole bar vanished on
+ * every tab press in the Android shell. See lib/fixed-backdrop-blur.test.ts for
+ * why a viewport-pinned backdrop filter cannot survive a scripted scroll there.
  */
 export function BottomNav() {
   return (
     <nav
       aria-label="主导航"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/80 pb-[var(--sa-bottom)] pl-[var(--sa-left)] pr-[var(--sa-right)] backdrop-blur-xl"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background pb-[var(--sa-bottom)] pl-[var(--sa-left)] pr-[var(--sa-right)]"
     >
       <div className="relative flex h-14 items-stretch">
         <Tab {...tabs[0]} />
