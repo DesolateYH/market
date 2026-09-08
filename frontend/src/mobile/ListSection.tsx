@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Children, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /**
@@ -16,6 +16,17 @@ export function ListSection({ title, action, children, className }: {
   children: ReactNode
   className?: string
 }) {
+  // A list with no rows in it is not a list. The row container carries
+  // `border-y`, so an empty array painted two full-width hairlines with nothing
+  // between them — and the phone branch of six pages renders this beside, not
+  // instead of, the page's own loading / error / empty state. The desktop branch
+  // maps the same rows into a grid, which is simply invisible when empty, so
+  // this only ever showed on a phone.
+  //
+  // `Children.toArray` drops null, undefined and booleans, which is what makes
+  // `{cond && <Row/>}` count as nothing rather than as one child.
+  if (Children.toArray(children).length === 0) return null
+
   return (
     <section className={cn('-mx-4', className)}>
       {(title || action) && (
