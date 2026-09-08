@@ -51,7 +51,7 @@ export const SheetContent = React.forwardRef<
       {/* Absolute positioning measures from the border edge, not the padding
           box, so top-3 alone would land the close button inside the status bar
           strip the panel now pads away from. */}
-      <DialogPrimitive.Close className="absolute right-3 top-[calc(0.75rem+var(--sa-top))] inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" aria-label="关闭">
+      <DialogPrimitive.Close className="absolute right-3 top-[calc(0.75rem+var(--sa-top))] inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent max-md:size-11" aria-label="关闭">
         <X className="h-4 w-4" />
       </DialogPrimitive.Close>
       {children}

@@ -7,6 +7,9 @@ import { FilterChip, ToggleButton } from './toggle'
 import { Input } from './input'
 import { Button } from './button'
 import { Card, CardContent, CardHeader, CardTitle } from './card'
+import { Sheet, SheetContent } from './sheet'
+import { Dialog, DialogContent, DialogTitle } from './dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from './dropdown-menu'
 
 afterEach(() => cleanup())
 
@@ -148,6 +151,85 @@ describe('ui primitives', () => {
     </>)
     expect(screen.getByRole('button', { name: 't' }).getAttribute('type')).toBe('button')
     expect(screen.getByRole('button', { name: 'c' }).getAttribute('type')).toBe('button')
+  })
+})
+
+/**
+ * The chrome around a phone modal is a target like any other.
+ *
+ * `Input`, `Button`, `TabsTrigger` and `CheckboxField` all grew to 44px on a
+ * phone. The three controls below did not, and they are the ones with no
+ * alternative: the X is how a sheet or a bottom-sheet dialog is dismissed, and a
+ * row's `⋯` menu is the *only* place the phone shell puts 从名单移除, 删除账号
+ * and 退出登录 — the desktop's inline buttons are not rendered at that width.
+ *
+ * A 32px item with no gap between items, holding an irreversible action, next to
+ * two others: that is a mis-tap that deletes something.
+ *
+ * `min-h` rather than `h`: these compose with a caller's own classes through
+ * `cn`, and tailwind-merge drops an earlier `h-*` when the caller passes one.
+ * A minimum survives that, and lets a two-line menu item grow.
+ */
+describe('手机上的模态外壳与行操作菜单', () => {
+  afterEach(() => cleanup())
+
+  it('把 Sheet 的关闭键放大到 44px', () => {
+    render(
+      <Sheet open>
+        <SheetContent>内容</SheetContent>
+      </Sheet>,
+    )
+    expect(screen.getByRole('button', { name: '关闭' }).className).toContain('max-md:size-11')
+  })
+
+  it('把 Dialog 的关闭键放大到 44px', () => {
+    render(
+      <Dialog open>
+        <DialogContent aria-describedby="">
+          <DialogTitle>标题</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    )
+    expect(screen.getByRole('button', { name: '关闭' }).className).toContain('max-md:size-11')
+  })
+
+  it('把菜单项放大到 44px 一行', () => {
+    render(
+      <DropdownMenu open>
+        <DropdownMenuContent>
+          <DropdownMenuItem>退出登录</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    )
+    expect(screen.getByRole('menuitem', { name: '退出登录' }).className).toContain('max-md:min-h-11')
+  })
+
+  // A wider button needs wider room. The title's right padding is what keeps a
+  // long first line out of the X's hit box, and it was sized for a 32px one.
+  it('标题给放大后的关闭键留出位置', () => {
+    render(
+      <Dialog open>
+        <DialogContent aria-describedby="">
+          <DialogTitle>把这本组合归档，并停用它下面的全部告警规则</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    )
+    expect(screen.getByText(/把这本组合归档/).className).toContain('max-md:pr-11')
+  })
+
+  // The desktop density is what these were: 32px is fine for a pointer, and a
+  // menu that is 44px per row on a monitor is a menu that runs off it.
+  it('桌面上仍然是紧凑的 32px', () => {
+    render(
+      <DropdownMenu open>
+        <DropdownMenuContent>
+          <DropdownMenuItem>退出登录</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    )
+    const tokens = screen.getByRole('menuitem', { name: '退出登录' }).className.split(/\s+/)
+    expect(tokens).toContain('py-1.5')
+    expect(tokens).not.toContain('min-h-11')
   })
 })
 

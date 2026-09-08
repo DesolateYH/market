@@ -309,7 +309,10 @@ export function AssistantDrawer() {
         // has no keyboard to dodge and would just be pinned to nothing.
         style={isMobile && viewportHeight != null ? { height: viewportHeight } : undefined}
       >
-        <div className="flex items-center justify-between gap-2 pr-10">
+        {/* The reserve is for the panel's own close button, absolutely positioned
+          over this row: 12px from the edge plus its width. It is 44px wide on a
+          phone, so the desktop's 40px leaves 清空对话 abutting it. */}
+      <div className="flex items-center justify-between gap-2 pr-10 max-md:pr-14">
           <SheetTitle className="text-sm font-semibold">AI 助手</SheetTitle>
           <Button type="button" variant="ghost" size="sm" onClick={forget}>清空对话</Button>
         </div>

@@ -82,7 +82,11 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&>svg]:size-4 [&>svg]:shrink-0",
+      // max-md:min-h-11 is the touch size. On a phone this menu is not a
+      // shortcut for something also reachable by a visible button — the row
+      // layout puts 删除 / 从名单移除 / 退出登录 in here and nowhere else — and at
+      // py-1.5 the items are 32px with no gap between them.
+      "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&>svg]:size-4 [&>svg]:shrink-0 max-md:min-h-11",
       inset && "pl-8",
       className
     )}

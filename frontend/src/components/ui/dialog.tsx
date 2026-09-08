@@ -52,7 +52,10 @@ export const DialogContent = React.forwardRef<
       <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-border md:hidden" />
       {children}
       <DialogPrimitive.Close
-        className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        // 32px is a pointer measurement. On a phone this dialog is a panel on
+        // the bottom edge and the X is one of its two ways out (the other is the
+        // overlay above it), so it gets the same 44px as everything else here.
+        className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:size-11"
         aria-label="关闭"
       >
         <X className="h-4 w-4" />
@@ -66,7 +69,14 @@ export const DialogTitle = React.forwardRef<
   React.ComponentRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn('pr-8 text-base font-semibold text-foreground', className)} {...props} />
+  // The right padding is the room the close button sits in — 12px from the edge
+  // plus its own width, less the content's p-5. It is 44px wide on a phone, so
+  // the desktop's pr-8 left the tail of a long first line inside its hit box.
+  <DialogPrimitive.Title
+    ref={ref}
+    className={cn('pr-8 text-base font-semibold text-foreground max-md:pr-11', className)}
+    {...props}
+  />
 ))
 DialogTitle.displayName = 'DialogTitle'
 
