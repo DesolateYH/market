@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SOURCES, isTestFile } from './source-scan'
 
 /**
  * Rendered markdown goes through the `markdown` utility, never through `prose`.
@@ -15,12 +16,8 @@ import { describe, expect, it } from 'vitest'
  * `markdown` is this project's own utility, written for exactly this and already
  * used by every report surface.
  *
- * import.meta.glob rather than node:fs — the app tsconfig has no @types/node,
- * and one test is not a reason to add it.
+ * The source text comes from `source-scan.ts`, shared by every rule here.
  */
-const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-
-const isTestFile = (path: string) => path.endsWith('.test.tsx')
 
 /** Every class list in a file: `className="…"`, `'…'`, or a `{`…`}` template. */
 function classLists(source: string): string[] {

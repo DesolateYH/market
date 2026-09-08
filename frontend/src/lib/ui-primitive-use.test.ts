@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SOURCES, isTestFile } from './source-scan'
 
 /**
  * Two rules that were each broken in a dozen places at once, so what is worth
@@ -14,12 +15,9 @@ import { describe, expect, it } from 'vitest'
  *
  * Scanning the source rather than rendering each page: these are "N places make
  * the same omission" problems, and the next new page should be caught by the rule
- * before anyone thinks to review it. import.meta.glob rather than node:fs — the
- * app tsconfig has no @types/node and one test is not a reason to add it.
+ * before anyone thinks to review it. The source text comes from
+ * `source-scan.ts`, shared by every rule here.
  */
-const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-
-const isTestFile = (path: string) => path.endsWith('.test.tsx')
 
 /** The one legitimate `<select>`: the primitive itself. */
 const SELECT_PRIMITIVE = 'components/ui/select.tsx'
@@ -85,10 +83,18 @@ describe('page headings', () => {
   //    「页面不存在」 empty state says it twice.
   const NO_TITLE_BY_DESIGN = ['LoginPage.tsx', 'NotFoundPage.tsx']
 
+  /**
+   * A page is a component, not everything filed under `pages/`. The rule asks
+   * for a heading in the rendered output, which a JSX-free module — a column
+   * table, a set of labels, the co-location pattern already used in
+   * `components/` and `mobile/` — cannot have.
+   */
+  const isPageComponent = (path: string) => path.includes('/pages/') && path.endsWith('.tsx')
+
   it('gives every page either a PageHeader or its own h1', () => {
     const offenders: string[] = []
     for (const [path, source] of Object.entries(SOURCES)) {
-      if (isTestFile(path) || !path.includes('/pages/')) continue
+      if (isTestFile(path) || !isPageComponent(path)) continue
       if (NO_TITLE_BY_DESIGN.some((name) => path.endsWith(name))) continue
       if (source.includes('<PageHeader') || source.includes('<h1')) continue
       offenders.push(path)
@@ -96,8 +102,14 @@ describe('page headings', () => {
     expect(offenders).toEqual([])
   })
 
+  it('asks only components for a heading, not the helpers filed beside them', () => {
+    expect(isPageComponent('../pages/ReportsPage.tsx')).toBe(true)
+    expect(isPageComponent('../pages/report-columns.ts')).toBe(false)
+    expect(isPageComponent('../mobile/AdminLists.tsx')).toBe(false)
+  })
+
   it('scans a realistic number of pages', () => {
-    const pages = Object.keys(SOURCES).filter((path) => path.includes('/pages/') && !isTestFile(path))
+    const pages = Object.keys(SOURCES).filter((path) => isPageComponent(path) && !isTestFile(path))
     expect(pages.length).toBeGreaterThan(20)
   })
 })

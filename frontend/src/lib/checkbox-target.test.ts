@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SOURCES, isTestFile } from './source-scan'
 
 /**
  * Every checkbox goes through the primitive that gives it a finger-sized row.
@@ -15,12 +16,9 @@ import { describe, expect, it } from 'vitest'
  * `type="checkbox"` from reopening the hole. A caller can still restyle the row
  * through `className` — what it cannot do is skip the primitive.
  *
- * import.meta.glob rather than node:fs — the app tsconfig has no @types/node,
- * and one test is not a reason to add it.
+ * The source text comes from `source-scan.ts`, shared by every rule here.
  */
-const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
-const isTestFile = (path: string) => path.endsWith('.test.tsx')
 /** The primitive is the thing enforcing the rule, not a caller subject to it. */
 const isCheckboxPrimitive = (path: string) => path.endsWith('components/ui/checkbox.tsx')
 

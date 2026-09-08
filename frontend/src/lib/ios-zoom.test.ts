@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SOURCES, isTestFile } from './source-scan'
 
 /**
  * No hand-written text field may be smaller than 16px on a phone.
@@ -18,9 +19,6 @@ import { describe, expect, it } from 'vitest'
  * contain `>` (`onChange={(e) => …}`) — and in this codebase the class list is
  * always within a few lines of the tag it belongs to.
  */
-const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-
-const isTestFile = (path: string) => path.endsWith('.test.tsx')
 
 type Offender = { path: string; classes: string }
 

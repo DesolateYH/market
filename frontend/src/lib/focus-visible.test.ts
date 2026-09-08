@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SOURCES, isTestFile } from './source-scan'
 
 /**
  * A file input hidden with sr-only inside a styled <label> is still what the
@@ -8,13 +9,12 @@ import { describe, expect, it } from 'vitest'
  *
  * The label has to take the ring on the input's behalf, via focus-within.
  */
-const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 describe('sr-only file inputs', () => {
   it('let their visible label show the focus ring-3', () => {
     const offenders: string[] = []
     for (const [path, source] of Object.entries(SOURCES)) {
-      if (path.endsWith('.test.tsx')) continue
+      if (isTestFile(path)) continue
       // Each <label>…</label> that wraps an sr-only input must style focus-within.
       for (const label of source.match(/<label[\s\S]*?<\/label>/g) ?? []) {
         if (!label.includes('sr-only')) continue

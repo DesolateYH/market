@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { productionSources } from './source-scan'
 
 /**
  * The session token travels in a header and nowhere else.
@@ -17,18 +18,13 @@ import { describe, expect, it } from 'vitest'
  * parameter coming back existed only as a sentence.
  *
  * `.ts` as well as `.tsx`: all of the token plumbing lives in plain modules, so
- * a rule that only reads components would not look at any of it.
+ * a rule that only reads components would not look at any of it. This rule got
+ * there first; `source-scan.ts` is now that same source set, shared.
  */
-const SOURCES = {
-  ...(import.meta.glob('../**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>),
-  ...(import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>),
-}
-
-const isTestFile = (path: string) => /\.test\.tsx?$/.test(path)
 /** auth-token.ts owns the token; the rule is about who may take it out of there. */
 const isTokenModule = (path: string) => path.endsWith('auth-token.ts')
 
-const production = Object.entries(SOURCES).filter(([path]) => !isTestFile(path))
+const production = productionSources()
 
 describe('the session token', () => {
   it('never appears as a URL parameter', () => {

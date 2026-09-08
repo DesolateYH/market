@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SOURCES, isTestFile } from './source-scan'
 
 /**
  * A fixed palette colour has to say what it becomes in the dark.
@@ -21,14 +22,11 @@ import { describe, expect, it } from 'vitest'
  * `bg-primary`, not `bg-indigo-500`, or it stops following the theme the moment
  * the theme changes.
  */
-const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose'
 /** Opaque palette utilities only — anything with a `/alpha` suffix is a tint. */
 const LITERAL = new RegExp(`(?<!:)\\b(?:bg|text|border|ring|from|to|via|fill|stroke|decoration)-(?:${PALETTE})-\\d{2,3}\\b(?!/)`, 'g')
 const CLASS_LIST = /className=(?:"([^"]*)"|\{[`'"]([^`'"]*)[`'"]\})/gs
-
-const isTestFile = (path: string) => path.endsWith('.test.tsx')
 
 describe('fixed palette colours', () => {
   it('come with a dark-mode counterpart', () => {

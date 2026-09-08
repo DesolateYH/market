@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SOURCES, isTestFile } from './source-scan'
 
 /**
  * Nothing pinned with `fixed` may also carry a backdrop filter.
@@ -23,12 +24,10 @@ import { describe, expect, it } from 'vitest'
  * bar full of icons anyway, and a bar that is sometimes not there costs more than
  * the effect is worth.
  */
-const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 /** Same shape the other class-list scanners in this directory read. */
 const CLASS_LIST = /className=(?:"([^"]*)"|\{[`'"]([^`'"]*)[`'"]\})/gs
 
-const isTestFile = (path: string) => path.endsWith('.test.tsx')
 const tokensOf = (list: string) => list.split(/\s+/).filter(Boolean)
 const bare = (token: string) => token.replace(/^(?:[a-z-]+:)+/, '')
 

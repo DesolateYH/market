@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SOURCES, isTestFile } from './source-scan'
 
 /**
  * Every data table needs its own minimum width.
@@ -17,12 +18,9 @@ import { describe, expect, it } from 'vitest'
  * guarantee than the class check — a caller could always have written
  * `min-w-[1px]` and satisfied the old scan.
  *
- * import.meta.glob rather than node:fs — the app tsconfig has no @types/node,
- * and one test is not a reason to add it.
+ * The source text comes from `source-scan.ts`, shared by every rule here.
  */
-const SOURCES = import.meta.glob('../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
-const isTestFile = (path: string) => path.endsWith('.test.tsx')
 /** The primitive is the thing enforcing the rule, not a caller subject to it. */
 const isTablePrimitive = (path: string) => path.endsWith('components/ui/table.tsx')
 
