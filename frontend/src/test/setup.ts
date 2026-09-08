@@ -50,15 +50,32 @@ if (!Element.prototype.scrollIntoView) {
 window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
 
 // jsdom does not implement matchMedia; ThemeProvider and any responsive code need it.
+//
+// A width query is answered from `window.innerWidth`, which is what the harness
+// sets to simulate a phone (see test/viewport.ts). A stub that always said "no"
+// was only harmless while the responsive code read the width itself: the moment
+// `useIsMobile` started reading the query it subscribes to, an always-false stub
+// would have reported a desktop for every phone-viewport test in the suite.
+// `matches` is a getter so it re-reads the width rather than freezing it at the
+// moment the list was created. Everything else — prefers-color-scheme, print —
+// stays false, as before.
 if (!window.matchMedia) {
-  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  }))
+  window.matchMedia = vi.fn().mockImplementation((query: string) => {
+    const max = /\(\s*max-width:\s*(\d+)px\s*\)/.exec(query)
+    const min = /\(\s*min-width:\s*(\d+)px\s*\)/.exec(query)
+    return {
+      get matches() {
+        if (max) return window.innerWidth <= Number(max[1])
+        if (min) return window.innerWidth >= Number(min[1])
+        return false
+      },
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }
+  })
 }
