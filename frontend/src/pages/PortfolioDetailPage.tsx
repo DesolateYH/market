@@ -36,6 +36,7 @@ import { formatDateTime } from '@/lib/format-date'
 import { formatAmount, formatMoney } from '@/lib/format-number'
 import { getApiErrorMessage } from '@/lib/api'
 import { openDownload } from '@/lib/auth-token'
+import { useDismissOnEscape } from '@/mobile/dismissable-layer'
 
 const TABS = ['overview', 'look-through', 'trades', 'recommendations', 'performance', 'alerts', 'history'] as const
 type TabKey = (typeof TABS)[number]
@@ -307,18 +308,17 @@ function ActionsMenu({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
 
+  // Escape goes through the shared handler so that one press closes one layer,
+  // even with another hand-rolled panel open behind this one.
+  useDismissOnEscape(open, () => setOpen(false))
+
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     const onDown = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false)
     }
-    document.addEventListener('keydown', onKey)
     document.addEventListener('mousedown', onDown)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.removeEventListener('mousedown', onDown)
-    }
+    return () => document.removeEventListener('mousedown', onDown)
   }, [open])
 
   return (
@@ -335,7 +335,14 @@ function ActionsMenu({ children }: { children: React.ReactNode }) {
       {open && (
         // Deliberately not role="menu": that promises arrow-key navigation
         // this does not implement. Plain buttons and links are what these are.
+        //
+        // data-back-dismissable is how it tells the Android back gesture it is
+        // here: without a role, `useAndroidBack` could not see it, so backing
+        // out of an open 删除组合 menu navigated the page away underneath it, or
+        // exited the app outright. The Escape listener above is what actually
+        // closes it; the attribute only has to be findable.
         <div
+          data-back-dismissable
           onClick={() => setOpen(false)}
           className="absolute right-0 z-20 mt-1 w-44 rounded-md border border-border bg-card p-1 shadow-md"
         >

@@ -8,6 +8,7 @@ import { assetCommand, filterCommands, type Command } from '@/lib/command-search
 import { OPEN_COMMAND_PALETTE } from '@/lib/command-palette-open'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useViewportHeight } from '@/mobile/use-viewport-height'
+import { useDismissOnEscape } from '@/mobile/dismissable-layer'
 import { cn } from '@/lib/utils'
 
 const PAGES: Command[] = [
@@ -89,6 +90,12 @@ export function CommandPalette() {
     if (open) inputRef.current?.focus()
   }, [open])
 
+  // Escape is handled here rather than on the input: the Android back gesture
+  // closes the topmost layer by dispatching Escape at the document, and an
+  // input's own handler never sees that. A back swipe out of the palette used to
+  // navigate the page away underneath it, or exit the app.
+  useDismissOnEscape(open, () => setOpen(false))
+
   const asset = useMemo(() => assetCommand(query), [query])
   const commands = useMemo<Command[]>(
     () => [
@@ -125,6 +132,10 @@ export function CommandPalette() {
   return (
     <div
       data-testid="command-palette-overlay"
+      // Tells the Android back gesture there is a layer to close before it
+      // navigates. This overlay has no role and no Radix data-state, so without
+      // it `useAndroidBack` could not see the palette at all.
+      data-back-dismissable
       // px-4 so the panel does not sit flush against both edges of a phone.
       className={cn(
         'fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4',
@@ -152,7 +163,7 @@ export function CommandPalette() {
               setActive(0)
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setOpen(false)
+              // Escape is handled at the window, so a dispatched one works too.
               if (e.key === 'ArrowDown') {
                 e.preventDefault()
                 setActive((i) => Math.min(i + 1, results.length - 1))

@@ -7,6 +7,7 @@ import { getApiErrorMessage } from '@/lib/api'
 import { useTaskCenter } from './task-center-context'
 import type { Task } from '@/types'
 import { InlineEmpty } from '@/components/states'
+import { useDismissOnEscape } from '@/mobile/dismissable-layer'
 
 function resultPath(t: Task): string | null {
   if (!t.result_run_id && t.type !== 'recommendation') return null
@@ -39,6 +40,12 @@ export function TaskCenter() {
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const navigate = useNavigate()
 
+  // Escape closes it, like every other layer in the app — and that is also how
+  // the Android back gesture closes the topmost one. This panel could be closed
+  // by neither: a back swipe navigated the page away while 取消 / 重试 stayed on
+  // screen over the new one.
+  useDismissOnEscape(open, () => setOpen(false))
+
   const active = tasks.filter((t) => t.status === 'running' || t.status === 'queued').length
 
   // These all hit the API and can fail; without this the rejection was swallowed
@@ -61,7 +68,12 @@ export function TaskCenter() {
     // the gesture area. At bottom-4 the panel sat on top of the nav.
     <div className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] max-md:bottom-[calc(4.5rem+var(--sa-bottom))]">
       {open && (
-        <div className="mb-2 max-h-[60vh] overflow-auto rounded-lg border border-border bg-card shadow-lg">
+        // data-back-dismissable: it has no role and no Radix data-state, so
+        // this is how the back gesture knows there is a layer to close first.
+        <div
+          data-back-dismissable
+          className="mb-2 max-h-[60vh] overflow-auto rounded-lg border border-border bg-card shadow-lg"
+        >
           <div className="flex items-center justify-between border-b border-border px-3 py-2 text-sm font-medium">
             <span>任务</span>
             {tasks.length > 0 && (

@@ -107,6 +107,27 @@ describe('PortfolioDetailPage workbench', () => {
     )
   })
 
+  /**
+   * The Android back gesture closes whatever is open before it navigates, and it
+   * finds the open layer in the DOM. This menu has no `role="menu"` — on purpose,
+   * it does not implement arrow-key navigation — so it says so with an
+   * attribute instead. Without it, backing out of an open 删除组合 menu took the
+   * page away underneath it, or exited the app with the menu still on screen.
+   */
+  it('打开的操作菜单让安卓返回键找得到，并被 Escape 关掉', async () => {
+    renderAt('/portfolios/p1')
+    await waitFor(() => expect(screen.getByText('核心组合')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
+
+    expect(screen.getByRole('button', { name: /删除组合/ })).toBeInTheDocument()
+    expect(document.querySelector('[data-back-dismissable]')).not.toBeNull()
+
+    // The same event useAndroidBack dispatches.
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    await waitFor(() => expect(document.querySelector('[data-back-dismissable]')).toBeNull())
+  })
+
   // Buttons, not links: each URL needs a short-lived ticket fetched first, so the
   // session token never reaches a query string nginx would log.
   it('offers JSON and CSV exports', async () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -79,6 +79,27 @@ describe('CommandPalette', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByPlaceholderText(/跳转/)).toBeNull()
     expect(screen.getByText('HOME')).toBeInTheDocument()
+  })
+
+  /**
+   * The Android back gesture closes the topmost layer by dispatching Escape at
+   * the document, and it finds that layer in the DOM. This overlay has no role
+   * and no Radix `data-state`, so it says so with an attribute — and its Escape
+   * handling has to sit somewhere a dispatched event reaches, which the input's
+   * own `onKeyDown` is not. Before this, a back swipe out of the palette
+   * navigated the page away underneath it, or exited the app.
+   */
+  it('安卓返回键找得到它，并且 document 上派发的 Escape 能关掉它', async () => {
+    const user = userEvent.setup()
+    renderPalette()
+    await user.keyboard('{Control>}k{/Control}')
+    await screen.findByPlaceholderText(/跳转/)
+    expect(document.querySelector('[data-back-dismissable]')).not.toBeNull()
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+
+    await waitFor(() => expect(screen.queryByPlaceholderText(/跳转/)).toBeNull())
+    expect(document.querySelector('[data-back-dismissable]')).toBeNull()
   })
 
   // A code-shaped query always keeps the 标的 row (see 标的跳转 below), so the

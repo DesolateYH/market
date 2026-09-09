@@ -33,6 +33,28 @@ function renderWith(tasks: Task[], overrides: Partial<TaskCenterValue> = {}) {
 afterEach(() => cleanup())
 
 describe('TaskCenter', () => {
+  /**
+   * The open panel is a layer over the page, and on Android the back gesture
+   * closes the topmost layer before it navigates — by dispatching Escape and
+   * finding the layer in the DOM. This one had neither a marker nor an Escape
+   * listener, so a back swipe took the page away while 取消 / 重试 stayed on
+   * screen over the new one.
+   */
+  it('打开的面板让安卓返回键找得到，并被 Escape 关掉', async () => {
+    renderWith([
+      { id: 'a', type: 'portfolio_analysis', label: '组合分析', status: 'running', created_at: 1, can_retry: false },
+    ])
+    fireEvent.click(screen.getByRole('button', { name: /任务/ }))
+    expect(screen.getByText('组合分析')).toBeInTheDocument()
+    expect(document.querySelector('[data-back-dismissable]')).not.toBeNull()
+
+    // The same event useAndroidBack dispatches.
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    await waitFor(() => expect(screen.queryByText('组合分析')).toBeNull())
+    expect(document.querySelector('[data-back-dismissable]')).toBeNull()
+  })
+
   it('shows active count when there are running tasks', () => {
     renderWith([
       { id: 'a', type: 'portfolio_analysis', label: '组合分析', status: 'running', created_at: 1, can_retry: false },

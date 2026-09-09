@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 // shared with use-app-update.ts — two competing `declare global` blocks would
 // not compile.
 import '@/mobile/bridge'
+import { DISMISSABLE_LAYER } from '@/mobile/dismissable-layer'
 
 /**
  * Makes the Android back gesture mean what it means in every other Android app.
@@ -16,9 +17,12 @@ import '@/mobile/bridge'
  *
  * The order below is the one Android users already expect:
  *
- *   1. An open sheet or dialog closes. This is the case that made the bug so
+ *   1. An open overlay closes: a sheet, a dialog, a row's `⋯` menu, or one of
+ *      the layers this app built by hand. This is the case that made the bug so
  *      easy to hit — the assistant is a full-screen sheet, so a back swipe out
  *      of it quit the app rather than returning to the page underneath.
+ *      Which layers count, and the rule that only one of them closes, live in
+ *      `dismissable-layer.ts`.
  *   2. Otherwise go back a page, if there is one.
  *   3. Only at the first history entry does back leave the app.
  *
@@ -42,7 +46,7 @@ export function useAndroidBack(): void {
       const handle = await app.addListener('backButton', ({ canGoBack }) => {
         // Radix marks the content of each open layer; the last one in the
         // document is the topmost, which is the one Escape will close.
-        if (document.querySelector('[role="dialog"][data-state="open"]')) {
+        if (document.querySelector(DISMISSABLE_LAYER)) {
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
           return
         }
