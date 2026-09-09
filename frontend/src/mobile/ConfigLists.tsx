@@ -25,7 +25,7 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
         <button
           type="button"
           aria-label={label}
-          className="-mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
+          className="-mt-0.5 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
         >
           <MoreHorizontal className="size-4" />
         </button>

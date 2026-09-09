@@ -43,7 +43,7 @@ export function RunHistoryList({ runs, hrefOf, onDelete, deleteDisabled }: {
             aria-label={`删除 ${formatDateTime(run.started_at)} 的分析记录`}
             disabled={deleteDisabled}
             onClick={() => onDelete(run)}
-            className="mt-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent disabled:opacity-50"
+            className="mt-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent disabled:opacity-50"
           >
             <Trash2 className="size-4" />
           </button>

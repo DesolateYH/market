@@ -64,7 +64,7 @@ function NotificationRow({ notification, to, onDelete }: {
         type="button"
         aria-label={`删除通知 ${notification.title}`}
         onClick={() => onDelete(notification)}
-        className="mt-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
+        className="mt-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
       >
         <Trash2 className="size-4" />
       </button>

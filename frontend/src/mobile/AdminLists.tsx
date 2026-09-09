@@ -165,7 +165,7 @@ export function AccountList({ accounts, onConfigure, onResetPassphrase, onDelete
               <button
                 type="button"
                 aria-label={`${account.name} 的操作`}
-                className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
               >
                 <MoreHorizontal className="size-4" />
               </button>

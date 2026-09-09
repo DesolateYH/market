@@ -72,7 +72,7 @@ function TradeRow({ trade, onEdit, onDelete, editing, deleteDisabled }: {
         aria-label={`删除 ${label}`}
         disabled={deleteDisabled}
         onClick={() => onDelete(trade)}
-        className="mt-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent disabled:opacity-50"
+        className="mt-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent disabled:opacity-50"
       >
         <Trash2 className="size-4" />
       </button>
