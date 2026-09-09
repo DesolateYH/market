@@ -45,10 +45,26 @@
 或者把三个手写浮层都改写成 Radix 的 `DismissableLayer`。前者要 hook 进 Radix 内部，后者是一次
 真正的重构，都超出"顺手修"的范围。
 
-### 6. 守卫看不见 `className={cn(...)}`
-四条读 class 列表的守卫（dark-mode-colors / fixed-backdrop-blur / markdown-typography / ios-zoom）
-只从字面量 `className="…"` 里取 class，而全仓有 **108 处** `className={cn(...)}` —— 包括催生
-`fixed-backdrop-blur` 那条规则的 `AppLayout.tsx` 本身。也就是说规则查不到自己的起因文件。
-活体违规：`pages/LoginEventsPage.tsx:23` 的 `TYPE_CLASS` 常量表（`text-green-600` / `text-red-600`，全文件无 `dark:`）。
-**该怎么做**：把 class 提取从"正则抓字面量"改成 token 级全文件扫描，或接一个真正的 JSX 解析。
-（backlog id 13 / 22，本批没轮到。）
+### 6. 提取器仍然看不见的 class 写法
+四条读 class 列表的守卫现在走共享的 `frontend/src/lib/class-lists.ts`（能看见 `cn(...)`、模板串、
+三元、`Record<K, string>` class 表）。**仍然看不见**的，按"以后可能咬人"排序：
+
+- **`cva` 映射**：`components/ui/button-variants.ts` 的 variants/size 表既不挂在 `className=` 上、
+  也不是 `Record<K, string>`。这是全 App 唯一定义按钮触控高度的地方，把 `max-md:h-11` 删掉不会有任何规则报警。
+- **值套一层对象的表**：`lib/severity.ts` 的 `Record<string, SeverityStyle>`（class 藏在 `cls` 字段里）。
+  它自己带 `dark:`，今天没事。
+- **函数返回/字符串拼出来的 class**：`lib/gain-loss.ts` 的 `gainLossClass()`、`lib/run-labels.ts` 的状态色。
+  今天只返回主题 token，明天有人在那儿写 `text-green-600` 抓不到。
+- **单词型 class 表**（`{ a: 'markdown' }`）：为了不把中文 label 表误判成 class 表而刻意跳过。
+- **`classLists` 的返回顺序**不是源码顺序（属性项全在表项之前）。`ios-zoom` 用「标签后第一条 class 列表」
+  做配对，理论上可能越过一个更近的表。今天没有标签离表足够近；真出现就在 `classLists` 里按 `index` 排序。
+
+**该怎么做**：接一个真正的 JSX/TS 解析（`ts-morph` 或 `@babel/parser`）替掉正则近似。
+那是一次独立的投入，不适合顺手做。
+
+### 7. 手机图标按钮放大到 44px 之后的视觉尾巴
+`frontend/src/mobile/` 下 7 处图标按钮从 36px 改成 44px（commit 601484d），两个已知的视觉级副作用没动：
+- 图标相对行首文字**下移约 4px**（那几个 `mt-2` / `-mt-0.5` / `mt-0.5` 是按 36px 盒子调的）。
+  要抠的话把 `mt-2` 降成 `mt-1` 就能钉回去。
+- `TradeList` 窄屏（320px）上标题的截断预算少了 8px。
+两条都不影响功能，也没有测试拦着它们；留给看得见真机的人判断。
