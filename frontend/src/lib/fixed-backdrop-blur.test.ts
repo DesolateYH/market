@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SOURCES, isTestFile } from './source-scan'
+import { classLists } from './class-lists'
 
 /**
  * Nothing pinned with `fixed` may also carry a backdrop filter.
@@ -23,12 +24,14 @@ import { SOURCES, isTestFile } from './source-scan'
  * The way out is an opaque background. The frost was never legible behind a 56px
  * bar full of icons anyway, and a bar that is sometimes not there costs more than
  * the effect is worth.
+ *
+ * The class lists come from `class-lists.ts`, which unions the arguments of a
+ * `cn(...)` call. That is not a detail: the bar this rule was written for builds
+ * its class list that way, with the pinning in one argument and the frost in a
+ * conditional one — so while the scan read literals only, the rule could not see
+ * the file that produced it.
  */
 
-/** Same shape the other class-list scanners in this directory read. */
-const CLASS_LIST = /className=(?:"([^"]*)"|\{[`'"]([^`'"]*)[`'"]\})/gs
-
-const tokensOf = (list: string) => list.split(/\s+/).filter(Boolean)
 const bare = (token: string) => token.replace(/^(?:[a-z-]+:)+/, '')
 
 describe('viewport-pinned surfaces', () => {
@@ -36,8 +39,8 @@ describe('viewport-pinned surfaces', () => {
     const offenders: string[] = []
     for (const [path, source] of Object.entries(SOURCES)) {
       if (isTestFile(path)) continue
-      for (const match of source.matchAll(CLASS_LIST)) {
-        const tokens = tokensOf(match[1] ?? match[2] ?? '').map(bare)
+      for (const list of classLists(source)) {
+        const tokens = list.tokens.map(bare)
         if (!tokens.includes('fixed')) continue
         const filters = tokens.filter((t) => t.startsWith('backdrop-'))
         if (filters.length > 0) {
@@ -51,8 +54,8 @@ describe('viewport-pinned surfaces', () => {
   it('is actually looking at the pinned elements, not passing on an empty scan', () => {
     const pinned = Object.entries(SOURCES)
       .filter(([path]) => !isTestFile(path))
-      .flatMap(([, source]) => [...source.matchAll(CLASS_LIST)])
-      .filter((match) => tokensOf(match[1] ?? match[2] ?? '').map(bare).includes('fixed'))
+      .flatMap(([, source]) => classLists(source))
+      .filter((list) => list.tokens.map(bare).includes('fixed'))
     expect(pinned.length).toBeGreaterThan(3)
   })
 })

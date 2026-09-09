@@ -20,9 +20,18 @@ const TYPE_LABEL: Record<LoginEventType, string> = {
   logout: '登出',
 }
 
+// The `-400` halves are not decoration: on the dark theme's near-black rows
+// green-600 and red-600 sit around 3.4:1, and "was this login mine or not" is
+// the one thing an audit row has to be readable enough to answer.
+//
+// Literals rather than theme tokens because this theme has no success/failure
+// pair. `--up` and `--down` are market direction — and `--up` is red here, the
+// way a Chinese market colours a rise — so 「登录成功」 in `text-up` would be a
+// red success. `text-destructive` is for an action with consequences, not for
+// the outcome recorded in a log row.
 const TYPE_CLASS: Record<LoginEventType, string> = {
-  login_success: 'text-green-600',
-  login_failure: 'text-red-600',
+  login_success: 'text-green-600 dark:text-green-400',
+  login_failure: 'text-red-600 dark:text-red-400',
   logout: 'text-muted-foreground',
 }
 

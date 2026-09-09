@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SOURCES, isTestFile } from './source-scan'
+import { classLists } from './class-lists'
 
 /**
  * Rendered markdown goes through the `markdown` utility, never through `prose`.
@@ -16,20 +17,12 @@ import { SOURCES, isTestFile } from './source-scan'
  * `markdown` is this project's own utility, written for exactly this and already
  * used by every report surface.
  *
- * The source text comes from `source-scan.ts`, shared by every rule here.
+ * The source text comes from `source-scan.ts`, shared by every rule here, and
+ * the class lists from `class-lists.ts` — this rule kept its own literal-only
+ * extractor, which would have read past a `prose` class inside a `cn(...)` call
+ * and past a markdown container written the same way.
  */
 
-/** Every class list in a file: `className="…"`, `'…'`, or a `{`…`}` template. */
-function classLists(source: string): string[] {
-  const out: string[] = []
-  const pattern = /class(?:Name)?=(?:"([^"]*)"|'([^']*)'|\{`([^`]*)`\})/g
-  for (const match of source.matchAll(pattern)) {
-    out.push(match[1] ?? match[2] ?? match[3] ?? '')
-  }
-  return out
-}
-
-const tokensOf = (list: string) => list.split(/\s+/).filter(Boolean)
 const isProse = (token: string) => /^(?:[a-z-]+:)?prose(?:-[a-z0-9]+)*$/.test(token)
 
 describe('rendered markdown', () => {
@@ -38,7 +31,7 @@ describe('rendered markdown', () => {
     for (const [path, source] of Object.entries(SOURCES)) {
       if (isTestFile(path)) continue
       for (const list of classLists(source)) {
-        const dead = tokensOf(list).filter(isProse)
+        const dead = list.tokens.filter(isProse)
         if (dead.length > 0) {
           offenders.push(`${path} — ${dead.join(' ')} emits nothing; use the \`markdown\` utility`)
         }
@@ -53,7 +46,7 @@ describe('rendered markdown', () => {
       if (isTestFile(path)) continue
       const renders = (source.match(/<ReactMarkdown[\s>]/g) ?? []).length
       if (renders === 0) continue
-      const containers = classLists(source).filter((list) => tokensOf(list).includes('markdown')).length
+      const containers = classLists(source).filter((list) => list.tokens.includes('markdown')).length
       if (containers < renders) {
         offenders.push(`${path} — ${renders} <ReactMarkdown>, ${containers} markdown container(s)`)
       }
