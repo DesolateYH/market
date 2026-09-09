@@ -84,3 +84,68 @@ describe('MorePage', () => {
     expect(screen.getByText('管理员')).toBeInTheDocument()
   })
 })
+
+/**
+ * The page has to survive not knowing yet.
+ *
+ * `useAuth().user` is null until `/auth/me` answers, and every question this
+ * page asks of it — the name, `role === 'admin'` — answers falsy for a null
+ * user exactly the way it answers for a nameless normal user. So the untested
+ * state is not "blank": it is a page that signs the account with an empty bold
+ * line, tells the reader they are a 普通用户 before anyone has said so, and
+ * leaves out the whole 管理 group only to splice it in once the answer lands.
+ */
+describe('MorePage before /auth/me answers', () => {
+  afterEach(cleanup)
+
+  // Its own stub: the suite above is about a user that has already been read,
+  // and the whole point here is the window before that.
+  function renderPending() {
+    const authStub: AuthContextValue = {
+      user: null,
+      status: 'loading',
+      login: vi.fn(),
+      logout: vi.fn(),
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
+      <ThemeProvider>
+        <QueryClientProvider client={qc}>
+          <AuthContext.Provider value={authStub}>
+            <MemoryRouter>
+              <MorePage />
+            </MemoryRouter>
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      </ThemeProvider>,
+    )
+  }
+
+  // `role="status"` is a live region, so it takes no name from its content —
+  // the announcement is the off-screen label, which is what a reader hears.
+  it('says it is still reading rather than naming a role nobody granted', async () => {
+    renderPending()
+    expect(await screen.findByText('加载中')).toBeInTheDocument()
+    expect(screen.queryByText('普通用户')).toBeNull()
+    expect(screen.queryByText('管理员')).toBeNull()
+  })
+
+  // Whether there is a 管理 group at all is the answer being waited on, and a
+  // menu that grows a card after it is on screen is one the reader has already
+  // started reading.
+  it('holds the menu back instead of laying it out as a non-admin', () => {
+    renderPending()
+    expect(screen.queryByText('快速分析')).toBeNull()
+    expect(screen.queryByText('账号管理')).toBeNull()
+  })
+
+  // The placeholder must be a window, not a wall: a fix that never takes it
+  // down passes the two cases above and shows nobody their menu.
+  it('gives way to the real name, role and menu once the answer lands', () => {
+    renderMore('admin')
+    expect(screen.getByText('tester')).toBeInTheDocument()
+    expect(screen.getByText('管理员')).toBeInTheDocument()
+    expect(screen.getByText('账号管理')).toBeInTheDocument()
+    expect(screen.queryByText('加载中')).toBeNull()
+  })
+})
