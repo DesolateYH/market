@@ -567,3 +567,67 @@ describe('PortfoliosPage 归档', () => {
     })
   })
 })
+
+describe('PortfoliosPage 全部归档后的空态', () => {
+  beforeEach(() => {
+    vi.mocked(getQuotes).mockResolvedValue({})
+    vi.mocked(listRealizedByPortfolio).mockResolvedValue([])
+    vi.mocked(listPortfolios).mockResolvedValue([
+      { id: 'p1', name: '去年那本', description: '', cash_amount: 0, risk_profile: 'balanced',
+        holdings_count: 0, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0,
+        archived_at: '2026-05-01T00:00:00Z' },
+      { id: 'p2', name: '前年那本', description: '', cash_amount: 0, risk_profile: 'balanced',
+        holdings_count: 0, invested_amount: 0, holdings: [], created_at: 0, updated_at: 0,
+        archived_at: '2026-01-01T00:00:00Z' },
+    ] as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The list renders the un-archived books, so an empty case judged by the whole
+  // response never fires here: the page went blank with nothing on it but a
+  // toggle, and nothing saying why.
+  it('说清是因为全部归档，而不是留一片空白', async () => {
+    renderPage()
+
+    expect(await screen.findByText('在用的组合都已归档')).toBeInTheDocument()
+    expect(screen.getByText(/还留着持仓和流水/)).toBeInTheDocument()
+  })
+
+  // The toggle is the only way back to those books, so it has to survive the
+  // empty state rather than be replaced by it.
+  it('「显示已归档」还在，点开就看得到那些账', async () => {
+    renderPage()
+    await screen.findByText('在用的组合都已归档')
+
+    const toggle = screen.getByRole('button', { name: /显示已归档 2 本/ })
+    fireEvent.click(toggle)
+
+    expect(await screen.findByText('去年那本')).toBeInTheDocument()
+    expect(screen.queryByText('在用的组合都已归档')).toBeNull()
+  })
+
+  // Same hole on a phone, where the list is rows rather than cards — and where
+  // the blank screen is the whole screen.
+  it('在手机上也说清原因', async () => {
+    await withMobileViewport(async () => {
+      renderPage()
+
+      expect(await screen.findByText('在用的组合都已归档')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /显示已归档 2 本/ })).toBeInTheDocument()
+    })
+  })
+
+  // Telling someone with two retired books to create their first one hides their
+  // history behind a message that is simply wrong — and the reverse is just as
+  // wrong for a new account.
+  it('一本都没有时还是引导新建，不提归档', async () => {
+    vi.mocked(listPortfolios).mockResolvedValue([] as never)
+    renderPage()
+
+    expect(await screen.findByText(/还没有组合/)).toBeInTheDocument()
+    expect(screen.queryByText('在用的组合都已归档')).toBeNull()
+  })
+})

@@ -196,8 +196,22 @@ export function PortfoliosPage() {
         : <Skeleton className="h-32 w-full" />)}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
 
-      {data && data.length === 0 && (
-        <EmptyState icon={<Briefcase className="h-8 w-8" />} title="还没有组合。点击「新建组合」开始。" />
+      {/* Judged by the rows that actually render, not by the whole response:
+          archive every book and data.length is still non-zero, so the page went
+          blank with nothing on it but the 显示已归档 toggle and no word on why.
+          Every book archived is also not the same as never having had one —
+          telling someone with retired books to create their first one hides
+          their history behind a message that is simply wrong. */}
+      {data && visible.length === 0 && (
+        archivedCount > 0 ? (
+          <EmptyState
+            icon={<Briefcase className="h-8 w-8" />}
+            title="在用的组合都已归档"
+            hint={`已归档的 ${archivedCount} 本还留着持仓和流水，点下面的「显示已归档」就能展开。`}
+          />
+        ) : (
+          <EmptyState icon={<Briefcase className="h-8 w-8" />} title="还没有组合。点击「新建组合」开始。" />
+        )
       )}
 
       {/* Transposed on a phone: eight columns at minWidth={640} put 今日, 已实现
