@@ -72,13 +72,26 @@ export function TaskCenter() {
         // this is how the back gesture knows there is a layer to close first.
         <div
           data-back-dismissable
-          className="mb-2 max-h-[60vh] overflow-auto rounded-lg border border-border bg-card shadow-lg"
+          // dvh rather than vh, for the reason dialog.tsx spells out: on a phone
+          // 100vh is the large viewport — the height once the address bar has
+          // scrolled away — so 60vh was more than 60% of what you can actually
+          // see while the bar is still up, which is the state you open this in.
+          //
+          // overscroll-contain because this is not a Radix modal: nothing locks
+          // the body, so a flick that hit the end of the task list handed the
+          // rest of itself to the page underneath and scrolled that away, with
+          // 取消 / 重试 left floating over whatever came into view.
+          className="mb-2 max-h-[60dvh] overflow-auto overscroll-contain rounded-lg border border-border bg-card shadow-lg"
         >
           <div className="flex items-center justify-between border-b border-border px-3 py-2 text-sm font-medium">
             <span>任务</span>
             {tasks.length > 0 && (
               <button
-                className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+                // max-md:min-h-11: bare text is about 20px tall, and this panel
+                // is the only place on a phone where these actions exist. min-h
+                // rather than h so a wrapped label at a large system font size
+                // grows the button instead of spilling out of it.
+                className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground disabled:opacity-50 max-md:min-h-11"
                 disabled={pending.has('clear-finished')}
                 onClick={() => run('clear-finished', () => clearFinished())}
               >
@@ -115,10 +128,14 @@ export function TaskCenter() {
                   {t.status === 'failed' && t.error && (
                     <p className="mt-1 truncate text-xs text-destructive">{t.error}</p>
                   )}
+                  {/* max-md:min-h-11 on each: cancelling a running analysis is
+                      what this panel is for, and on a phone it meant hitting a
+                      20px line of text. Desktop keeps the text-sized target —
+                      a pointer is one pixel wide. */}
                   <div className="mt-1 flex gap-3 text-xs">
                     {(t.status === 'running' || t.status === 'queued') && (
                       <button
-                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50 max-md:min-h-11"
                         disabled={pending.has(`cancel:${t.id}`)}
                         onClick={() => run(`cancel:${t.id}`, () => cancel(t.id))}
                       >
@@ -128,7 +145,7 @@ export function TaskCenter() {
                     )}
                     {t.can_retry && (
                       <button
-                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50 max-md:min-h-11"
                         disabled={pending.has(`retry:${t.id}`)}
                         onClick={() => run(`retry:${t.id}`, () => retry(t.id))}
                       >
@@ -138,7 +155,7 @@ export function TaskCenter() {
                     )}
                     {(t.status === 'succeeded' || t.status === 'failed' || t.status === 'canceled') && (
                       <button
-                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50 max-md:min-h-11"
                         disabled={pending.has(`clear:${t.id}`)}
                         onClick={() => run(`clear:${t.id}`, () => clear(t.id))}
                       >

@@ -55,6 +55,50 @@ describe('TaskCenter', () => {
     expect(document.querySelector('[data-back-dismissable]')).toBeNull()
   })
 
+  /**
+   * `100vh` on a phone is the *large* viewport — the height with the address bar
+   * collapsed — so a `60vh` panel is taller than 60% of what is on screen while
+   * the bar is still up, which is the state you open it in. `dialog.tsx` argues
+   * the same case for its own max-height.
+   *
+   * And this panel is not a Radix modal: nothing locks the body, so flicking the
+   * task list past its end handed the rest of the swipe to the page underneath
+   * and scrolled that away — with 取消 / 重试 still floating over it.
+   */
+  it('面板按可见视口限高，滚到底不带动背后的页面', () => {
+    renderWith([
+      { id: 'a', type: 'portfolio_analysis', label: '组合分析', status: 'running', created_at: 1, can_retry: false },
+    ])
+    fireEvent.click(screen.getByRole('button', { name: /任务/ }))
+    const panel = document.querySelector('[data-back-dismissable]')
+    expect(panel).not.toBeNull()
+    // Token-wise, or `not.toContain('max-h-[60vh]')` passes on the substring of
+    // `max-h-[60dvh]`… which is the very class it is meant to rule out.
+    const classes = panel!.className.split(/\s+/)
+    expect(classes).toContain('max-h-[60dvh]')
+    expect(classes).not.toContain('max-h-[60vh]')
+    expect(classes).toContain('overscroll-contain')
+  })
+
+  /**
+   * Cancelling a running analysis is the one thing this panel exists for, and
+   * these were bare `text-xs` labels about 20px tall, sitting 12px from the next
+   * one. `button-variants.ts` explains why a phone gets 44px.
+   */
+  it('手机上任务操作是 44px 的触控目标', () => {
+    renderWith([
+      { id: 'a', type: 'portfolio_analysis', label: '组合分析', status: 'running', created_at: 1, can_retry: true },
+      { id: 'b', type: 'quick_analysis', label: '快速分析', status: 'failed', created_at: 2, can_retry: false },
+    ])
+    fireEvent.click(screen.getByRole('button', { name: /任务/ }))
+    for (const name of ['清除已完成', '取消', '重试', '清除']) {
+      const classes = screen.getByRole('button', { name }).className.split(/\s+/)
+      // `min-h-11` unprefixed would be the desktop too; the token has to carry
+      // the `max-md:`.
+      expect(classes, name).toContain('max-md:min-h-11')
+    }
+  })
+
   it('shows active count when there are running tasks', () => {
     renderWith([
       { id: 'a', type: 'portfolio_analysis', label: '组合分析', status: 'running', created_at: 1, can_retry: false },
