@@ -1,5 +1,6 @@
 import { toast } from 'sonner'
 import type { RecommendationAction } from './recommendation-api'
+import { copyText } from './copy-text'
 import { formatMoney } from './format-number'
 
 const LABEL = { buy: '买入', sell: '卖出' } as const
@@ -18,10 +19,6 @@ export function tradeListText(actions: RecommendationAction[]): string {
 }
 
 export async function copyTradeList(actions: RecommendationAction[]) {
-  try {
-    await navigator.clipboard.writeText(tradeListText(actions))
-    toast.success('已复制交易清单')
-  } catch {
-    toast.error('复制失败，请手动选择内容复制')
-  }
+  if (await copyText(tradeListText(actions))) toast.success('已复制交易清单')
+  else toast.error('复制失败，请手动选择内容复制')
 }

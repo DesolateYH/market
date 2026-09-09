@@ -27,21 +27,60 @@ describe('reportForExport', () => {
 })
 
 describe('copyReportMarkdown', () => {
+  const setClipboard = (value: unknown) =>
+    Object.defineProperty(navigator, 'clipboard', { value, configurable: true })
+
+  // What the fallback actually handed to the copy command. The staging field
+  // only exists for the length of that call, so it has to be read from inside.
+  function stubExecCommand(result = true) {
+    const staged: string[] = []
+    Object.defineProperty(document, 'execCommand', {
+      value: vi.fn(() => {
+        staged.push(document.querySelector('textarea')?.value ?? '')
+        return result
+      }),
+      configurable: true,
+    })
+    return staged
+  }
+
   beforeEach(() => vi.clearAllMocks())
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'execCommand')
+    Reflect.deleteProperty(navigator, 'clipboard')
+  })
 
   it('copies and confirms', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    setClipboard({ writeText })
     await copyReportMarkdown('# 报告')
     expect(writeText).toHaveBeenCalledWith(reportForExport('# 报告'))
     expect(vi.mocked(toast.success)).toHaveBeenCalled()
   })
 
-  it('tells the user to copy by hand when the clipboard is blocked', async () => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
-      configurable: true,
-    })
+  // The Android shell loads the app over plain http, which is not a secure
+  // context, so in the shell there is no clipboard object to write to at all.
+  it('still copies when the shell has no clipboard', async () => {
+    setClipboard(undefined)
+    const staged = stubExecCommand()
+    await copyReportMarkdown('# 报告')
+    expect(staged).toEqual([reportForExport('# 报告')])
+    expect(vi.mocked(toast.success)).toHaveBeenCalled()
+    expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
+  })
+
+  it('still copies when the clipboard write is refused', async () => {
+    setClipboard({ writeText: vi.fn().mockRejectedValue(new Error('denied')) })
+    const staged = stubExecCommand()
+    await copyReportMarkdown('# 报告')
+    expect(staged).toEqual([reportForExport('# 报告')])
+    expect(vi.mocked(toast.success)).toHaveBeenCalled()
+    expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
+  })
+
+  it('tells the user to copy by hand only once the fallback has failed too', async () => {
+    setClipboard(undefined)
+    stubExecCommand(false)
     await copyReportMarkdown('# 报告')
     expect(vi.mocked(toast.error)).toHaveBeenCalled()
   })

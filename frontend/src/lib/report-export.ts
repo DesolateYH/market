@@ -1,6 +1,7 @@
 import { toast } from 'sonner'
 
 import { AI_DISCLAIMER, DISCLAIMER_MARKER } from './ai-disclaimer'
+import { copyText } from './copy-text'
 
 /**
  * reportForExport is the report as it should leave the app.
@@ -15,12 +16,8 @@ export function reportForExport(report: string): string {
 }
 
 export async function copyReportMarkdown(report: string) {
-  try {
-    await navigator.clipboard.writeText(reportForExport(report))
-    toast.success('已复制报告 Markdown')
-  } catch {
-    toast.error('复制失败，请手动选择内容复制')
-  }
+  if (await copyText(reportForExport(report))) toast.success('已复制报告 Markdown')
+  else toast.error('复制失败，请手动选择内容复制')
 }
 
 export function downloadReportMarkdown(report: string, filenamePrefix = '分析报告') {
