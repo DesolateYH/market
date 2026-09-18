@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { formatMetricValue } from '@/lib/format-number'
 import { severityStyle } from '@/lib/severity'
 import { METRIC_LABELS, type AlertRule } from '@/lib/alert-api'
 import { ListSection } from './ListSection'
@@ -61,7 +62,7 @@ export function AlertRuleList({ rules, portfolioNameOf, noteOf, channelText, onT
                 </div>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                   {METRIC_LABELS[rule.metric]}{rule.code ? ` · ${rule.code}` : ''} ·{' '}
-                  {rule.comparator === 'lt' ? '低于' : '高于'} {rule.threshold}
+                  {rule.comparator === 'lt' ? '低于' : '高于'} {formatMetricValue(rule.threshold)}
                   {portfolio ? ` · ${portfolio}` : ''}
                 </p>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">{channelText(rule)}</p>

@@ -14,6 +14,7 @@ import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { ALERT_EXPORT_CAP, alertEventsExportUrl, listAlertEvents, listAlerts, type AlertEvent } from '@/lib/alert-api'
 import { listPortfolios } from '@/lib/portfolio-api'
 import { formatDateTime } from '@/lib/format-date'
+import { formatMetricValue } from '@/lib/format-number'
 import { openDownload } from '@/lib/auth-token'
 
 const severityLabels: Record<string, string> = { info: '信息', warning: '警告', critical: '严重' }
@@ -208,8 +209,10 @@ export function AlertEventsPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{ev.message}</TableCell>
-                    <TableCell className="tabular-nums">{ev.observed_value}</TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">{ev.threshold}</TableCell>
+                    <TableCell className="tabular-nums">{formatMetricValue(ev.observed_value)}</TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">
+                      {formatMetricValue(ev.threshold)}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

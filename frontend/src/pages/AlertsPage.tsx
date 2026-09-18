@@ -12,6 +12,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { AlertRuleList } from '@/mobile/AlertRuleList'
 import { ListSkeleton } from '@/mobile/ListSkeleton'
 import { formatDateTime } from '@/lib/format-date'
+import { formatMetricValue } from '@/lib/format-number'
 import {
   ALERT_FIRED_WINDOW_DAYS,
   METRIC_LABELS,
@@ -203,7 +204,7 @@ export function AlertsPage() {
                 ) : null}
               </div>
               <p className="text-muted-foreground">
-                {METRIC_LABELS[rule.metric]}{rule.code ? ` · ${rule.code}` : ''} · {rule.comparator === 'lt' ? '低于' : '高于'} {rule.threshold}
+                {METRIC_LABELS[rule.metric]}{rule.code ? ` · ${rule.code}` : ''} · {rule.comparator === 'lt' ? '低于' : '高于'} {formatMetricValue(rule.threshold)}
               </p>
               <p className="text-xs text-muted-foreground">{channelText(rule)}</p>
               {rule.last_triggered_at ? (

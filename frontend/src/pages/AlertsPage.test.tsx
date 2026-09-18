@@ -311,6 +311,46 @@ describe('AlertsPage 触发频率', () => {
   })
 })
 
+/**
+ * A rule's threshold is `float64` too, and it is not always typed by hand: the
+ * assistant proposes one, and a proposal derived from a position's cost arrives
+ * with every digit the division produced. It is printed in the rule's own
+ * subtitle on both surfaces.
+ */
+describe('AlertsPage 没有除尽的阈值', () => {
+  beforeEach(() => {
+    vi.mocked(listAlerts).mockResolvedValue([
+      {
+        id: 'a1', portfolio_id: 'p1', name: 'drop', metric: 'holding_gain_pct', comparator: 'lt',
+        threshold: -14.666666666666666, code: 'AAPL', severity: 'warning', channels: ['inapp'],
+        cooldown_minutes: 60, enabled: true, created_at: '', updated_at: '',
+      },
+    ] as never)
+    vi.mocked(listPortfolios).mockResolvedValue([{ id: 'p1', name: '核心组合' }] as never)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('在桌面卡片上缩短', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('drop')).toBeInTheDocument())
+    expect(screen.getByText(/低于 -14\.6667$/)).toBeInTheDocument()
+  })
+
+  it('在手机行上一样缩短', async () => {
+    await withMobileViewport(async () => {
+      renderPage()
+      expect(await screen.findByText('drop')).toBeInTheDocument()
+      // The phone row carries the book's name after the threshold, so this one
+      // cannot anchor on the end of the line the way the card's does.
+      expect(screen.getByText(/低于 -14\.6667 · 核心组合/)).toBeInTheDocument()
+      expect(screen.queryByText(/-14\.666666666666666/)).toBeNull()
+    })
+  })
+})
+
 describe('AlertsPage 手机端', () => {
   const rule = {
     id: 'a1', portfolio_id: 'p1', name: 'drop', metric: 'holding_price_abs', comparator: 'lt',

@@ -282,6 +282,25 @@ describe('AlertEventsPage', () => {
     expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull()
   })
 
+  /**
+   * `observed_value` and `threshold` are `float64` on the wire and nothing
+   * rounds them. The alert's own message prints the same figure at `%.2f`, so a
+   * row that fired on a weighted average reads 「组合加权涨跌幅 -12.35%」 above
+   * 「观测 -12.345678901234567」 — seventeen significant digits of a number the
+   * sentence beside it already stated to two.
+   */
+  it('缩短没有除尽的观测值和阈值', async () => {
+    vi.mocked(listAlertEvents).mockResolvedValue([
+      { ...event, observed_value: -12.345678901234567, threshold: -10 },
+    ] as never)
+    renderPage()
+    await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+    expect(screen.getByText('-12.3457')).toBeInTheDocument()
+    expect(screen.queryByText('-12.345678901234567')).toBeNull()
+    // A threshold is typed by hand; -10 does not become -10.0000.
+    expect(screen.getByText('-10')).toBeInTheDocument()
+  })
+
   describe('在手机上', () => {
     // Seven columns at minWidth={760} on a 390px screen: this is the widest table
     // in the app, and it is the one a notification drops you onto.
@@ -296,6 +315,20 @@ describe('AlertEventsPage', () => {
         expect(within(row).getByText('警告')).toBeInTheDocument()
         expect(within(row).getByText(/核心组合 · 茅台跌破 1600/)).toBeInTheDocument()
         expect(within(row).getByText(/观测 1 \/ 阈值 2/)).toBeInTheDocument()
+      })
+    })
+
+    // Same numbers, and the phone is where it costs something: the two figures
+    // share one line with the timestamp, and seventeen digits wrap that line.
+    it('同样缩短观测值和阈值', async () => {
+      vi.mocked(listAlertEvents).mockResolvedValue([
+        { ...event, observed_value: -12.345678901234567, threshold: -10 },
+      ] as never)
+      await withMobileViewport(async () => {
+        renderPage()
+        await waitFor(() => expect(screen.getByText('AAPL 跌破阈值')).toBeInTheDocument())
+        const row = screen.getByRole('link', { name: /AAPL 跌破阈值/ })
+        expect(within(row).getByText(/观测 -12\.3457 \/ 阈值 -10$/)).toBeInTheDocument()
       })
     })
 

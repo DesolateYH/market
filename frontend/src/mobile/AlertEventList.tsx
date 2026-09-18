@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { AlertEvent } from '@/lib/alert-api'
 import { formatDateTime } from '@/lib/format-date'
+import { formatMetricValue } from '@/lib/format-number'
 import { severityStyle } from '@/lib/severity'
 import { cn } from '@/lib/utils'
 import { ListSection } from './ListSection'
@@ -42,7 +43,8 @@ function EventRow({ event, portfolioName, ruleName, ruleExists }: {
           history off the screen, and the first two lines carry the figure. */}
       <p className="mt-1 line-clamp-2 text-sm text-foreground">{event.message}</p>
       <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-        {formatDateTime(event.fired_at)} · 观测 {event.observed_value} / 阈值 {event.threshold}
+        {formatDateTime(event.fired_at)} · 观测 {formatMetricValue(event.observed_value)} / 阈值{' '}
+        {formatMetricValue(event.threshold)}
       </p>
     </>
   )
