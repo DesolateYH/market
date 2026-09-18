@@ -133,7 +133,19 @@ export function useAppUpdate(): {
 
   const dismiss = useCallback(() => {
     setState((prev) => {
-      if (prev.phase !== 'available' && prev.phase !== 'error') return prev
+      // Only a running download refuses to close: it has no native cancel, and
+      // the resolve that follows sets 'installing' regardless, so the prompt
+      // would come back on its own.
+      //
+      // 'installing' is not in flight — downloadAndInstall resolves as soon as
+      // the installer intent is fired, and that installer is a separate activity
+      // on top of this one. Nothing transitions out of 'installing', so anyone
+      // reading this dialog has already left the installer behind — cancelled
+      // it, or come back past it through recents — and refusing to close it
+      // stranded the shell in a terminal phase with the back gesture as its
+      // only navigation. Closing the dialog does not cancel an install that is
+      // genuinely running; the system owns that from the moment the intent fires.
+      if (prev.phase === 'idle' || prev.phase === 'downloading') return prev
       sessionStorage.setItem(DISMISSED_KEY, String(prev.info.versionCode))
       return { phase: 'idle' }
     })

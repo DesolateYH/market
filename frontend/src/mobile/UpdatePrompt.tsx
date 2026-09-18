@@ -6,10 +6,10 @@ import { useAppUpdate } from '@/mobile/use-app-update'
  * The shell-update dialog. Renders nothing outside the Android shell — the hook
  * only ever leaves 'idle' when the native bridge is present.
  *
- * The dialog is controlled: while a download or install is in flight the X (and
- * the Android back gesture, which arrives as Escape) route through dismiss(),
- * which ignores them, so the progress view cannot be closed out from under the
- * download.
+ * The dialog is controlled: while the download is running the X (and the Android
+ * back gesture, which arrives as Escape) route through dismiss(), which ignores
+ * them, so the progress view cannot be closed out from under the download. Once
+ * the system installer has been launched they close it again — see dismiss().
  */
 export function UpdatePrompt() {
   const { state, update, dismiss } = useAppUpdate()

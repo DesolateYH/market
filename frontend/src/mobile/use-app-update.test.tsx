@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { UpdatePrompt } from './UpdatePrompt'
+import { DISMISSABLE_LAYER } from './dismissable-layer'
 
 type ProgressHandler = (event: { percent: number }) => void
 
@@ -154,5 +155,61 @@ describe('UpdatePrompt', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '重试' }))
     await waitFor(() => expect(bridge.downloadAndInstall).toHaveBeenCalledTimes(2))
+  })
+})
+
+/**
+ * The system installer is a separate activity the user can cancel. When they do,
+ * the app comes back to the foreground still in 'installing' — a phase nothing
+ * transitions out of — and the prompt has to be closable or the shell is stuck:
+ * the back gesture is its only navigation.
+ */
+describe('UpdatePrompt 安装阶段', () => {
+  async function reachInstalling() {
+    const bridge = stubBridge('1')
+    stubManifest()
+    render(<UpdatePrompt />)
+    await userEvent.click(await screen.findByRole('button', { name: '立即更新' }))
+    await waitFor(() => expect(bridge.downloadAndInstall).toHaveBeenCalled())
+    return bridge
+  }
+
+  it('返回手势能关掉已拉起安装器的弹层', async () => {
+    const bridge = await reachInstalling()
+    // downloadAndInstall resolves as soon as the installer intent is fired
+    // (AppUpdatePlugin startActivity then call.resolve), so 'installing' means
+    // "the installer was launched", not "an install is running".
+    bridge.resolve()
+    expect(await screen.findByText(/正在拉起系统安装界面/)).toBeTruthy()
+
+    // The back handler only dispatches Escape when it finds an open layer.
+    expect(document.querySelector(DISMISSABLE_LAYER)).not.toBeNull()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+
+    await waitFor(() => expect(screen.queryByText(/发现新版本/)).toBeNull())
+  })
+
+  it('安装阶段的关闭按钮能关掉弹层', async () => {
+    const bridge = await reachInstalling()
+    bridge.resolve()
+    expect(await screen.findByText(/正在拉起系统安装界面/)).toBeTruthy()
+
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }))
+    await waitFor(() => expect(screen.queryByText(/发现新版本/)).toBeNull())
+  })
+
+  it('下载还在跑的时候关不掉', async () => {
+    // The counterpart: the native download has no cancel, and resolving it later
+    // sets 'installing' unconditionally, so a prompt dismissed mid-download would
+    // come back on its own with a progress bar nobody asked for.
+    const bridge = await reachInstalling()
+    bridge.fire(42)
+    expect(await screen.findByText(/42%/)).toBeTruthy()
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }))
+
+    expect(screen.getByText(/发现新版本/)).toBeTruthy()
+    expect(screen.getByText(/42%/)).toBeTruthy()
   })
 })
