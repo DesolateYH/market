@@ -182,7 +182,7 @@ export function CommandPalette() {
               type="button"
               aria-label="关闭"
               onClick={() => setOpen(false)}
-              className="-mr-1 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
+              className="-mr-1 inline-flex size-9 max-md:size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
             >
               <X className="size-4" />
             </button>

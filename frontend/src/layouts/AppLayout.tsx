@@ -135,7 +135,7 @@ function AssistantTrigger() {
       type="button"
       aria-label="AI 助手"
       onClick={openAssistant}
-      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+      className="inline-flex h-9 w-9 max-md:size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
     >
       <MessageSquare className="h-4 w-4" />
     </button>
@@ -158,7 +158,7 @@ function SearchTrigger() {
         type="button"
         onClick={openCommandPalette}
         aria-label="搜索"
-        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground sm:hidden"
+        className="inline-flex h-9 w-9 max-md:size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground sm:hidden"
       >
         <Search className="h-5 w-5" />
       </button>
@@ -182,7 +182,11 @@ function UserMenu() {
           <button
             type="button"
             aria-label="账号菜单"
-            className="inline-flex h-9 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            // `max-md:size-11` and not `max-md:h-11`: below `md` the name span
+            // beside the avatar is `hidden`, so the trigger is icon-only and its
+            // width collapses to 8 + 24 + 8 = 40px. Growing the height alone
+            // ships a 40×44 target in a row whose gap is 2px.
+            className="inline-flex h-9 max-md:size-11 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
           >
             <span className="flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground">
               <User className="size-3.5" />

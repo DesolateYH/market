@@ -15,7 +15,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       onClick={() => setTheme(next)}
       aria-label={`主题：${LABEL[theme]}（点击切换为${LABEL[next]}）`}
       title={`主题：${LABEL[theme]}`}
-      className={cn('inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground', className)}
+      className={cn('inline-flex h-9 w-9 max-md:size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground', className)}
     >
       <Icon className="h-5 w-5" />
     </button>

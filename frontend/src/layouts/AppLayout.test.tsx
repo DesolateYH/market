@@ -245,6 +245,36 @@ describe('AppLayout', () => {
     }
   })
 
+  /**
+   * All three at 44px, on both axes.
+   *
+   * They sit in a `gap-0.5` row — two pixels between one control and the next —
+   * so a target that is short on either axis hands the tap to its neighbour, and
+   * one of the neighbours opens the menu that logs you out.
+   *
+   * Asserted here rather than in `lib/mobile-touch-target.test.ts` because the
+   * account menu's trigger is the shape that rule cannot see: `inline-flex h-9 …
+   * px-2` around a `size-6` avatar carries no width token at all, so a source
+   * scan for a 36px *square* is silent on a control that renders 40×36.
+   */
+  it('gives every phone header control a 44px box on both axes', () => {
+    const restore = useMobileViewport()
+    try {
+      renderLayout('user')
+      const header = screen.getByRole('banner')
+      const controls = [
+        within(header).getByRole('button', { name: '搜索' }),
+        within(header).getByRole('link', { name: '通知' }),
+        within(header).getByRole('button', { name: '账号菜单' }),
+      ]
+      for (const control of controls) {
+        expect(control.className.split(/\s+/)).toContain('max-md:size-11')
+      }
+    } finally {
+      restore()
+    }
+  })
+
   // The same control collapses the rail on a desktop, so it cannot claim to open
   // a menu there.
   it('names the trigger for what it does on a desktop', () => {
