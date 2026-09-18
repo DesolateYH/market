@@ -314,7 +314,10 @@ export function AssistantDrawer() {
           phone, so the desktop's 40px leaves 清空对话 abutting it. */}
       <div className="flex items-center justify-between gap-2 pr-10 max-md:pr-14">
           <SheetTitle className="text-sm font-semibold">AI 助手</SheetTitle>
-          <Button type="button" variant="ghost" size="sm" onClick={forget}>清空对话</Button>
+          {/* The only control in this row, and the only way out of a long
+              conversation. `sm` is 40px below md, so a press aimed at its top
+              edge landed in the gap and did nothing. */}
+          <Button type="button" variant="ghost" size="sm" className="max-md:h-11" onClick={forget}>清空对话</Button>
         </div>
 
         {!aiConfigured && (
@@ -336,7 +339,11 @@ export function AssistantDrawer() {
                   key={suggestion}
                   type="button"
                   disabled={!aiConfigured}
-                  className="block w-full rounded-md border border-border p-2 text-left text-sm hover:bg-accent disabled:opacity-50"
+                  // Four targets stacked 8px apart, and the first thing a new
+                  // reader presses on a phone: p-2 around one line is 38px, and
+                  // a press that misses sends the neighbouring question rather
+                  // than nothing. min-h, not h — these wrap on a narrow screen.
+                  className="flex w-full items-center rounded-md border border-border p-2 text-left text-sm hover:bg-accent disabled:opacity-50 max-md:min-h-11"
                   onClick={() => send(suggestion)}
                 >
                   {suggestion}
@@ -388,6 +395,7 @@ export function AssistantDrawer() {
                   type="button"
                   variant="outline"
                   size="sm"
+                  className="max-md:h-11"
                   onClick={() => sendPicture(picture, 'add_trade')}
                 >
                   这是交易记录
@@ -403,7 +411,7 @@ export function AssistantDrawer() {
               <p className="text-sm text-muted-foreground">
                 已停止：{stopped.message || '（发了一张截图）'}
               </p>
-              <Button type="button" variant="outline" size="sm" onClick={resend}>
+              <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={resend}>
                 重新发送
               </Button>
             </div>
@@ -415,7 +423,7 @@ export function AssistantDrawer() {
                   upstream outage as a comprehension failure sends the user off to
                   rewrite a message that was fine. */}
               <p className="text-sm text-destructive">AI 没连上：{failure}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => send(lastAsked)} disabled={!lastAsked}>
+              <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={() => send(lastAsked)} disabled={!lastAsked}>
                 重试
               </Button>
             </div>
@@ -429,7 +437,18 @@ export function AssistantDrawer() {
             submit()
           }}
         >
-          <label className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-input px-2 text-sm hover:bg-accent focus-within:ring-2 focus-within:ring-ring">
+          {/* A square, written out, because this box had no width of its own.
+              Its one in-flow child is the 16px icon — the file input is sr-only,
+              i.e. absolutely positioned, so it and the gap contributed nothing —
+              which made it 34px wide against a 44px field with an 8px gap: a
+              press 12px right of the icon cleared the label and the gap and
+              opened the keyboard instead of the picker. A height alone would
+              have left that axis exactly as it was.
+
+              Spelled `size-9` rather than left to the padding so that
+              lib/mobile-touch-target.test.ts can finally see it: that scan needs
+              both axes written down before it will judge a box at all. */}
+          <label className="inline-flex size-9 max-md:size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-input text-sm hover:bg-accent focus-within:ring-2 focus-within:ring-ring">
             <ImagePlus className="h-4 w-4" />
             <input
               aria-label="上传截图"
@@ -452,13 +471,15 @@ export function AssistantDrawer() {
             onChange={(event) => setText(event.target.value)}
           />
           {/* The send button becomes the stop button rather than sitting beside
-              one: only one of the two means anything at a given moment. */}
+              one: only one of the two means anything at a given moment.
+              `max-md:h-11` on both: `sm` is 40px below md, and this is the press
+              every turn needs, at the edge of the screen next to a 44px field. */}
           {turn.isPending || upload.isPending ? (
-            <Button type="button" size="sm" variant="outline" onClick={stop}>
+            <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={stop}>
               <Square className="h-4 w-4" /> 停止
             </Button>
           ) : (
-            <Button type="submit" size="sm" disabled={!aiConfigured}>
+            <Button type="submit" size="sm" className="max-md:h-11" disabled={!aiConfigured}>
               <Send className="h-4 w-4" /> 发送
             </Button>
           )}
