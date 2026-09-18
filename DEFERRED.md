@@ -68,3 +68,78 @@
   要抠的话把 `mt-2` 降成 `mt-1` 就能钉回去。
 - `TradeList` 窄屏（320px）上标题的截断预算少了 8px。
 两条都不影响功能，也没有测试拦着它们；留给看得见真机的人判断。
+
+---
+
+# DEFERRED — 第二十三批（web + 手机端同步，5 轮）
+
+## 7. `session-token-scope` 守卫：改写尝试已丢弃，洞还在
+
+`frontend/src/lib/session-token-scope.test.ts` 现在的规则是**关于调用点**的，不是关于值的：
+对每一行 `getToken(`，它把 `lines.slice(i, i+5)` 拼起来，只要窗口里出现字面量 `Authorization` 就放行。
+仓库里三个真实调用点（`lib/http.ts:27`、`lib/stream-post.ts:30`、`lib/task-api.ts:10`）都是
+`const token = getToken()` 紧接着下一行建 header，所以窗口在第二行就被满足，**该绑定此后做了什么完全没有被读**。
+下面七种形状今天全部静默通过：token 拼进 URL 模板、塞进 query 参数、写进日志、放进 `postMessage`、
+出现在第五行之后、所在行的 `Authorization` 只是行尾注释、`${token ?? ''}`。
+
+**本批做过一次改写并丢弃了。** 改写把规则从「跟调用点」换成「跟绑定」：收集 `… = getToken()` 绑定的名字，
+然后要求每一条提到该名字的行要么是布尔守卫，要么是 `Bearer ${token}` 且同一行出现 `Authorization`。
+它确实关掉了上面七种，但独立评审证明它**仍可绕过**，且引入了没被文档承认的误报：
+
+- **仍可绕过**：`Authorization` 只是**行级闸门**，不是 header 闸门。把 key 改名就够了——
+  `frame.postMessage({ Authorization: \`Bearer ${token}\` }, '*')` 返回 0 条；
+  `` `/x?Authorization=Bearer ${token}` ``、
+  `new EventSource(\`${API_BASE}/tasks/stream?Authorization=Bearer ${token}\`)`、
+  `localStorage.setItem('Authorization', \`Bearer ${token}\`)` 同样静默通过。
+  评审还确认「删掉整个 `/\bAuthorization\b/` 闸门」这个变异体能活过全部 21 条用例。
+- **误报七种，一条都没写进文档**：`if (token && !cached)`、`Boolean(token)`、`if (token == null)`、
+  `token?.length`、`log(token.length)`、React 依赖数组 `}, [token])`、
+  以及 prettier 折行后的三元 header（`const headers = token` / `  ? { Authorization: ... }`）。
+  最后一条尤其要命：现有写法一次重新格式化就会让套件变红。
+- **`useAuthToken()` 这条路比承认的更宽**：`task-center-provider.tsx:49` 也是 `const token = useAuthToken()`，
+  而它正是 EventSource 的 URL 构造处——把它的 `withTicket(...)` 换成 `?t=${token}`，两条规则都报 0 条。
+
+**有权限的人该怎么做**：行级文本规则做不动这件事。要真正关掉，需要顺着值流走，
+而不是顺着行走——一个轻量 AST 遍历（绑定 → 使用点 → 使用点的语法位置），
+判定「这个使用点是不是某个 `Authorization` header 的值」而不是「这一行有没有那个词」。
+同时必须把 `useAuthToken()` 的 React 路径纳入，否则 `task-center-provider` 这条最危险的路
+（EventSource 不能设 header，天然想把凭据塞进 URL）始终在规则之外。
+在那之前，请把「token 只进 Authorization header」当成**约定**而不是**已被机械保证的事实**。
+
+## 8. 助手抽屉：`ProposalCard` 及其字段组件里还有五个不足 44px 的控件
+
+本批把 `AssistantDrawer.tsx` 自己渲染的十一个控件都提到了 44px（commit `7813a22`），
+但一条带提案的回复渲染的是 `ProposalCard` 和它的字段组件，那是另外几个文件，没动：
+
+- `components/assistant/SimpleProposalFields.tsx:37` 的「去掉 <code>」是裸的
+  `<button className="ml-auto text-xs text-muted-foreground underline">`，**没有任何 padding**，
+  行高就是它的高度，约 16px。而且它是个破坏性操作。
+- `components/assistant/ProposalCard.tsx:189` 的「确认」是 `size="sm"` → `max-md:h-10` = 40px。
+- `components/assistant/ProposalCard.tsx:146`「加进哪个组合」的 `Select size="sm"`（`h-9 px-2 max-md:h-10`）。
+- `components/assistant/TradeProposalFields.tsx:38`「方向」的 `Select size="sm"`。
+- `components/assistant/HoldingsProposalFields.tsx:39`「不改这行」的 `Button ghost size="sm"`，
+  它在一个 `flex items-center justify-between` 的逐行堆叠里，正是相邻目标的形状。
+
+**结果是**：进提案的路（空状态的四个建议按钮）现在是 44px，提案里操作的路还是 16px / 40px。
+**该怎么做**：跟本批一样在调用点加 `max-md:h-11`（`cn` 是 `twMerge`，会把 `max-md:h-10` 顶掉），
+给那个裸 button 一个 `max-md:min-h-11` 加内边距。判据见
+`frontend/src/lib/mobile-touch-target.test.ts` 的文档；注意隐式宽度的控件那条规则看不见。
+
+## 9. `lib/portfolio-compare.ts` 的两处类型放宽（改动已做好又回退）
+
+`frontend/src/lib/portfolio-compare.ts:10/18` 把 `risk_profile` / `riskProfile` 从闭合联合
+`RiskProfile`（`lib/portfolio-api.ts:28`）放宽成 `string`，这是
+`mobile/PortfolioCompare.tsx:91` 与 `pages/PortfoliosPage.tsx:265` 两处 `as RiskProfile` 强转的**唯一**理由。
+
+本批做过收窄 + 删强转，独立评审确认：运行时逐字节不变（esbuild 产物相同），
+`@ts-expect-error` 的 RED 是真的，反向断言也成立。**但驳回了它写下的理由**——
+改动声称「今天往联合里加一个档位会编译通过并渲染空标签」，评审实测这是假的：
+`RISK_LABELS: Record<RiskProfile, string>` 在**声明处**就会 `TS2741` 失败，根本到不了渲染点。
+评审还指出两件事：这个 TypeScript 是 6.0.3，`strict` 默认开，所以强转其实是**承重**的
+（只回退 lib 而保留无强转的渲染点会报 `TS7053`）；以及新测试把 `'moderate'` 这个字面量写死在
+`@ts-expect-error` 里，将来真的加了 `moderate` 会让该测试以「指令未被使用」失败，
+旁边的注释还会告诉读者相反的事。
+
+**该怎么做**：收窄两个标注、删两处强转、删两个随之失效的 `import type`，这部分是对的；
+但把理由改写成它真正买到的东西——去掉一个欺骗读者的强转，让 `RISK_LABELS` 的查表在两个渲染点
+也由编译器证明穷尽，而不是只在声明处。测试别写死具体字面量。

@@ -32,7 +32,12 @@ cd frontend && ./node_modules/.bin/eslint .          # ~40s
   `./node_modules/.bin/<tool>` or `command npm`.
 - A compound `cd` in one shell call does not persist the way you expect —
   give every command an absolute path, and run python scripts from the repo
-  root or they will not find their own files.
+  root or they will not find their own files. A backgrounded command does not
+  inherit an earlier call's cwd at all.
+- **Parallel agents work, partitioned by file.** One working tree, disjoint
+  file sets, and each agent runs only its own test files — a directory run is
+  enough to starve the others. Expect `tsc -b` to report errors from somebody
+  else's in-flight edit; read the paths before believing them.
 - Tailwind v4 fails **silently**: v3 syntax emits no CSS at all. If a change is
   about a class, prove it with `./node_modules/.bin/vite build` and grep
   `frontend/dist/assets/index-*.css` for the escaped class. Two utilities at
@@ -63,11 +68,24 @@ same literal; `prose*` is forbidden (`@tailwindcss/typography` is not
 installed — those classes emit nothing); a submit error goes through
 `FormError`; nothing `fixed` carries a `backdrop-*`; the session token appears
 only next to an `Authorization` header; `<select>`, `confirm()`, a bare
-placeholder and a page without a heading all go through their primitive; and a
-phone list row's icon button is 44px.
+placeholder and a page without a heading all go through their primitive; a
+phone list row's icon button is 44px; and a 36px square in a file the desktop
+shares carries a `max-md:` grow on **both** axes.
 
 **When a rule fires, read its docstring before working around it.** Each one
 names the bug that produced it.
+
+Two holes worth knowing before you trust a green run:
+
+- **A box whose width is implicit is invisible to every one of them.**
+  `inline-flex h-9 … px-2` around an icon is a 34–40px target that no scan for
+  a *square* can see, because there is no width token to read. Three such
+  controls shipped short. If you size a box from its padding, nothing will
+  catch it — write the box down.
+- **The session-token rule is weaker than its name.** It gates on the word
+  `Authorization` appearing on the line, not on the value reaching a header, so
+  renaming a key defeats it. `DEFERRED.md` has the seven shapes that pass. Treat
+  "the token only goes in a header" as a convention, not as an enforced fact.
 
 ## The phone
 
@@ -88,6 +106,18 @@ http, which has consequences no browser shows you:
   `src/mobile/` is mounted only inside an `isMobile` branch, so it writes
   `size-11`, not `max-md:size-11`. Shared primitives use the `max-md:` prefix,
   and a `min-h` where the content can wrap.
+- **`src/mobile/` is where a component is filed, not where it renders.** The
+  phone header is the `isMobile` branch of `AppLayout` built from the same
+  modules the desktop header mounts, and `CommandPalette` has a branch that
+  exists only on a phone. Judging a touch target by its directory misses both.
+- **Grow both axes.** `max-md:h-11` beside `h-9 w-9` is a 36×44 control.
+  `cn` is `twMerge`, so passing `max-md:h-11` at a call site *removes* the
+  variant's `max-md:h-10` rather than racing it in the stylesheet.
+- **A full-bleed `-mx-4` list dies inside anything that clips.** `ListSection`
+  cancels the shell's `px-4` so its dividers reach both edges; put it in a box
+  with `overflow-x-auto` and the left 16px is cut off and unreachable, because
+  `scrollLeft` cannot go negative. `Table` already opens its own scroller —
+  a second one around it is either dead or actively wrong.
 - `useIsMobile` asks `(min-width: 768px)` and negates it — the same predicate
   Tailwind compiles `max-md:` to. `window.innerWidth` is a whole number and a
   viewport is not, so the two disagree under zoom.
