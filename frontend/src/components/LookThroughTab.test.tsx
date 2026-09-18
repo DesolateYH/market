@@ -171,3 +171,38 @@ describe('LookThroughTab', () => {
     })
   })
 })
+
+/** Every ancestor of `el` that is a horizontal scroll container. */
+function scrollBoxesAbove(el: HTMLElement) {
+  const boxes: HTMLElement[] = []
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    if (node.className.split(/\s+/).includes('overflow-x-auto')) boxes.push(node)
+  }
+  return boxes
+}
+
+/**
+ * `Table` already puts every table in its own scroll box, and that box is the
+ * one carrying `overscroll-x-contain`.
+ *
+ * 个股暴露 and 基金之间的重叠 each wrapped `DataTable` in a second
+ * `overflow-x-auto`. It could never scroll — `Table`'s box is `w-full`, so
+ * nothing ever reaches the outer one's edge — but it left two nested scroll
+ * containers where only the inner one says what happens at the end of a swipe.
+ */
+describe('穿透表格的横向滚动容器', () => {
+  it('每张表只有 Table 自己的那一层，没有外面再套一层', async () => {
+    vi.mocked(fetchLookThrough).mockResolvedValue(resolved)
+    renderTab()
+    await screen.findByText('穿透后的个股暴露')
+
+    const tables = screen.getAllByRole('table')
+    expect(tables.length).toBeGreaterThanOrEqual(3)
+    for (const table of tables) {
+      const boxes = scrollBoxesAbove(table)
+      expect(boxes).toHaveLength(1)
+      // And the one left is Table's own: it is the box that contains the swipe.
+      expect(boxes[0].className.split(/\s+/)).toContain('overscroll-x-contain')
+    }
+  })
+})

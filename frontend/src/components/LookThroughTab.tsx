@@ -172,7 +172,7 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
                 </PieChart>
               </ResponsiveContainer>
             </div>
-            <div className="overflow-x-auto">
+            <div>
               <DataTable minWidth={420}>
                 <TableHeader>
                   <TableRow className="text-left text-muted-foreground">
@@ -215,7 +215,7 @@ export function LookThroughTab({ portfolioId }: { portfolioId: string }) {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
               <DataTable minWidth={520}>
                 <TableHeader>
                   <TableRow className="text-left text-muted-foreground">

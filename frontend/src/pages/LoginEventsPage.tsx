@@ -99,11 +99,24 @@ export function LoginEventsPage() {
       {/* No card on a phone: the rows are full-bleed, and a card would leave
           their dividers short of its own edge. */}
       <Card className={isMobile ? 'border-0 bg-transparent shadow-none' : undefined}>
-        <CardContent className="overflow-x-auto p-0">
+        {/* No `overflow-x-auto` here: `DataTable` brings its own scroll box, and
+            on a phone this content box is 32px narrower than the `-mx-4` list
+            inside it — clipping the list's left edge away for good, since
+            `scrollLeft` cannot go negative. */}
+        <CardContent className="p-0">
           {/* An empty table after a failed request reads as "you have no login
               history", which for an audit log is the wrong thing to believe. */}
           {isError ? (
-            <ErrorState hint="无法读取访问记录" error={error} onRetry={() => void refetch()} className="m-4" />
+            // The inset is stated per branch rather than left to margin
+            // collapsing: on a phone the Card is `border-0 bg-transparent`, so
+            // an `m-4` here escapes it and merges with the page's `space-y-4`,
+            // and the gap silently depends on what is above the box.
+            <ErrorState
+              hint="无法读取访问记录"
+              error={error}
+              onRetry={() => void refetch()}
+              className={isMobile ? undefined : 'm-4'}
+            />
           ) : isMobile ? (
             // Five columns at minWidth={720}: IP and 设备 — half of what an audit
             // row is for — were off a 390px screen.
