@@ -59,6 +59,7 @@ type RouterArgs struct {
 	TradeHandler          TradeHandler
 	LookThroughHandler    LookThroughHandler
 	IndustryMixHandler    IndustryMixHandler
+	SevereMoveHandler     SevereMoveHandler
 	VerdictHandler        VerdictHandler
 	RebalanceScoreHandler RebalanceScoreHandler
 	AskHandler            AskHandler
@@ -203,6 +204,7 @@ func NewRouter(args RouterArgs) *gin.Engine {
 		api.GET("/portfolios/:id/look-through", args.LookThroughHandler.Get)
 		api.GET("/portfolios/:id/industry-mix", args.IndustryMixHandler.Get)
 		api.GET("/industry-mix", args.IndustryMixHandler.Account)
+		api.GET("/stocks/severe-move-board", args.SevereMoveHandler.Board)
 		api.POST("/portfolios/:id/ask", requireJSONContentType(), args.AskHandler.Ask)
 		// No requireJSONContentType here: a screenshot arrives as multipart, and the
 		// handler branches on the content type itself. The size limit is the guard

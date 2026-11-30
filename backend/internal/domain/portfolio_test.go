@@ -224,3 +224,22 @@ func TestACPConfigStallTimeoutStaysUnderTheCeiling(t *testing.T) {
 		}
 	}
 }
+
+// opencode 自己就是 ACP agent：命令是 `opencode acp`，不经过 npx 适配器包。
+func TestOpenCodeACPCommandAndLabel(t *testing.T) {
+	cfg := domain.AIConfig{Provider: domain.AIProviderACP, ACPConfig: domain.ACPConfig{Agent: domain.AIACPAgentOpenCode}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() = %v", err)
+	}
+	cmd, args := cfg.ACPConfig.CommandLine()
+	if cmd != "opencode" || len(args) != 1 || args[0] != "acp" {
+		t.Fatalf("CommandLine() = %q %v, want opencode [acp]", cmd, args)
+	}
+	if got := cfg.ModelLabel(); got != "OpenCode（默认模型）" {
+		t.Errorf("ModelLabel() = %q", got)
+	}
+	cfg.ACPConfig.Model = "opencode-go/deepseek-v4.1-flash"
+	if got := cfg.ModelLabel(); got != "opencode-go/deepseek-v4.1-flash" {
+		t.Errorf("ModelLabel() = %q", got)
+	}
+}

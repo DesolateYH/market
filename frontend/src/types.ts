@@ -5,7 +5,7 @@ export type AIConfig = {
   model_name: string
   tushare_token: string
   acp_config?: {
-    agent: 'codex_cli' | 'claude_code_cli' | 'custom' | ''
+    agent: 'codex_cli' | 'claude_code_cli' | 'opencode_cli' | 'custom' | ''
     command: string
     args: string[]
     cwd: string

@@ -28,6 +28,14 @@ RUN npm install -g \
     @agentclientprotocol/claude-agent-acp@0.70.0 \
     @zed-industries/codex-acp@0.16.0 \
     && npm cache clean --force
+# opencode is its own ACP agent (`opencode acp`). --omit=optional skips the four
+# ~275MB linux platform packages npm would otherwise pull; the postinstall then
+# fetches only the one this CPU needs. `opencode --version` fails the build if
+# that left nothing runnable — an interrupted install on the host once left a
+# truncated binary that only failed at first use.
+RUN npm install -g --omit=optional @opencode/cli@2.4.2 \
+    && npm cache clean --force \
+    && opencode --version
 COPY --from=build /out/market-backend /app/market-backend
 ENV PORT=8000 \
     DB_PATH=/data/app.db \

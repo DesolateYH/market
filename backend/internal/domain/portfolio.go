@@ -99,6 +99,7 @@ const (
 	AIACPAgentCustom     AIACPAgent = "custom"
 	AIACPAgentCodex      AIACPAgent = "codex_cli"
 	AIACPAgentClaudeCode AIACPAgent = "claude_code_cli"
+	AIACPAgentOpenCode   AIACPAgent = "opencode_cli"
 )
 
 type ACPConfig struct {
@@ -132,6 +133,10 @@ func (c ACPConfig) CommandLine() (string, []string) {
 		return "npx", []string{"-y", "@zed-industries/codex-acp@0.16.0"}
 	case AIACPAgentClaudeCode:
 		return "npx", []string{"-y", "@agentclientprotocol/claude-agent-acp@0.70.0"}
+	case AIACPAgentOpenCode:
+		// opencode 自己就是 ACP agent（`opencode acp`），不经过适配器包，所以这里
+		// 没有 npx 回退：PATH 上没有 opencode 就是没装。
+		return "opencode", []string{"acp"}
 	default:
 		return strings.TrimSpace(c.Command), append([]string(nil), c.Args...)
 	}
@@ -219,6 +224,12 @@ func (c AIConfig) ModelLabel() string {
 				return m
 			}
 			return "Codex"
+		case AIACPAgentOpenCode:
+			// opencode 的 model 选项就是 provider/model（opencode-go/deepseek-v4.1-flash），原样显示。
+			if m := strings.TrimSpace(c.ACPConfig.Model); m != "" {
+				return m
+			}
+			return "OpenCode（默认模型）"
 		default:
 			return "自定义 ACP"
 		}

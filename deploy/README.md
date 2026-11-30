@@ -44,4 +44,6 @@ docker compose up -d --build   # 重新构建并滚动重启
 1. **agent 登录态**：claude-agent-acp 用宿主机的 Claude Code 登录（OAuth 订阅）。compose 已把宿主 `/root/.claude` 和 `/root/.claude.json` 读写挂进容器（路径要与容器内 `HOME=/root` 一致），token 过期可原地刷新。需先在宿主机 `claude /login`。
 2. **出网代理**：Anthropic 封锁 CN IP，直连 `api.anthropic.com` 会返回 `403 Request not allowed`（宿主机 `claude` 直连同样如此）。`.env` 里的 `HTTP_PROXY/HTTPS_PROXY=http://host.docker.internal:7890` 让容器经宿主上的 mihomo/clash 代理出网；`extra_hosts: host.docker.internal:host-gateway` 提供该域名解析。代理端口按宿主实际混合端口调整。
 
+**opencode**：镜像另装了 `@opencode/cli@2.4.2`，设置里选 OpenCode 时后端启动 `opencode acp`。它用宿主机的 opencode 登录：compose 把宿主 `/root/.config/opencode` 和 `/root/.local/share/opencode` 读写挂进容器，需先在宿主机 `opencode auth login`。opencode 的状态存在这个目录的 SQLite 里，宿主机和镜像的 opencode 要是同一个版本。
+
 OpenAI-compatible provider 不需要上面任何一项，仅需在设置里配 `base_url + api_key + model`（被墙的服务同样靠上面的 `HTTP_PROXY` 出网）。

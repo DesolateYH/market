@@ -26,6 +26,7 @@ const PAGES: Command[] = [
   { id: 'reports', label: '报表', to: '/reports', keywords: 'reports baobiao' },
   { id: 'report-runs', label: '报表运行', to: '/report-runs', keywords: 'report runs baobiao yunxing' },
   { id: 'scorecard', label: '判断记分卡', to: '/verdict-scorecard', keywords: 'verdict scorecard panduan jifenka' },
+  { id: 'severe-move', label: '卡异动看板', to: '/severe-move-board', keywords: 'severe move yidong kayidong linjiejia' },
 ]
 
 // Wrapped in RequireAdmin, which redirects to "/" — offering these to a normal

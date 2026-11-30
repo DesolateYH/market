@@ -2,7 +2,7 @@ import type { SourceConfig } from '@/types'
 import { createClient } from './http'
 
 export type AIProvider = 'openai_compatible' | 'acp'
-export type ACPAgent = 'codex_cli' | 'claude_code_cli' | 'custom' | ''
+export type ACPAgent = 'codex_cli' | 'claude_code_cli' | 'opencode_cli' | 'custom' | ''
 export type OCRProvider = 'tencent_cloud'
 
 export type ACPConfigView = {
@@ -100,7 +100,11 @@ export function isAIConfigReady(aiConfig: AIConfigView | undefined): boolean {
     if (aiConfig.acp_config.agent === 'custom') {
       return aiConfig.acp_config.command.trim() !== ''
     }
-    return aiConfig.acp_config.agent === 'codex_cli' || aiConfig.acp_config.agent === 'claude_code_cli'
+    return (
+      aiConfig.acp_config.agent === 'codex_cli' ||
+      aiConfig.acp_config.agent === 'claude_code_cli' ||
+      aiConfig.acp_config.agent === 'opencode_cli'
+    )
   }
   return aiConfig.api_key_set
 }

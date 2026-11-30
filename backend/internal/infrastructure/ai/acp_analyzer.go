@@ -488,7 +488,14 @@ func applyACPConfigOptions(ctx context.Context, sess *acpSession, config domain.
 	}
 	applyOne(string(acp.SessionConfigOptionCategoryModel), config.ACPConfig.Model)
 	applyOne(string(acp.SessionConfigOptionCategoryThoughtLevel), config.ACPConfig.ThoughtLevel)
+	// opencode 的默认 agent 是 build：能改文件、跑命令。这里的提示词只要它读和写字，
+	// 而且里面带着新闻这类外部文本，所以固定用只读的 plan。
+	if config.ACPConfig.Agent == domain.AIACPAgentOpenCode {
+		applyOne(string(acp.SessionConfigOptionCategoryMode), openCodeReadOnlyMode)
+	}
 }
+
+const openCodeReadOnlyMode = "plan"
 
 // ProbeOptions 临时建一个 session，读取 agent 声明的所有 select 型配置项后立即拆除会话。
 //

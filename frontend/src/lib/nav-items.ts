@@ -1,4 +1,4 @@
-import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, LayoutDashboard, Newspaper, Settings as SettingsIcon, Target, TrendingUp, Users } from 'lucide-react'
+import { Activity, BellRing, Briefcase, CalendarClock, Compass, Eye, FileText, Gauge, LayoutDashboard, Newspaper, Settings as SettingsIcon, Target, TrendingUp, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 export type NavItem = {
@@ -30,6 +30,7 @@ export const navGroups: NavGroup[] = [
       { to: '/portfolios', label: '组合', icon: Briefcase },
       { to: '/fund-discovery', label: '基金发现', icon: Compass },
       { to: '/watchlists', label: '观察名单', icon: Eye },
+      { to: '/severe-move-board', label: '卡异动看板', icon: Gauge },
       { to: '/news', label: '财经资讯', icon: Newspaper },
     ],
   },

@@ -18,7 +18,7 @@ const formSchema = z
     api_key: z.string(),
     model_name: z.string(),
     tushare_token: z.string(),
-    acp_agent: z.enum(['', 'codex_cli', 'claude_code_cli', 'custom']),
+    acp_agent: z.enum(['', 'codex_cli', 'claude_code_cli', 'opencode_cli', 'custom']),
     acp_command: z.string(),
     acp_args: z.string(),
     acp_cwd: z.string(),
@@ -204,6 +204,7 @@ export function AIConfigForm({ initial, onSave, saving, saved, saveError }: AICo
             <Select id="acp_agent" {...form.register('acp_agent')}>
               <option value="codex_cli">Codex CLI</option>
               <option value="claude_code_cli">Claude Code CLI</option>
+              <option value="opencode_cli">OpenCode</option>
               <option value="custom">Custom ACP Agent</option>
             </Select>
             <FormError error={form.formState.errors.acp_agent?.message} />

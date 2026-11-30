@@ -784,6 +784,11 @@ func main() {
 		TradeHandler:          httpapi.NewTradeHandler(tradeService),
 		LookThroughHandler:    httpapi.NewLookThroughHandler(lookThroughService),
 		IndustryMixHandler:    httpapi.NewIndustryMixHandler(industryMixService),
+		// The raw provider, not the 30-minute indexHistory cache: the board's last
+		// bar is the live session, and the service keeps its own one-minute cache.
+		SevereMoveHandler: httpapi.NewSevereMoveHandler(application.NewSevereMoveService(
+			marketdata.NewSevereMoveCandidateProvider(0),
+			marketdata.NewIndexHistoryProvider(marketdata.IndexHistoryArgs{}))),
 		VerdictHandler:        httpapi.NewVerdictHandler(verdictService),
 		RebalanceScoreHandler: httpapi.NewRebalanceScoreHandler(rebalanceScoreService),
 		AskHandler:            httpapi.NewAskHandler(askService),
