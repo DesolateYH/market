@@ -148,7 +148,8 @@ http, which has consequences no browser shows you:
 
 `卡异动看板` came out of checking a trading blogger's group chat against daily
 bars. The formula and its limits are written in `domain/severe_move.go`; what
-follows is what that round got wrong before it got there.
+follows is what that round got wrong before it got there. The write-up, with
+every number, is `docs/research/2026-11-30-blogger-calls-analysis-summary.md`.
 
 - **Check the computation against the exchange's notices, not against a second
   calculation.**
