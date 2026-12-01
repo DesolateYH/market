@@ -144,6 +144,56 @@ http, which has consequences no browser shows you:
 - A rule with no negative assertion is a rule nobody has tested. Give every
   mechanical rule a case it must catch and a look-alike it must not.
 
+## The +100% line, and scoring somebody's calls
+
+`卡异动看板` came out of checking a trading blogger's group chat against daily
+bars. The formula and its limits are written in `domain/severe_move.go`; what
+follows is what that round got wrong before it got there.
+
+- **Check the computation against the exchange's notices, not against a second
+  calculation.**
+  `np-anotice-stock.eastmoney.com/api/security/ann?stock_list=<code>&ann_type=A&page_size=30&page_index=1&sr=-1&client_source=web&f_node=0&s_node=0`
+  lists a stock's notices by date; a trigger appears the next trading day as
+  `股票交易严重异常波动…公告`. For 北纬科技, 华东重机 and 真视通 in 2026-11 every
+  trigger the formula produced has its notice and no notice lacks a trigger —
+  ten of them, eight being the three-day ±20% kind the board does not compute.
+- **Staying under the line does not buy a limit-up the next day.** The blogger
+  priced these as "limit-up if it holds, limit-down if it fails". The next day's
+  line is only a few points away: +5.5% for 华东重机 had it held on 11-25, +7.9%
+  and then +3.6% for 真视通, which closed against both. Failing did mean a
+  limit-down open, twice. The upside is `next_headroom_pct`, not +10%.
+- **A figure quoted in the morning assumes a flat index.** 华东重机's line on
+  2026-11-25 was 9.14 (+2.11%) with 深证A指 flat and 8.99 once the index had
+  fallen 3.45%; it closed at 8.99 and triggered by a tenth of a fen.
+- **Before calling a criterion unreproducible, find the rule it paraphrases.**
+  「卡异动」 appeared 17 times in the chat and was quantified once, and that count
+  was taken as proof nothing could be computed. The two figures given
+  beforehand — 「2个点」 and 「4个点空间」 — are the flat-index line to a tenth of a
+  point (+2.11%, +4.33%).
+- **Four trading days of calls measure the tape, not the caller.** 27 calls, 14
+  right: the 95% interval is 34–69%. Ten were about one stock, two pairs were
+  one call repeated within the hour, and on 11-23 five of the six names
+  mentioned went limit-up, the bearish calls included.
+- **Fix the grading standard before grading.** The first pass scored a vague
+  「会拉升」 on the intraday high and a specific 「断板」 on the close, then reported
+  that vaguer calls were more accurate. The pattern was the two standards.
+- **A posted plan is not what the person does.** Set each call beside the trade
+  that followed. All six positions opened inside the record were closed on the
+  next trading day whatever had been forecast, and five times the order went
+  against what had been posted — once before the open that was supposed to
+  decide it.
+- **A chat export's timestamp can be the moment this machine received the
+  message.** Every message that arrived while the QQ client was closed carried
+  the minute it was reopened, and the rendered `.md` listed each such batch
+  newest-first. `seq` was the send order. Read top to bottom, a call made
+  before 10:00 looked like one made that evening.
+- **A summary of subagent reports drops their caveats.** The report that
+  verified prices said its hit rate covered four trading days and that one hit
+  was scored on an intraday high; the summary quoted the rate without either
+  sentence. Read a report's caveats before quoting its headline number.
+- `ScoreVerdict` settles direction only, so none of these calls can be imported
+  as verdicts yet — `DEFERRED.md` §12.
+
 ## Deploying
 
 `docker compose --build` on the server takes over ten minutes and the SSH call
