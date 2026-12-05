@@ -24,4 +24,14 @@ python3 ~/GolandProjects/personal/market/group-notify/group_notify.py --test
 security add-generic-password -U -s group-notify -a <用户名> -w
 ```
 
-没看到通知时：系统设置 → 通知 → 脚本编辑器，打开通知。
+## 点通知跳到 Orca
+
+装了 terminal-notifier 并给了通知权限后，点通知会跳到 Orca 里的群通知助手页面：
+
+```sh
+brew install terminal-notifier
+```
+
+然后在 系统设置 → 通知 → terminal-notifier 里打开「允许通知」。没装或没给权限时脚本照常发通知，只是点了不会跳转。
+
+没看到通知时：系统设置 → 通知 → 脚本编辑器（或 terminal-notifier），打开通知。

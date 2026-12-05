@@ -26,6 +26,9 @@ backend/data/
 
 # Research scratch output
 tmp_research_out/
+# /best-coding 的个人持仓与主动基金映射：只在本机，不进 git（holdings.demo.json 是范例，可以提交）
+/holdings.json
+/fund-map.json
 
 # Generated report site (rebuilt by scripts/publish-report.sh from tmp_research_out)
 deploy/static/reports/*
@@ -39,5 +42,5 @@ deploy/static/app/*
 *.jks
 *.keystore
 mobile/.keystore-env
-
+.trae/
 .superpowers/

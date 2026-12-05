@@ -14,11 +14,14 @@
 import fcntl
 import json
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import time
 
 ORCA = "/Applications/Orca.app/Contents/Resources/bin/orca"
+ORCA_BUNDLE_ID = "com.stablyai.orca"
 SITE = "http://8.136.108.191/"
 INTERVAL = 8  # 秒
 LOCK = "/tmp/group_notify.lock"
@@ -26,11 +29,33 @@ KEYCHAIN_SERVICE = "group-notify"
 LOGIN_JS = ('fetch("/api/login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(%s)})'
             '.then(r => r.json()).then(d => JSON.stringify({success: !!d.success, error: d.error || null}))')
 
+current_page = None  # 最近一次查询用的标签页 id，点通知时跳到它
+current_worktree = None  # 该标签页所在的 Orca 工作区 id
 can_login = True  # 自动登录失败后置为 False，直到查询恢复正常，避免每 8 秒用错误密码重试
 JS = 'fetch("/api/updates").then(r => r.json()).then(d => JSON.stringify(d))'
 
 
 def notify(title, body):
+    # 装了 terminal-notifier（brew install terminal-notifier）时，点通知会跳到 Orca 里的这个页面；
+    # 没装就退回 osascript，那样点通知只会打开「脚本编辑器」
+    notifier = shutil.which("terminal-notifier")
+    if notifier:
+        args = [notifier, "-title", title, "-message", "\\" + body if body[:1] in "[-<" else body,
+                "-sound", "Glass"]
+        # 点通知时依次：把 Orca 切到前台 → 切到页面所在的工作区 → 切到这个标签页。
+        # 顺序和那 1 秒不能省：Orca 不在前台时 worktree activate 不会真的切工作区，
+        # 而 tab switch 本身不切工作区，停在别的工作区时点了看不到变化。
+        # 不用 -activate：和 -execute 同时给时 -execute 有时不执行。
+        # 两个 id 都经 shlex.join 加引号后才进 shell 命令
+        cmds = [shlex.join(["/usr/bin/open", "-b", ORCA_BUNDLE_ID]), "sleep 1"]
+        if current_worktree:
+            cmds.append(shlex.join([ORCA, "worktree", "activate", "--worktree", "id:" + current_worktree]))
+        if current_page:
+            cmds.append(shlex.join([ORCA, "tab", "switch", "--page", current_page, "--focus"]))
+        args += ["-execute", "; ".join(cmds)]
+        if subprocess.run(args, capture_output=True).returncode == 0:
+            return
+        # 没给 terminal-notifier 通知权限时会失败，退回 osascript，保证通知不丢
     # 标题和正文走 argv，不拼进 AppleScript，消息内容里有引号也不会出问题
     subprocess.run(
         ["osascript",
@@ -51,8 +76,10 @@ def orca(*args):
 
 
 def find_page():
+    global current_worktree
     for tab in orca("tab", "list", "--worktree", "all")["tabs"]:
         if tab["url"].startswith(SITE):
+            current_worktree = tab.get("worktreeId")
             return tab["browserPageId"]
     print(time.strftime("%F %T"), "Orca 里没有该页面的标签页，正在打开", flush=True)
     page = orca("tab", "create", "--url", SITE)["browserPageId"]
@@ -84,8 +111,8 @@ def login(page):
 
 
 def fetch_groups():
-    global can_login
-    page = find_page()
+    global can_login, current_page
+    page = current_page = find_page()
     result = orca("eval", "--page", page, "--expression", JS)
     groups = json.loads(result["result"]).get("groups")
     if groups is None:
